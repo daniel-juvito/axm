@@ -1,0 +1,6 @@
+(tests
+ (names test_spec test_interp)
+ (libraries axm)
+ (deps
+  ../SPEC.md
+  (source_tree ../examples)))

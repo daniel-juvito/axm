@@ -1,0 +1,440 @@
+open Axm
+open Support
+
+let defs = {|
+double = fn(x, x(*)(2))
+square = fn(x, x(*)(x))
+inc    = fn(x, x(+)(1))
+max    = fn((x,y), get(map(true, x, false, y), x(>)(y)))
+fact   = fn(n, get(map(0, 1, _, n(*)(fact(n(-)(1)))), n))
+M      = map(double, double, inc, inc)
+|}
+let prints = prints ~defs
+let fails = fails ~defs
+
+let values () =
+  prints "1(+)" "1(+)";
+  prints "10(-)(3, 2)" "5";
+  prints "[1](cat)([2],[3])" "[1, 2, 3]";
+  prints "true(and)(false)(or)(true)" "true";
+  prints "inter()" "U";
+  prints "inter({1,2}, inter())" "map(1, true, 2, true)";
+  prints "inter({1,2}, {2,3})" "map(2, true)";
+  prints "union({1}, {2})" "map(1, true, 2, true)";
+  prints "{1}(<)({1,2})" "true";
+  prints "{1}(<)({1})" "false";
+  prints "1(/)(3)(*)(3)" "1";
+  prints "1(/)(2)" "1/2";
+  prints "0.1(+)(0.2)(=)(0.3)" "true";
+  prints "divmod(-7, 2)" "(-4, 1)";
+  prints "divmod(7, -2)" "(-3, 1)";
+  prints "=(ok(1), map(ok, 1))" "true";
+  prints "1(≠)(1)" "false";
+  prints ".(+, duplicate(2))(5)" "10";
+  prints ".(cat, split(2))([1,2,3])" "[1, 2, 3]";
+  prints ".(max, swap)(1, 2)" "2";
+  prints ".(neg, .())(1)" "-1";
+  prints ".(fn(p, p), swap)(1, 2)" "(2, 1)";
+  prints "{x}\nx = 1" "map(x, true)";
+  prints "set(x)\nx = 1" "map(x, true)";
+  prints "M(double)(4)" "8";
+  prints "get(M, inc)(4)" "5";
+  prints "if(true, 1, 1(/)(0))" "1";
+  prints "map((0,0), 5, (0,1), 6)(0, 1)" "6";
+  prints "k = 3\nmap((k), 1)(3)" "1";
+  prints "domain(M)" "map(double, true, inc, true)";
+  prints {|"a\nb"|} {|"a\nb"|};
+  prints {|cat("é", "∘")|} {|"é∘"|};
+  prints "η = 1\nη" "1";
+  prints "fact(20)" "2432902008176640000";
+  prints "force(defer(fn((), 4)))" "4";
+  prints "nat = cat([0], defer(lmap(inc, nat)))\nlen(take(300, nat))" "300";
+  prints "lmap(inc, [1,2,3])" "[2, 3, 4]";
+  prints "ones = cat([1], defer(ones))\ntake(3, ones)" "[1, 1, 1]";
+  (* Printing an infinite list stops. *)
+  (let r, _ = run (defs ^ "nat = cat([0], defer(lmap(inc, nat)))\nnat") in
+   check "infinite list" (match r with Ok s -> contains s "[0, 1, 2" && contains s ", ...]" | _ -> false)
+     (fun () -> show r));
+  (* Values are lazy and cached, keys are eager. *)
+  prints "map(1, 5, 2, 1(/)(0))(1)" "5";
+  prints "get(map(1, 5, 2, 1(/)(0)), 1)" "5";
+  fails "map(1, 5, 1(/)(0), 6)" "division by zero";
+  fails "get(map(1, 5, 1(/)(0), 6), 1)" "division by zero";
+  fails "get(map(1, 5, 1, 6), 1)" "key 1 is bound twice";
+  prints "nat = cat([0], defer(lmap(inc, nat)))\ntake(3, filter(fn(n, =(mod(n,2), 0)), nat))" "[0, 2, 4]";
+  prints "nat = cat([0], defer(lmap(inc, nat)))\nget(map([], 0, _, 1), nat)" "1";
+  prints "count = fn(n, get(map(0, \"done\", _, count(pred(n))), n))\ncount(200000)" {|"done"|};
+  prints "count = fn(n, if(=(n, 0), \"done\", count(pred(n))))\ncount(200000)" {|"done"|};
+  prints "tag(nothing)" "nothing";
+  prints "tag(defer(1))" "deferred";
+  prints "get(map(just, 1, nothing, 0), tag(just(3)))" "1"
+
+let errors () =
+  fails "1(+)(1) = 3" "unification of 2 and 3 fails";
+  fails "fix(fn(s, s(+)(1)))" "circular dependency";
+  fails "f = fn(n, f(n)(+)(1))\nf(0)" "recursion is too deep";
+  fails "f = fn(n, cat([n], f(n)))\nf(0)" "recursion is too deep";
+  fails "if(true, 1, typo)" "`typo` is not bound";
+  fails "M(triple)" "`triple` is not bound";
+  fails "map(1, 2, 1, 3)" "key 1 is bound twice";
+  fails ".(max, neg)(1)" "takes 2 argument(s), got 1";
+  fails "max(1, 3, 2)" "takes 2 argument(s), got 3";
+  fails "max()" "takes 2 argument(s), got 0";
+  fails "-()" "`-` takes 2 argument(s), got 0";
+  fails "-(3, 2, 1)" "`-` takes 2 argument(s), got 3";
+  fails "+(1, true)" "`+` expects Number";
+  fails "1(/)(0)" "division by zero";
+  fails "head([])" "empty list";
+  fails "1(2)" "is a value";
+  fails "=(double, inc)" "cannot decide whether two functions are equal";
+  fails {|cat(read("in"), "x")|} "only a description";
+  fails {|force(log("x"))|} "only a description";
+  fails "proof(1)" "Stage 4"
+
+(* The syntax decisions documented in GRAMMAR.md. *)
+let grammar () =
+  prints "z =\n\n 1\nz" "1";
+  prints "[1, -- one\n 2]" "[1, 2]";
+  prints "-1" "-1";
+  prints "+(-1, 2)" "1";
+  prints "1--1" "1";
+  prints "map(ok, 1)" "map(ok, 1)";
+  prints "x = 9\nmap(x, 1)" "map(x, 1)";
+  prints "x = 9\nmap((x), 1)" "map(9, 1)";
+  prints "map(f, fn(x, x))(f)(3)" "3";
+  prints "fn(_, 7)(1)" "7";
+  prints "fn((x, y), y)" "fn((x, y), ...)";
+  fails "fn(1, 2)" "expects a name";
+  fails "fn(x)" "`fn` takes 2 argument(s)";
+  fails "fn = 1" "`fn` is reserved";
+  fails "fn(map, 1)" "`map` is reserved";
+  prints "fn((_, y), y)(1, 2)" "2";
+  prints "{}" "map()";
+  prints "((1))" "1";
+  (* D5: a line that starts with `(` is never taken for a call, or for a new
+     statement, unless an empty line makes it clear. *)
+  fails "inc\n(1)" "cannot start with `(`";
+  fails "inc -- comment\n(1)" "cannot start with `(`";
+  fails "inc\n-- comment\n(1)" "cannot start with `(`";
+  fails "f = inc\n   (1)" "cannot start with `(`";
+  prints "inc\n\n(1)" "1";
+  prints "inc\n \n(1)" "1";
+  prints "(1)" "1";
+  prints "inc(\n1)" "2";
+  prints "f =\n(inc)\nf(1)" "2";
+  (* D3: `_` only inside a name. *)
+  prints "a_b_1 = 3\na_b_1" "3";
+  prints "a__b = 3\na__b" "3";
+  fails "_a = 1" "may only be used inside a name";
+  fails "a_ = 1" "may only be used inside a name";
+  fails "__ = 1" "may only be used inside a name";
+  fails "fn(_a, 1)" "may only be used inside a name";
+  (* D4 *)
+  fails "1(!=)(2)" "unexpected character `!`";
+  fails "[1, 2,]" "expected an expression";
+  fails "(1" "expected `)`";
+  fails "\"abc" "unterminated";
+  fails "'ab'" "exactly one character";
+  fails "1 2" "expected end of line";
+  fails "map = 1" "`map` is reserved";
+  fails "true = 1" "reserved";
+  fails "+ = 1" "cannot be redefined";
+  fails "map(1, 2, 3)" "key/value pairs";
+  fails "map(_, 1, _, 2)" "appears twice";
+  fails "fn((x, x), x)" "parameter `x` appears twice";
+  fails "g(x) = x" "`g` is not bound";
+  fails "1 + 2" "expected end of line";
+  fails "1 # 2" "unexpected character"
+
+let effects () =
+  let case ?files src want trace =
+    let r, t = run ?files src in
+    check src (r = Ok want && t = trace) (fun () ->
+        Printf.sprintf "got  %s [%s]\n     want %s [%s]" (show r) t want trace)
+  in
+  let unit = "map(ok, ())" in
+  case {|effect(log("a"), log("b"))|} unit "log a;log b";
+  case {|log("a")(effect)(log("b"))|} unit "log a;log b";
+  case {|async(read("in"), fn(s, write("out", cat(s, "!"))))|} unit "read in;write out data!";
+  case {|effect(read("gone"), log("b"))|} {|map(err, "no such file: gone")|} "read gone";
+  case {|async(read("gone"), fn(s, log(s)))|} {|map(err, "no such file: gone")|} "read gone";
+  case "async(defer(1(+)(1)), fn(n, log(n)))" unit "log 2";
+  case {|fst(1, log("a"))|} "1" "";
+  (* Effects are never cached; pure values are. *)
+  case "a = log(\"a\")\neffect(a, a)" unit "log a;log a";
+  case "a = log(\"a\")\neffect(a, a, a)" unit "log a;log a;log a";
+  case "a = defer(log(\"a\"))\nasync(effect(a, a), ok)" unit "log a;log a";
+  case "a = effect(log(\"a\"), log(\"b\"))\neffect(a, a)" unit "log a;log b;log a;log b";
+  case "a = async(read(\"in\"), fn(s, log(s)))\neffect(a, a)" unit "read in;log data;read in;log data";
+  case "m = map(k, log(\"a\"))\neffect(m(k), m(k))" unit "log a;log a";
+  case ".(fn(e, effect(e, e)), log)(\"a\")" unit "log a;log a";
+  case "a = read(\"gone\")\neffect(a, a)" {|map(err, "no such file: gone")|} "read gone";
+  case "loop = fn(n, if(=(n,0), ok(n), effect(log(n), defer(loop(pred(n))))))\neffect(loop(2), ok(()))"
+    "map(ok, 0)" "log 2;log 1"
+
+(* effect is a monoid over effects that are ok, err, deferred or I/O. Two
+   effects are the same when running them gives the same result and the same
+   trace. *)
+let effect_laws () =
+  let outcome e =
+    let e = {|named = effect(log("n"), read("in"))|} ^ "\nwhole = " ^ e in
+    (* Error positions differ between groupings; the message must not. *)
+    let message m =
+      match String.rindex_opt m ':' with
+      | Some i -> String.sub m i (String.length m - i)
+      | None -> m
+    in
+    let r, t = run (e ^ "\nmain = async(whole, fn(v, ok(force(v))))\nmain") in
+    (Result.map_error message r, t)
+  in
+  let same a b =
+    let ra, ta = outcome a and rb, tb = outcome b in
+    check (a ^ " == " ^ b) (ra = rb && ta = tb) (fun () ->
+        Printf.sprintf "%s [%s]\n     %s [%s]" (show ra) ta (show rb) tb)
+  in
+  (* Named, so the same effect value is shared by both sides of an effect. *)
+  let vs =
+    [ "named"; "ok(())"; "ok(1)"; "ok(2)"; {|err("a")|}; {|err("b")|};
+      "defer(ok(()))"; "defer(ok(3))"; {|defer(err("c"))|}; "ok(defer(()))";
+      "defer(ok(1(/)(0)))"; "defer(1(/)(0))"; "map(deferred, ok(4))";
+      "defer(defer(ok(5)))"; {|log("x")|}; {|read("in")|}; {|read("gone")|};
+      {|defer(log("y"))|} ]
+  in
+  let seq = Printf.sprintf "effect(%s, %s)" in
+  List.iter
+    (fun a ->
+      same (seq "ok(())" a) a;
+      same (seq "effect()" a) a;
+      same (seq a "ok(())") a;
+      List.iter
+        (fun b ->
+          List.iter
+            (fun c ->
+              same (seq (seq a b) c) (seq a (seq b c));
+              same (Printf.sprintf "effect(%s, %s, %s)" a b c) (seq a (seq b c)))
+            vs)
+        vs)
+    vs;
+  let gives src want trace =
+    let r, t = outcome src in
+    check src (r = Ok want && t = trace) (fun () -> show r ^ " [" ^ t ^ "]")
+  in
+  gives "effect(named, named)" {|map(ok, "data")|} "log n;read in;log n;read in";
+  gives {|effect(ok(1), log("x"))|} "map(ok, 1)" "log x";
+  gives {|effect(read("in"), log("x"))|} {|map(ok, "data")|} "read in;log x";
+  gives {|effect(log("x"), err("a"), log("y"))|} {|map(err, "a")|} "log x";
+  gives {|effect(err("a"), log("x"), err("b"))|} {|map(err, "a")|} "";
+  (* An err on the left stops a broken deferred part, in either grouping. *)
+  gives {|effect(err("a"), effect(defer(1(/)(0)), ok(1)))|} {|map(err, "a")|} ""
+
+(* ...and in constant memory. The first step stays reachable through the name
+   `head` for the whole run, so any link from one step to the next would show. *)
+let loop_memory () =
+  let heap () = (Gc.quick_stat ()).heap_words * (Sys.word_size / 8) / 1024 in
+  let measure name step =
+    Gc.compact ();
+    let before = heap () and peak = ref 0 in
+    let alarm = Gc.create_alarm (fun () -> peak := max !peak (heap ())) in
+    let r, _ =
+      run ("loop = fn(n, if(=(n,0), ok(()), " ^ step
+           ^ "))\nhead = loop(1000000)\nasync(head, ok)")
+    in
+    Gc.delete_alarm alarm;
+    let grown = !peak - before in
+    check ("memory of a million steps, " ^ name)
+      (Result.is_ok r && !peak > 0 && grown < 8192)
+      (fun () -> Printf.sprintf "%s, grew by %d KB" (show r) grown)
+  in
+  let next = "defer(loop(pred(n)))" in
+  measure "with a value" ("effect(async(ok(n), ok), " ^ next ^ ")");
+  measure "with ()" ("effect(async(ok(n), fn(x, ok(()))), " ^ next ^ ")");
+  measure "without I/O" ("effect(ok(n), " ^ next ^ ")");
+  measure "only defer" next;
+  measure "through async" "async(ok(n), fn(x, loop(pred(x))))"
+
+(* Effect loops run in constant stack space: a million steps, in every shape a
+   loop can take. *)
+let long_loops () =
+  let gives name body want =
+    let src = "loop = fn(n, " ^ body ^ ")\nasync(loop(1000000), ok)" in
+    let r, _ = run src in
+    check ("a million steps, " ^ name) (r = Ok want) (fun () -> show r)
+  in
+  let step = "async(ok(n), ok)" and next = "defer(loop(pred(n)))" in
+  let until last body = Printf.sprintf "if(=(n,0), %s, %s)" last body in
+  gives "each with a value" (until "ok(())" ("effect(" ^ step ^ ", " ^ next ^ ")")) "map(ok, 1)";
+  gives "each with ()" (until "ok(7)" ("effect(async(ok(n), fn(x, ok(()))), " ^ next ^ ")")) "map(ok, 7)";
+  gives "ending in err" (until {|err("end")|} ("effect(" ^ step ^ ", " ^ next ^ ")")) {|map(err, "end")|};
+  gives "through async" (until "ok(7)" "async(ok(n), fn(x, loop(pred(x))))") "map(ok, 7)";
+  gives "without I/O" (until "ok(())" ("effect(ok(n), " ^ next ^ ")")) "map(ok, 1)";
+  gives "nested on the left" (until "ok(7)" ("effect(" ^ next ^ ", " ^ step ^ ")")) "map(ok, 1000000)";
+  (* Pure code can wait for a long pure sequence too. *)
+  let r, _ = run "loop = fn(n, if(=(n,0), ok(()), effect(ok(n), defer(loop(pred(n))))))\n\n=(loop(1000000), ok(1))" in
+  check "a million steps, compared with =" (r = Ok "true") (fun () -> show r)
+
+let laws () =
+  let holds src =
+    let r, _ = run src in
+    check src (Result.is_ok r) (fun () -> show r)
+  in
+  let p = Printf.sprintf in
+  List.iter
+    (fun (op, vs) ->
+      List.iter
+        (fun a ->
+          holds (p "%s(%s(), %s) = %s" op op a a);
+          holds (p "%s(%s, %s()) = %s" op a op a);
+          List.iter (fun b ->
+              List.iter (fun c ->
+                  holds (p "%s(%s(%s,%s),%s) = %s(%s,%s(%s,%s))" op op a b c op a op b c))
+                vs)
+            vs)
+        vs)
+    [ ("+", [ "0"; "1"; "-2" ]); ("*", [ "0"; "1"; "3" ]);
+      ("and", [ "true"; "false" ]); ("or", [ "true"; "false" ]);
+      ("cat", [ "[]"; "[1]"; {|"ab"|} ]);
+      ("union", [ "{}"; "{1}"; "map(1, 2, 3, 4)" ]);
+      ("inter", [ "{1,2}"; "{2}"; "{}" ]) ]
+
+let modules () =
+  let project files =
+    let dir = Filename.temp_file "axm" "" in
+    Sys.remove dir;
+    Sys.mkdir dir 0o755;
+    List.iter
+      (fun (name, src) ->
+        let path = Filename.concat dir name in
+        let parent = Filename.dirname path in
+        if not (Sys.file_exists parent) then Sys.mkdir parent 0o755;
+        let oc = open_out path in
+        output_string oc src;
+        close_out oc)
+      files;
+    let rt, trace = recorder [] in
+    let out = ref [] in
+    let r =
+      Interp.run_file (Interp.create rt) ~print:(fun s -> out := s :: !out)
+        (Filename.concat dir "main.axm")
+    in
+    (r, String.concat ";" (List.rev !out), trace ())
+  in
+  let shown r = match r with Ok () -> "ok" | Error e -> e in
+  let good name files want =
+    let r, out, _ = project files in
+    check name (r = Ok () && out = want) (fun () -> shown r ^ " / " ^ out)
+  in
+  let bad name files want log =
+    let r, _, t = project files in
+    check name (match r with Error e -> contains e want && t = log | _ -> false)
+      (fun () -> shown r ^ " / " ^ t)
+  in
+  good "relative imports"
+    [ ("main.axm", "L = import(\"lib/a\")\nL(f)(1)\nL(B)(g)(1)");
+      ("lib/a.axm", "B = import(\"../b\")\nf = fn(x, B(g)(x)(+)(1))");
+      ("b.axm", "g = fn(x, x(*)(10))") ]
+    "11;10";
+  good "circular imports"
+    [ ("main.axm", "A = import(\"a\")\nA(even)(10)");
+      ("a.axm", "B = import(\"b\")\nk = B(one)\neven = fn(n, if(=(n,0), true, B(odd)(pred(n))))");
+      ("b.axm", "A = import(\"a\")\none = 1\ntwo = A(k)(+)(1)\nodd = fn(n, if(=(n,0), false, A(even)(pred(n))))") ]
+    "true";
+  bad "circular values"
+    [ ("main.axm", "A = import(\"a\")");
+      ("a.axm", "B = import(\"b\")\nx = B(y)");
+      ("b.axm", "A = import(\"a\")\ny = A(x)") ]
+    "circular dependency" "";
+  bad "a missing static import is found in a branch that never runs"
+    [ ("main.axm", "if(true, 1, import(\"gone\"))") ]
+    "main.axm:1:13: cannot load module" "";
+  bad "a dynamic import is an effect"
+    [ ("main.axm",
+       "load = fn(n, import(cat(\"p/\", n)))\n\
+        main = effect(async(load(\"one\"), fn(m, log(m(v)))), async(load(\"bad\"), fn(m, log(m(v)))))");
+      ("p/one.axm", "v = 1"); ("p/bad.axm", "v = 1(/)(0)") ]
+    "division by zero" "log 1";
+  (* A dynamic import is not cached either: the file is read each time. *)
+  let dir = Filename.temp_file "axm" "" in
+  Sys.remove dir;
+  Sys.mkdir dir 0o755;
+  let file name = Filename.concat dir name in
+  let save name src =
+    let oc = open_out (file name) in
+    output_string oc src;
+    close_out oc
+  in
+  save "p.axm" "v = 1";
+  save "main.axm"
+    "name = \"p\"\nshow = async(import(cat(name)), fn(m, log(m(v))))\n\
+     main = effect(show, write(\"p\", \"v = 2\"), show)";
+  let rt, trace = recorder [] in
+  let rt = { rt with write = (fun _ s -> save "p.axm" s; Ok ()) } in
+  let r = Interp.run_file (Interp.create rt) ~print:ignore (file "main.axm") in
+  check "import is read again" (r = Ok () && trace () = "log 1;log 2") (fun () ->
+      shown r ^ " / " ^ trace ())
+
+let sessions () =
+  let rt, _ = recorder [] in
+  let s = Interp.session (Interp.create rt) in
+  let step src want =
+    let r = Interp.eval_source s src in
+    let got = match r with Ok l -> Some (String.concat ";" l) | Error _ -> None in
+    check ("session: " ^ src) (got = want) (fun () ->
+        match r with Ok l -> String.concat ";" l | Error e -> e)
+  in
+  step "x = 1" (Some "");
+  step "x = 2" None;
+  step "x" (Some "1");
+  step "y = 1(/)(0)" None;
+  step "y = x(+)(1)" (Some "");
+  step "y" (Some "2");
+  List.iter
+    (fun (src, want) ->
+      check ("incomplete: " ^ src) (Lexer.incomplete src = want) (fun () -> "wrong"))
+    [ ("f(1,", true); ("f(1)", false); ("\"(", false); ("", false) ]
+
+let examples () =
+  let go name =
+    let rt, trace = recorder [] in
+    let r = Interp.run_file (Interp.create rt) ~print:ignore ("../examples/" ^ name) in
+    (r, trace ())
+  in
+  let show (r, t) () = (match r with Ok () -> "ok" | Error e -> e) ^ " / " ^ t in
+  let r = go "tour.axm" in
+  check "tour.axm" (r = (Ok (), "log tour.axm: every claim holds")) (show r);
+  let r = go "hello.axm" in
+  check "hello.axm"
+    (r = (Error "main: no such file: no-such-file", "log hello, axm;read no-such-file"))
+    (show r)
+
+(* Random programs: whatever happens must be a value or an axm error, never
+   an OCaml exception. Recursion is left out so that every program ends. *)
+let random () =
+  Random.init 1;
+  let atoms =
+    [| "1"; "0"; "-2"; "2"; "true"; "false"; "_"; "\"ab\""; "[]"; "[1,2]"; "()";
+       "(1,2)"; "+"; "*"; "-"; "/"; "."; ".."; "<"; ">"; "≠"; "="; "∅"; "{1}";
+       "x"; "ok"; "err"; "just"; "nothing"; "tag"; "defer"; "force"; "id"; "cat";
+       "union"; "inter"; "and"; "effect"; "fn"; "async"; "log"; "read"; "write"; "neg";
+       "not"; "divmod"; "fst"; "swap"; "get"; "domain"; "sub"; "head"; "tail";
+       "len"; "take"; "split"; "lmap"; "filter"; "duplicate"; "match"; "fold"; "sum"; "map"; "set"; "if" |]
+  in
+  let rec gen d =
+    if d = 0 || Random.int 4 = 0 then atoms.(Random.int (Array.length atoms))
+    else
+      let args = List.init (Random.int 4) (fun _ -> gen (d - 1)) in
+      gen (d - 1) ^ "(" ^ String.concat "," args ^ ")"
+  in
+  let fine = ref 0 in
+  for _ = 1 to 30_000 do
+    let src = "x = 1\n" ^ gen 3 in
+    match run src with
+    | Ok _, _ -> incr fine
+    | Error _, _ -> ()
+    | exception e -> check src false (fun () -> Printexc.to_string e)
+  done;
+  check "random programs reach evaluation" (!fine > 1000) (fun () -> string_of_int !fine)
+
+let () =
+  values (); errors (); grammar (); effects (); effect_laws (); loop_memory (); long_loops (); laws (); modules ();
+  sessions (); examples (); random ();
+  finish "interp"

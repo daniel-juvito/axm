@@ -1,0 +1,8 @@
+-- Effects are descriptions. Nothing happens until the runtime runs `main`.
+greet  =  fn(name, log(cat("hello, ", name)))
+
+main  =  effect(
+           greet("axm"),
+           async(read("no-such-file"), fn(text, log(text))),
+           log("never printed: err short-circuits")
+         )

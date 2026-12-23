@@ -1,0 +1,318 @@
+(* The evaluator: eager, with proper tail calls. *)
+open Value
+include Effects
+
+(* Bounds nested, non-tail evaluation so runaway recursion is an ordinary
+   error rather than a stack overflow. *)
+let max_depth = 10_000
+
+(* Filled in by Builtins and Interp, which depend on this module. *)
+let symbols : (string, t) Hashtbl.t = Hashtbl.create 16
+let builtins : (string, t) Hashtbl.t = Hashtbl.create 64
+let static_import : (ctx -> modul -> string -> t) ref =
+  ref (fun _ _ _ -> assert false)
+let dynamic_import : (ctx -> modul -> t -> t) ref =
+  ref (fun _ _ _ -> assert false)
+
+(* Print a value, evaluating what it needs to. *)
+let show_value ctx v = show (fun t -> Some (force ctx t)) v
+
+(* ---- lists ---- *)
+
+let list ctx who v =
+  match strict ctx v with
+  | (Nil | Cons _) as l -> l
+  | v -> fail ctx "`%s` expects a List, got %s" who (describe v)
+
+let slice ctx who l =
+  let rec go acc l =
+    match list ctx who l with
+    | Cons c -> go (c.head :: acc) c.rest
+    | _ -> List.rev acc
+  in
+  go [] l
+
+let rebuild cells rest =
+  (* cells are (head, char), last first *)
+  List.fold_left (fun rest (head, char) -> Cons { head; rest; char }) rest cells
+
+(* Put [stop] after a list. Once a cell is available, a rest that has not been
+   computed yet stays deferred. *)
+let rec append ctx l stop =
+  let rec go acc l =
+    match l with
+    | Deferred { state = Pending _ | Running; _ } when acc <> [] ->
+      let later = suspend (fun () -> append ctx l stop) in
+      rebuild acc (Deferred later)
+    | _ -> (
+      match list ctx "cat" l with
+      | Cons c -> go ((c.head, c.char) :: acc) c.rest
+      | _ -> rebuild acc stop)
+  in
+  go [] l
+
+(* Read a value as a String. *)
+let text ctx v =
+  match strict ctx v with
+  | Nil | Cons _ ->
+    let cs = List.map (fun c -> codepoint (strict ctx c)) (slice ctx "text" v) in
+    if List.mem None cs then None
+    else Some (String.concat "" (List.map (fun c -> Lexer.encode (Option.get c)) cs))
+  | _ -> None
+
+(* ---- equality and maps ---- *)
+
+(* Structural. A function is only comparable to itself. *)
+let rec equal ctx a b =
+  let a = strict ctx a and b = strict ctx b in
+  match a, b with
+  | Num x, Num y -> Q.equal x y
+  | Bool x, Bool y -> x = y
+  | Sym x, Sym y -> x = y
+  | Wild, Wild | Nil, Nil -> true
+  | Tuple x, Tuple y ->
+    List.length x = List.length y && List.for_all2 (equal ctx) x y
+  | Cons x, Cons y -> x == y || (equal ctx x.head y.head && equal ctx x.rest y.rest)
+  | Map x, Map y ->
+    let same t u = equal ctx (force ctx t) (force ctx u) in
+    x == y
+    || List.length x.entries = List.length y.entries
+       && List.for_all
+            (fun (k, t) ->
+              match find ctx y k with Some u -> same t u | None -> false)
+            x.entries
+       && (match x.default, y.default with
+           | None, None -> true
+           | Some t, Some u -> same t u
+           | _ -> false)
+  | Closure x, Closure y when x == y -> true
+  | Builtin x, Builtin y when x == y -> true
+  | Operator x, Operator y when x == y -> true
+  | Composite x, Composite y when x == y -> true
+  | _ when is_function a && is_function b ->
+    fail ctx "cannot decide whether two functions are equal"
+  | _ -> false
+
+(* Look a key up without falling back to `_`. *)
+and find ctx m k =
+  match scalar k with
+  | Some s -> SMap.find_opt s m.index
+  | None when is_function k -> None
+  | None ->
+    List.find_opt (fun (k', _) -> kind k' = kind k && equal ctx k' k) m.entries
+    |> Option.map snd
+
+let missing pos k =
+  Ast.fail_at pos "key %s is not in the domain of the map"
+    (show (fun _ -> None) k)
+
+(* ---- arguments ---- *)
+
+(* An argument list is a tuple: f(a, b) is f applied to (a, b), f() is f
+   applied to (), and a single argument is just itself. So every call passes
+   exactly one value. *)
+let pack = function [ v ] -> v | vs -> Tuple vs
+let items = function Tuple vs -> vs | v -> [ v ]
+
+(* Match an argument against a pattern of [want] names. *)
+let unpack ctx who want arg =
+  if want = 1 then [ arg ]
+  else
+    let vs = items (pure ctx arg) in
+    if List.length vs = want then vs
+    else
+      fail ctx "%s takes %d argument(s), got %d" (who ()) want (List.length vs)
+
+(* ---- evaluation ---- *)
+
+let lookup env name =
+  match List.assoc_opt name env.vars with
+  | Some v -> Some (ready v)
+  | None -> (
+    match Hashtbl.find_opt env.modul.binds name with
+    | Some t -> Some t
+    | None -> Option.map ready (Hashtbl.find_opt builtins name))
+
+(* M(name) and get(M, name) when M has the bare name as a key. *)
+let named_key f (arg : Ast.t) =
+  match f, arg.node with
+  | Map m, Name x -> symbol m x
+  | _ -> None
+
+let bind ctx c arg =
+  let who () = describe (Closure c) in
+  let vs = unpack ctx who (List.length c.params) arg in
+  { c.env with vars = List.fold_left2 (fun e p v -> (p, v) :: e) c.env.vars c.params vs }
+
+let rec eval ctx env (e : Ast.t) =
+  ctx.depth <- ctx.depth + 1;
+  if ctx.depth > max_depth then
+    Ast.fail_at e.pos
+      "recursion is too deep (over %d nested calls); is a base case missing?"
+      max_depth;
+  let v = eval_tail ctx env e in
+  ctx.depth <- ctx.depth - 1;
+  v
+
+and suspend_expr ctx env e = suspend (fun () -> eval ctx env e)
+and eval_all ctx env es = List.map (eval ctx env) es
+
+(* Calls in tail position loop here without growing the stack. *)
+and eval_tail ctx env (e : Ast.t) =
+  ctx.pos <- e.pos;
+  match e.node with
+  | Num q -> Value.Num q
+  | Str s -> of_string s
+  | Bool b -> Value.Bool b
+  | Wild -> Value.Wild
+  | Op o -> Hashtbl.find symbols o
+  | Name x -> (
+    match lookup env x with
+    | Some t -> force ctx t
+    | None -> fail ctx "`%s` is not bound" x)
+  | Paren e -> eval_tail ctx env e
+  | Tuple es -> Value.Tuple (eval_all ctx env es)
+  | List es -> of_list (eval_all ctx env es)
+  | Fn (params, body) -> Closure { params; body; env }
+  | Defer e -> Deferred (suspend_expr ctx env e)
+  | Map m -> build_map ctx env m
+  | Import path -> !static_import ctx env.modul path
+  | Import_dyn e -> !dynamic_import ctx env.modul (eval ctx env e)
+  (* Matching on a map written in place picks a branch without building the
+     map, which keeps the branch in tail position. *)
+  | Get ({ node = Map m; _ }, k) -> eval_tail ctx env (select ctx env e.pos m k)
+  | Get (m, k) -> (
+    let m = strict ctx (eval ctx env m) in
+    match named_key m k with
+    | Some t -> force ctx t
+    | None ->
+      let k = eval ctx env k in
+      ctx.pos <- e.pos;
+      apply ctx m k)
+  | Call (f, args) -> (
+    let f = eval ctx env f in
+    match by_name ctx env f args with
+    | Some v -> v
+    | None -> (
+      let arg = pack (eval_all ctx env args) in
+      ctx.pos <- e.pos;
+      match f, arg with
+      | (Deferred _ | Io _ | Seq _), Sym "deferred" -> f
+      | _ -> (
+        match pure ctx f with
+        | Closure c -> eval_tail ctx (bind ctx c arg) c.body
+        | f -> apply ctx f arg)))
+
+(* f(name), when f has the bare name as a key. defer(x) stands for
+   map(deferred, x), so asking it for `deferred` gives the suspended
+   computation without running it. *)
+and by_name ctx env f args =
+  match f, args with
+  | (Deferred _ | Io _ | Seq _), [ { node = Name "deferred"; _ } ] -> Some f
+  | (Deferred _ | Seq _), [ { node = Name x; _ } ] -> (
+    match Option.map (force ctx) (lookup env x) with
+    | Some (Sym "deferred") -> Some f
+    | _ -> Option.map (force ctx) (named_key (pure ctx f) (List.hd args)))
+  | _, [ a ] -> Option.map (force ctx) (named_key f a)
+  | _ -> None
+
+and key ctx env (e : Ast.t) =
+  match e.node with
+  | Name x -> Sym x
+  | _ -> (
+    match strict ctx (eval ctx env e) with
+    | (Wild | Closure _ | Builtin _ | Operator _ | Composite _ | Seed _) as k ->
+      Ast.fail_at e.pos "%s cannot be a map key" (describe k)
+    | k -> k)
+
+(* Keys are eager: all of them are evaluated, and must differ, even when the
+   map is only matched on. Values stay as expressions. *)
+and keyed ctx env (m : Ast.map) =
+  let add acc ((k : Ast.t), v) =
+    let kv = key ctx env k in
+    if List.exists (fun (k', _) -> kind k' = kind kv && equal ctx k' kv) acc then
+      Ast.fail_at k.pos "key %s is bound twice in one map"
+        (show (fun _ -> None) kv);
+    (kv, v) :: acc
+  in
+  List.rev (List.fold_left add [] m.pairs)
+
+and build_map ctx env m =
+  let entries =
+    List.map (fun (k, v) -> (k, suspend_expr ctx env v)) (keyed ctx env m)
+  in
+  let default = Option.map (suspend_expr ctx env) m.default in
+  Map (make_map ?default entries)
+
+and select ctx env pos m (k : Ast.t) =
+  let pairs = keyed ctx env m in
+  let by_name =
+    match k.node with
+    | Name x ->
+      List.find_opt (function Sym s, _ -> s = x | _ -> false) pairs
+    | _ -> None
+  in
+  match by_name with
+  | Some (_, v) -> v
+  | None -> (
+    let kv = strict ctx (eval ctx env k) in
+    let matches (k, _) = kind k = kind kv && equal ctx k kv in
+    match List.find_opt matches pairs, m.default with
+    | Some (_, v), _ | None, Some v -> v
+    | None, None -> missing pos kv)
+
+and apply ctx f arg =
+  match f, arg with
+  | (Deferred _ | Io _ | Seq _), Sym "deferred" -> f
+  | _ -> (
+    match pure ctx f with
+    | Closure c -> eval ctx (bind ctx c arg) c.body
+    | Builtin b -> apply_builtin ctx b arg
+    | Operator o ->
+      apply_operator ctx o (items (if o.op_strict then pure ctx arg else arg))
+    (* f(g(x)), under the same rules as any other call *)
+    | Composite fs -> List.fold_left (fun v g -> apply ctx g v) arg fs
+    | Seed (x, op) -> fold_from ctx x op (items arg)
+    | Map m -> apply_map ctx m arg
+    | v ->
+      (* Everything else is a plain value, and v(op) starts a fold. *)
+      if is_function arg then Seed (v, arg)
+      else
+        fail ctx
+          "%s is a value; to combine it, pass an operator first, as in 1(+)(2)"
+          (describe v))
+
+and apply_map ctx m arg =
+  let k = strict ctx arg in
+  match find ctx m k, m.default with
+  | Some t, _ | None, Some t -> force ctx t
+  | None, None -> if is_function k then Seed (Map m, k) else missing ctx.pos k
+
+and apply_builtin ctx b arg =
+  let partial name run = Builtin { b with name; arity = 1; run } in
+  match b.name, if b.arity = 2 then pure ctx arg else arg with
+  (* The two partial applications the spec uses. *)
+  | "duplicate", (Num q as n) ->
+    partial ("duplicate(" ^ Q.to_string q ^ ")") (fun ctx a -> b.run ctx (n :: a))
+  | "split", (Num q as n) ->
+    partial ("split(" ^ Q.to_string q ^ ")") (fun ctx a -> b.run ctx (a @ [ n ]))
+  | _ ->
+    let args = unpack ctx (fun () -> "`" ^ b.name ^ "`") b.arity arg in
+    b.run ctx (if b.strict then List.map (strict ctx) args else args)
+
+and apply_operator ctx o args =
+  let args = if o.op_strict then List.map (strict ctx) args else args in
+  List.iter (o.check ctx) args;
+  match args with
+  | [] -> o.identity ()
+  | [ x ] -> x
+  | _ -> o.fold ctx args
+
+(* x(op)(args...) = foldl(op, x, args) *)
+and fold_from ctx x op args =
+  match op, args with
+  | _, [] -> x
+  | Operator o, _ -> apply_operator ctx o (x :: args)
+  | _ -> List.fold_left (fun acc a -> apply ctx op (Value.Tuple [ acc; a ])) x args
+
+let () = apply_hook := apply

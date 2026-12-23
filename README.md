@@ -1,0 +1,54 @@
+# axm
+
+> *One axiom. Everything follows.*
+
+axm ("axiom") is a small functional language derived from one question: what if `1` and `+` are both functions?
+
+```
+1(+)(2, 3)              -- 6
+..(square, double)(3)   -- 18, given square and double
+
+fact  =  fn(n, get(map(
+           0,  1,
+           _,  n(*)(fact(n(-)(1)))
+         ), n))
+```
+
+This repository holds the spec and a Stage 1 interpreter in OCaml. There is no type checker or proof checker yet.
+
+## Build and run
+
+You need OCaml 4.14 or later, dune 3.0 or later, and zarith.
+
+```
+opam install dune zarith
+dune build
+dune test
+
+dune exec bin/main.exe                       # REPL
+dune exec bin/main.exe examples/tour.axm     # run a file
+```
+
+Running a file evaluates its bindings, checks its claims, prints its bare expressions, and then runs `main` if there is one. `examples/hello.axm` ends in an error on purpose, to show `err` stopping a sequence.
+
+## Documents
+
+| File | Contents |
+|---|---|
+| `SPEC.md` | The language, in 18 sections |
+| `SPEC-v0.md` | The original spec, unchanged |
+| `GRAMMAR.md` | The grammar the parser accepts, with decisions marked |
+| `SPEC-ISSUES.md` | Contradictions in the spec, the decisions made, and what is still open |
+| `ROADMAP.md` | The five stages and their status |
+
+## Code
+
+| Path | Contents |
+|---|---|
+| `lib/lexer.ml`, `lib/parser.ml`, `lib/ast.ml` | Source to syntax tree |
+| `lib/value.ml`, `lib/eval.ml` | Values and the evaluator |
+| `lib/effects.ml` | Suspended values and the loop that runs effects |
+| `lib/builtins.ml` | Operators and functions |
+| `lib/interp.ml` | Modules, static checks, files, REPL sessions |
+| `test/test_spec.ml` | The examples in `SPEC.md`, as tests |
+| `test/test_interp.ml` | Everything else |

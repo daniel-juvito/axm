@@ -1,0 +1,70 @@
+# Contradictions in SPEC.md
+
+Places where the spec disagrees with itself. `SPEC-v0.md` is the original text; `SPEC.md` contains the decisions made since. Numbers never change, so they can be cited.
+
+"Now" is what the Stage 1 interpreter does until a decision is made; it is not a claim that this is the right reading.
+
+## Decided
+
+| # | Contradiction in `SPEC-v0.md` | Decision, now in `SPEC.md` |
+|---|---|---|
+| 1 | `effect(e, ok(())) = e` did not follow from the definition of `effect` | The first `err` wins; otherwise the last `ok` value that is not `()`. Sequencing a deferred effect gives a deferred effect, because associativity fails otherwise: `effect(err("a"), effect(defer(bad), e))` would run `bad` (section 13) |
+| 2 | The `lmap` of section 12 made `naturals` of section 2 fail | `lmap` defers its tail (section 12) |
+| 5 | `map(a, b)` meant both a function and a one-entry map | `fn(x, body)` writes a function, `map(...)` is data only (section 7) |
+| 7 | Evaluation was eager, but branches of a match must not be | Map values are lazy and cached, keys are eager (sections 2 and 7) |
+| 3 | `=(x,y,z)` was both "all the same" and a pairwise fold | All the same. `=` is an exception to the fold rule (section 3) |
+| 4 | `+(x) = x`, but `.(+, neg)` was an arity error | Composition has no arity rule: `.(f, g)(x)` is valid exactly when `f(g(x))` is (sections 4 and 8). The old example `.(+, split(2))` became `.(cat, split(2))`, because `+` cannot add two lists |
+| 6 | `Number = fn(x, true)` contained everything | `Number` is primitive (section 8). It arrives with the type checker in Stage 2 |
+| 8 | Section 12 used a deferred value without `force` | A pure deferred value is forced when its value is needed; I/O never is (section 2) |
+| 9 | `_` was "only for unification", but also a map key | `_` matches anything, wherever a pattern is written (section 5) |
+| 10 | `async` claimed to run in parallel, `effect` is sequential | `effect` is sequential. Parallel effects get their own operation in Stage 5 (sections 13 and 18) |
+| 11 | Every operator was a monoid, but `-` and `<` are not | `- / < > ≠` are binary functions, not operators (section 3) |
+| 12 | `id` was both the identity function and "identity element of" | `id` is only `fn(x, x)`. The identity element is `op()` (sections 3, 10, 15 to 17) |
+| 13 | Matching on a tag returned the handler without applying it | `match(handlers, r)` applies it. The error example, `fmap_Maybe` and `fmap_Effect` use it (sections 13 and 16) |
+| 14 | The `split` formula had one list too many | The formula now agrees with the example (section 6) |
+| 23 | `=` was in the table of monoids but is not associative | `=` is a relation: still variadic, `=()` is still `_`, but `sum(=, xs)` is an error (sections 3, 5 and 15) |
+| 17 | Type rules used `type(x)`, which does not exist | `x : T` means `T(x) = true`. Overloading and the type rules are stated with `x : A` (sections 3 and 8) |
+| 18 | `Maybe(a) = map(nothing, (), just, a)` was called a type, but is not a map to Boolean | Every type is a predicate. That map lists the constructors; `Maybe`, `Either` and `Effect` are predicates defined with `match` (sections 8 and 13) |
+| 22 | `filter` was eager beside a lazy `lmap` | `filter` defers its tail (section 12) |
+
+All Stage 1 contradictions found so far are decided. The rest belong to later stages.
+
+## Later stages
+
+**24. Predicates that fail instead of answering `false` (section 8).** If every type is a map to Boolean, `"a" : Even` should be `false`. But `Even("a")` is an error, because `mod` needs a number. The same goes for `Maybe(Even)(5)`, since 5 has no tag, and for a finite set such as `{1, 2}(5)`, where the key is missing. *(Stage 2)*
+
+**25. Is a deferred effect an `Effect(a)`? (section 13)** The constructors of `Effect(a)` are `err` and `ok`, so `Effect(Even)(defer(ok(2)))` is `false`. Yet `async` and `read` are described as returning an `Effect`. The predicate cannot look inside without running it. *(Stage 2)*
+
+**15. `safe_div` (section 13).** One example calls `safe_div(10, 0)` and matches on `err`. The definition below it demands a compile-time proof that the divisor is not zero, so that call could never compile. Its inner `map(proof(...), ...)` was left as it was: `proof(...)` is not a name, so `fn` cannot express it. *(Stage 3)*
+
+**16. `Range` excludes its ends (sections 7 and 9).** `Range(a,b) = inter(>(a), <(b))` is strict, so `Char = Range(0, 1114111)` leaves out code points 0 and 1114111. It also uses `>(a)` as a partial application, while section 3 says `op(x) = x`. *(Stage 3)*
+
+**19. Propositions (section 10).** `P = =(1(+)(1), 2)` evaluates to `true`, so `get(P, proof(P))` is a lookup in a Boolean, not in a type. *(Stage 4)*
+
+**20. Module and VectorSpace (section 15).** The chain `VectorSpace < Module < Field` says every vector space is a field. The definitions above it do not, and the spec's own `Vec2` example is not a field. *(Stage 4)*
+
+**21. `(Bool, or, and)` is marked as a Ring (section 15).** A Ring needs `(T, +)` to be an Abelian Group, but `or` has no inverse for `true`. Exclusive or would work. *(Stage 4)*
+
+## Gaps in the original spec
+
+The spec was silent on these. All but N6 are now in `SPEC.md`.
+
+| | Decision | Section |
+|---|---|---|
+| N1 | Numbers are exact fractions | 8 |
+| N2 | Division is Euclidean: `mod` is never negative | 6 |
+| N3 | A repeated key in one `map(...)` is an error, even with equal values | 7 |
+| N4 | `union` and `inter` keep the left value | 3 |
+| N5 | I/O effects are never cached; only pure values are. This includes a dynamic `import`, which reads the file again | 2, 13 |
+| N6 | The REPL prints at most 100 newly computed elements of a list. This is not part of the language | - |
+| N7 | An argument list is a tuple: `f(a, b)` is `f((a, b))` and `f()` is `f(())` | 1 |
+| N8 | Operators do not accept a list in place of arguments. `sum` is defined with `fold` | 12, 15 |
+| N9 | Comparing two different functions is an error | 5 |
+
+**Known limit.** The built-in `sum` checks that its operator is a monoid. The definition in section 15 cannot check that by itself, because `=()` is `_` and not an error. A program that binds its own `sum` to that definition gets `false` from `sum(=, [2, 2, 2])` until Stage 2 or later checks the requirement.
+
+## Never added to the spec
+
+After the final spec was written, the last exchange in the source chat raised gradual proving: ordinary functions need no proof, and proving a structure unlocks its properties. The reply offered to add it, and the chat ended there. It fits badly with section 3's "No proofs, no operator", so it needs a decision before Stage 4.
+
+In Stage 1 no proofs exist, so any two-argument function can be used in a chain, such as `1(max)(3)(max)(2)`. `max()` and `max(1, 3, 2)` are errors.

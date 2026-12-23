@@ -1,0 +1,334 @@
+open Value
+open Eval
+
+(* ---- unification ---- *)
+
+(* `=` on two or more values: wildcards match anything, the rest must agree. *)
+let unify ctx args =
+  match List.filter (function Wild -> false | _ -> true) (List.map (strict ctx) args) with
+  | [] -> Wild
+  | [ x ] -> x
+  | x :: rest -> Bool (List.for_all (equal ctx x) rest)
+
+(* ---- composition ---- *)
+
+let identity = ref Nil (* the builtin id, set below *)
+let is_identity f =
+  match f, !identity with Builtin a, Builtin b -> a == b | _ -> false
+
+(* Chain functions given in execution order. There is no arity rule here:
+   .(f, g)(x) is valid exactly when f(g(x)) is. *)
+let compose fs =
+  let flat = function Composite fs -> fs | f -> [ f ] in
+  match
+    List.concat_map flat (List.filter (fun f -> not (is_identity f)) fs)
+  with
+  | [] -> !identity
+  | [ f ] -> f
+  | fs -> Composite fs
+
+(* ---- argument helpers ---- *)
+
+let num ctx who = function
+  | Num q -> q
+  | v -> fail ctx "`%s` expects Number, got %s" who (describe v)
+
+let boolean ctx who = function
+  | Bool b -> b
+  | v -> fail ctx "`%s` expects Boolean, got %s" who (describe v)
+
+let finite_map ctx who = function
+  | Map m -> m
+  | v -> fail ctx "`%s` expects a finite Set or Map, got %s" who (describe v)
+
+let count ctx who v =
+  let q = num ctx who v in
+  if Z.equal (Q.den q) Z.one && Q.sign q >= 0 && Q.leq q (Q.of_int 0x3fffffff)
+  then Z.to_int (Q.num q)
+  else fail ctx "`%s` expects a whole number of elements, got %s" who (Q.to_string q)
+
+let string ctx who v =
+  match text ctx v with
+  | Some s -> s
+  | None -> fail ctx "`%s` expects a String, got %s" who (describe v)
+
+(* Maps compared as sets: a member is a key not mapped to false. *)
+let subset ctx a b =
+  if a.default <> None || b.default <> None then
+    fail ctx "only finite sets can be compared in Stage 1";
+  let member t = match force ctx t with Bool false -> false | _ -> true in
+  List.for_all
+    (fun (k, t) ->
+      (not (member t))
+      || match find ctx b k with Some u -> member u | None -> false)
+    a.entries
+
+(* ---- operators ---- *)
+
+let operator ?(monoid = true) ?(check = fun _ _ -> ()) ?(strict = true) op ~identity
+    fold =
+  { op; monoid; identity; check; fold; op_strict = strict }
+
+let arith op unit f =
+  operator op ~identity:(fun () -> int unit)
+    ~check:(fun ctx v -> ignore (num ctx op v))
+    (fun ctx args ->
+      Num (List.fold_left (fun acc v -> f acc (num ctx op v)) (Q.of_int unit) args))
+
+let logic op unit =
+  operator op
+    ~identity:(fun () -> Bool unit)
+    ~check:(fun ctx v -> ignore (boolean ctx op v))
+    (fun ctx args ->
+      Bool (if unit then List.for_all (boolean ctx op) args
+            else List.exists (boolean ctx op) args))
+
+let is_callable ctx v =
+  match v with
+  | Map _ -> ()
+  | _ when is_function v -> ()
+  | _ -> fail ctx "composition expects functions, got %s" (describe v)
+
+let cat =
+  let deferred = function Deferred _ -> true | _ -> false in
+  operator "cat" ~identity:(fun () -> Nil) ~strict:false
+    ~check:(fun ctx v -> if not (deferred v) then ignore (list ctx "cat" v))
+    (fun ctx args ->
+      (* Only the last operand may stay deferred. *)
+      match List.rev args with
+      | [] -> Nil
+      | last :: before ->
+        list ctx "cat" (List.fold_left (fun rest l -> append ctx l rest) last before))
+
+let union =
+  operator "union" ~identity:(fun () -> Map empty_map)
+    ~check:(fun ctx v -> ignore (finite_map ctx "union" v))
+    (fun ctx args ->
+      let join a b =
+        if a.universe then a else if b.universe then b
+        else
+          let fresh = List.filter (fun (k, _) -> find ctx a k = None) b.entries in
+          let default = if a.default = None then b.default else a.default in
+          make_map ?default (a.entries @ fresh)
+      in
+      let ms = List.map (finite_map ctx "union") args in
+      Map (List.fold_left join empty_map ms))
+
+let inter =
+  let universe = { empty_map with default = Some (ready (Bool true)); universe = true } in
+  operator "inter" ~identity:(fun () -> Map universe)
+    ~check:(fun ctx v -> ignore (finite_map ctx "inter" v))
+    (fun ctx args ->
+      let meet a b =
+        if a.universe then b else if b.universe then a
+        else if a.default <> None || b.default <> None then
+          fail ctx "`inter` of a map with a `_` default is not supported"
+        else
+          make_map (List.filter (fun (k, _) -> find ctx b k <> None) a.entries)
+      in
+      let ms = List.map (finite_map ctx "inter") args in
+      Map (List.fold_left meet universe ms))
+
+let effect_op =
+  operator "effect" ~identity:(fun () -> ok unit) ~strict:false
+    ~check:(fun ctx v -> if Effects.tag v = None then Effects.not_effect ctx v)
+    (fun ctx args ->
+      List.fold_left (Effects.sequence ctx) (ok unit) args)
+
+(* ---- functions ---- *)
+
+let fn ?(strict = true) name arity run = { name; arity; strict; run }
+
+let bad_arity _ _ = assert false (* arity is checked before run *)
+
+let fn1 ?strict name f =
+  fn ?strict name 1 (fun ctx -> function [ a ] -> f ctx a | _ -> bad_arity ctx ())
+
+let fn2 ?strict name f =
+  fn ?strict name 2 (fun ctx -> function [ a; b ] -> f ctx a b | _ -> bad_arity ctx ())
+
+let number_fn name f = fn1 name (fun ctx a -> Num (f (num ctx name a)))
+
+(* Euclidean: x = q*y + r with q whole and 0 <= r < |y|. *)
+let divide name pick =
+  fn2 name (fun ctx a b ->
+      let x = num ctx name a and y = num ctx name b in
+      if Q.sign y = 0 then fail ctx "division by zero";
+      let t = Q.div x (Q.abs y) in
+      let q = Q.of_bigint (Z.fdiv (Q.num t) (Q.den t)) in
+      let q = if Q.sign y < 0 then Q.neg q else q in
+      pick (Num q) (Num (Q.sub x (Q.mul q y))))
+
+(* First n cells, and what follows. The rest of an infinite list is left
+   alone. *)
+let take ctx n l =
+  let rec go acc n l =
+    if n = 0 then (rebuild acc Nil, l)
+    else
+      match list ctx "take" l with
+      | Cons c -> go ((c.head, c.char) :: acc) (n - 1) c.rest
+      | _ -> (rebuild acc Nil, Nil)
+  in
+  go [] n l
+
+let non_empty ctx who l =
+  match list ctx who l with
+  | Cons c -> c
+  | _ -> fail ctx "`%s` of an empty list" who
+
+(* As written in section 12: the tail is deferred. *)
+let rec lmap ctx f l =
+  match list ctx "lmap" l with
+  | Cons c ->
+    let head = apply ctx f c.head in
+    let rest = Deferred (suspend (fun () -> lmap ctx f c.rest)) in
+    Cons { head; rest; char = false }
+  | l -> l
+
+let rec filter ctx f l =
+  match list ctx "filter" l with
+  | Cons c when boolean ctx "filter" (strict ctx (apply ctx f c.head)) ->
+    let rest = Deferred (suspend (fun () -> filter ctx f c.rest)) in
+    Cons { c with rest }
+  | Cons c -> filter ctx f c.rest
+  | l -> l
+
+(* fold(op, acc, xs): from the left, like the calling convention. *)
+let fold ctx op acc xs =
+  let rec go acc l =
+    match list ctx "fold" l with
+    | Cons c -> go (apply ctx op (Tuple [ acc; c.head ])) c.rest
+    | _ -> acc
+  in
+  go acc xs
+
+(* sum = fn((op, xs), fold(op, op(), xs)), for a monoid op. *)
+let sum ctx op xs =
+  match op with
+  | Operator { monoid = true; identity; _ } -> fold ctx op (identity ()) xs
+  | _ -> fail ctx "`sum` needs a monoid, and %s is not one" (describe op)
+
+(* match = fn((m, r), m(tag(r))(r(tag(r)))) *)
+let tag_of ctx = function
+  | Deferred _ | Io _ | Seq _ -> "deferred"
+  | Map { entries = [ (Sym t, _) ]; default = None; _ } -> t
+  | v -> fail ctx "expected a tagged value such as ok(x), got %s" (describe v)
+
+let match_tag ctx m r =
+  let t = Sym (tag_of ctx r) in
+  apply ctx (apply ctx m t) (apply ctx r t)
+
+(* ---- symbols ---- *)
+
+let compare_fn name nums sets =
+  fn2 name (fun ctx a b ->
+      match a, b with
+      | Num a, Num b -> Bool (nums (Q.compare a b))
+      | Map a, Map b -> Bool (sets ctx a b)
+      | _ ->
+        fail ctx "`%s` is not defined for %s and %s" name (describe a) (describe b))
+
+let binary =
+  let strictly ctx a b = subset ctx a b && not (subset ctx b a) in
+  let arith name f =
+    fn2 name (fun ctx a b -> Num (f ctx (num ctx name a) (num ctx name b)))
+  in
+  [ arith "-" (fun _ -> Q.sub);
+    arith "/" (fun ctx x y ->
+        if Q.sign y = 0 then fail ctx "division by zero" else Q.div x y);
+    compare_fn "<" (fun c -> c < 0) strictly;
+    compare_fn ">" (fun c -> c > 0) (fun ctx a b -> strictly ctx b a);
+    fn2 "≠" (fun ctx a b -> Bool (not (equal ctx a b))) ]
+
+let operators =
+  let id () = !identity in
+  [ arith "+" 0 Q.add;
+    arith "*" 1 Q.mul;
+    operator "=" ~monoid:false ~identity:(fun () -> Wild) unify;
+    operator "." ~identity:id ~check:is_callable (fun _ fs -> compose (List.rev fs));
+    operator ".." ~identity:id ~check:is_callable (fun _ fs -> compose fs) ]
+
+let effectful = function Ok v -> ok v | Error msg -> err msg
+
+let functions =
+  [ fn1 "id" ~strict:false (fun _ v -> v);
+    number_fn "neg" Q.neg;
+    number_fn "abs" Q.abs;
+    number_fn "succ" (Q.add Q.one);
+    number_fn "pred" (fun q -> Q.sub q Q.one);
+    fn1 "not" (fun ctx a -> Bool (not (boolean ctx "not" a)));
+    divide "divmod" (fun q r -> Tuple [ q; r ]);
+    divide "div" (fun q _ -> q);
+    divide "mod" (fun _ r -> r);
+    fn2 "fst" ~strict:false (fun _ a _ -> a);
+    fn2 "snd" ~strict:false (fun _ _ b -> b);
+    fn2 "swap" ~strict:false (fun _ a b -> Tuple [ b; a ]);
+    fn2 "duplicate" (fun ctx n x ->
+        match count ctx "duplicate" n with
+        | 1 -> x
+        | n -> Tuple (List.init n (fun _ -> x)));
+    fn1 "head" (fun ctx l -> (non_empty ctx "head" l).head);
+    fn1 "tail" (fun ctx l -> list ctx "tail" (non_empty ctx "tail" l).rest);
+    fn1 "len" (fun ctx l -> int (List.length (slice ctx "len" l)));
+    fn2 "take" (fun ctx n l ->
+        fst (take ctx (count ctx "take" n) (list ctx "take" l)));
+    fn2 "split" (fun ctx l n ->
+        let a, b = take ctx (count ctx "split" n) (list ctx "split" l) in
+        Tuple [ a; list ctx "split" b ]);
+    fn2 "lmap" lmap;
+    fn2 "filter" filter;
+    fn "fold" 3 (fun ctx -> function
+      | [ op; acc; xs ] -> fold ctx op acc xs
+      | _ -> bad_arity ctx ());
+    fn2 "sum" sum;
+    fn1 "domain" (fun ctx v ->
+        match v with
+        | Map ({ default = None; _ } as m) ->
+          Map (make_map (List.map (fun (k, _) -> (k, ready (Bool true))) m.entries))
+        | _ -> fail ctx "`domain` expects a finite Map, got %s" (describe v));
+    fn2 "sub" (fun ctx a b ->
+        Bool (subset ctx (finite_map ctx "sub" a) (finite_map ctx "sub" b)));
+    fn1 "force" ~strict:false Effects.force_effect;
+    fn1 "fix" (fun ctx f ->
+        let rec t =
+          { label = ""; state = Pending (fun () -> apply ctx f self) }
+        and self = Deferred t in
+        force ctx t);
+    fn1 "tag" ~strict:false (fun ctx v -> Sym (tag_of ctx v));
+    fn2 "match" ~strict:false match_tag;
+    fn1 "read" (fun ctx path ->
+        let path = string ctx "read" path in
+        Effects.io (fun () -> effectful (Result.map of_string (ctx.rt.read path))));
+    fn2 "write" (fun ctx path x ->
+        let path = string ctx "write" path and x = string ctx "write" x in
+        Effects.io (fun () ->
+            effectful (Result.map (fun () -> unit) (ctx.rt.write path x))));
+    fn1 "log" (fun ctx v ->
+        let s =
+          match v with
+          | Cons _ when List.for_all (fun c -> c.char) (fst (list_shape (fun t -> Some (force ctx t)) v)) ->
+            string ctx "log" v
+          | _ -> show_value ctx v
+        in
+        Effects.io (fun () -> effectful (Result.map (fun () -> unit) (ctx.rt.log s))));
+    fn2 "async" ~strict:false (fun ctx f k ->
+        Io (Bind (f, fun x -> apply ctx k x)));
+    fn1 "proof" ~strict:false (fun ctx _ ->
+        fail ctx "proofs are not checked in Stage 1; see ROADMAP.md, Stage 4") ]
+
+let register () =
+  if Hashtbl.length builtins = 0 then begin
+    List.iter (fun o -> Hashtbl.replace symbols o.op (Operator o)) operators;
+    List.iter (fun b -> Hashtbl.replace symbols b.name (Builtin b)) binary;
+    List.iter
+      (fun o -> Hashtbl.replace builtins o.op (Operator o))
+      [ logic "and" true; logic "or" false; cat; union; inter; effect_op ];
+    List.iter (fun b -> Hashtbl.replace builtins b.name (Builtin b)) functions;
+    List.iter
+      (fun t ->
+        Hashtbl.replace builtins t
+          (Builtin (fn1 t ~strict:false (fun _ v -> tagged t v))))
+      [ "ok"; "err"; "just"; "left"; "right" ];
+    Hashtbl.replace builtins "nothing" (tagged "nothing" unit);
+    identity := Hashtbl.find builtins "id"
+  end

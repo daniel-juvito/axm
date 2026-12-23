@@ -1,0 +1,219 @@
+(* Modules, static checks and the entry points. *)
+open Value
+open Eval
+
+type checks = { claims : (Ast.pos * Ast.t * Ast.t * string) list; exprs : Ast.t list }
+
+let module_value m =
+  Map (make_map (List.map (fun n -> (Sym n, Hashtbl.find m.binds n)) m.names))
+
+let env_of modul = { modul; vars = [] }
+
+(* ---- static pass ---- *)
+
+(* Reject unbound names and load static imports before anything runs, so a
+   mistake in a branch that is never taken is still reported. *)
+let rec resolve ctx m scope (e : Ast.t) =
+  let go = resolve ctx m scope in
+  (* A position where a bare name may stand for itself. *)
+  let key (e : Ast.t) = match e.node with Name _ -> () | _ -> go e in
+  match e.node with
+  | Num _ | Str _ | Bool _ | Wild | Op _ -> ()
+  | Name x ->
+    if not (List.mem x scope || Hashtbl.mem m.binds x || Hashtbl.mem builtins x)
+    then
+      if List.mem x Parser.reserved then
+        Ast.fail_at e.pos "`%s` is syntax and must be called" x
+      else Ast.fail_at e.pos "`%s` is not bound" x
+  | Paren e | Defer e | Import_dyn e -> go e
+  | Tuple es | List es -> List.iter go es
+  | Map { pairs; default } ->
+    List.iter (fun (k, v) -> key k; go v) pairs;
+    Option.iter go default
+  | Fn (ps, body) -> resolve ctx m (ps @ scope) body
+  | Get (f, k) -> go f; key k
+  | Call (f, [ a ]) -> go f; key a
+  | Call (f, args) -> go f; List.iter go args
+  | Import path ->
+    ctx.pos <- e.pos;
+    ignore (!static_import ctx m path)
+
+(* Declare statements without evaluating them, so bindings may refer to each
+   other in any order, across files too. *)
+let declare ctx m stmts =
+  let add acc (s : Ast.stmt) =
+    match s with
+    | Expr e -> { acc with exprs = e :: acc.exprs }
+    | Claim (p, l, r) -> { acc with claims = (p, l, r, "") :: acc.claims }
+    | Bind (p, x, r) when Hashtbl.mem m.binds x ->
+      let l = { Ast.pos = p; node = Name x } in
+      { acc with claims = (p, l, r, "`" ^ x ^ "` is bound twice: ") :: acc.claims }
+    | Bind (_, x, r) ->
+      let t = suspend ~label:x (fun () -> eval ctx (env_of m) r) in
+      Hashtbl.replace m.binds x t;
+      m.names <- m.names @ [ x ];
+      acc
+  in
+  let checks = List.fold_left add { claims = []; exprs = [] } stmts in
+  List.iter
+    (fun (s : Ast.stmt) ->
+      match s with
+      | Expr e | Bind (_, _, e) -> resolve ctx m [] e
+      | Claim (_, l, r) -> resolve ctx m [] l; resolve ctx m [] r)
+    stmts;
+  { claims = List.rev checks.claims; exprs = List.rev checks.exprs }
+
+(* Force every binding, which visits them in dependency order, then verify
+   every claim. *)
+let evaluate ctx m checks =
+  List.iter (fun n -> ignore (force ctx (Hashtbl.find m.binds n))) m.names;
+  let env = env_of m in
+  List.iter
+    (fun (pos, l, r, what) ->
+      let l = strict ctx (eval ctx env l) in
+      let r = strict ctx (eval ctx env r) in
+      ctx.pos <- pos;
+      match l, r with
+      | Wild, _ | _, Wild -> ()
+      | _ ->
+        if not (equal ctx l r) then
+          Ast.fail_at pos "%sunification of %s and %s fails" what
+            (show_value ctx l) (show_value ctx r))
+    checks.claims
+
+(* ---- files ---- *)
+
+let module_path m name =
+  let name = if Filename.check_suffix name ".axm" then name else name ^ ".axm" in
+  if Filename.is_relative name then Filename.concat m.dir name else name
+
+(* Resolve `.` and `..` so one file has one identity however it is reached. *)
+let normalize path =
+  let path =
+    if Filename.is_relative path then Filename.concat (Sys.getcwd ()) path else path
+  in
+  let step acc = function
+    | "" | "." -> acc
+    | ".." -> (match acc with _ :: t -> t | [] -> [])
+    | s -> s :: acc
+  in
+  "/" ^ String.concat "/" (List.rev (List.fold_left step [] (String.split_on_char '/' path)))
+
+let read_file path =
+  match
+    let ic = open_in_bin path in
+    Fun.protect ~finally:(fun () -> close_in ic) (fun () ->
+        really_input_string ic (in_channel_length ic))
+  with
+  | s -> Ok s
+  | exception Sys_error msg -> Error msg
+  | exception End_of_file -> Error (path ^ ": unexpected end of file")
+
+(* A module that is already being loaded is returned as is, which is what
+   makes circular imports work. *)
+let load_with ctx path k =
+  let id = normalize path in
+  match Hashtbl.find_opt ctx.modules id with
+  | Some m -> m
+  | None -> (
+    match read_file id with
+    | Error msg -> fail ctx "cannot load module: %s" msg
+    | Ok src -> (
+      let m = { dir = Filename.dirname id; binds = Hashtbl.create 16; names = [] } in
+      Hashtbl.replace ctx.modules id m;
+      match
+        let checks = declare ctx m (Parser.program path src) in
+        evaluate ctx m checks;
+        k m checks
+      with
+      | () -> m
+      | exception e -> Hashtbl.remove ctx.modules id; raise e))
+
+let load ctx path = load_with ctx path (fun _ _ -> ())
+
+let overflow = "recursion is too deep: out of stack"
+
+let () =
+  static_import := (fun ctx m name -> module_value (load ctx (module_path m name)));
+  (* import(expr) is an effect that yields the module or err. Like any effect
+     it is not cached: the file is read again each time it runs. *)
+  dynamic_import := fun ctx m name ->
+    let path = module_path m (Builtins.string ctx "import" name) in
+    Effects.io (fun () ->
+        let depth = ctx.depth and stack = ctx.stack and modules = ctx.modules in
+        ctx.modules <- Hashtbl.create 8;
+        Fun.protect ~finally:(fun () -> ctx.modules <- modules) @@ fun () ->
+        match load ctx path with
+        | m -> ok (module_value m)
+        | exception Ast.Error (pos, msg) ->
+          ctx.depth <- depth;
+          ctx.stack <- stack;
+          err (Ast.error_message pos msg))
+
+(* ---- entry points ---- *)
+
+let create rt =
+  Builtins.register ();
+  { rt; modules = Hashtbl.create 8; pos = Ast.no_pos; depth = 0; stack = [] }
+
+let guard ctx f =
+  let reset msg = ctx.depth <- 0; ctx.stack <- []; Error msg in
+  match f () with
+  | v -> Ok v
+  | exception Ast.Error (pos, msg) -> reset (Ast.error_message pos msg)
+  | exception Stack_overflow -> reset (Ast.error_message ctx.pos overflow)
+
+(* Evaluate a file, print its bare expressions, then run `main` if bound. *)
+let run_file ctx ~print path =
+  guard ctx (fun () ->
+      ctx.pos <- Ast.no_pos;
+      let run m checks =
+        List.iter
+          (fun e -> print (show_value ctx (eval ctx (env_of m) e)))
+          checks.exprs;
+        match Hashtbl.find_opt m.binds "main" with
+        | None -> ()
+        | Some t -> (
+          let v = force ctx t in
+          ctx.pos <- Ast.no_pos;
+          if Effects.tag v = None then
+            fail ctx "`main` must be an effect, got %s" (describe v);
+          let v = Effects.run ctx v in
+          match Effects.tag v with
+          | Some "err" ->
+            let msg = Effects.payload ctx v "err" in
+            ctx.pos <- Ast.no_pos;
+            fail ctx "main: %s"
+              (match text ctx msg with Some s -> s | None -> show_value ctx msg)
+          | _ -> ())
+      in
+      ignore (load_with ctx path run))
+
+(* An interactive scope that grows one input at a time. *)
+type session = { ctx : ctx; m : modul }
+
+let session ctx =
+  { ctx; m = { dir = Sys.getcwd (); binds = Hashtbl.create 16; names = [] } }
+
+(* Returns the printed form of each bare expression; effects are run. On
+   failure the new bindings are dropped so they can be corrected. *)
+let eval_source { ctx; m } src =
+  let before = m.names in
+  let r =
+    guard ctx (fun () ->
+        let checks = declare ctx m (Parser.program "<repl>" src) in
+        evaluate ctx m checks;
+        List.map
+          (fun e ->
+            match eval ctx (env_of m) e with
+            | (Io _ | Seq _) as v -> show_value ctx (Effects.run ctx v)
+            | v -> show_value ctx v)
+          checks.exprs)
+  in
+  if Result.is_error r then begin
+    List.iter
+      (fun n -> if not (List.mem n before) then Hashtbl.remove m.binds n)
+      m.names;
+    m.names <- before
+  end;
+  r

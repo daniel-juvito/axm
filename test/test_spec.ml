@@ -1,0 +1,358 @@
+(* The examples of SPEC.md.
+
+   [holds] and [rejects] take text copied from the spec; a check makes sure
+   the text really occurs there, ignoring spacing and comments. An example
+   `lhs = rhs` runs as a claim: the program is rejected unless both sides
+   unify. [derived] covers facts the spec states in other words. *)
+open Support
+
+let squeeze s =
+  let line l =
+    let rec cut i =
+      if i + 1 >= String.length l then l
+      else if l.[i] = '-' && l.[i + 1] = '-' then String.sub l 0 i
+      else cut (i + 1)
+    in
+    cut 0
+  in
+  let s = String.concat "" (List.map line (String.split_on_char '\n' s)) in
+  String.concat "" (String.split_on_char ' ' s)
+
+let spec = squeeze (Result.get_ok (Axm.Interp.read_file "../SPEC.md"))
+
+let quoted src =
+  check ("quoted from SPEC.md: " ^ src) (contains spec (squeeze src)) (fun () ->
+      "this text is not in the spec")
+
+let accept defs src =
+  let r, _ = run (defs ^ "\n\n" ^ src) in
+  check src (Result.is_ok r) (fun () -> show r)
+
+let holds ?(defs = "") src = quoted src; accept defs src
+let rejects ?(defs = "") src why = quoted src; fails ~defs src why
+let derived ?(defs = "") src = accept defs src
+
+(* Definitions, themselves quoted from the spec. *)
+let math = {|Math  =  map(
+           double,  fn(x, x(*)(2)),
+           square,  fn(x, x(*)(x)),
+           inc,     fn(x, x(+)(1))
+         )|}
+let max = "max  =  fn((x,y), get(map(true, x, false, y), x(>)(y)))"
+let naturals = "naturals  =  cat([0], defer(lmap(inc, naturals)))"
+let fact = {|fact  =  fn(n, get(map(
+           0,  1,
+           _,  n(*)(fact(n(-)(1)))
+         ), n))|}
+let fact_fix = {|fact  =  fix(fn(self, fn(n, get(map(
+           0,  1,
+           _,  n(*)(self(n(-)(1)))
+         ), n))))|}
+let lmap = {|lmap  =  fn((f,xs), get(map(
+           [],  [],
+           _,   cat([f(head(xs))], defer(lmap(f, tail(xs))))
+         ), xs))|}
+let filter = {|filter  =  fn((f,xs), get(map(
+             [],   [],
+             _,    get(map(
+                     true,   cat([head(xs)], defer(filter(f, tail(xs)))),
+                     false,  filter(f, tail(xs))
+                   ), f(head(xs)))
+           ), xs))|}
+
+(* The spec names these functions without a module prefix in places. *)
+let names = math ^ "\ndouble = Math(double)\nsquare = Math(square)\ninc = Math(inc)"
+
+let () =
+  List.iter quoted [ math; max; naturals; fact; fact_fix; lmap; filter ];
+
+  (* The five asked for by name. *)
+  derived "1(+)(2, 3) = 6";
+  holds "1(+)(2)(*)(3) = 9";
+  derived "+() = 0";
+  derived ~defs:names "..(square, double, inc)(3) = 19";
+  derived ~defs:fact "fact(3) = 6";
+
+  (* 1. Calling convention *)
+  holds "1(+)(2) = 3";
+  holds "1(+)(2, 3) = 6";
+  holds "1(+)() = 1";
+  holds "1(+)(2)(+)(3) = 6";
+  holds {|"a"(cat)("b") = "ab"|};
+
+  (* An argument list is a tuple *)
+  holds "+(1, 2)              =  +((1, 2))";
+  holds "fst(divmod(7, 2))    =  3";
+  holds "fn(p, p)(1, 2)       =  (1, 2)";
+  holds "(1,2)(=)((1,2))      =  false";
+  holds "=((1,2), (1,2))      =  true";
+  derived "fn(p, p)() = ()";
+  derived "fn((), 5)(()) = 5";
+  derived "+(()) = +()";
+  derived "=((1, 1)) = =(1, 1)";
+  derived "fn((a, b), +(a, b))((1, 2)) = 3";
+  derived "map((0,0), 5, (0,1), 6)((0, 1)) = map((0,0), 5, (0,1), 6)(0, 1)";
+  derived "1(+)((2, 3)) = 1(+)(2, 3)";
+  derived "fn((a, b), +(a, b))(defer((1, 2))) = 3";
+  derived "+(defer((1, 2))) = 3";
+
+  (* 2. Evaluation strategy *)
+  holds "x  =  y(+)(1)\ny  =  2";
+  derived "x = y(+)(1)\ny = 2\nx(+)() = 3";
+  fails "a = b\nb = a" "circular dependency without a base case: a -> b -> a";
+  holds ~defs:(names ^ "\n" ^ naturals) "take(5, naturals)  =  [0,1,2,3,4]";
+  (* The same with lmap written in axm, exactly as in section 12. *)
+  holds ~defs:(names ^ "\n" ^ lmap ^ "\n" ^ naturals) "take(5, naturals)  =  [0,1,2,3,4]";
+  let m = {|m  =  map(1, "one", 2, 1(/)(0))|} in
+  holds m;
+  holds ~defs:m {|get(m, 1)  =  "one"|};
+  rejects ~defs:m "get(m, 2)" "division by zero";
+
+  (* 3. Operators *)
+  derived "*() = 1";
+  derived ".() = id";
+  derived "..() = id";
+  derived "and() = true";
+  derived "or() = false";
+  derived "cat() = []";
+  derived "union() = ∅";
+  derived "+(7) = 7";
+  holds ~defs:max "1(max)(3)(max)(2)  =  3";
+
+  holds "=(=(1, 2), false)    =  true";
+  holds "=(1, =(2, false))    =  false";
+  fails "{(=)}" "relation = cannot be a map key";
+  holds {|union(map(1, "a"), map(1, "b"))(1)  =  "a"|};
+  holds "-(10, 3)       =  7";
+  holds "10(-)(3)       =  7";
+  holds "10(-)(3, 2)    =  5";
+  rejects "-(3)" "`-` takes 2 argument(s), got 1";
+  prints "=(false, false, false)" "true";
+
+  (* 4. Composition *)
+  holds ~defs:names "..(square, double, inc)(3)  =  19";
+  derived ~defs:names ".(square, inc)(3) = 16";
+  holds ".(neg, abs)(-3)                =  -3";
+  holds ".(cat, split(2))([1,2,3])      =  [1,2,3]";
+  holds ".(+, neg)(3)                   =  -3";
+  rejects ".(swap, neg)(3)" "`swap` takes 2 argument(s), got 1";
+
+  (* 5. Bindings *)
+  holds "x  =  1\ny  =  x(+)(1)";
+  derived "x = 1\ny = x(+)(1)\nz = y(*)(x)\n\n(x, y, z) = (1, 2, 2)";
+  rejects "x  =  1\nx  =  2" "unification of 1 and 2 fails";
+  holds "=(neg, neg)    =  true";
+  rejects "=(neg, abs)" "cannot decide whether two functions are equal";
+  prints "=()" "_";
+  prints "=(5)" "5";
+  prints "=(_, 5)" "5";
+  prints "=(_, _)" "_";
+  holds "fn((_, y), y)";
+  derived "fn((_, y), y)(1, 2) = 2";
+
+  (* 6. Built-in functions *)
+  holds "duplicate(2, 3)  =  (3, 3)";
+  derived "duplicate(2)(3) = (3, 3)";
+  holds "split([1,2,3,4], 2)  =  ([1,2], [3,4])";
+  derived "divmod(7, 2) = (div(7, 2), mod(7, 2))";
+  derived "div(7, 2) = fst(divmod(7, 2))";
+  derived "mod(7, 2) = snd(divmod(7, 2))";
+  holds "divmod(7, 2)     =  (3, 1)";
+  holds "divmod(-7, 2)    =  (-4, 1)";
+  holds "divmod(7, -2)    =  (-3, 1)";
+  holds "divmod(-7, -2)   =  (4, 1)";
+  (* The defining property, fractions included. *)
+  List.iter
+    (fun x ->
+      List.iter
+        (fun y ->
+          let p = Printf.sprintf in
+          let defs = p "x = %s\ny = %s\nq = div(x, y)\nm = mod(x, y)" x y in
+          derived ~defs "+(*(y, q), m) = x";
+          derived ~defs "or(>(m, 0), =(m, 0)) = true";
+          derived ~defs "m(<)(abs(y)) = true";
+          derived ~defs "mod(q, 1) = 0")
+        [ "2"; "-2"; "3"; "-0.5"; "0.7" ])
+    [ "0"; "7"; "-7"; "6"; "-6"; "2.5"; "-2.5" ];
+  derived "swap(1, 2) = (2, 1)";
+  holds "get(map(1,2), 1)   =  2";
+  rejects "get(map(1,2), 3)" "key 3 is not in the domain";
+
+  (* 7. Everything is a map *)
+  holds "{1, 2, 3}  =  map(1,true, 2,true, 3,true)";
+  holds "'a'        =  97";
+  holds {|"abc"      =  [97, 98, 99]|};
+  holds {|""         =  []|};
+  derived "map() = ∅";
+  rejects {|map(1, "a", 1, "b")|} "key 1 is bound twice";
+  holds "1(/)(3)(*)(3)    =  1";
+  holds "0.1(+)(0.2)      =  0.3";
+  derived "fn((x,y), +(x, y))(1, 2) = 3";
+  derived "fn((), 5)() = 5";
+
+  (* 8. Types, as plain predicates *)
+  let even = "Even      =  fn(x, =(mod(x,2), 0))" in
+  let positive = "Positive  =  fn(x, >(x, 0))" in
+  List.iter quoted [ even; positive ];
+  holds ~defs:even "get(Even, 3)      =  false";
+  derived ~defs:positive "get(Positive, 3) = true";
+  derived {|cat() = ""|};
+  holds {|head("abc")  =  'a'|};
+  holds {|tail("abc")  =  "bc"|};
+  holds {|len("abc")   =  3|};
+
+  (* x : T means T(x) = true, for Maybe and the others as well *)
+  let unit = "Unit    =  fn(x, =(x, ()))" in
+  let maybe = {|Maybe   =  fn(a, fn(m, match(map(
+             nothing,  Unit,
+             just,     a,
+             _,        fn(_, false)
+           ), m)))|} in
+  let either = {|Either  =  fn((e, a), fn(m, match(map(
+             left,     e,
+             right,    a,
+             _,        fn(_, false)
+           ), m)))|} in
+  let effect = {|Effect  =  fn(a, fn(m, match(map(
+             err,      String,
+             ok,       a,
+             _,        fn(_, false)
+           ), m)))|} in
+  List.iter quoted [ unit; maybe; either; effect ];
+  let defs =
+    String.concat "\n\n" [ even; positive; unit; maybe; either; "String = fn(s, true)"; effect ]
+  in
+  holds ~defs "Maybe(Even)(just(2))    =  true";
+  holds ~defs "Maybe(Even)(just(3))    =  false";
+  holds ~defs "Maybe(Even)(nothing)    =  true";
+  holds ~defs "Maybe(Even)(ok(2))      =  false";
+  derived ~defs "get(Maybe(Even), just(2)) = true";
+  derived ~defs "Maybe(Maybe(Even))(just(just(3))) = false";
+  derived ~defs "Either(Even, Positive)(left(-2)) = true";
+  derived ~defs "Either(Even, Positive)(right(-2)) = false";
+  derived ~defs "Either(Even, Positive)(just(2)) = false";
+  derived ~defs {|Effect(Even)(err("no")) = true|};
+  derived ~defs "Effect(Even)(ok(3)) = false";
+
+  (* 9. Dependent types, as functions returning predicates *)
+  let vec = "Vec = fn(n, fn(xs, =(len(xs), n)))" in
+  derived ~defs:vec "get(Vec(3), [1,2,3]) = true";
+  derived ~defs:vec "get(Vec(3), [1,2]) = false";
+
+  (* 11. Pattern matching *)
+  derived {|get(map(1, "one", 2, "two", _, "other"), 2) = "two"|};
+  derived {|get(map(1, "one", 2, "two", _, "other"), 9) = "other"|};
+  derived {|get(map([], "empty", _, "non-empty"), []) = "empty"|};
+  derived {|get(map([], "empty", _, "non-empty"), [1]) = "non-empty"|};
+  derived "fact = fn(n, if(=(n,0), 1, n(*)(fact(n(-)(1)))))\nfact(3) = 6";
+
+  (* 12. Recursion *)
+  derived ~defs:fact "fact(0) = 1";
+  derived ~defs:fact_fix "fact(3) = 6";
+  derived ~defs:lmap "lmap(succ, [1,2,3]) = [2,3,4]";
+  derived ~defs:filter "filter(fn(x, x(>)(1)), [1,2,3]) = [2,3]";
+  holds ~defs:(names ^ "\n" ^ filter ^ "\n" ^ naturals)
+    "take(5, naturals)  =  [0,1,2,3,4]";
+  derived ~defs:(names ^ "\n" ^ filter ^ "\n" ^ naturals)
+    "take(2, filter(fn(n, n(>)(3)), naturals)) = [4, 5]";
+  holds "+(1, 2, 3, 4)   =  10";
+  holds "*(1, 2, 3, 4)   =  24";
+  let fold = {|fold  =  fn((op, acc, xs), get(map(
+           [],  acc,
+           _,   fold(op, op(acc, head(xs)), tail(xs))
+         ), xs))|} in
+  let sum = "sum   =  fn((op, xs), fold(op, op(), xs))" in
+  List.iter quoted [ fold; sum ];
+  List.iter
+    (fun d ->
+      let defs = d ^ "\n" ^ sum in
+      holds ~defs "fold(+, 0, [1, 2, 3, 4])  =  10";
+      derived ~defs "fold(-, 10, [3, 2]) = 5";
+      derived ~defs "sum(+, [1,2,3]) = 6";
+      derived ~defs "sum(+, []) = 0";
+      derived ~defs "sum(cat, [[1],[2],[3]]) = [1,2,3]";
+      derived ~defs "sum(union, [{1},{2}]) = {1,2}";
+      derived ~defs {|sum(effect, [ok(1), err("a"), err("b")]) = err("a")|};
+      derived ~defs "sum(.., [succ, neg])(1) = -2";
+      derived ~defs "fold(effect, ok(()), [ok(1), ok(())]) = ok(1)")
+    [ ""; fold ];
+  (* The built-in sum also checks that op is a monoid. *)
+  holds "sum(+, [1, 2, 3])        =  6";
+  holds "sum(cat, [[1], [2]])     =  [1, 2]";
+  rejects "sum(=, [2, 2, 2])" "`sum` needs a monoid, and relation = is not one";
+  rejects "sum(-, [3, 2])" "`sum` needs a monoid, and function - is not one";
+  fails "sum(=, [])" "`sum` needs a monoid";
+  fails "+([1,2,3])" "`+` expects Number, got List";
+
+  (* 13. Effects *)
+  derived "ok(1) = map(ok, 1)";
+  derived {|err("no") = map(err, "no")|};
+  derived "effect() = ok(())";
+  holds "effect(ok(1), ok(()))      =  ok(1)";
+  holds "effect(ok(1), ok(2))       =  ok(2)";
+  holds {|effect(ok(1), err("no"))   =  err("no")|};
+  holds {|effect(err("a"), err("b")) =  err("a")|};
+  derived "effect(defer(ok(1)), ok(7)) = ok(7)";
+
+  (* 14. Modules *)
+  holds ~defs:math "Math(double)(3)    =  6";
+  holds ~defs:math "Math(square)(4)    =  16";
+  holds ~defs:(math ^ "\nMathInterface  =  set(double, square, inc)")
+    "sub(MathInterface, domain(Math))  =  true";
+  holds ~defs:(math ^ "\nStdlib = map(Math, Math, Other, 0)") "Stdlib(Math)(double)(3)  =  6";
+
+  (* 17. Constants *)
+  List.iter
+    (fun src ->
+      quoted src;
+      match String.split_on_char '=' src with
+      | [ a; b ] -> derived (String.concat " = " [ b; a ])
+      | _ -> assert false)
+    [ "0       =  +()"; "1       =  *()"; "true    =  and()"; "false   =  or()";
+      "[]      =  cat()"; "∅       =  union()"; "id      =  .()" ];
+  derived "id(3) = 3";
+  prints "id(+)" "+";
+  prints "=()" "_";
+
+  let countdown = {|countdown  =  fn(n, if(=(n, 0),
+                ok(()),
+                effect(log(n), defer(countdown(n(-)(1))))
+              ))|} in
+  quoted countdown;
+  let r, trace = run (countdown ^ "\ncountdown(3)") in
+  check "countdown(3)" (r = Ok "map(ok, ())" && trace = "log 3;log 2;log 1") (fun () ->
+      show r ^ " [" ^ trace ^ "]");
+
+  (* 13. match, and the functors of section 16 built on it *)
+  let m = "match  =  fn((m, r), m(tag(r))(r(tag(r))))" in
+  let maybe = {|fmap_Maybe  =  fn((f,m), match(map(
+                 just,    .(just,f),
+                 nothing, fn((), nothing)
+               ), m))|} in
+  let eff = {|fmap_Effect  =  fn((f,e), match(map(
+                  ok,       .(ok,f),
+                  err,      err,
+                  deferred, fn(d, async(d, .(ok,f)))
+                ), e))|} in
+  List.iter quoted [ m; maybe; eff ];
+  let handlers = {|h = map(ok, fn(v, v(+)(1)), err, fn(m, m), deferred, fn(f, force(f)))|} in
+  (* Once with the built-in and once with the definition in the spec. *)
+  List.iter
+    (fun d ->
+      let defs = String.concat "\n" [ d; maybe; eff; handlers ] in
+      derived ~defs "match(h, ok(1)) = 2";
+      derived ~defs {|match(h, err("no")) = "no"|};
+      derived ~defs "match(h, defer(5)) = 5";
+      derived ~defs "d = defer(5)\nt = tag(d)\nh(t)(d(t)) = 5";
+      derived ~defs "match(map(ok, neg, _, fn(x, 0)), left(3)) = 0";
+      derived ~defs "fmap_Maybe(succ, just(1)) = just(2)";
+      derived ~defs "fmap_Maybe(succ, nothing) = nothing";
+      derived ~defs "fmap_Effect(succ, ok(1)) = ok(2)";
+      derived ~defs {|fmap_Effect(succ, err("no")) = err("no")|};
+      prints ~defs "fmap_Effect(succ, defer(1))" "map(ok, 2)";
+      prints ~defs {|fmap_Effect(len, read("in"))|} "map(ok, 4)";
+      fails ~defs "match(map(ok, neg), nothing)" "key nothing is not in the domain";
+      fails ~defs "match(h, 1)" "expected a tagged value")
+    [ ""; m ];
+
+  finish "spec"

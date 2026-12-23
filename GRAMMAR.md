@@ -1,0 +1,112 @@
+# axm grammar (Stage 1)
+
+`SPEC.md` has no formal grammar. Section 7 defines `fn` and `map`; the rest is inferred from examples. This is the one `lib/lexer.ml` and `lib/parser.ml` implement.
+
+Rules tagged **[D*n*]** are decisions made while writing the parser, not something the spec says. Each is explained under [Decisions](#decisions). All of them have been reviewed. Untagged rules follow directly from the notation used in the spec.
+
+Notation: `{ x }` zero or more, `[ x ]` optional, `|` choice, `"x"` literal text.
+
+## Tokens
+
+```ebnf
+number   = [ "-" ] digit { digit } [ "." digit { digit } ] ;      (* [D1] *)
+string   = '"' { character | escape } '"' ;
+char     = "'" ( character | escape ) "'" ;
+escape   = "\" ( "n" | "t" | "\" | '"' | "'" ) ;                  (* [D2] *)
+name     = letter { letter | digit | "_" { "_" } ( letter | digit ) } ;                            (* [D3] *)
+symbol   = "+" | "-" | "*" | "/" | "." | ".." | "<" | ">" | "="
+         | "≠" ;                                           (* [D4] *)
+comment  = "--" { any character except newline } ;
+newline  = end of line, outside all brackets ;                    (* [D5] *)
+blank    = an empty line, outside all brackets ;
+```
+
+Spaces, tabs, comments, and newlines inside brackets separate tokens and are otherwise ignored.
+
+A `symbol` is a value like any other. `+ * . ..` are operators, `=` is a relation, and `- / < > ≠` are functions of two arguments. `and`, `or`, `cat`, `union`, `inter` and `effect` are operators written as ordinary names.
+
+## Programs
+
+```ebnf
+program   = { newline | blank } [ statement { separator statement } ] { newline | blank } ;
+separator = ( newline | blank ) { newline | blank } ;             (* [D5] *)
+statement = binding | claim | expr ;
+binding   = name "=" { newline | blank } expr ;
+claim     = expr "=" { newline | blank } expr ;                           (* [D6] *)
+```
+
+A statement that starts with `(` must be the first one or have a `blank` in the `separator` before it.
+
+A statement is a `binding` when its left side is a single `name`; any other left side makes it a `claim`.
+
+## Expressions
+
+```ebnf
+expr    = primary { "(" [ args ] ")" } ;                          (* [D7] *)
+args    = expr { "," expr } ;                                     (* [D8] *)
+
+primary = number | string | char
+        | "true" | "false" | "_" | "∅"
+        | symbol
+        | name
+        | "[" [ args ] "]"                    (* list *)
+        | "{" [ args ] "}"                    (* set *)
+        | "(" ")"                             (* unit *)
+        | "(" expr ")"                        (* grouping *)
+        | "(" expr "," args ")" ;             (* tuple *)
+```
+
+There is no infix notation and no precedence. `1(+)(2)(*)(3)` is a chain of calls, read left to right.
+
+## Special forms
+
+These look like calls but do not evaluate all their arguments first, so the parser recognises them by name:
+
+```ebnf
+form     = function | map | set | "defer" "(" expr ")"
+         | "if" "(" expr "," expr "," expr ")"
+         | "get" "(" expr "," expr ")"
+         | "import" "(" expr ")" ;
+
+function = "fn" "(" pattern "," expr ")" ;
+pattern  = param | "(" ")" | "(" param "," param { "," param } ")" ;
+param    = name | "_" ;                                           (* [D9] *)
+
+map      = "map" "(" [ entry { "," entry } ] ")" ;
+entry    = key "," expr ;
+key      = name                               (* the name itself *)  (* [D10] *)
+         | "_"                                (* default, at most once *)
+         | expr ;                             (* evaluated *)
+set      = "set" "(" [ args ] ")" ;           (* same as { ... } *)
+```
+
+- `fn(...)` is always a function and `map(...)` is always data. **[D11]**
+- `{a, b}` and `set(a, b)` are the same form.
+- `import("literal")` is resolved before the program runs. `import(expr)` with anything else is an effect.
+- `fn map set defer if get import true false _` are reserved and cannot be bound. **[D12]**
+
+## Decisions
+
+| # | Decision | Why | Alternative |
+|---|---|---|---|
+| D1 | **Decided.** `-` directly before a digit is part of the number. Decimals like `0.1` are allowed and exact. | The spec writes `-1` in a map but never says how it is read. No conflict: `x(-)(1)` has no digit after `-`. | - |
+| D2 | **Decided.** Escapes `\n \t \\ \" \'`. | The spec shows none. | - |
+| D3 | **Decided.** Letters are ASCII letters and non-ASCII characters outside the symbol blocks, so `η` is a name and `∞` is not. `_` may be used inside a name (`fmap_Maybe`), not at its start or end. Alone it is the wildcard. | The spec uses `η` and `fmap_Maybe`. | - |
+| D4 | **Decided.** Only `≠`; there is no `!=`, `<=` or `>=`. | The spec only uses `≠`. | - |
+| D5 | **Decided.** A newline outside brackets ends the statement; after `=` more newlines may follow. A line that starts with `(` right below another statement is an error, because it looks like a call. A comment line does not count as empty. | `f` followed by `(x)` on the next line would otherwise silently be two statements. | - |
+| D6 | **Decided.** `lhs = rhs` with a non-name on the left is a claim. It is checked, and the program is rejected if the sides do not unify. | Section 5 calls bindings "simultaneous truth", and the spec writes `1(+)(2) = 3` everywhere. | Syntax error. |
+| D7 | **Decided.** `f(x) = body` does **not** define a function; it is a claim about an existing `f`. Write `f = fn(x, body)`. | The spec writes `if(cond, x, y) = ...` and `Vec(n) = ...` as explanation, but real definitions such as `fact` use `fn`. | Make it sugar for `f = fn(x, body)`. This would conflict with D6. |
+| D8 | **Decided.** No trailing comma. | Not in the spec. | - |
+| D9 | **Decided.** `_` is an ignored parameter, inside a tuple pattern or as the whole pattern: `fn(_, 7)`. | It matches anything, as everywhere else. | - |
+| D10 | **Decided.** A bare name in key position is the name itself, not the value of a variable, in `map(...)`, `set(...)` and `{...}` alike. Use `(k)` to evaluate it. `M(name)` and `get(M, name)` try the name first and then the variable. | `map(double, ...)`, `map(ok, x)` and `Math(double)` need this. | - |
+| D11 | **Decided.** Functions are written `fn(x, e)`; `map(...)` is data only. No arrow syntax. | `map(x, e)` used to mean both. | - |
+| D12 | **Decided.** The reserved words listed above, `fn` included. `if` and `get` stay special forms, because as ordinary functions they break tests: `if` would evaluate both branches, and `get(M, name)` could not look up a bare name (D10). `get` would also lose tail calls in its branches. | They do not evaluate all their arguments first. | - |
+
+## Notation in the spec that is not accepted
+
+These appear in `SPEC.md` as explanation or belong to later stages:
+
+- `{k -> v}`, `x : T` (write `T(x)`), `a -> b`, `T\{0}`, `...`
+- `∧ ∨ ¬ ⟹ ∀ ∃ ≡ ∞ ∘`
+- `xs[0..n-1]`, `|x|`, `x + 1`
+- `proof(P) = ...` parses as a claim, then stops with a pointer to Stage 4
