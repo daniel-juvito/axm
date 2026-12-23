@@ -198,6 +198,13 @@ let () =
   let even = "Even      =  fn(x, and(Number(x), =(mod(x,2), 0)))" in
   let positive = "Positive  =  fn(x, and(Number(x), >(x, 0)))" in
   let any = "Any       =  fn(_, true)" in
+  let char = {|Char      =  fn(x, and(
+               Number(x),
+               =(mod(x, 1), 0),                    -- a whole number
+               not(<(x, 0)), not(>(x, 1114111)),   -- 0 to 1114111
+               or(<(x, 55296), >(x, 57343))        -- but not a surrogate
+             ))|} in
+  quoted char;
   List.iter quoted [ even; positive; any ];
   holds ~defs:even {|Even("a")      =  false|};
   holds ~defs:even "Even(3)        =  false";
@@ -230,8 +237,10 @@ let () =
   List.iter quoted [ unit; maybe; either; effect ];
   let defs =
     String.concat "\n\n" [ even; positive; unit; maybe; either; any;
-        "Char = fn(x, and(Number(x), =(mod(x, 1), 0), >(x, -1), <(x, 1114112)))";
+        char;
         "String = List(Char)";
+        "Range = fn((a, b), fn(x, and(Number(x), <(a, x), <(x, b))))";
+        "OneOrTwo  =  map(1, true, 2, true, _, false)";
         "Vec = fn(n, fn(xs, and(List(Any)(xs), =(len(xs), n))))"; effect ]
   in
   holds ~defs "Maybe(Even)(just(2))    =  true";
@@ -251,6 +260,36 @@ let () =
   derived ~defs {|Effect(Even)(read("in")) = true|};
   derived ~defs {|Effect(Even)(effect(log("x"), ok(2))) = true|};
   derived ~defs "Effect(Even)(err(5)) = false";
+  (* Char, as defined in the spec and as built in. *)
+  List.iter
+    (fun defs ->
+      holds ~defs "Char(0)        =  true";
+      holds ~defs "Char(1114111)  =  true";
+      holds ~defs "Char(55296)    =  false";
+      holds ~defs "Char(1114112)  =  false";
+      holds ~defs "Char(-1)       =  false";
+      holds ~defs {|Char("a")      =  false|};
+      derived ~defs "Char('a') = true";
+      derived ~defs "Char(55295) = true";
+      derived ~defs "Char(57343) = false";
+      derived ~defs "Char(57344) = true";
+      derived ~defs "Char(1(/)(2)) = false";
+      derived ~defs "Char(neg) = false";
+      derived ~defs {|List(Char)("a") = true|})
+    [ char; "" ];
+  (* String < List(Any), checked value by value: every String is a list, and
+     some list is not a String. Deciding it for all values needs Stage 2. *)
+  List.iter
+    (fun d ->
+      List.iter
+        (fun v ->
+          derived ~defs:(d ^ "\n" ^ any)
+            (Printf.sprintf "or(not(String(%s)), List(Any)(%s)) = true" v v))
+        [ {|"abc"|}; {|""|}; "[97, 98]"; "[55296]"; "[-1]"; "[true]"; "5"; "()"; "neg"; "ok(1)"; {|log("x")|} ];
+      derived ~defs:(d ^ "\n" ^ any) {|String("abc") = List(Any)("abc")|};
+      holds ~defs:(d ^ "\n" ^ any) "String([55296])     =  false";
+      holds ~defs:(d ^ "\n" ^ any) "List(Any)([55296])  =  true")
+    [ char ^ "\nString = List(Char)"; "" ];
   derived ~defs {|String("abc") = true|};
   derived ~defs "String([-1]) = false";
   derived ~defs "List(Even)([2, 4]) = true";
@@ -274,13 +313,27 @@ let () =
           {|log("x")|}; {|read("in")|}; {|effect(log("x"), ok(1))|}; "tag(ok(1))"; "inter()" ])
     [ "Number"; "Tagged"; "Any"; "Even"; "Positive"; "Unit"; "Char"; "String"; "List(Even)";
       "List(Any)"; "Vec(2)"; "Maybe(Even)"; "Maybe(Maybe(Even))"; "Either(Even, String)";
-      "Effect(Even)"; "Effect(Unit)" ];
+      "Effect(Even)"; "Effect(Unit)"; "OneOrTwo"; "Range(1, 5)"; "map(1, true, 2, true, _, false)" ];
+  holds "{1, 2}(1)    =  true";
+  rejects "{1, 2}(5)" "key 5 is not in the domain";
+  holds ~defs:"OneOrTwo  =  map(1, true, 2, true, _, false)" "OneOrTwo(5)  =  false";
 
   (* 9. Dependent types, as functions returning predicates *)
   let vec = any ^ "\nVec = fn(n, fn(xs, and(List(Any)(xs), =(len(xs), n))))" in
   holds ~defs:vec "get(Vec(3), [1,2,3])   =  true";
   holds ~defs:vec "get(Vec(3), [1,2])     =  false";
   holds ~defs:vec "get(Vec(3), 5)         =  false";
+  let body = "fn(x, and(Number(x), <(a, x), <(x, b)))" in
+  quoted ("Range(a,b)   =  " ^ body);
+  let range = "Range = fn((a, b), " ^ body ^ ")" in
+  holds ~defs:range "Range(1, 5)(1)    =  false";
+  holds ~defs:range "Range(1, 5)(2)    =  true";
+  holds ~defs:range "Range(1, 5)(5)    =  false";
+  holds ~defs:range {|Range(1, 5)("a")  =  false|};
+  derived ~defs:range "Range(1, 5)(9(/)(2)) = true";
+  derived ~defs:range "Range(1, 5)(neg) = false";
+  derived ~defs:range "Range(5, 1)(3) = false";
+  fails ">(1)" "`>` takes 2 argument(s), got 1";
 
   (* 11. Pattern matching *)
   derived {|get(map(1, "one", 2, "two", _, "other"), 2) = "two"|};

@@ -424,7 +424,7 @@ duplicate(2, 3)  =  (3, 3)
 duplicate(2)     -- partial: a -> (a, a)
 ```
 
-### Arity (List, Number) → (List, List)
+### Arity (List(a), Number) → (List(a), List(a))
 
 ```
 split(xs, n)  =  (xs[0..n-1], xs[n..])
@@ -434,10 +434,10 @@ split([1,2,3,4], 2)  =  ([1,2], [3,4])
 ### `get` Requires a Domain Proof
 
 ```
-get  :  (M : Map, k : domain(M)) -> range(M)
+get  :  (M, k) -> M(k)    where k ∈ domain(M)
 ```
 
-The type of `k` is the domain of `M` — passing a key outside that domain is a type error:
+`k` must be in the domain of `M` — passing a key outside that domain is a type error:
 
 ```
 get(map(1,2), 1)   =  2    -- 1 ∈ domain  ✓
@@ -488,13 +488,13 @@ Everything else is a special case:
 {1, 2, 3}  =  map(1,true, 2,true, 3,true)
 
 -- Strings are List(Char), Char is Number (Unicode codepoint)
-Char       =  inter(Number, Range(0, 1114111))
+Char       <  Number         -- the exact definition is in section 8
 'a'        =  97
 "abc"      =  [97, 98, 99]
 ""         =  []
 
--- String is a strict subtype of List
-String  <  List
+-- String is a strict subtype of List(Any)  (a Stage 2 claim, see section 8)
+String  <  List(Any)
 
 -- Functions are infinite maps
 neg  =  map(0,0, 1,-1, 2,-2, ...)
@@ -530,11 +530,45 @@ A predicate that needs a number therefore asks for one first. `and` stops at the
 Number                       -- primitive: is it a number?
 Tagged                       -- primitive: does it have a tag, such as ok(1)? (section 13)
 List(a)                      -- primitive: is it a list whose elements are all of type a?
-Char      =  inter(Number, Range(0, 1114111))
+Char      =  fn(x, and(
+               Number(x),
+               =(mod(x, 1), 0),                    -- a whole number
+               not(<(x, 0)), not(>(x, 1114111)),   -- 0 to 1114111
+               or(<(x, 55296), >(x, 57343))        -- but not a surrogate
+             ))
 String    =  List(Char)
 Even      =  fn(x, and(Number(x), =(mod(x,2), 0)))
 Positive  =  fn(x, and(Number(x), >(x, 0)))
 Any       =  fn(_, true)
+```
+
+A Char is a Unicode scalar value, so every Char can be written as text:
+
+```
+Char(0)        =  true
+Char(1114111)  =  true
+Char(55296)    =  false    -- a surrogate
+Char(1114112)  =  false
+Char(-1)       =  false
+Char("a")      =  false    -- a List, not a Number; 'a' is a Char
+```
+
+`List` alone is not a type. It is a function from a type to a type; the type of all lists is `List(Any)`.
+
+### A Set is Data
+
+A finite set is a map to Boolean too, but only on its own members. Looking up anything else is a missing key, so a set is not total and therefore not a type:
+
+```
+{1, 2}(1)    =  true
+{1, 2}(5)    -- ERROR: key 5 is not in the domain
+```
+
+To use its members as a type, say what the answer is for everything else:
+
+```
+OneOrTwo  =  map(1, true, 2, true, _, false)
+OneOrTwo(5)  =  false
 ```
 
 ### Numbers are Exact
@@ -561,9 +595,18 @@ diff(Number, Zero)       -- Numbers excluding 0
 sub(A, B)   -- A ⊆ B, non-strict
 A < B       -- A ⊂ B, strict (A ≠ B)
 
+-- Stage 2 claims: comparing predicates needs the type checker
 sub(Even, Number)    =  true    -- Even ⊆ Number  ✓
-sub(String, List)    =  true    -- String ⊆ List  ✓
+sub(String, List(Any))  =  true    -- String ⊆ List(Any)  ✓
 sub(Number, Even)    =  false   ✗
+<(String, List(Any)) =  true    -- strict, see below  ✓
+```
+
+In Stage 1, `sub` compares only finite sets, and `<` only numbers and finite sets. Between predicates they are claims about every possible value, which running a program cannot settle. A single value can still show that the two types differ, and so that the subtyping is strict:
+
+```
+List(Any)([55296])  =  true
+String([55296])     =  false    -- 55296 is a surrogate, not a Char
 ```
 
 ### Type Checking is Map Lookup
@@ -625,7 +668,7 @@ Vec(n)       =  fn(xs, and(List(Any)(xs), =(len(xs), n)))
 Vec(3)       =  the set of all lists of length 3
 
 Matrix(n,m)  =  fn(xs, and(List(List(Any))(xs), =(shape(xs), (n,m))))
-Range(a,b)   =  inter(>(a), <(b))
+Range(a,b)   =  fn(x, and(Number(x), <(a, x), <(x, b)))    -- both ends excluded
 NonEmpty(T)  =  diff(T, cat())
 ```
 
@@ -641,6 +684,15 @@ Type checking remains map lookup:
 get(Vec(3), [1,2,3])   =  true   ✓
 get(Vec(3), [1,2])     =  false  ✗
 get(Vec(3), 5)         =  false  ✗
+```
+
+`Range(a, b)` leaves out both ends:
+
+```
+Range(1, 5)(1)    =  false
+Range(1, 5)(2)    =  true
+Range(1, 5)(5)    =  false
+Range(1, 5)("a")  =  false
 ```
 
 ---
@@ -1043,7 +1095,7 @@ Math  =  map(
          )
 ```
 
-### Module Interface is a Type
+### Module Interface is a Set
 
 ```
 MathInterface  =  set(double, square, inc)
@@ -1297,7 +1349,7 @@ Everything in axm reduces to one primitive — **the map**:
 ```
 value            ≡  map to itself
 set              ≡  map to Boolean
-type             ≡  predicate, a map to Boolean  -- same as set
+type             ≡  total predicate, a map to Boolean for every value
 dependent type   ≡  map to type
 function         ≡  map from domain to range
 operator         ≡  map from tuples to values
@@ -1315,7 +1367,7 @@ async            ≡  deferred with continuation
 read/write/log   ≡  named deferred effects
 runtime          ≡  map from operations to implementations
 module           ≡  map of names to values
-interface        ≡  set of names (a type)
+interface        ≡  set of names
 import           ≡  get on filesystem map
 algebraic struct ≡  inter over proof requirements
 Category         ≡  the most general algebraic structure
@@ -1358,7 +1410,7 @@ id      =  .()               -- fn(x, x), and nothing else
 | `+∞` | `min()` |
 | `{1,2,3}` | `map(1,true, 2,true, 3,true)` |
 | `String` | `List(Char)` |
-| `Char` | `inter(Number, Range(0,1114111))` |
+| `Char` | whole number in 0..1114111, except surrogates 55296..57343 |
 | `Even` | `fn(x, and(Number(x), =(mod(x,2),0)))` |
 | `Vec(n)` | `fn(xs, and(List(Any)(xs), =(len(xs),n)))` |
 | `if` | `get(map(true,x, false,y), cond)` |
@@ -1419,12 +1471,11 @@ id      =  .()               -- fn(x, x), and nothing else
 
 **Scope:**
 - Basic type inference — resolve types of expressions
-- `Char` and `String`, built on `Number` and `List`
 - The content of a deferred `Effect(a)`
 - Monoid operator domain checking
 - Arity checking for calls, composed or not
 - Overloading dispatch by domain type
-- `String < List`, `Char = Number` subtyping
+- `String < List(Any)`, `Char < Number` subtyping
 - `get` domain proof — simple cases (literal keys)
 - Module interface checking
 - Tagged union dispatch — `ok`, `err`, `deferred`

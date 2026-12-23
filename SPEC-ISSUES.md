@@ -27,19 +27,16 @@ Places where the spec disagrees with itself. `SPEC-v0.md` is the original text; 
 | 18 | `Maybe(a) = map(nothing, (), just, a)` was called a type, but is not a map to Boolean | Every type is a predicate. That map lists the constructors; `Maybe`, `Either` and `Effect` are predicates defined with `match` (sections 8 and 13) |
 | 24 | A type predicate could fail outside its domain instead of answering | Every type predicate is total: outside its domain it is `false`. `x : T` is exactly `T(x) = true`. For this, `and` and `or` stop evaluating at the deciding argument, and `Number`, `Tagged` and `List(a)` are primitive (sections 2, 8, 9 and 13) |
 | 25 | A deferred effect was not an `Effect(a)` | `deferred` is the third constructor of `Effect(a)`. The predicate accepts it without looking inside (section 13) |
+| 26 | `List` was both a type and a function from types to types | Only `List(a)` exists; the type of all lists is `List(Any)` (sections 7 and 8) |
+| 27 | A finite set was called a type, but `{1, 2}(5)` is an error | A set is data. As a type it is written `map(1, true, 2, true, _, false)` (section 8). A module interface is a set, not a type (section 14) |
+| 16 | `Char` was defined with `Range`, which leaves out both ends; and `Range` used `>(a)`, although `>` takes exactly two arguments | `Range` still leaves out both ends, now written `fn(x, and(Number(x), <(a, x), <(x, b)))` (section 9). `Char` is a total predicate of its own, without surrogates (section 8) |
 | 22 | `filter` was eager beside a lazy `lmap` | `filter` defers its tail (section 12) |
 
 All Stage 1 contradictions found so far are decided. The rest belong to later stages.
 
 ## Later stages
 
-**26. `List` and `List(a)` (sections 7 and 8).** `String = List(Char)` uses `List` as a function from a type to a type. `String < List` and `sub(String, List)` use it as a type. It cannot be both, since `x : T` is `T(x)`: `List([1])` would have to be `true`, and `List(Char)` a predicate. *Now:* `List(a)` only; the type of all lists is `List(Any)`. *(Stage 2)*
-
-**27. A finite set is not a total predicate (sections 7 and 8).** `{1, 2}` is `map(1, true, 2, true)`, and looking up a missing key is an error, so `{1, 2}(5)` is not `false`. As a type it would have to be `map(1, true, 2, true, _, false)`. *(Stage 2)*
-
 **15. `safe_div` (section 13).** One example calls `safe_div(10, 0)` and matches on `err`. The definition below it demands a compile-time proof that the divisor is not zero, so that call could never compile. Its inner `map(proof(...), ...)` was left as it was: `proof(...)` is not a name, so `fn` cannot express it. *(Stage 3)*
-
-**16. `Range` excludes its ends (sections 7 and 9).** `Range(a,b) = inter(>(a), <(b))` is strict, so `Char = Range(0, 1114111)` leaves out code points 0 and 1114111. It also uses `>(a)` as a partial application, while section 3 says `op(x) = x`. *(Stage 3)*
 
 **19. Propositions (section 10).** `P = =(1(+)(1), 2)` evaluates to `true`, so `get(P, proof(P))` is a lookup in a Boolean, not in a type. *(Stage 4)*
 

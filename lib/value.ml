@@ -126,7 +126,7 @@ let of_string s =
     (fun rest c -> Cons { head = int c; rest; char = true })
     Nil (List.rev cs)
 
-(* A Char is a Number in 0..1114111. *)
+(* A Char is a Unicode scalar value: 0..1114111 without the surrogates. *)
 let codepoint = function
   | Num q when Z.equal (Q.den q) Z.one && Z.fits_int (Q.num q) ->
     let c = Z.to_int (Q.num q) in

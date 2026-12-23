@@ -261,8 +261,15 @@ let is_list_of ctx a v =
   in
   go v
 
+(* The same as the definition in section 8: a Unicode scalar value. *)
+let is_char ctx v = codepoint (pure ctx v) <> None
+
 let types =
-  [ fn1 "Number" ~strict:false (fun ctx v ->
+  [ fn1 "Char" ~strict:false (fun ctx v -> Bool (is_char ctx v));
+    fn1 "String" ~strict:false (fun ctx v ->
+        let char = Builtin (fn1 "Char" ~strict:false (fun ctx v -> Bool (is_char ctx v))) in
+        Bool (is_list_of ctx char v));
+    fn1 "Number" ~strict:false (fun ctx v ->
         Bool (match pure ctx v with Num _ -> true | _ -> false));
     fn1 "Tagged" ~strict:false (fun _ v -> Bool (has_tag v));
     fn1 "List" ~strict:false (fun _ a ->

@@ -22,17 +22,16 @@ Limits of this stage:
 - Effects run one at a time. An effect loop runs in constant stack space and constant memory, unless work is left to do after the recursive call, as in `effect(defer(loop(n)), step)`.
 - Evaluation may nest 10,000 calls deep. Calls in tail position do not count.
 
-Before Stage 2, decide issues 26 and 27 in `SPEC-ISSUES.md`: whether `List` alone is a type, and how a finite set becomes one.
+No contradiction known so far stands in the way of Stage 2. The open ones in `SPEC-ISSUES.md` belong to Stages 3 and 4.
 
 ## Stage 2 — Type Checker
 
 - [ ] Basic type inference — resolve types of expressions
-- [ ] `Char` and `String`, built on `Number` and `List`
 - [ ] The content of a deferred `Effect(a)`
 - [ ] Monoid operator domain checking
 - [ ] Arity checking for calls, composed or not
 - [ ] Overloading dispatch by domain type
-- [ ] `String < List`, `Char = Number` subtyping
+- [ ] `String < List(Any)`, `Char < Number` subtyping
 - [ ] `get` domain proof — simple cases (literal keys)
 - [ ] Module interface checking
 - [ ] Tagged union dispatch — `ok`, `err`, `deferred`

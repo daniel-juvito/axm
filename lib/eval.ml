@@ -281,7 +281,7 @@ and select ctx env pos m (k : Ast.t) =
   match by_name with
   | Some (_, v) -> v
   | None -> (
-    let kv = strict ctx (eval ctx env k) in
+    let kv = pure ctx (eval ctx env k) in
     let matches (k, _) = kind k = kind kv && equal ctx k kv in
     match List.find_opt matches pairs, m.default with
     | Some (_, v), _ | None, Some v -> v
@@ -309,7 +309,7 @@ and apply ctx f arg =
           (describe v))
 
 and apply_map ctx m arg =
-  let k = strict ctx arg in
+  let k = pure ctx arg in
   match find ctx m k, m.default with
   | Some t, _ | None, Some t -> force ctx t
   | None, None -> if is_function k then Seed (Map m, k) else missing ctx.pos k
