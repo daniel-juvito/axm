@@ -64,7 +64,7 @@ let text ctx v =
 
 (* Structural. A function is only comparable to itself. *)
 let rec equal ctx a b =
-  let a = strict ctx a and b = strict ctx b in
+  let a = pure ctx a and b = pure ctx b in
   match a, b with
   | Num x, Num y -> Q.equal x y
   | Bool x, Bool y -> x = y
@@ -91,6 +91,8 @@ let rec equal ctx a b =
   | Composite x, Composite y when x == y -> true
   | _ when is_function a && is_function b ->
     fail ctx "cannot decide whether two functions are equal"
+  | (Io _ | Seq _), (Io _ | Seq _) ->
+    a == b || fail ctx "cannot decide whether two effects are equal"
   | _ -> false
 
 (* Look a key up without falling back to `_`. *)
@@ -191,6 +193,18 @@ and eval_tail ctx env (e : Ast.t) =
       apply ctx m k)
   | Call (f, args) -> (
     let f = eval ctx env f in
+    let es = match args with [ { node = Tuple es; _ } ] -> es | es -> es in
+    let many = List.length es > 1 in
+    match f, args with
+    (* and, or: an argument after the deciding one is never evaluated. A
+       tuple written in place is the argument list itself. *)
+    | Operator ({ stop = Some _; _ } as o), _ when many ->
+      decide ctx o (List.map (fun a () -> eval ctx env a) es)
+    | Seed (x, Operator ({ stop = Some _; _ } as o)), _ when many ->
+      decide ctx o ((fun () -> x) :: List.map (fun a () -> eval ctx env a) es)
+    | Seed (x, Operator ({ stop = Some b; _ } as o)), [ _ ]
+      when truth ctx o x = b -> Value.Bool b
+    | _ ->
     match by_name ctx env f args with
     | Some v -> v
     | None -> (
@@ -202,6 +216,18 @@ and eval_tail ctx env (e : Ast.t) =
         match pure ctx f with
         | Closure c -> eval_tail ctx (bind ctx c arg) c.body
         | f -> apply ctx f arg)))
+
+and truth ctx o v =
+  match strict ctx v with
+  | Value.Bool b -> b
+  | v -> fail ctx "`%s` expects Boolean, got %s" o.op (describe v)
+
+(* Look at arguments from the left until one of them settles the result. *)
+and decide ctx o args =
+  let stop = Option.get o.stop in
+  Value.Bool
+    (if List.exists (fun arg -> truth ctx o (arg ()) = stop) args then stop
+     else not stop)
 
 (* f(name), when f has the bare name as a key. defer(x) stands for
    map(deferred, x), so asking it for `deferred` gives the suspended
@@ -301,6 +327,9 @@ and apply_builtin ctx b arg =
     b.run ctx (if b.strict then List.map (strict ctx) args else args)
 
 and apply_operator ctx o args =
+  if o.stop <> None && args != [] then
+    decide ctx o (List.map (fun v () -> v) args)
+  else
   let args = if o.op_strict then List.map (strict ctx) args else args in
   List.iter (o.check ctx) args;
   match args with

@@ -108,6 +108,10 @@ let () =
   holds ~defs:m {|get(m, 1)  =  "one"|};
   rejects ~defs:m "get(m, 2)" "division by zero";
 
+  holds "and(false, 1(/)(0))    =  false";
+  holds "or(true, 1(/)(0))      =  true";
+  holds "false(and)(1(/)(0))    =  false";
+
   (* 3. Operators *)
   derived "*() = 1";
   derived ".() = id";
@@ -191,9 +195,13 @@ let () =
   derived "fn((), 5)() = 5";
 
   (* 8. Types, as plain predicates *)
-  let even = "Even      =  fn(x, =(mod(x,2), 0))" in
-  let positive = "Positive  =  fn(x, >(x, 0))" in
-  List.iter quoted [ even; positive ];
+  let even = "Even      =  fn(x, and(Number(x), =(mod(x,2), 0)))" in
+  let positive = "Positive  =  fn(x, and(Number(x), >(x, 0)))" in
+  let any = "Any       =  fn(_, true)" in
+  List.iter quoted [ even; positive; any ];
+  holds ~defs:even {|Even("a")      =  false|};
+  holds ~defs:even "Even(3)        =  false";
+  holds ~defs:positive "Positive(neg)  =  false";
   holds ~defs:even "get(Even, 3)      =  false";
   derived ~defs:positive "get(Positive, 3) = true";
   derived {|cat() = ""|};
@@ -202,25 +210,29 @@ let () =
   holds {|len("abc")   =  3|};
 
   (* x : T means T(x) = true, for Maybe and the others as well *)
-  let unit = "Unit    =  fn(x, =(x, ()))" in
-  let maybe = {|Maybe   =  fn(a, fn(m, match(map(
+  let unit = {|Unit    =  fn(x, not(≠(x, ())))|} in
+  let maybe = {|Maybe   =  fn(a, fn(m, and(Tagged(m), match(map(
              nothing,  Unit,
              just,     a,
              _,        fn(_, false)
-           ), m)))|} in
-  let either = {|Either  =  fn((e, a), fn(m, match(map(
+           ), m))))|} in
+  let either = {|Either  =  fn((e, a), fn(m, and(Tagged(m), match(map(
              left,     e,
              right,    a,
              _,        fn(_, false)
-           ), m)))|} in
-  let effect = {|Effect  =  fn(a, fn(m, match(map(
+           ), m))))|} in
+  let effect = {|Effect  =  fn(a, fn(m, and(Tagged(m), match(map(
              err,      String,
              ok,       a,
+             deferred, fn(_, true),
              _,        fn(_, false)
-           ), m)))|} in
+           ), m))))|} in
   List.iter quoted [ unit; maybe; either; effect ];
   let defs =
-    String.concat "\n\n" [ even; positive; unit; maybe; either; "String = fn(s, true)"; effect ]
+    String.concat "\n\n" [ even; positive; unit; maybe; either; any;
+        "Char = fn(x, and(Number(x), =(mod(x, 1), 0), >(x, -1), <(x, 1114112)))";
+        "String = List(Char)";
+        "Vec = fn(n, fn(xs, and(List(Any)(xs), =(len(xs), n))))"; effect ]
   in
   holds ~defs "Maybe(Even)(just(2))    =  true";
   holds ~defs "Maybe(Even)(just(3))    =  false";
@@ -232,12 +244,43 @@ let () =
   derived ~defs "Either(Even, Positive)(right(-2)) = false";
   derived ~defs "Either(Even, Positive)(just(2)) = false";
   derived ~defs {|Effect(Even)(err("no")) = true|};
-  derived ~defs "Effect(Even)(ok(3)) = false";
+  holds ~defs "Maybe(Even)(5)          =  false";
+  holds ~defs "Effect(Even)(ok(3))     =  false";
+  holds ~defs "Effect(Even)(defer(ok(2)))  =  true";
+  derived ~defs "Effect(Even)(defer(ok(3))) = true";
+  derived ~defs {|Effect(Even)(read("in")) = true|};
+  derived ~defs {|Effect(Even)(effect(log("x"), ok(2))) = true|};
+  derived ~defs "Effect(Even)(err(5)) = false";
+  derived ~defs {|String("abc") = true|};
+  derived ~defs "String([-1]) = false";
+  derived ~defs "List(Even)([2, 4]) = true";
+  derived ~defs {|List(Even)([2, "a", 1(+)(1)]) = false|};
+  derived ~defs "List(Any)([]) = true";
+  (* Total: a Boolean for every kind of value, never an error, and x : T is
+     T(x) whether written T(x) or get(T, x). *)
+  List.iter
+    (fun t ->
+      List.iter
+        (fun v ->
+          let r, trace = run (defs ^ "\n\n" ^ t ^ "(" ^ v ^ ")") in
+          let r', _ = run (defs ^ "\n\nget(" ^ t ^ ", (" ^ v ^ "))") in
+          check (t ^ "(" ^ v ^ ") is total")
+            ((r = Ok "true" || r = Ok "false") && r = r' && trace = "")
+            (fun () -> show r ^ " / " ^ show r' ^ " [" ^ trace ^ "]"))
+        [ "0"; "-3"; "1(/)(2)"; "true"; {|"a"|}; "[]"; "[1, true]"; "()"; "(1, 2)"; "_";
+          "map()"; "{1}"; "map(1, 2, 3, 4)"; "map(_, 1)"; "map(k, 1)"; "union"; "neg"; "=";
+          "Even"; "fn((a, b), a)"; "1(+)"; "..(neg, abs)"; "ok(1)"; "err(1)"; "just(neg)";
+          "nothing"; "left(())"; "right([2])"; "ok(ok(1))"; "defer(5)"; "defer(ok(1))";
+          {|log("x")|}; {|read("in")|}; {|effect(log("x"), ok(1))|}; "tag(ok(1))"; "inter()" ])
+    [ "Number"; "Tagged"; "Any"; "Even"; "Positive"; "Unit"; "Char"; "String"; "List(Even)";
+      "List(Any)"; "Vec(2)"; "Maybe(Even)"; "Maybe(Maybe(Even))"; "Either(Even, String)";
+      "Effect(Even)"; "Effect(Unit)" ];
 
   (* 9. Dependent types, as functions returning predicates *)
-  let vec = "Vec = fn(n, fn(xs, =(len(xs), n)))" in
-  derived ~defs:vec "get(Vec(3), [1,2,3]) = true";
-  derived ~defs:vec "get(Vec(3), [1,2]) = false";
+  let vec = any ^ "\nVec = fn(n, fn(xs, and(List(Any)(xs), =(len(xs), n))))" in
+  holds ~defs:vec "get(Vec(3), [1,2,3])   =  true";
+  holds ~defs:vec "get(Vec(3), [1,2])     =  false";
+  holds ~defs:vec "get(Vec(3), 5)         =  false";
 
   (* 11. Pattern matching *)
   derived {|get(map(1, "one", 2, "two", _, "other"), 2) = "two"|};

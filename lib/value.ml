@@ -51,6 +51,8 @@ and builtin = {
 and operator = {
   op : string;
   monoid : bool;
+  stop : bool option;
+      (* and/or: evaluate arguments from the left and stop at this value *)
   identity : unit -> t;
   check : ctx -> t -> unit;
   fold : ctx -> t list -> t;  (* two or more arguments *)

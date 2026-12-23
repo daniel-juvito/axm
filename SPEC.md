@@ -113,6 +113,14 @@ get(m, 2)    -- ERROR: division by zero
 
 This is why a branch of a pattern match that is not taken never runs.
 
+**`and` and `or` stop early.** They evaluate their arguments from the left. `and` stops at the first `false`, `or` at the first `true`, and the arguments after that are never evaluated:
+
+```
+and(false, 1(/)(0))    =  false
+or(true, 1(/)(0))      =  true
+false(and)(1(/)(0))    =  false
+```
+
 **`defer` suspends evaluation explicitly:**
 
 ```
@@ -325,7 +333,7 @@ x  =  1
 x  =  2    -- ERROR: unification of 1 and 2 fails
 ```
 
-Whether two functions are equal is undecidable, so comparing two different functions is an error, not `false`. A function is equal to itself:
+Whether two functions are equal is undecidable, so comparing two different functions is an error, not `false`. A function is equal to itself. The same holds for I/O effects:
 
 ```
 =(neg, neg)    =  true
@@ -506,14 +514,27 @@ A type is a predicate: a map to Boolean. There is no other kind of type.
 x : T    means    T(x) = true
 ```
 
-`x : T` is notation used in this document for that statement. Since a set is also a map to Boolean, types and sets are the same thing:
+`x : T` is notation used in this document for that statement, and nothing more.
+
+**Every type predicate is total.** It answers `true` or `false` for every value. Outside its domain the answer is `false`, never an error:
 
 ```
-Number                       -- primitive: true for numbers, false otherwise
+Even("a")      =  false
+Even(3)        =  false
+Positive(neg)  =  false
+```
+
+A predicate that needs a number therefore asks for one first. `and` stops at the first `false`, so `mod(x, 2)` is never reached for `"a"`:
+
+```
+Number                       -- primitive: is it a number?
+Tagged                       -- primitive: does it have a tag, such as ok(1)? (section 13)
+List(a)                      -- primitive: is it a list whose elements are all of type a?
 Char      =  inter(Number, Range(0, 1114111))
 String    =  List(Char)
-Even      =  fn(x, =(mod(x,2), 0))
-Positive  =  fn(x, >(x, 0))
+Even      =  fn(x, and(Number(x), =(mod(x,2), 0)))
+Positive  =  fn(x, and(Number(x), >(x, 0)))
+Any       =  fn(_, true)
 ```
 
 ### Numbers are Exact
@@ -600,10 +621,10 @@ There is no `type(x)` function and no global type registry. A value can belong t
 A dependent type is a type that depends on a value — a map from values to types:
 
 ```
-Vec(n)       =  fn(xs, =(len(xs), n))
+Vec(n)       =  fn(xs, and(List(Any)(xs), =(len(xs), n)))
 Vec(3)       =  the set of all lists of length 3
 
-Matrix(n,m)  =  fn(xs, =(shape(xs), (n,m)))
+Matrix(n,m)  =  fn(xs, and(List(List(Any))(xs), =(shape(xs), (n,m))))
 Range(a,b)   =  inter(>(a), <(b))
 NonEmpty(T)  =  diff(T, cat())
 ```
@@ -617,8 +638,9 @@ Vec  =  map(0, Vec(0), 1, Vec(1), 2, Vec(2), ...)
 Type checking remains map lookup:
 
 ```
-get(Vec(3), [1,2,3])   =  =(len([1,2,3]), 3)  =  true   ✓
-get(Vec(3), [1,2])     =  =(len([1,2]),   3)  =  false  ✗
+get(Vec(3), [1,2,3])   =  true   ✓
+get(Vec(3), [1,2])     =  false  ✗
+get(Vec(3), 5)         =  false  ✗
 ```
 
 ---
@@ -897,44 +919,45 @@ countdown  =  fn(n, if(=(n, 0),
 
 ### Tagged Unions — Maybe, Either, Effect
 
-A tagged value is a map with one key, its tag. `ok(1)`, `just(1)` and `nothing` are tagged values. All three types below have the same structure — two constructors:
+A tagged value is a map with one key, its tag. `ok(1)`, `just(1)` and `nothing` are tagged values. The types below are built the same way, from their constructors:
 
-| Name | Failure tag | Failure type | Success tag | Success type |
-|------|-------------|--------------|-------------|--------------|
-| `Maybe(a)` | `nothing` | `()` | `just` | `a` |
-| `Either(e,a)` | `left` | `e` | `right` | `a` |
-| `Effect(a)` | `err` | `String` | `ok` | `a` |
+| Name | Failure tag | Failure type | Success tag | Success type | Third tag |
+|------|-------------|--------------|-------------|--------------|-----------|
+| `Maybe(a)` | `nothing` | `()` | `just` | `a` | |
+| `Either(e,a)` | `left` | `e` | `right` | `a` | |
+| `Effect(a)` | `err` | `String` | `ok` | `a` | `deferred` |
 
 The **constructors** are written as a map from each tag to what it carries. This map is not the type:
 
 ```
 map(nothing, (),     just,  a)    -- constructors of Maybe(a)
 map(left,    e,      right, a)    -- constructors of Either(e,a)
-map(err,     String, ok,    a)    -- constructors of Effect(a)
+map(err,     String, ok,    a,  deferred, Effect(a))    -- constructors of Effect(a)
 ```
 
 The **type** is a predicate, like every type. It holds when the tag is one of the constructors and the content has the right type. `match` says exactly that:
 
 ```
-Unit    =  fn(x, =(x, ()))
+Unit    =  fn(x, not(≠(x, ())))
 
-Maybe   =  fn(a, fn(m, match(map(
+Maybe   =  fn(a, fn(m, and(Tagged(m), match(map(
              nothing,  Unit,
              just,     a,
              _,        fn(_, false)
-           ), m)))
+           ), m))))
 
-Either  =  fn((e, a), fn(m, match(map(
+Either  =  fn((e, a), fn(m, and(Tagged(m), match(map(
              left,     e,
              right,    a,
              _,        fn(_, false)
-           ), m)))
+           ), m))))
 
-Effect  =  fn(a, fn(m, match(map(
+Effect  =  fn(a, fn(m, and(Tagged(m), match(map(
              err,      String,
              ok,       a,
+             deferred, fn(_, true),
              _,        fn(_, false)
-           ), m)))
+           ), m))))
 ```
 
 ```
@@ -942,7 +965,12 @@ Maybe(Even)(just(2))    =  true     -- just(2) : Maybe(Even)
 Maybe(Even)(just(3))    =  false
 Maybe(Even)(nothing)    =  true
 Maybe(Even)(ok(2))      =  false    -- ok is not a constructor of Maybe
+Maybe(Even)(5)          =  false    -- 5 has no tag
+Effect(Even)(ok(3))     =  false
+Effect(Even)(defer(ok(2)))  =  true
 ```
+
+A deferred effect is an `Effect(a)`. The predicate never runs it, so it cannot look at what is inside: `Effect(Even)(defer(ok(3)))` is `true` as well. Checking the content without running it is the job of the type checker (Stage 2).
 
 `Effect` is `Maybe` with a reason. `Either` is the general case.
 
@@ -1292,7 +1320,7 @@ import           ≡  get on filesystem map
 algebraic struct ≡  inter over proof requirements
 Category         ≡  the most general algebraic structure
 axm itself       ≡  a Category
-evaluation       ≡  eager by default; map values lazy and cached; defer for suspension
+evaluation       ≡  eager by default; map values lazy and cached; and/or stop early; defer for suspension
 ```
 
 ### Constants Table
@@ -1331,8 +1359,8 @@ id      =  .()               -- fn(x, x), and nothing else
 | `{1,2,3}` | `map(1,true, 2,true, 3,true)` |
 | `String` | `List(Char)` |
 | `Char` | `inter(Number, Range(0,1114111))` |
-| `Even` | `fn(x, =(mod(x,2),0))` |
-| `Vec(n)` | `fn(xs, =(len(xs),n))` |
+| `Even` | `fn(x, and(Number(x), =(mod(x,2),0)))` |
+| `Vec(n)` | `fn(xs, and(List(Any)(xs), =(len(xs),n)))` |
 | `if` | `get(map(true,x, false,y), cond)` |
 | `fix(f)` | `f(defer(fix(f)))` |
 | `∀x.P(x)` | `fn(x, proof(P(x)))` |
@@ -1341,7 +1369,7 @@ id      =  .()               -- fn(x, x), and nothing else
 | `x : T` | `T(x) = true` |
 | `Maybe(a)` | predicate with constructors `map(nothing,(), just,a)` |
 | `Either(e,a)` | predicate with constructors `map(left,e, right,a)` |
-| `Effect(a)` | predicate with constructors `map(err,String, ok,a)` |
+| `Effect(a)` | predicate with constructors `map(err,String, ok,a, deferred,Effect(a))` |
 | `ok(x)` | `map(ok,x)` |
 | `err(msg)` | `map(err,msg)` |
 | `defer(f)` | `map(deferred,f)` |
@@ -1391,7 +1419,8 @@ id      =  .()               -- fn(x, x), and nothing else
 
 **Scope:**
 - Basic type inference — resolve types of expressions
-- `Number` as a primitive type, with `Char` and `String` built on it
+- `Char` and `String`, built on `Number` and `List`
+- The content of a deferred `Effect(a)`
 - Monoid operator domain checking
 - Arity checking for calls, composed or not
 - Overloading dispatch by domain type

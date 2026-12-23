@@ -14,7 +14,7 @@ Places where the spec disagrees with itself. `SPEC-v0.md` is the original text; 
 | 7 | Evaluation was eager, but branches of a match must not be | Map values are lazy and cached, keys are eager (sections 2 and 7) |
 | 3 | `=(x,y,z)` was both "all the same" and a pairwise fold | All the same. `=` is an exception to the fold rule (section 3) |
 | 4 | `+(x) = x`, but `.(+, neg)` was an arity error | Composition has no arity rule: `.(f, g)(x)` is valid exactly when `f(g(x))` is (sections 4 and 8). The old example `.(+, split(2))` became `.(cat, split(2))`, because `+` cannot add two lists |
-| 6 | `Number = fn(x, true)` contained everything | `Number` is primitive (section 8). It arrives with the type checker in Stage 2 |
+| 6 | `Number = fn(x, true)` contained everything | `Number` is primitive (section 8) |
 | 8 | Section 12 used a deferred value without `force` | A pure deferred value is forced when its value is needed; I/O never is (section 2) |
 | 9 | `_` was "only for unification", but also a map key | `_` matches anything, wherever a pattern is written (section 5) |
 | 10 | `async` claimed to run in parallel, `effect` is sequential | `effect` is sequential. Parallel effects get their own operation in Stage 5 (sections 13 and 18) |
@@ -25,15 +25,17 @@ Places where the spec disagrees with itself. `SPEC-v0.md` is the original text; 
 | 23 | `=` was in the table of monoids but is not associative | `=` is a relation: still variadic, `=()` is still `_`, but `sum(=, xs)` is an error (sections 3, 5 and 15) |
 | 17 | Type rules used `type(x)`, which does not exist | `x : T` means `T(x) = true`. Overloading and the type rules are stated with `x : A` (sections 3 and 8) |
 | 18 | `Maybe(a) = map(nothing, (), just, a)` was called a type, but is not a map to Boolean | Every type is a predicate. That map lists the constructors; `Maybe`, `Either` and `Effect` are predicates defined with `match` (sections 8 and 13) |
+| 24 | A type predicate could fail outside its domain instead of answering | Every type predicate is total: outside its domain it is `false`. `x : T` is exactly `T(x) = true`. For this, `and` and `or` stop evaluating at the deciding argument, and `Number`, `Tagged` and `List(a)` are primitive (sections 2, 8, 9 and 13) |
+| 25 | A deferred effect was not an `Effect(a)` | `deferred` is the third constructor of `Effect(a)`. The predicate accepts it without looking inside (section 13) |
 | 22 | `filter` was eager beside a lazy `lmap` | `filter` defers its tail (section 12) |
 
 All Stage 1 contradictions found so far are decided. The rest belong to later stages.
 
 ## Later stages
 
-**24. Predicates that fail instead of answering `false` (section 8).** If every type is a map to Boolean, `"a" : Even` should be `false`. But `Even("a")` is an error, because `mod` needs a number. The same goes for `Maybe(Even)(5)`, since 5 has no tag, and for a finite set such as `{1, 2}(5)`, where the key is missing. *(Stage 2)*
+**26. `List` and `List(a)` (sections 7 and 8).** `String = List(Char)` uses `List` as a function from a type to a type. `String < List` and `sub(String, List)` use it as a type. It cannot be both, since `x : T` is `T(x)`: `List([1])` would have to be `true`, and `List(Char)` a predicate. *Now:* `List(a)` only; the type of all lists is `List(Any)`. *(Stage 2)*
 
-**25. Is a deferred effect an `Effect(a)`? (section 13)** The constructors of `Effect(a)` are `err` and `ok`, so `Effect(Even)(defer(ok(2)))` is `false`. Yet `async` and `read` are described as returning an `Effect`. The predicate cannot look inside without running it. *(Stage 2)*
+**27. A finite set is not a total predicate (sections 7 and 8).** `{1, 2}` is `map(1, true, 2, true)`, and looking up a missing key is an error, so `{1, 2}(5)` is not `false`. As a type it would have to be `map(1, true, 2, true, _, false)`. *(Stage 2)*
 
 **15. `safe_div` (section 13).** One example calls `safe_div(10, 0)` and matches on `err`. The definition below it demands a compile-time proof that the divisor is not zero, so that call could never compile. Its inner `map(proof(...), ...)` was left as it was: `proof(...)` is not a name, so `fn` cannot express it. *(Stage 3)*
 
@@ -62,6 +64,8 @@ The spec was silent on these. All but N6 are now in `SPEC.md`.
 | N9 | Comparing two different functions is an error | 5 |
 
 **Known limit.** The built-in `sum` checks that its operator is a monoid. The definition in section 15 cannot check that by itself, because `=()` is `_` and not an error. A program that binds its own `sum` to that definition gets `false` from `sum(=, [2, 2, 2])` until Stage 2 or later checks the requirement.
+
+**Total, except for lists without an end.** `List(a)` answers `false` at the first element that is not an `a`. If there is none and the list is infinite, it never answers.
 
 ## Never added to the spec
 

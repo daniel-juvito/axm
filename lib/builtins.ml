@@ -5,7 +5,7 @@ open Eval
 
 (* `=` on two or more values: wildcards match anything, the rest must agree. *)
 let unify ctx args =
-  match List.filter (function Wild -> false | _ -> true) (List.map (strict ctx) args) with
+  match List.filter (function Wild -> false | _ -> true) (List.map (pure ctx) args) with
   | [] -> Wild
   | [ x ] -> x
   | x :: rest -> Bool (List.for_all (equal ctx x) rest)
@@ -65,9 +65,9 @@ let subset ctx a b =
 
 (* ---- operators ---- *)
 
-let operator ?(monoid = true) ?(check = fun _ _ -> ()) ?(strict = true) op ~identity
+let operator ?(monoid = true) ?stop ?(check = fun _ _ -> ()) ?(strict = true) op ~identity
     fold =
-  { op; monoid; identity; check; fold; op_strict = strict }
+  { op; monoid; stop; identity; check; fold; op_strict = strict }
 
 let arith op unit f =
   operator op ~identity:(fun () -> int unit)
@@ -75,13 +75,9 @@ let arith op unit f =
     (fun ctx args ->
       Num (List.fold_left (fun acc v -> f acc (num ctx op v)) (Q.of_int unit) args))
 
+(* The arguments are handled by Eval.decide, which stops early. *)
 let logic op unit =
-  operator op
-    ~identity:(fun () -> Bool unit)
-    ~check:(fun ctx v -> ignore (boolean ctx op v))
-    (fun ctx args ->
-      Bool (if unit then List.for_all (boolean ctx op) args
-            else List.exists (boolean ctx op) args))
+  operator op ~stop:(not unit) ~identity:(fun () -> Bool unit) (fun _ _ -> assert false)
 
 let is_callable ctx v =
   match v with
@@ -238,15 +234,40 @@ let binary =
         if Q.sign y = 0 then fail ctx "division by zero" else Q.div x y);
     compare_fn "<" (fun c -> c < 0) strictly;
     compare_fn ">" (fun c -> c > 0) (fun ctx a b -> strictly ctx b a);
-    fn2 "≠" (fun ctx a b -> Bool (not (equal ctx a b))) ]
+    fn2 "≠" ~strict:false (fun ctx a b -> Bool (not (equal ctx a b))) ]
 
 let operators =
   let id () = !identity in
   [ arith "+" 0 Q.add;
     arith "*" 1 Q.mul;
-    operator "=" ~monoid:false ~identity:(fun () -> Wild) unify;
+    operator "=" ~monoid:false ~strict:false ~identity:(fun () -> Wild) unify;
     operator "." ~identity:id ~check:is_callable (fun _ fs -> compose (List.rev fs));
     operator ".." ~identity:id ~check:is_callable (fun _ fs -> compose fs) ]
+
+(* ---- primitive types ---- *)
+
+(* Types are predicates, and every predicate answers for every value. *)
+let has_tag = function
+  | Deferred _ | Io _ | Seq _ -> true
+  | Map { entries = [ (Sym _, _) ]; default = None; _ } -> true
+  | _ -> false
+
+let is_list_of ctx a v =
+  let rec go l =
+    match pure ctx l with
+    | Nil -> true
+    | Cons c -> boolean ctx "List" (strict ctx (apply ctx a c.head)) && go c.rest
+    | _ -> false
+  in
+  go v
+
+let types =
+  [ fn1 "Number" ~strict:false (fun ctx v ->
+        Bool (match pure ctx v with Num _ -> true | _ -> false));
+    fn1 "Tagged" ~strict:false (fun _ v -> Bool (has_tag v));
+    fn1 "List" ~strict:false (fun _ a ->
+        Builtin (fn1 ("List(" ^ show (fun _ -> None) a ^ ")") ~strict:false
+                   (fun ctx v -> Bool (is_list_of ctx a v)))) ]
 
 let effectful = function Ok v -> ok v | Error msg -> err msg
 
@@ -323,7 +344,7 @@ let register () =
     List.iter
       (fun o -> Hashtbl.replace builtins o.op (Operator o))
       [ logic "and" true; logic "or" false; cat; union; inter; effect_op ];
-    List.iter (fun b -> Hashtbl.replace builtins b.name (Builtin b)) functions;
+    List.iter (fun b -> Hashtbl.replace builtins b.name (Builtin b)) (types @ functions);
     List.iter
       (fun t ->
         Hashtbl.replace builtins t

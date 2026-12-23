@@ -55,6 +55,28 @@ let values () =
   (let r, _ = run (defs ^ "nat = cat([0], defer(lmap(inc, nat)))\nnat") in
    check "infinite list" (match r with Ok s -> contains s "[0, 1, 2" && contains s ", ...]" | _ -> false)
      (fun () -> show r));
+  (* and/or stop at the first deciding argument, however they are called. *)
+  prints "and(true, false, 1(/)(0))" "false";
+  prints "or(false, true, 1(/)(0))" "true";
+  prints "and((false, 1(/)(0)))" "false";
+  prints "true(or)(1(/)(0), 1)" "true";
+  prints "true(and)(false, 1(/)(0))" "false";
+  prints "false(and)(1(/)(0))(or)(true)" "true";
+  prints "both = and\nboth(false, 1(/)(0))" "false";
+  prints "fn(op, op(false, 1(/)(0)))(and)" "false";
+  prints "and(false, defer(1(/)(0)))" "false";
+  prints "and(true, defer(true))" "true";
+  prints "loop = fn(n, loop(n))\nand(false, loop(1))" "false";
+  prints "fold(and, true, [true, false])" "false";
+  prints "sum(or, [false, true])" "true";
+  fails "and(true, 1(/)(0))" "division by zero";
+  fails "and(1(/)(0), false)" "division by zero";
+  fails "and(true, 1)" "`and` expects Boolean";
+  fails "and(1)" "`and` expects Boolean";
+  fails "true(and)(1)" "`and` expects Boolean";
+  fails "and(false, typo)" "`typo` is not bound";
+  prints "=(log(\"x\"), 1)" "false";
+  fails "=(log(\"x\"), log(\"x\"))" "two effects are equal";
   (* Values are lazy and cached, keys are eager. *)
   prints "map(1, 5, 2, 1(/)(0))(1)" "5";
   prints "get(map(1, 5, 2, 1(/)(0)), 1)" "5";
@@ -416,7 +438,7 @@ let random () =
        "x"; "ok"; "err"; "just"; "nothing"; "tag"; "defer"; "force"; "id"; "cat";
        "union"; "inter"; "and"; "effect"; "fn"; "async"; "log"; "read"; "write"; "neg";
        "not"; "divmod"; "fst"; "swap"; "get"; "domain"; "sub"; "head"; "tail";
-       "len"; "take"; "split"; "lmap"; "filter"; "duplicate"; "match"; "fold"; "sum"; "map"; "set"; "if" |]
+       "len"; "take"; "split"; "lmap"; "filter"; "duplicate"; "match"; "fold"; "sum"; "Number"; "Tagged"; "List"; "map"; "set"; "if" |]
   in
   let rec gen d =
     if d = 0 || Random.int 4 = 0 then atoms.(Random.int (Array.length atoms))

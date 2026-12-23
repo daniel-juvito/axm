@@ -82,6 +82,7 @@ set      = "set" "(" [ args ] ")" ;           (* same as { ... } *)
 
 - `fn(...)` is always a function and `map(...)` is always data. **[D11]**
 - `{a, b}` and `set(a, b)` are the same form.
+- `and` and `or` are not forms. They are ordinary values whose evaluation stops early (section 2 of `SPEC.md`), so the parser does not know about them.
 - `import("literal")` is resolved before the program runs. `import(expr)` with anything else is an effect.
 - `fn map set defer if get import true false _` are reserved and cannot be bound. **[D12]**
 

@@ -32,7 +32,8 @@ get(map(1,2), 1)  =  2
 ""  =  []
 
 -- 8. Types are maps to Boolean
-Even  =  fn(n, =(mod(n,2), 0))
+Even  =  fn(n, and(Number(n), =(mod(n,2), 0)))
+Even("a")  =  false
 get(Even, 3)  =  false
 cat()  =  ""
 head("abc")  =  'a'
@@ -40,7 +41,7 @@ tail("abc")  =  "bc"
 len("abc")  =  3
 
 -- 9. Dependent types, as plain functions
-Vec  =  fn(n, fn(xs, =(len(xs), n)))
+Vec  =  fn(n, fn(xs, and(List(fn(_, true))(xs), =(len(xs), n))))
 get(Vec(3), [1,2,3])  =  true
 get(Vec(3), [1,2])  =  false
 
