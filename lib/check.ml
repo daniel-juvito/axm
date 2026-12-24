@@ -243,6 +243,7 @@ let plain s =
 let builtin_name name show = function
   | None -> name
   | Some (Tuple _ as ts) when List.mem name [ "product"; "functions"; "on" ] -> name ^ show ts
+  | Some (Tuple _ as ts) when name = "inverse" -> name ^ show ts
   | Some a -> name ^ "(" ^ show a ^ ")"
 
 (* [see] is what to show of map values: all of them, the evaluated ones, or
@@ -295,6 +296,8 @@ let rec show see v =
     "map(" ^ String.concat ", " (List.map entry (m.entries @ Option.to_list default)) ^ ")"
   | Fn { params = [ x ]; _ } -> "fn(" ^ x ^ ", ...)"
   | Fn c -> "fn((" ^ String.concat ", " c.params ^ "), ...)"
+  | Builtin { name = "on"; arg = Some (Tuple [ _; (Builtin { name = "inverse"; arg = Some _ } as f) ]) } ->
+    show f
   | Builtin b -> builtin_name b.name show b.arg
   | Op o -> o
   | Composite fs -> "..(" ^ commas fs ^ ")"
@@ -2036,7 +2039,7 @@ and algebra st who args =
     in
     let vars = List.mapi (fun i v -> (Subtype.part (i + 1), v)) args @ logic in
     Fn { params = [ "x" ]; body = Subtype.algebra who st.pos (List.length args);
-         env = { modul = new_module ""; vars; known = [] }; folds = [] }
+         env = { modul = no_module; vars; known = [] }; folds = [] }
 
 and combine st o ms =
   let exception Unknown in
@@ -2140,6 +2143,7 @@ and apply_builtin st name partial arg =
         | None -> Bool (Some false))
   | "functions", Some (Tuple [ a; b ]) -> is_function_of st a b arg
   | "on", Some (Tuple [ a; f ]) -> apply st f (restrict st a arg)
+  | "inverse", Some (Tuple [ set; op; e ]) -> inverse st set op e (strict st arg)
   | _ -> (
     let b =
       match Hashtbl.find_opt Eval.builtins name with
@@ -2163,9 +2167,31 @@ and apply_builtin st name partial arg =
             spread st (List.map (strict st) args) (run_builtin st name)
           else run_builtin st name args))
 
+(* The y with op(x, y) = e, in a group. *)
+and inverse st set op e x =
+  each st x (fun x ->
+      match exact st x, op, x with
+      | Some v, _, _ -> (
+        let env = { modul = no_module; vars = [ ("op", op); ("e", e); ("x", x) ]; known = [] } in
+        let is =
+          match Structure.inverts.node with
+          | Fn (params, body) -> Fn { params; body; env; folds = [] }
+          | _ -> assert false
+        in
+        let f = Builtin { name = "inverse"; arg = Some (Tuple [ set; op; e ]) } in
+        match aside st (fun () -> Subtype.inverse (predicates st) (set, op, e) f ~is v) with
+        | Some y -> describe_value y
+        | None -> unproven st "an inverse that is not found"; Any)
+      | None, Op "+", Num n -> Num (Range.neg n)
+      | None, Op "*", Num n when not (Range.mem Q.zero n) -> Num (Range.div (Is Q.one) n)
+      | _ -> unsure st; Any)
+
 (* The argument of on(a, f), as in Builtins, with what is known about it because
    it is in a. *)
-and restrict st a v =
+and restrict st a v = fst (restricted st a v)
+
+(* Also whether it is certain to be in a. *)
+and restricted st a v =
   let pos = st.pos and why = ref "" and open_ = ref "" in
   let undecided () = unsure st; Bool None in
   let is_in () =
@@ -2183,7 +2209,7 @@ and restrict st a v =
       | Some a -> Bool (boolean st "on" (strict st (apply st a v)))
       | None -> undecided ())
   in
-  if List.exists (fun (b, w) -> same a b && same v w) st.members then v
+  if List.exists (fun (b, w) -> same a b && same v w) st.members then (v, true)
   else
     let answer =
       match is_in () with
@@ -2197,7 +2223,7 @@ and restrict st a v =
        | Builtin { arg = None; _ } ->
          st.members <- (a, v) :: List.filteri (fun i _ -> i < 30) st.members
        | _ -> ());
-      v
+      (v, true)
     | Bool (Some false) ->
       fail st "%s is not in the domain %s%s" (describe v) (show `Done a) (hole !why)
     | _ -> (
@@ -2209,7 +2235,7 @@ and restrict st a v =
              (Printf.sprintf "%s is not proven to be in the domain %s%s" (describe v) (show `Done a)
                 !open_));
       match a with
-      | Builtin { name; arg = None } when List.mem_assoc name Structure.all -> v
+      | Builtin { name; arg = None } when List.mem_assoc name Structure.all -> (v, false)
       | _ -> (
         (* In f it is. Its parts are looked at one by one. *)
         let e node = { Ast.pos; node } in
@@ -2218,8 +2244,8 @@ and restrict st a v =
         let env = { modul = no_module; vars = ("on", a) :: List.combine xs vs; known = [] } in
         let call = e (Ast.Call (e (Ast.Name "on"), List.map (fun x -> e (Ast.Name x)) xs)) in
         match narrow st env call (function Bool (Some b) -> b | Bool None | Any -> true | _ -> false) with
-        | None -> v
-        | Some env -> pack (List.map (fun x -> List.assoc x env.vars) xs)))
+        | None -> (v, false)
+        | Some env -> (pack (List.map (fun x -> List.assoc x env.vars) xs), false)))
 
 (* A builtin on exact numbers: ask the real one. *)
 and really st name args =
@@ -2524,7 +2550,9 @@ and predicates st : v Subtype.world =
         Builtin { name = "product"; arg = Some (Tuple b) } )
     | ( Builtin { name = "functions"; arg = Some (Tuple a) },
         Builtin { name = "functions"; arg = Some (Tuple b) } )
-    | Builtin { name = "on"; arg = Some (Tuple a) }, Builtin { name = "on"; arg = Some (Tuple b) } ->
+    | Builtin { name = "on"; arg = Some (Tuple a) }, Builtin { name = "on"; arg = Some (Tuple b) }
+    | ( Builtin { name = "inverse"; arg = Some (Tuple a) },
+        Builtin { name = "inverse"; arg = Some (Tuple b) } ) ->
       n > 0 && List.compare_lengths a b = 0 && List.for_all2 (same (n - 1)) a b
     | Fn x, Fn y ->
       x == y
@@ -2535,7 +2563,17 @@ and predicates st : v Subtype.world =
     | Bool (Some x), Bool (Some y) -> x = y
     | List ([], End), List ([], End) -> true
     | Op x, Op y -> x = y
-    | Map x, Map y -> x == y
+    | Map x, Map y -> (
+      x == y
+      ||
+      (* As in Subtype.same_set. *)
+      let default m = Option.map (fun t -> t.state) m.default in
+      let entries m = exact st (Map { m with default = None }) in
+      (match default x, default y with
+       | None, None -> true
+       | Some (Done (Bool (Some a))), Some (Done (Bool (Some b))) -> a = b
+       | _ -> false)
+      && match entries x, entries y with Some a, Some b -> Subtype.equal a b | _ -> false)
     | _ -> false
   in
   let inside env e = Option.map opened (quietly (fun () -> eval st env e)) in
@@ -2551,6 +2589,8 @@ and predicates st : v Subtype.world =
         | Tuple vs -> Some (`Tuple vs)
         | Seed (x, op) -> Some (`Start (x, op))
         | Composite fs -> Some (`Chain fs)
+        | Builtin { name = "on"; arg = Some (Tuple [ a; f ]) } -> Some (`On (a, f))
+        | Builtin { name = "inverse"; arg = Some (Tuple [ s; op; e ]) } -> Some (`Inverse (s, op, e))
         | List ([], End) -> Some `Empty
         | Map ({ entries = _ :: _ as entries; _ } as m)
           when List.for_all (function Sym _, _ -> true | _ -> false) entries ->
@@ -2804,6 +2844,14 @@ and run_builtin st name args =
       | Some _ -> Builtin { name; arg = Some (Tuple [ a; f ]) }
       | None -> Kind "function")
     | f -> fail st "`on` expects a function, got %s" (describe f))
+  | "inverse", [ set; op; e ] -> (
+    let group = Builtin { name = "Group"; arg = None } in
+    let _, proven = restricted st group (Tuple [ set; op; e ]) in
+    match as_type st "inverse" set with
+    | Some set when proven ->
+      Builtin { name = "on"; arg = Some (Tuple [ set; Builtin { name; arg = Some (Tuple [ set; op; e ]) } ]) }
+    | Some set -> Builtin { name = "on"; arg = Some (Tuple [ set; Kind "function" ]) }
+    | None -> Kind "function")
   | "same", [ t ] -> each st t (same_in st)
   | "Number", [ v ] -> has_kind st (function Num _ -> true | _ -> false) v
   | "Integer", [ v ] ->

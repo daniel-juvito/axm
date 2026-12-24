@@ -1848,6 +1848,63 @@ let restrictions () =
   ok "G = on(Monoid, fn((S, op, e), fn(x, op(x, e))))\nproof(Number, fn(x, =(G(Number, +, 0)(x), x)))" "()";
   open_ "proof({1, 2}, fn(x, =(on({1}, id)(x), x)))" "this law is not proven" "()"
 
+let inverses () =
+  let defs =
+    "NZ = diff(Number, {(0)})\nV = ×(Number, Number)\nplus = fn((p, q), (fst(p)(+)(fst(q)), snd(p)(+)(snd(q))))\n\
+     xor = fn((x, y), ≠(x, y))\nBits = {true, false}\nU5 = {1, 2, 3, 4}\ntimes5 = fn((x, y), mod(x(*)(y), 5))\n\
+     cmul = fn((p, q), (fst(p)(*)(fst(q))(-)(snd(p)(*)(snd(q))), fst(p)(*)(snd(q))(+)(snd(p)(*)(fst(q)))))\n\
+     solve = on(Field, fn((S, add, zero, mul, one), fn((a, b), mul(a, inverse(diff(S, {(zero)}), mul, one)(b)))))\n"
+  in
+  let ok src want = passed (defs ^ src) want in
+  let no src why = rejected (defs ^ src) why in
+  let open_ src what want = warned (defs ^ src) what want in
+  let proves law = ok ("proof(" ^ law ^ ")") "()" in
+  let later body = Printf.sprintf "main = async(read(\"in\"), fn(s, log(%s)))" body in
+  ok "[inverse(Number, +, 0)(3), inverse(Integer, +, 0)(-3), inverse(NZ, *, 1)(4), inverse(V, plus, (0, 0))(1, 2)]"
+    "[-3, 3, 1/4, (-1, -2)]";
+  ok "lmap(inverse(U5, times5, 1), [1, 2, 3, 4])" "[1, 3, 2, 4]";
+  ok "[inverse(Bits, xor, false)(true), inverse(List({}), cat, [])([])]" "[true, []]";
+  ok "inverse(Number, fn((x, y), x(+)(y)(-)(1)), 1)(5)" "-3";
+  ok "[inverse(Number, +, 0)]" "[inverse(Number, +, 0)]";
+  ok ".(inverse(Number, +, 0), succ)(1)" "-2";
+  no "inverse(NZ, *, 1)(0)" "Number 0 is not in the domain";
+  no "inverse(Integer, +, 0)(1(/)(2))" "Number 1/2 is not in the domain Integer";
+  no "inverse(Number, *, 1)" "tuple (Number, *, 1) is not in the domain Group: there is no inverse for Number 0";
+  no "inverse(Number, -, 0)" "is not in the domain Group: it is not associative for";
+  no "inverse(Number, +)" "`inverse` takes 3 argument(s), got 2";
+  no "inverse(3, +, 0)" "`Group` expects a type or a set, got Number 3";
+  no "solve(Number, +, 0, *, 1)(3, 0)" "Number 0 is not in the domain";
+  no "solve(Integer, +, 0, *, 1)(3, 1)" "is not in the domain Field: there is no inverse of the multiplication for Number 2";
+  (* A group that is not proven, and an inverse that is not found *)
+  open_ "inverse(diff(V, {(0, 0)}), cmul, (1, 0))((3, 4))" "is not proven to be in the domain Group" "(3/25, -4/25)";
+  let r, _ = run (defs ^ "inverse(×(Number, Bits), fn((p, q), (fst(p)(+)(fst(q)), xor(snd(p), snd(q)))), (0, false))((3, true))") in
+  check "an inverse that is not found"
+    (match r with Error m -> contains m "<repl>:10:1: cannot decide what the inverse of tuple (3, true) is" | _ -> false)
+    (fun () -> show r);
+  (* An argument that is not known *)
+  ok (later "1(/)(inverse(NZ, *, 1)(len(s)(+)(1)))") "";
+  ok (later "1(/)(inverse(Number, +, 0)(len(s)(+)(1)))") "";
+  ok (later "on(fn(x, x(<)(0)), id)(inverse(Number, +, 0)(len(s)(+)(1)))") "";
+  ok (later "on(fn(x, x(<)(2)), id)(inverse(NZ, *, 1)(len(s)(+)(1)))") "";
+  open_ (later "inverse(NZ, *, 1)(len(s))") "Number is not proven to be in the domain" "";
+  (* Laws *)
+  proves "Number, fn(x, =(inverse(Number, +, 0)(x), neg(x)))";
+  proves "NZ, fn(x, =(inverse(NZ, *, 1)(x), 1(/)(x)))";
+  proves "NZ, fn(x, =(inverse(diff(Number, {(0)}), *, 1)(x), 1(/)(x)))";
+  proves "V, fn(v, =(plus(v, inverse(V, plus, (0, 0))(v)), (0, 0)))";
+  proves "×(Number, NZ), fn((a, b), =(solve(Number, +, 0, *, 1)(a, b), a(/)(b)))";
+  proves "Integer, fn(x, Integer(inverse(Integer, +, 0)(x)))";
+  proves "U5, fn(x, =(times5(x, inverse(U5, times5, 1)(x)), 1))";
+  proves "NZ, fn(x, =(on(Number, id)(x), x))";
+  no "proof(Number, fn(x, =(inverse(Number, +, 0)(x), x)))" "the law does not hold for Number 1";
+  no "proof(×(Number, NZ), fn((a, b), =(solve(Number, +, 0, *, 1)(a, b), b(/)(a))))" "the law does not hold for tuple";
+  open_ "proof(Number, fn(x, =(inverse(NZ, *, 1)(x)(*)(x), 1)))" "this law is not proven" "()";
+  open_ "proof(Number, fn(x, =(on(NZ, id)(x), x)))" "this law is not proven" "()";
+  no "proof(Number, fn(x, not(sub(inter(Number, Integer, fn(y, =(y(+)(y), x))), {}))))" "the law does not hold for Number 1";
+  (* Equal sets with different members are not mixed up *)
+  no "[on(diff(Number, {(0)}), id)(1), on(diff(Number, {(1)}), id)(1)]" "Number 1 is not in the domain";
+  no "f = fn(z, inverse(diff(Number, {(z)}), *, 1))\n[f(0)(1), f(2)(1)]" "is not in the domain Group"
+
 let random_subtypes () =
   Random.init 5;
   let p = Printf.sprintf in
@@ -2197,6 +2254,6 @@ let sessions () =
   step {|async(read("in"), fn(s, s(+)(1)))|} "warned"
 
 let () =
-  fixtures (); ranges (); proofs (); subtypes (); laws_of_types (); membership (); polynomials (); comparisons (); integers (); solutions (); claims (); categories (); functions (); axm (); restrictions (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); random ();
+  fixtures (); ranges (); proofs (); subtypes (); laws_of_types (); membership (); polynomials (); comparisons (); integers (); solutions (); claims (); categories (); functions (); axm (); restrictions (); inverses (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); random ();
   Sys.remove temp;
   finish "check"

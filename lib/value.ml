@@ -56,7 +56,7 @@ and builtin = {
   run : ctx -> t list -> t;
 }
 
-(* What a builtin gave when it was called to make this type, or on(A, f). *)
+(* What a builtin gave when it was called: a type, on(A, f) or inverse(S, op, e). *)
 and made =
   | Itself
   | List_of of t
@@ -64,6 +64,7 @@ and made =
   | Arrow_of of t * t
   | Restricted of { domain : t; inside : t; check : ctx -> t -> unit }
       (* [check] fails for an argument that is not in the domain *)
+  | Inverse_of of { set : t; op : t; e : t; proven : bool }  (* that it is a group *)
 
 (* An operator is a monoid: it folds over any number of arguments. `=` also
    takes any number but is a relation, not a monoid. The symbols - / < > ≠ are ordinary builtins of two arguments. *)

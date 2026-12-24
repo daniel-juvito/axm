@@ -90,6 +90,8 @@ let predicates ctx : t Subtype.world =
          | Arrow_of (a, b), Arrow_of (c, d) -> same (n - 1) a c && same (n - 1) b d
          | Restricted r, Restricted s ->
            same (n - 1) r.domain s.domain && same (n - 1) r.inside s.inside
+         | Inverse_of a, Inverse_of b ->
+           same (n - 1) a.set b.set && same (n - 1) a.op b.op && same (n - 1) a.e b.e
          | _ -> false)
     | Closure x, Closure y ->
       x == y
@@ -102,7 +104,7 @@ let predicates ctx : t Subtype.world =
     | Bool x, Bool y -> x = y
     | Nil, Nil -> true
     | Operator x, Operator y -> x == y
-    | Map x, Map y -> x == y
+    | Map x, Map y -> x == y || Subtype.same_set x y
     | _ -> false
   in
   let inside env e = Option.map opened (Subtype.quietly ctx (fun () -> eval ctx env e)) in
@@ -118,6 +120,8 @@ let predicates ctx : t Subtype.world =
         | Tuple vs -> Some (`Tuple vs)
         | Seed (x, op) -> Some (`Start (x, op))
         | Composite fs -> Some (`Chain fs)
+        | Builtin { made = Restricted r; _ } -> Some (`On (r.domain, r.inside))
+        | Builtin { made = Inverse_of { set; op; e; proven = true }; _ } -> Some (`Inverse (set, op, e))
         | Nil -> Some `Empty
         | Map ({ entries = _ :: _ as entries; _ } as m)
           when List.for_all (function Value.Sym _, _ -> true | _ -> false) entries ->
@@ -297,7 +301,7 @@ let algebra ctx who args =
   let vars = List.mapi (fun i v -> (Subtype.part (i + 1), v)) args @ logic in
   Closure
     { params = [ "x" ]; body = Subtype.algebra who ctx.pos (List.length args);
-      env = { modul = new_module ""; vars }; folds = [] }
+      env = { modul = Subtype.no_module; vars }; folds = [] }
 
 (* What two maps say about a key: `or` or `and` if both answers are Boolean,
    else the first. [open_] is the answer that leaves it to the other map. A
@@ -611,18 +615,19 @@ let structures =
           | `Open laws -> fail ctx "cannot decide whether this is a %s: %s" name laws))
     Structure.all
 
-(* on(A, f) is f for the members of A, and an error for anything else. What
-   cannot be decided does not stop the program: the checker gives a warning. *)
-let restrict domain inside =
+(* A check that a value is in this domain. It fails for one that is not. What
+   cannot be decided does not stop the program: the checker gives a warning. The
+   answer is whether it is decided. *)
+let must_be_in domain =
   let show = show (fun t -> match t.state with Done v -> Some v | _ -> None) in
   let known = ref [] in
   (* An algorithm that calls itself passes the same structure on. *)
-  let rec identical a b =
+  let rec identical ctx a b =
     a == b
     ||
     match a, b with
-    | Tuple a, Tuple b -> List.compare_lengths a b = 0 && List.for_all2 identical a b
-    | _ -> false
+    | Tuple a, Tuple b -> List.compare_lengths a b = 0 && List.for_all2 (identical ctx) a b
+    | _ -> (predicates ctx).same a b
   in
   let is_in ctx v =
     match domain with
@@ -636,8 +641,9 @@ let restrict domain inside =
       | `Open _ -> `Unknown)
     | _ -> if boolean ctx "on" (strict ctx (apply ctx (as_type ctx "on" domain) v)) then `Yes else `No ""
   in
-  let check ctx v =
-    if not (List.exists (identical v) !known) then begin
+  fun ctx v ->
+    List.exists (identical ctx v) !known
+    || begin
       let pos = ctx.pos and depth = ctx.depth and stack = ctx.stack in
       let answer =
         match is_in ctx v with
@@ -649,19 +655,53 @@ let restrict domain inside =
       in
       ctx.pos <- pos;
       match answer with
-      | `Yes -> ()
+      | `Yes -> true
       | `No why -> fail ctx "%s is not in the domain %s%s" (describe v) (show domain) why
       | `Unknown ->
         if !asking then
-          fail ctx "cannot decide whether %s is in the domain %s" (describe v) (show domain)
+          fail ctx "cannot decide whether %s is in the domain %s" (describe v) (show domain);
+        false
     end
-  in
+
+(* on(A, f) is f for the members of A, and an error for anything else. *)
+let restrict ?name domain inside =
+  let show = show (fun t -> match t.state with Done v -> Some v | _ -> None) in
+  let must = must_be_in domain in
+  let check ctx v = ignore (must ctx v) in
+  let name = Option.value name ~default:("on(" ^ show domain ^ ", " ^ show inside ^ ")") in
   Builtin
-    { name = "on(" ^ show domain ^ ", " ^ show inside ^ ")"; arity = 1; strict = false;
+    { name; arity = 1; strict = false;
       made = Restricted { domain; inside; check };
       run = (fun ctx -> function
         | [ v ] -> check ctx v; apply ctx inside v
         | _ -> assert false) }
+
+(* inverse(S, op, e) gives the y with op(x, y) = e. In a group there is one for
+   every x. *)
+let inverse =
+  let group = lazy (must_be_in (Builtin (List.find (fun b -> b.name = "Group") structures))) in
+  fun ctx set op e ->
+    let proven = (Lazy.force group) ctx (Tuple [ set; op; e ]) in
+    let set = as_type ctx "inverse" set in
+    let name =
+      "inverse(" ^ String.concat ", " (List.map (show (fun _ -> None)) [ set; op; e ]) ^ ")"
+    in
+    let rec f' = lazy (Builtin f)
+    and f =
+      { name; arity = 1; strict = true; made = Inverse_of { set; op; e; proven };
+        run = (fun ctx -> function
+          | [ x ] -> (
+            let pos = ctx.pos in
+            let env = { modul = Subtype.no_module; vars = [ ("op", op); ("e", e); ("x", x) ] } in
+            let is = eval ctx env Structure.inverts in
+            let y = Subtype.inverse (predicates ctx) (set, op, e) (Lazy.force f') ~is x in
+            ctx.pos <- pos;
+            match y with
+            | Some y -> y
+            | None -> fail ctx "cannot decide what the inverse of %s is" (describe x))
+          | _ -> assert false) }
+    in
+    restrict ~name set (Lazy.force f')
 
 let effectful = function Ok v -> ok v | Error msg -> err msg
 
@@ -709,6 +749,9 @@ let functions =
         | Map _ -> restrict a f
         | f when is_function f -> restrict a f
         | f -> fail ctx "`on` expects a function, got %s" (describe f));
+    fn "inverse" 3 (fun ctx -> function
+      | [ set; op; e ] -> inverse ctx set op e
+      | _ -> bad_arity ctx ());
     fn1 "comp" (fun ctx a -> algebra ctx "comp" [ a ]);
     fn2 "diff" (fun ctx a b ->
         if is_type a || is_type b then algebra ctx "diff" [ a; b ]

@@ -128,6 +128,7 @@ let scaling =
 (* What Builtins asks about a function f, see Subtype.maps_into. *)
 let gives = parse "fn(x, has(b, f(x)))"
 let defined = parse "fn(x, snd(f(x), true))"
+let inverts = parse "fn(y, =(op(x, y), e))"
 let pointwise = parse "fn((f, g), sub(a, fn(x, same(f(x), g(x)))))"
 
 (* same(T) says when two morphisms of type T are the same, see

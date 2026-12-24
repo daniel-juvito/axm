@@ -865,6 +865,8 @@ Some functions are only defined for part of their type:
 | `head(xs)`, `tail(xs)` | `xs` is not empty |
 | `get(M, k)` | `k ∈ domain(M)`, unless `M` is a set |
 | `on(A, f)(x)` | `x` is in `A` |
+| `inverse(S, op, e)` | `(S, op, e)` is a Group |
+| `inverse(S, op, e)(x)` | `x` is in `S` |
 
 The checker proves this from the code around the call: from conditions, from the branches of a `get`, and from what functions such as `len` and `mod` return. With `s` the content of a file:
 
@@ -1782,6 +1784,39 @@ The structure is checked where the algorithm is applied to it, with the three an
 
 The lists over a type, with `cat` and `[]`, are a monoid. That needs a proof by induction, which the checker does not do, so this one is known to it: `Monoid(List(T), cat, [])` is `true` for every type `T`.
 
+**Inverses.** In a group every `x` has exactly one `y` with `op(x, y) = e`. So the inverse follows from the structure, and is not a part of it. `inverse(S, op, e)` is the function that gives it:
+
+```
+inverse(Number, +, 0)(3)  =  -3
+
+NonZero  =  diff(Number, {(0)})
+inverse(NonZero, *, 1)(4)  =  1/4
+inverse(NonZero, *, 1)(0)  -- ERROR: Number 0 is not in the domain
+inverse(Number, *, 1)      -- ERROR: tuple (Number, *, 1) is not in the domain Group: there is no inverse for Number 0
+```
+
+It is restricted twice, as if it were written with `on`: `inverse` to groups, and `inverse(S, op, e)` to `S`. The value is found as in the proof of a group: every member of a finite `S` is tried, and for numbers and tuples of numbers the equation is solved. If neither finds it, the call is an error.
+
+The multiplication of a Field is a group without zero. So this solves `x * b = a` in every Field:
+
+```
+solve  =  on(Field, fn((S, add, zero, mul, one), fn((a, b),
+            mul(a, inverse(diff(S, {(zero)}), mul, one)(b)))))
+
+solve(Number, +, 0, *, 1)(3, 4)  =  3/4
+
+plus5   =  fn((x, y), mod(x(+)(y), 5))
+times5  =  fn((x, y), mod(x(*)(y), 5))
+
+solve({0, 1, 2, 3, 4}, plus5, 0, times5, 1)(3, 4)  =  2    -- 2 * 4 = 8, and 8 mod 5 = 3
+```
+
+The checker uses the same solution in laws, for example that `solve` gives a solution:
+
+```
+proof(×(Number, NonZero), fn((a, b), =(solve(Number, +, 0, *, 1)(a, b)(*)(b), a)))  =  ()
+```
+
 The built-in `sum` takes only an operation, and no structure:
 
 ```
@@ -1800,9 +1835,6 @@ Monoid(Nat, max, 0)  =  true
 
 sum(max, [1, 3, 2])      =  3
 sum(max, [])             =  0
-
--- works over any Field (needs multiplicative inverse)
-solve =  fn((a, b), a(/)(b))
 
 -- works over any type supporting <
 sort  =  fn((T, xs), ...)
