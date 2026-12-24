@@ -740,6 +740,26 @@ power  =  on(Monoid, fn((S, op, e), fn((x, n), get(map(\n\
   derived ~defs "solve(Number, +, 0, *, 1)(3, 4) = 3(/)(4)";
   holds ~defs "solve({0, 1, 2, 3, 4}, plus5, 0, times5, 1)(3, 4)  =  2";
   holds ~defs "proof(×(Number, NonZero), fn((a, b), =(solve(Number, +, 0, *, 1)(a, b)(*)(b), a)))  =  ()";
+  let parts = "semigroup       =  fn((S, op, e), (S, op))" in
+  quoted parts;
+  derived ~defs:parts "sub(Monoid, .(Semigroup, semigroup)) = true";
+  derived "<(Abelian, Group) = true";
+  derived "<(Group, Monoid) = true";
+  derived "<(Semigroup, Magma) = true";
+  derived "sub(Group, Abelian) = false";
+  let law = "proof(Group, fn((S, op, e), sub(×(S, S), fn((x, y),\n\
+\  =(inverse(S, op, e)(op(x, y)),\n\
+\    op(inverse(S, op, e)(y), inverse(S, op, e)(x)))))))  =  ()" in
+  quoted law;
+  holds law;
+  quoted "proof(Group, fn((S, op, e), Group(S, .(op, swap), e)))";
+  derived "proof(Group, fn((S, op, e), Group(S, .(op, swap), e))) = ()";
+  let pairs = "pairs  =  fn(op, fn((p, q), (op(fst(p), fst(q)), op(snd(p), snd(q)))))" in
+  quoted pairs;
+  quoted "proof(Group, fn((S, op, e), Group(×(S, S), pairs(op), (e, e))))";
+  derived ~defs:pairs "proof(Group, fn((S, op, e), Group(×(S, S), pairs(op), (e, e)))) = ()";
+  rejects "proof(Semigroup, fn((S, op), sub(×(S, S), fn((x, y), =(op(x, y), op(y, x))))))"
+    "the law does not hold for the structure ({0, 1}, fn((x, y), x))";
   derived "[Monoid(List(Number), cat, []), Monoid(String, cat, \"\")] = [true, true]";
   (* 16. Category theory *)
   let from s = String.concat "\n" s in

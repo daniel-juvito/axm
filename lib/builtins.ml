@@ -801,12 +801,13 @@ let functions =
         let pos = ctx.pos in
         let a = as_type ctx "proof" a in
         match Subtype.decide (predicates ctx) a (as_type ctx "proof" law) with
-        | `Not v -> Ast.fail_at pos "the law does not hold for %s" (describe v)
+        | `Not v -> Ast.fail_at pos "the law does not hold for %s" (Structure.describe v)
         | `Proven | `Undecided -> unit) ]
 
 let register () =
   if Hashtbl.length builtins = 0 then begin
     Eval.same_type := same_type;
+    Symbolic.register ();
     List.iter (fun o -> Hashtbl.replace symbols o.op (Operator o)) operators;
     List.iter (fun b -> Hashtbl.replace symbols b.name (Builtin b)) binary;
     List.iter

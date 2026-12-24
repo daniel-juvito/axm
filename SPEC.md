@@ -1640,6 +1640,8 @@ sub(Monoid, .(Semigroup, semigroup))    -- every monoid contains a semigroup
 sub(Ring, .(Abelian, additive))         -- every ring contains an abelian group
 ```
 
+The checker proves this for the structures of one operation (see "Laws about All Structures" below). For the others, such as the last line, it cannot decide yet, and asking is an error.
+
 ### Proof Requirements
 
 | Structure | Proofs |
@@ -1816,6 +1818,48 @@ The checker uses the same solution in laws, for example that `solve` gives a sol
 ```
 proof(×(Number, NonZero), fn((a, b), =(solve(Number, +, 0, *, 1)(a, b)(*)(b), a)))  =  ()
 ```
+
+### Laws about All Structures
+
+`Group` is a type, so a law can be about all groups at once. In every group, the inverse of a product is the product of the inverses in the other order:
+
+```
+proof(Group, fn((S, op, e), sub(×(S, S), fn((x, y),
+  =(inverse(S, op, e)(op(x, y)),
+    op(inverse(S, op, e)(y), inverse(S, op, e)(x)))))))  =  ()
+```
+
+This works for `Semigroup`, `Monoid`, `Group` and `Abelian`. An equation holds in all of them if and only if both sides have the same normal form:
+
+| Structure | Normal form |
+|-----------|-------------|
+| Semigroup, Monoid | the word of the variables in order, where `e` is the empty word |
+| Group | the same with inverses, where `x` next to its inverse cancels |
+| Abelian | the same, where the order does not matter |
+
+The law can also be a structure. If the arguments of the operation are swapped, a group stays a group, and so do the pairs of its members:
+
+```
+proof(Group, fn((S, op, e), Group(S, .(op, swap), e)))
+
+pairs  =  fn(op, fn((p, q), (op(fst(p), fst(q)), op(snd(p), snd(q)))))
+proof(Group, fn((S, op, e), Group(×(S, S), pairs(op), (e, e))))
+```
+
+If the two sides differ, the checker tries the law on some small structures. It is rejected only if it is false for one of them:
+
+```
+proof(Semigroup, fn((S, op), sub(×(S, S), fn((x, y), =(op(x, y), op(y, x))))))
+-- ERROR: the law does not hold for the structure ({0, 1}, fn((x, y), x))
+```
+
+For the same law about all groups, that structure is the group of the symmetries of a triangle, the smallest group whose operation is not commutative.
+
+A law with a condition, such as "if `x * y = x * z` then `y = z`", and a law about lists of any length are not proven. These give a warning.
+
+`<` and `sub` ask the same question, so `<(Abelian, Group)` is `true`, and `sub(Group, Abelian)` is `false`.
+
+### `sum`
 
 The built-in `sum` takes only an operation, and no structure:
 

@@ -1409,13 +1409,24 @@ let numeric_law w a b =
 (* ---- answers ---- *)
 
 (* Is every a also a b? If not, `Not has a value that shows it. *)
+(* Laws about all structures of a kind, see Symbolic. *)
+type structures = {
+  decide : 'f. 'f world -> 'f -> 'f -> [ `Proven | `Not of Value.t | `Undecided ];
+}
+
+let structures = ref { decide = (fun _ _ _ -> `Undecided) }
+
 let decide w a b =
   altogether @@ fun () ->
   match ask_all w a b with
   | (`Proven | `Not _) as r -> r
   | `Undecided -> (
     if proven w a b then `Proven
-    else match witness w a b with Some v -> `Not v | None -> numeric_law w a b)
+    else
+      match witness w a b with
+      | Some v -> `Not v
+      | None -> (
+        match numeric_law w a b with `Undecided -> !structures.decide w a b | r -> r))
 
 (* Does f give a member of b for every member of a? [gives] asks this about one
    member, and [defined] is true if f gives anything. *)
