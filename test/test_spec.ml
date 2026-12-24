@@ -324,6 +324,16 @@ let () =
   holds ~defs:any_even "sub(String, List(Any))  =  true";
   holds ~defs:any_even "sub(Number, Even)    =  false";
   holds ~defs:any_even "<(String, List(Any)) =  true";
+  let types = any ^ "\nVec = fn(n, fn(xs, and(List(Any)(xs), =(len(xs), n))))\n\
+                     OneOrTwo  =  map(1, true, 2, true, _, false)" in
+  List.iter (holds ~defs:types)
+    [ "=(Vec(3), Vec(3))  =  true"; "=(Vec(3), Vec(4))  =  false"; "=(String, List(Char))  =  true";
+      "=(OneOrTwo, fn(x, or(=(x, 1), =(x, 2))))  =  true" ];
+  let tree = "Tree  =  fn(a, fn(x, or(a(x), List(defer(Tree(a)))(x))))" in
+  quoted tree;
+  List.iter (holds ~defs:tree)
+    [ "sub(Tree(Char), Tree(Number))  =  true"; "sub(Tree(Number), Tree(Char))  =  false";
+      "sub(List(defer(Number)), List(Number))  =  true" ];
   quoted {|map(1, "one", 2, 1(+)(true))(1)|};
   quoted {|map(1, "one", 2, 1(+)(true))(2)|};
   (* Type algebra *)

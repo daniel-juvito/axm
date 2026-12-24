@@ -818,6 +818,10 @@ let text st who v =
 let possible_kinds k v =
   match v with Any | Union _ -> true | v -> kind v = k
 
+(* Filled in below, where `sub` is. *)
+let same_type : (state_ -> v -> v -> [ `Answer of bool | `Not_types | `Undecided ]) ref =
+  ref (fun _ _ _ -> assert false)
+
 (* Some b, or None when it is not known. *)
 let rec equal st a b =
   tick st;
@@ -830,16 +834,10 @@ let rec equal st a b =
   let rec all = function [] -> Some true | f :: fs -> f () &&& fun () -> all fs in
   match a, b with
   | (Any | Union _), _ | _, (Any | Union _) -> unsure st; None
-  | _ when is_function a && is_function b -> (
-    match a, b with
-    | Fn x, Fn y when x == y -> Some true
-    | Builtin x, Builtin y when x.name = y.name && x.arg = None && y.arg = None -> Some true
-    | Op x, Op y when x = y -> Some true
-    | Kind _, _ | _, Kind _ | Fn _, Fn _ | Builtin _, Builtin _ | Composite _, Composite _ ->
-      (* The same function described twice cannot be told apart here. *)
-      if same a b || a = Kind "function" || b = Kind "function" then (unsure st; None)
-      else fail st "cannot decide whether two functions are equal"
-    | _ -> fail st "cannot decide whether two functions are equal")
+  | Map x, Map y when x == y -> Some true
+  | (Map { default = Some _; _ } | Kind "function"), _ when is_function b -> equal_types st a b
+  | _, Map { default = Some _; _ } when is_function a -> equal_types st a b
+  | _ when is_function a && is_function b -> equal_types st a b
   | (Io _ | Seq _), (Io _ | Seq _) ->
     if same a b then (unsure st; None)
     else fail st "cannot decide whether two effects are equal"
@@ -854,9 +852,33 @@ let rec equal st a b =
     if List.compare_lengths x y <> 0 then Some false
     else all (List.map2 (fun a b () -> equal st a b) x y)
   | List _, List _ -> equal_lists st 0 a b
+  | Map { default = Some _; _ }, Map { default = Some _; _ } -> (
+    match !same_type st a b with
+    | `Answer r -> Some r
+    | `Not_types -> equal_maps st all a b
+    | `Undecided -> unsure st; None)
+  | Map _, Map _ -> equal_maps st all a b
+  | _ -> Some false
+
+and equal_types st a b =
+  let undecided () = fail st "cannot decide whether two functions are equal" in
+  match a, b with
+  | Fn x, Fn y when x == y -> Some true
+  | Builtin x, Builtin y when x.name = y.name && x.arg = None && y.arg = None -> Some true
+  | Op x, Op y when x = y -> Some true
+  | Kind _, _ | _, Kind _ -> unsure st; None
+  | _ -> (
+    match !same_type st a b with
+    | `Answer r -> Some r
+    | `Not_types when not (is_function a && is_function b) -> Some false
+    (* The same function described twice cannot be told apart here. *)
+    | `Not_types when not (same a b) -> undecided ()
+    | `Not_types | `Undecided -> unsure st; None)
+
+and equal_maps st all a b =
+  match a, b with
   | Map x, Map y ->
-    if x == y then Some true
-    else if List.compare_lengths x.entries y.entries <> 0 then Some false
+    if List.compare_lengths x.entries y.entries <> 0 then Some false
     else
       let same_value t u () =
         let a = force st t in
@@ -2194,11 +2216,30 @@ and predicates st : v Subtype.world =
       Map { empty_map with entries = List.map entry m.entries }
     | _ -> Any
   in
-  { same = (fun a b ->
-        match a, b with
-        | Builtin { name = x; arg = None }, Builtin { name = y; arg = None } -> x = y
-        | Fn x, Fn y -> x == y
-        | _ -> false);
+  let opened = function
+    | Deferred _ as v -> Option.value (quietly (fun () -> pure st v)) ~default:v
+    | v -> v
+  in
+  (* As in Builtins. Values that are not known exactly may differ. *)
+  let rec same n a b =
+    match opened a, opened b with
+    | Builtin { name = x; arg = None }, Builtin { name = y; arg = None } -> x = y
+    | Builtin { name = "List"; arg = Some a }, Builtin { name = "List"; arg = Some b } ->
+      n > 0 && same (n - 1) a b
+    | Fn x, Fn y ->
+      x == y
+      || n > 0 && x.body == y.body && x.env.modul == y.env.modul
+         && List.compare_lengths x.env.vars y.env.vars = 0
+         && List.for_all2 (fun (k, v) (l, w) -> k = l && same (n - 1) v w) x.env.vars y.env.vars
+    | Num (Is x), Num (Is y) -> Q.equal x y
+    | Bool (Some x), Bool (Some y) -> x = y
+    | List ([], End), List ([], End) -> true
+    | Op x, Op y -> x = y
+    | Map x, Map y -> x == y
+    | _ -> false
+  in
+  { assumed = []; pending = [];
+    same = same 4;
     name = (function Op o -> Some o | Builtin { name; arg = None } -> Some name | _ -> None);
     constant = (function
         | Num (Is q) -> Some (`Num q)
@@ -2206,10 +2247,10 @@ and predicates st : v Subtype.world =
         | _ -> None);
     view = (function
         | Builtin { name = "String"; arg = None } -> Elem char
-        | Builtin { name = "List"; arg = Some a } -> Elem a
+        | Builtin { name = "List"; arg = Some a } -> Elem (opened a)
         | Builtin { name = ("Number" | "Char" | "Tagged") as n; _ } -> Prim n
         | Fn { params = [ x ]; body; env } ->
-          Rule (x, body, fun e -> quietly (fun () -> eval st env e))
+          Rule (x, body, fun e -> Option.map opened (quietly (fun () -> eval st env e)))
         | Map { entries; default = Some d; _ } -> (
           let answer t =
             match quietly (fun () -> strict st (force st t)) with
@@ -2224,10 +2265,15 @@ and predicates st : v Subtype.world =
           | entries, d -> Table (entries, d)
           | exception Exit -> Other)
         | _ -> Other);
-    holds = (fun f v ->
-        match quietly (fun () -> strict st (apply st f (describe_value v))) with
-        | Some (Bool b) -> b
-        | _ -> None) }
+    answer = (fun f v ->
+        let run () =
+          match strict st (apply st f (describe_value v)) with
+          | Bool (Some b) -> `Bool b
+          | Bool None | Any | Union _ | Kind _ -> `Unknown
+          | _ -> `Other
+          | exception Fail _ -> `Fails
+        in
+        Option.value (quietly run) ~default:`Unknown) }
 
 and compare_types st decide a b =
   match decide (predicates st) a b with
@@ -2423,6 +2469,15 @@ and force_all st v =
   | _ -> ()
 
 let () = apply_hook := apply
+
+let () =
+  same_type := fun st a b ->
+    let w = predicates st in
+    let is_table f = match f, w.view f with Map _, Table _ -> true | Map _, _ -> false | _ -> true in
+    match Subtype.same_type w a b with
+    | `Answer _ as r when is_table a && is_table b -> r
+    | `Not_types -> `Not_types
+    | _ -> `Undecided
 
 (* ---- modules ---- *)
 

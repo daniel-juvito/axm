@@ -49,7 +49,7 @@ Limits of this stage:
 - [x] Types that depend on values — `Vec(n)`, `Matrix(n,m)`, `Range(a,b)` — compared by `sub` and `<`
 - [x] `get` domain proof
 - [x] Proof that a divisor is not zero, and that the list given to `head` and `tail` is not empty
-- [ ] Type-level computation
+- [x] Type-level computation — types are functions, so they are computed like any value: `=(Vec(1(+)(2)), Vec(3))`; recursive types in `sub`
 - [x] Termination checking for `fix` — structural recursion, and numbers that go down or up to a bound
 - [x] Refinement types — `inter(Number, Positive)`, and `union`, `diff` and `comp` on types
 - [x] Finite sets as types, on either side of `sub` and `<` (issue 32)

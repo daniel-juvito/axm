@@ -347,6 +347,8 @@ Whether two functions are equal is undecidable, so comparing two different funct
 =(neg, abs)    -- ERROR: cannot decide whether two functions are equal
 ```
 
+Types are the exception. `=` on two types is `sub` in both directions (section 8).
+
 ### `_` — Wildcard
 
 `_` is what `=` gives when nothing is asked of it: `=()` is `_`. It means **matches anything**:
@@ -663,7 +665,7 @@ union(A, comp(A))      ≡  Any
 inter(A, comp(A))      ≡  {}
 ```
 
-`≡` is not part of the language, because equality of functions cannot be decided. `sub` in both directions says the same, when it can be decided: `sub` is a partial order.
+`≡` is not part of the language. `=` on types says the same, when it can be decided.
 
 ### Subtyping is Subset
 
@@ -701,6 +703,35 @@ Between finite sets this is decided by looking at the members. Between predicate
 List(Any)([55296])  =  true
 String([55296])     =  false    -- 55296 is a surrogate, not a Char
 ```
+
+### Equality of Types
+
+`sub` is a partial order, and two types are equal when each is a subtype of the other:
+
+```
+=(A, B)  ≡  and(sub(A, B), sub(B, A))
+
+=(Vec(3), Vec(3))  =  true
+=(Vec(3), Vec(4))  =  false
+=(String, List(Char))  =  true
+=(OneOrTwo, fn(x, or(=(x, 1), =(x, 2))))  =  true
+```
+
+One `false` is enough for `false`. If the question cannot be decided it is an error, as for `sub`. A function that gives anything but `true` or `false` is not a type, so `=(neg, abs)` is still an error. A map with `_` is compared as a type if all its values are `true` or `false`. Finite sets are compared as maps.
+
+### Recursive Types
+
+A type can refer to itself inside a `List`, with or without `defer`:
+
+```
+Tree  =  fn(a, fn(x, or(a(x), List(defer(Tree(a)))(x))))
+
+sub(Tree(Char), Tree(Number))  =  true
+sub(Tree(Number), Tree(Char))  =  false
+sub(List(defer(Number)), List(Number))  =  true
+```
+
+`sub` opens a deferred type when it needs it. Opening a recursive type never ends, so the rule is coinductive: while `sub(A, B)` is being checked, it counts as true if it comes up again for the elements of a list. This is sound because the elements are smaller than the list. If it comes up again for the same value, it proves nothing.
 
 ### Checking a Program
 
