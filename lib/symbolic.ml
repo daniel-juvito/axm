@@ -13,7 +13,8 @@
    way. The members of an unknown structure are words of symbols, because two
    expressions are equal in every monoid if and only if they are the same word.
    In a group, x next to its inverse cancels, and in an abelian group the order
-   does not matter. *)
+   does not matter. The members of a ring are sums of words with coefficients, and
+   those of a field are fractions of these. *)
 
 open Subtype
 
@@ -42,16 +43,29 @@ type 'f term =
   | Operation of 'f structure
   | Inverse of 'f structure
   | Word of 'f structure * ('f term * bool) list
+  (* The same for two operations: they are the functions for x + y, x * y, -x and
+     1/x. A member is a fraction, and 1 is below it if it is not in a field. *)
+  | Plus of 'f structure
+  | Times of 'f structure
+  | Negative of 'f structure
+  | Reciprocal of 'f structure
+  | Fraction of 'f structure * 'f sum * 'f sum
   (* Types *)
   | Type of int  (* any type *)
   | Arrow of 'f term * 'f term
   | Product of 'f term list
   | Many of 'f term  (* List(a) *)
   | Inter of 'f term list
+  | Diff of 'f term * 'f term
+  | Set of 'f term list
   | Anything  (* about these values nothing is known *)
   (* Unknown values, with their types: a symbol, and what a function gives *)
   | Var of int * 'f term
   | Result of 'f term * 'f term * 'f term
+
+(* Words with coefficients that are not 0. No word is there twice. In a semiring
+   every coefficient is positive, because there is nothing to make another. *)
+and 'f sum = (Z.t * 'f term list) list
 
 and 'f structure = { kind : Structure.kind; set : 'f term }  (* set is a Type *)
 
@@ -71,6 +85,10 @@ let run w ~choose sets law =
   let fresh t = incr count; Var (!count, t) in
   let forms = ref [] in
   let structures = ref [] in
+  (* Sums that are not 0 in this run *)
+  let nonzero = ref [] in
+  (* Whether a value is only being tried, see [has_member] *)
+  let trying = ref false in
   (* The symbols for values that exist where the law is now. *)
   let here = ref [] in
   let name f = w.name f in
@@ -107,7 +125,12 @@ let run w ~choose sets law =
     | Mapped (f, xs, _), Mapped (g, ys, _) -> same f g && same xs ys
     | Many a, Many b -> same a b
     | Type i, Type j | Var (i, _), Var (j, _) -> i = j
-    | Operation s, Operation t | Inverse s, Inverse t -> same s.set t.set
+    | Operation s, Operation t | Inverse s, Inverse t | Plus s, Plus t | Times s, Times t
+    | Negative s, Negative t | Reciprocal s, Reciprocal t -> same s.set t.set
+    | (Fraction (s, _, _) as a), b | b, (Fraction (s, _, _) as a) -> (
+      match fraction s a, fraction s b with
+      | Some (a, b), Some (c, d) -> same_sum s (mul s a d) (mul s c b)
+      | _ -> false)
     | Builtin s, Builtin t -> s = t
     | (Word (s, _) as a), b | b, (Word (s, _) as a) -> (
       match letters s a, letters s b with
@@ -131,6 +154,63 @@ let run w ~choose sets law =
            (List.map fst (s.vars @ s'.vars))
     | _ -> false
   and all_same a b = List.compare_lengths a b = 0 && List.for_all2 same a b
+  (* ---- sums ---- *)
+  and same_word s a b =
+    List.compare_lengths a b = 0
+    &&
+    if s.kind = Field then missing a b = Some [] else List.for_all2 same a b
+  (* The letters of b without those of a, if they are all there *)
+  and missing a b =
+    let rec remove x = function
+      | [] -> None
+      | y :: rest -> if same x y then Some rest else Option.map (List.cons y) (remove x rest)
+    in
+    List.fold_left (fun b x -> Option.bind b (remove x)) (Some b) a
+  and plus s a b =
+    let rec put (q, w) = function
+      | [] -> [ (q, w) ]
+      | (r, v) :: rest when same_word s w v ->
+        let q = Z.add q r in
+        if Z.sign q = 0 then rest else (q, v) :: rest
+      | t :: rest -> t :: put (q, w) rest
+    in
+    if not (spend ()) then raise No_answer;
+    List.fold_left (fun a t -> put t a) a b
+  and mul s a b =
+    List.fold_left
+      (fun acc (q, w) -> plus s acc (List.map (fun (r, v) -> (Z.mul q r, w @ v)) b)) [] a
+  and same_sum s a b =
+    List.compare_lengths a b = 0
+    && List.for_all (fun (q, w) -> List.exists (fun (r, v) -> Z.equal q r && same_word s w v) b) a
+  and minus a = List.map (fun (q, w) -> (Z.neg q, w)) a
+  and one_ = [ (Z.one, []) ]
+  (* A member of this structure as a fraction. What is known by now about its
+     letters is filled in. *)
+  and fraction s t =
+    match resolve t with
+    | Fraction (s', a, b) when same s.set s'.set ->
+      let letter x =
+        match resolve x with
+        | Var _ | Result _ -> ([ (Z.one, [ x ]) ], one_)
+        | t -> (match fraction s t with Some f -> f | None -> raise No_answer)
+      in
+      let times (a, b) (c, d) = (mul s a c, mul s b d) in
+      let word (q, w) = List.fold_left (fun f x -> times f (letter x)) ([ (q, []) ], one_) w in
+      let sum terms =
+        List.fold_left
+          (fun (a, b) t -> let c, d = word t in (plus s (mul s a d) (mul s c b), mul s b d))
+          ([], one_) terms
+      in
+      let known (_, w) =
+        List.for_all (fun x -> match resolve x with Var _ | Result _ -> true | _ -> false) w
+      in
+      if List.for_all known (a @ b) then Some (a, b)
+      else
+        let a, b = sum a and c, d = sum b in
+        Some (mul s a d, mul s b c)
+    | (Var (_, u) | Result (_, _, u)) as x when same s.set u -> Some ([ (Z.one, [ x ]) ], one_)
+    | _ -> None
+  (* ---- words ---- *)
   (* A member of this structure as a product. *)
   and letters s t =
     match resolve t with
@@ -179,14 +259,104 @@ let run w ~choose sets law =
     word s l
   in
   let members_of s t = match letters s t with Some l -> l | None -> raise No_answer in
+  (* The letters that every word has. Only for a field. *)
+  let common = function
+    | [] -> []
+    | (_, w) :: rest ->
+      let shared a b =
+        List.fold_left
+          (fun (both, b) x ->
+            match missing [ x ] b with Some b -> (x :: both, b) | None -> (both, b)) ([], b) a
+        |> fst
+      in
+      List.fold_left (fun acc (_, v) -> shared acc v) w rest
+  in
+  let without letters a =
+    List.map (fun (q, w) -> (q, Option.get (missing letters w))) a
+  in
+  let over s a b =
+    (* What is below is not 0, and so neither are its letters. *)
+    let a, b =
+      if s.kind < Field || a = [] then (a, one_)
+      else if same_sum s a b then (one_, one_)
+      else
+        let both = common (a @ b) in
+        (without both a, without both b)
+    in
+    match a, b with
+    | [ (q, [ x ]) ], [ (r, []) ] when Z.equal q Z.one && Z.equal r Z.one -> x
+    | _ -> Fraction (s, a, b)
+  in
+  let fraction s t = match fraction s t with Some f -> f | None -> raise No_answer in
+  let zero s = over s [] one_ and one s = over s one_ one_ in
+  let is_unit = function [ (q, []) ] -> Z.equal (Z.abs q) Z.one | _ -> false in
+  let rec occurs x t =
+    same x t
+    ||
+    match resolve t with
+    | Var _ -> false
+    | Result (f, y, _) -> occurs x f || occurs x y
+    | Tuple ts -> List.exists (occurs x) ts
+    | Fraction (_, a, b) -> List.exists (fun (_, w) -> List.exists (occurs x) w) (a @ b)
+    | _ -> true
+  in
+  (* Is this sum 0? If that is not known, both answers are tried. For the answer
+     yes, there must be a letter that this gives the value of. *)
+  let is_zero s a =
+    let known a = List.exists (fun b -> same_sum s a b || same_sum s a (minus b)) !nonzero in
+    if a = [] then true
+    else if s.kind < Ring then raise No_answer
+    else
+      let letters = if s.kind = Field then common a else [] in
+      let rest = if letters = [] then a else without letters a in
+      let letters = List.filter (fun x -> not (known [ (Z.one, [ x ]) ])) letters in
+      let solution () =
+        List.find_map
+          (function
+            | q, [ x ] when Z.equal (Z.abs q) Z.one ->
+              let others = List.filter (fun (_, w) -> not (List.exists (same x) w && List.length w = 1)) rest in
+              if List.exists (fun (_, w) -> List.exists (occurs x) w) others then None
+              else Some (x, if Z.sign q > 0 then minus others else others)
+            | _ -> None)
+          rest
+      in
+      let certain = known a || (s.kind = Field && is_unit rest) || (letters = [] && rest != a && known rest) in
+      let forms_ = List.map (fun x -> (x, zero s)) letters in
+      let forms_ =
+        if certain || known rest then forms_
+        else
+          match solution () with
+          | Some (x, b) when letters = [] -> [ (x, over s b one_) ]
+          | _ -> raise No_answer
+      in
+      if known a || forms_ = [] then false
+      else if !trying then raise No_answer
+      else
+        let i = choose (List.length forms_ + 1) in
+        match List.nth_opt forms_ i with
+        | Some form -> forms := form :: !forms; true
+        | None ->
+          nonzero := (a :: rest :: List.map (fun x -> [ (Z.one, [ x ]) ]) letters) @ !nonzero;
+          false
+  in
   let structure_of set = List.find_opt (fun s -> same s.set set) !structures in
-  let rec generic t =
+  let rec generic_with ~is_in t =
+    let generic = generic_with ~is_in in
     match resolve t with
     | Product ts -> Tuple (List.map generic ts)
+    | Diff (a, b) ->
+      let x = generic a in
+      if is_in b x then raise No_value;
+      x
     | Known f when kind w f <> None -> (
       incr count;
       let set = Type !count and kind = Option.get (kind w f) in
-      if kind = Magma then Tuple [ set; fresh (Arrow (Product [ set; set ], set)) ]
+      if Structure.has_two kind then begin
+        let s = { kind; set } in
+        structures := s :: !structures;
+        Tuple [ set; Plus s; zero s; Times s; one s ]
+      end
+      else if kind = Magma then Tuple [ set; fresh (Arrow (Product [ set; set ], set)) ]
       else
         let s = { kind; set } in
         structures := s :: !structures;
@@ -196,7 +366,10 @@ let run w ~choose sets law =
       here := x :: !here;
       x
   in
-  let rec eval scope (e : Ast.t) =
+  let rec generic t =
+    generic_with t ~is_in:(fun t x ->
+        match look (is_in t x) with Truth b -> b | _ -> raise No_answer)
+  and eval scope (e : Ast.t) =
     if not (spend ()) then raise No_answer;
     let outside =
       if List.exists (fun (x, _) -> mentions x e) scope.vars then None else scope.outside e
@@ -211,6 +384,12 @@ let run w ~choose sets law =
       | Tuple es -> pack (List.map (eval scope) es)
       | List es -> List.fold_right (fun e rest -> Cons (eval scope e, rest)) es Nil
       | Fn (ps, body) -> Lambda (ps, body, scope)
+      | Map { pairs = (_ :: _ as pairs); default = None }
+        when List.for_all
+               (fun ((k : Ast.t), v) ->
+                 (match k.node with Name _ -> false | _ -> true) && (strip v).node = Bool true)
+               pairs ->
+        Set (List.map (fun (k, _) -> eval scope k) pairs)
       | Map { pairs; default } ->
         let entry ((k : Ast.t), v) =
           match k.node with Name s -> (s, fun () -> eval scope v) | _ -> raise No_answer
@@ -299,6 +478,13 @@ let run w ~choose sets law =
   (* The answer of `=`. Only for values without functions. *)
   and equals a b =
     match structure_with a, structure_with b with
+    | Some s, _ | None, Some s when Structure.has_two s.kind ->
+      (* As for one operation. That `=` compares every member with 0 follows from
+         the inverses of the addition: their law asks it. *)
+      if same a b then true
+      else
+        let (a, _), (b, _) = (fraction s a, fraction s b) in
+        if a = [] then is_zero s b else if b = [] then is_zero s a else raise No_answer
     | Some s, _ | None, Some s ->
       (* Different words may still be equal in some structures. The members of a
          semigroup can be functions, and `=` does not compare all of those. It
@@ -316,7 +502,7 @@ let run w ~choose sets law =
     | a, b -> Subtype.equal (value a) (value b)
   and structure_with t =
     match resolve t with
-    | Word (s, _) -> Some s
+    | Word (s, _) | Fraction (s, _, _) -> Some s
     | Var (_, u) | Result (_, _, u) -> structure_of u
     | _ -> None
   and value t =
@@ -431,7 +617,23 @@ let run w ~choose sets law =
     | On (a, f) -> require (is_in a arg); apply f arg
     | Operation s -> product_ s (List.concat_map (members_of s) (items 2 arg))
     | Inverse s -> word s (inverted (members_of s arg))
+    | Plus s ->
+      let (a, b), (c, d) = operands s arg in
+      over s (plus s (mul s a d) (mul s c b)) (mul s b d)
+    | Times s ->
+      let (a, b), (c, d) = operands s arg in
+      over s (mul s a c) (mul s b d)
+    | Negative s -> let a, b = fraction s arg in over s (minus a) b
+    | Reciprocal s ->
+      let a, b = fraction s arg in
+      if is_zero s a then raise No_answer;
+      over s b a
     | Inter ts -> logic true (List.map (fun t () -> is_in t arg) ts)
+    | Diff (a, b) ->
+      logic true
+        [ (fun () -> is_in a arg);
+          (fun () -> match look (is_in b arg) with Truth b -> Truth (not b) | _ -> raise No_answer) ]
+    | Set ts -> Truth (List.exists (equals arg) ts)
     | (Type _ | Arrow _ | Product _ | Many _) as t -> member t arg
     | Same t -> (
       let l, r = match items 2 arg with [ l; r ] -> (l, r) | _ -> raise No_answer in
@@ -455,6 +657,8 @@ let run w ~choose sets law =
       | _, None, Some name -> builtin name arg
       | _ -> raise No_answer)
     | _ -> raise No_answer
+  and operands s arg =
+    match items 2 arg with [ x; y ] -> (fraction s x, fraction s y) | _ -> raise No_answer
   (* Is this true for every value of type a? If there are none, it is, but that
      says nothing about the rest of the law. *)
   and every a test =
@@ -462,34 +666,50 @@ let run w ~choose sets law =
     (try require (test (generic a)) with No_value -> ());
     here := before;
     Truth true
-  (* Some values of this type that certainly exist. *)
-  and some_of t =
+  (* Some values of this type that certainly exist, the simple ones first. *)
+  and some_of t : _ Seq.t =
+    let ( let* ) xs f = Seq.concat_map f xs in
+    let list = List.to_seq in
+    let pairs xs ys f = let* x = list xs in Seq.map (fun y -> f x y) (list ys) in
     match resolve t with
     | Product ts ->
       List.fold_right
-        (fun t rest ->
-          let xs = some_of t in
-          List.concat_map (fun x -> List.map (List.cons x) rest) xs)
-        ts [ [] ]
-      |> List.map (fun ts -> Tuple ts)
-    | Inter (t :: _) -> some_of t
+        (fun t rest -> let* x = some_of t in Seq.map (List.cons x) rest) ts (Seq.return [])
+      |> Seq.map (fun ts -> Tuple ts)
+    | Inter (t :: _) | Diff (t, _) -> some_of t
     | Type _ as set -> (
       let known = List.filter (function Var (_, u) -> same u set | _ -> false) !here in
       match structure_of set with
+      | Some s when Structure.has_two s.kind ->
+        let call f x y = apply f (Tuple [ x; y ]) in
+        let signed = if s.kind < Ring then known else known @ List.map (apply (Negative s)) known in
+        (* 1/x, if it is known that x is not 0 *)
+        let below =
+          let is_known x = List.exists (same_sum s (fst (fraction s x))) !nonzero in
+          if s.kind < Field then [] else List.map (apply (Reciprocal s)) (List.filter is_known known)
+        in
+        List.fold_right Seq.append
+          [ list ((zero s :: one s :: signed) @ below); pairs below signed (call (Times s)) ]
+          (pairs signed signed (call (Plus s)))
       | Some s when s.kind >= Group ->
         (* Also the solutions of a * y = b and y * a = b *)
         let letters = List.concat_map (fun x -> [ [ (x, true) ]; [ (x, false) ] ]) known in
-        let two = List.concat_map (fun x -> List.map (fun y -> x @ y) letters) letters in
-        List.map (word s) (([] :: letters) @ two)
-      | Some s when s.kind = Monoid -> word s [] :: known
-      | _ -> known)
-    | _ -> []
+        Seq.append (list (List.map (word s) ([] :: letters))) (pairs letters letters (fun a b -> word s (a @ b)))
+      | Some s when s.kind = Monoid -> list (word s [] :: known)
+      | _ -> list known)
+    | _ -> Seq.empty
   and has_member t =
     let is x =
       if not (spend ()) then raise No_answer;
       match look (is_in t x) with Truth b -> b | _ | (exception No_answer) -> false
     in
-    List.exists is (some_of t)
+    let before = !trying in
+    trying := true;
+    Fun.protect ~finally:(fun () -> trying := before) @@ fun () ->
+    let rec exists xs =
+      match xs () with Seq.Nil -> false | Seq.Cons (x, rest) -> is x || exists rest
+    in
+    exists (some_of t)
   and is_empty t =
     match resolve t with
     | Record ([], None) -> true
@@ -498,7 +718,7 @@ let run w ~choose sets law =
   (* Do these parts follow the laws of a structure? *)
   and follows name parts =
     let vars = Structure.named name ~split:(fun _ n t -> items n t) parts in
-    let names = List.map (fun s -> (s, Builtin s)) [ "has"; "and"; "not"; "sub"; "inter" ] in
+    let names = List.map (fun s -> (s, Builtin s)) [ "has"; "and"; "or"; "not"; "sub"; "inter" ] in
     let scope = { vars = vars @ names; outside = (fun _ -> None); from = None } in
     let holds (law : Structure.law) =
       let sets = Product (List.map (fun x -> List.assoc x vars) law.sets) in
@@ -520,7 +740,7 @@ let run w ~choose sets law =
       | Product ts, _ ->
         List.iter2 (fun t x -> require (is_in t x)) ts (items (List.length ts) arg);
         Truth true
-      | Type _, Word (s, _) when same t s.set -> Truth true
+      | Type _, (Word (s, _) | Fraction (s, _, _)) when same t s.set -> Truth true
       | Many _, Nil -> Truth true
       | Many t, Cons (x, xs) ->
         require (is_in t x);
@@ -577,6 +797,7 @@ let run w ~choose sets law =
     | "product" -> Product (all ())
     | "List" -> Many arg
     | "inter" -> Inter (all ())
+    | "diff" -> let a, b = two () in Diff (a, b)
     | "on" -> let a, f = two () in On (a, f)
     | "fold" -> (
       match items 3 arg with
@@ -593,8 +814,12 @@ let run w ~choose sets law =
       match List.map resolve (items 3 arg) with
       | [ set; Operation s; e ]
         when s.kind >= Group && same set s.set && same e (word s []) -> Inverse s
+      | [ set; Plus s; e ] when s.kind >= Ring && same set s.set && same e (zero s) -> Negative s
+      | [ Diff (set, but); Times s; e ]
+        when s.kind = Field && same set s.set && same e (one s)
+             && (match resolve but with Set [ x ] -> same x (zero s) | _ -> false) -> Reciprocal s
       | _ -> raise No_answer)
-    | _ when List.mem_assoc name Structure.kinds ->
+    | _ when List.mem_assoc name Structure.kinds || List.mem name [ "Module"; "VectorSpace" ] ->
       follows name (items (Structure.arity name) arg)
     | "sub" ->
       let a, b = two () in

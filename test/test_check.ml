@@ -1962,6 +1962,88 @@ let all_structures () =
   proves "Monoid" (all "=(on(S, id)(op(x, y)), op(x, y))");
   open_ "Group" "sub(S, fn(x, sub(inter(S, fn(y, =(op(x, y), x))), {(e)})))"
 
+let all_rings () =
+  let defs =
+    "NZ = fn((S, zero), diff(S, {(zero)}))\nminus = fn((S, add, zero, mul, one), inverse(S, add, zero))\n\
+     rec = fn((S, add, zero, mul, one), inverse(diff(S, {(zero)}), mul, one))\n\
+     two = fn(f, fn((p, q), (f(fst(p), fst(q)), f(snd(p), snd(q)))))\n"
+  in
+  let law t body = Printf.sprintf "%sproof(%s, fn((S, add, zero, mul, one), %s))" defs t body in
+  let proves t body = passed (law t body) "()" in
+  let open_ t body = warned (law t body) "this law is not proven" "()" in
+  let no t body why = rejected (law t body) ("the law does not hold for the structure " ^ why) in
+  let modulo n = Printf.sprintf "({%s}, fn((x, y), mod(x(+)(y), %d)), 0, fn((x, y), mod(x(*)(y), %d)), 1)"
+      (String.concat ", " (List.init n string_of_int)) n n in
+  let all law = "sub(×(S, S), fn((x, y), " ^ law ^ "))" in
+  let units law = "sub(×(NZ(S, zero), NZ(S, zero)), fn((x, y), " ^ law ^ "))" in
+  let r = "(S, add, zero, mul, one)" in
+  let neg x = "minus" ^ r ^ "(" ^ x ^ ")" and rec_ x = "rec" ^ r ^ "(" ^ x ^ ")" in
+  (* Between structures *)
+  passed "[sub(Field, Ring), sub(Ring, Semiring), sub(Field, Semiring), <(Field, Ring)]" "[true, true, true, true]";
+  passed "[sub(Ring, Field), sub(Semiring, Ring), <(Ring, Field)]" "[false, false, false]";
+  let part k t parts = Printf.sprintf "sub(%s, .(%s, fn((S, add, zero, mul, one), %s)))" k t parts in
+  passed ("[" ^ part "Ring" "Abelian" "(S, add, zero)" ^ ", " ^ part "Ring" "Abelian" "(S, mul, one)" ^ "]") "[true, false]";
+  passed ("[" ^ part "Semiring" "Monoid" "(S, mul, one)" ^ ", " ^ part "Semiring" "Group" "(S, add, zero)" ^ "]") "[true, false]";
+  passed ("[" ^ part "Field" "Abelian" "(diff(S, {(zero)}), mul, one)" ^ ", " ^ part "Field" "Group" "(S, mul, one)" ^ "]") "[true, false]";
+  (* The examples are what they are said to be. *)
+  passed (Printf.sprintf "[Field%s, Field%s, Field%s, Ring%s, Field%s]" (modulo 2) (modulo 3) (modulo 5) (modulo 4) (modulo 4))
+    "[true, true, true, true, false]";
+  (* Sums of words *)
+  let square = "mul(add(x, y), add(x, y))" in
+  let sums a b = Printf.sprintf "=(%s, add(add(mul(x, x), add(%s, %s)), mul(y, y)))" square a b in
+  List.iter (fun t -> proves t (all (sums "mul(x, y)" "mul(y, x)"))) [ "Semiring"; "Ring"; "Field" ];
+  proves "Field" (all (sums "mul(x, y)" "mul(x, y)"));
+  no "Ring" (all (sums "mul(x, y)" "mul(x, y)")) "({(0, 0, 0), ";
+  no "Ring" (all "=(mul(x, y), mul(y, x))") "({(0, 0, 0), ";
+  no "Field" "sub(S, fn(x, =(add(x, x), x)))" (modulo 2);
+  no "Field" "sub(S, fn(x, =(add(x, x), zero)))" (modulo 3);
+  no "Ring" "≠(zero, one)" "({0}, fn((x, y), 0), 0, fn((x, y), 0), 0)";
+  proves "Field" "≠(zero, one)";
+  no "Field" "≠(add(one, one), zero)" (modulo 2);
+  open_ "Field" (Printf.sprintf "=(mul(add(one, one), %s), one)" (rec_ "add(one, one)"));
+  proves "Semiring" "sub(S, fn(x, =(add(mul(zero, x), mul(x, one)), x)))";
+  open_ "Semiring" (all (Printf.sprintf "=(%s, %s)" (neg "x") (neg "x")));
+  proves "Ring" (all (Printf.sprintf "and(=(mul(%s, %s), mul(x, y)), =(add(x, %s), zero))" (neg "x") (neg "y") (neg "x")));
+  no "Ring" (all (Printf.sprintf "=(mul(%s, y), mul(x, y))" (neg "x"))) (modulo 3);
+  (* Fractions *)
+  proves "Field" (units (Printf.sprintf "=(add(%s, %s), mul(add(x, y), %s))" (rec_ "x") (rec_ "y") (rec_ "mul(x, y)")));
+  no "Field" (units (Printf.sprintf "=(%s, x)" (rec_ "x"))) (modulo 5);
+  proves "Field" (units (Printf.sprintf "=(%s, x)" (rec_ (rec_ "x"))));
+  open_ "Field" (Printf.sprintf "sub(S, fn(x, =(mul(x, %s), one)))" (rec_ "x"));
+  open_ "Field" (units (Printf.sprintf "=(mul(add(x, y), %s), one)" (rec_ "add(x, y)")));
+  open_ "Ring" (units (Printf.sprintf "=(%s, %s)" (rec_ "x") (rec_ "x")));
+  (* Is it zero? *)
+  let integral = all "or(≠(mul(x, y), zero), =(x, zero), =(y, zero))" in
+  proves "Field" integral;
+  no "Ring" integral (modulo 4);
+  proves "Field" (units "≠(mul(x, mul(y, x)), zero)");
+  no "Field" (units "≠(add(x, y), zero)") (modulo 2);
+  proves "Ring" (all "or(≠(add(x, y), zero), =(add(y, x), zero))");
+  proves "Ring" (all (Printf.sprintf "or(≠(add(x, y), zero), =(x, %s))" (neg "y")));
+  no "Semiring" (all "or(≠(add(x, y), zero), =(x, zero))") (modulo 2);
+  let less = "add(x, " ^ neg "y" ^ ")" in
+  proves "Field" (all (Printf.sprintf "or(=(%s, zero), =(mul(%s, %s), one))" less less (rec_ less)));
+  proves "Field" (Printf.sprintf "sub(×(NZ(S, zero), S), fn((a, b), not(sub(inter(S, fn(y, =(add(mul(a, y), b), zero))), {}))))");
+  no "Field" "sub(×(S, S), fn((a, b), not(sub(inter(S, fn(y, =(mul(a, y), b))), {}))))" (modulo 2);
+  no "Ring" (Printf.sprintf "sub(×(S, →(S, S)), fn((x, f), or(≠(add(x, %s), zero), =(f(x), zero))))" (neg "f(x)")) (modulo 2);
+  no "Field" (units (Printf.sprintf "=(%s, %s)" (rec_ "x") (rec_ "y"))) (modulo 3);
+  no "Ring" (all "≠(x, y)") (modulo 2);
+  open_ "Ring" (all "or(≠(add(x, one), add(y, one)), =(x, y))");
+  open_ "Field" (units "=(mul(x, inverse(diff(S, {(one)}), mul, one)(x)), one)");
+  (* In a semiring `=` need not answer for functions. *)
+  open_ "Semiring" (all "or(≠(x, zero), =(x, zero))");
+  (* New structures *)
+  proves "Ring" "Ring(S, add, zero, .(mul, swap), one)";
+  let pairs t = t ^ "(×(S, S), two(add), (zero, zero), two(mul), (one, one))" in
+  proves "Semiring" (pairs "Semiring");
+  proves "Ring" (pairs "Ring");
+  no "Field" (pairs "Field") (modulo 2);
+  proves "Field" "VectorSpace((S, add, zero), (S, add, zero, mul, one), mul)";
+  proves "Ring" "Module((S, add, zero), (S, add, zero, mul, one), mul)";
+  proves "Field"
+    "VectorSpace((×(S, S), two(add), (zero, zero)), (S, add, zero, mul, one), fn((r, p), (mul(r, fst(p)), mul(r, snd(p)))))";
+  warned "proof(VectorSpace, Module)" "this law is not proven" "()"
+
 let random_subtypes () =
   Random.init 5;
   let p = Printf.sprintf in
@@ -2311,6 +2393,6 @@ let sessions () =
   step {|async(read("in"), fn(s, s(+)(1)))|} "warned"
 
 let () =
-  fixtures (); ranges (); proofs (); subtypes (); laws_of_types (); membership (); polynomials (); comparisons (); integers (); solutions (); claims (); categories (); functions (); axm (); restrictions (); inverses (); all_structures (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); random ();
+  fixtures (); ranges (); proofs (); subtypes (); laws_of_types (); membership (); polynomials (); comparisons (); integers (); solutions (); claims (); categories (); functions (); axm (); restrictions (); inverses (); all_structures (); all_rings (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); random ();
   Sys.remove temp;
   finish "check"

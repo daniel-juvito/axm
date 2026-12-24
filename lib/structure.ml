@@ -250,15 +250,18 @@ let all =
             One "η" ],
         categories @ functor_ "F" "fmap" @ functor_ "G" "gmap" @ natural ) ) ]
 
-(* ---- structures of one operation ---- *)
+(* ---- structures of one type ---- *)
 
-type kind = Magma | Semigroup | Monoid | Group | Abelian  (* every one is also the ones before it *)
+(* The first five have one operation, and the others have two. Every one is also
+   the ones before it with as many operations. *)
+type kind = Magma | Semigroup | Monoid | Group | Abelian | Semiring | Ring | Field
 
 let kinds =
   [ ("Magma", Magma); ("Semigroup", Semigroup); ("Monoid", Monoid); ("Group", Group);
-    ("Abelian", Abelian) ]
+    ("Abelian", Abelian); ("Semiring", Semiring); ("Ring", Ring); ("Field", Field) ]
 
 let has_identity kind = kind >= Monoid
+let has_two kind = kind >= Semiring
 
 (* Small structures, to find out that a law about all of them is false. Each
    one comes with its kind and with how to write it. *)
@@ -266,18 +269,19 @@ let examples =
   lazy
     (let set vs = Value.Map (Value.make_map (List.map (fun v -> (v, Value.ready (Value.Bool true))) vs)) in
      let numbers n = List.init n Value.int in
-     let example kind vs op e =
-       let op' =
+     let write v = Value.show (fun t -> match t.state with Done v -> Some v | _ -> None) v in
+     let function_ op =
          match (parse op).node with
          | Fn (params, body) ->
            Value.Closure { params; body; env = { modul = Subtype.no_module; vars = [] }; folds = [] }
          | _ -> assert false
-       in
-       let write v = Value.show (fun t -> match t.state with Done v -> Some v | _ -> None) v in
-       let e = Option.to_list e in
-       ( kind, Value.Tuple (set vs :: op' :: e),
-         Printf.sprintf "({%s}, %s)" (String.concat ", " (List.map write vs))
-           (String.concat ", " (op :: List.map write e)) )
+     in
+     (* [parts] are the operations, each with its identity if it has one. *)
+     let example kind vs parts =
+       let values = List.concat_map (fun (op, e) -> function_ op :: Option.to_list e) parts in
+       let written = List.concat_map (fun (op, e) -> op :: List.map write (Option.to_list e)) parts in
+       ( kind, Value.Tuple (set vs :: values),
+         Printf.sprintf "({%s}, %s)" (String.concat ", " (List.map write vs)) (String.concat ", " written) )
      in
      let zero = Value.int 0 and one = Value.int 1 in
      let pair a b = Value.Tuple [ Value.int a; Value.int b ] in
@@ -291,18 +295,38 @@ let examples =
          (Monoid, numbers 3, "fn((x, y), if(=(x, 0), y, x))", zero);
          (Abelian, numbers 1, "fn((x, y), 0)", zero) ]
      in
-     List.map (fun (kind, vs, op, e) -> example kind vs op (Some e)) with_identity
-     @ [ example Semigroup (numbers 2) "fn((x, y), x)" None;
-         example Semigroup (numbers 2) "fn((x, y), y)" None;
-         example Magma (numbers 2) "fn((x, y), 1(-)(x))" None ]
-     @ List.map (fun (kind, vs, op, _) -> example kind vs op None) with_identity
-     @ [ example Semigroup [] "fn((x, y), x)" None ])
+     List.map (fun (kind, vs, op, e) -> example kind vs [ (op, Some e) ]) with_identity
+     @ [ example Semigroup (numbers 2) [ ("fn((x, y), x)", None) ];
+         example Semigroup (numbers 2) [ ("fn((x, y), y)", None) ];
+         example Magma (numbers 2) [ ("fn((x, y), 1(-)(x))", None) ] ]
+     @ List.map (fun (kind, vs, op, _) -> example kind vs [ (op, None) ]) with_identity
+     @ [ example Semigroup [] [ ("fn((x, y), x)", None) ] ]
+     @
+     let modulo kind n =
+       let op o = Printf.sprintf "fn((x, y), mod(x(%s)(y), %d))" o n in
+       example kind (numbers n) [ (op "+", Some zero); (op "*", Some one) ]
+     in
+     let bits = [ 0; 1 ] in
+     let triple (a, b, c) = Value.Tuple [ Value.int a; Value.int b; Value.int c ] in
+     [ modulo Field 2; modulo Field 3; modulo Field 5; modulo Ring 4;
+       (* (a, b, c) is the matrix with rows (a, b) and (0, c), modulo 2. *)
+       example Ring
+         (List.concat_map
+            (fun a -> List.concat_map (fun b -> List.map (fun c -> triple (a, b, c)) bits) bits) bits)
+         [ ( "fn((p, q), fn((a, b, c), fn((x, y, z), (mod(a(+)(x), 2), mod(b(+)(y), 2), \
+              mod(c(+)(z), 2))))(p)(q))", Some (triple (0, 0, 0)) );
+           ( "fn((p, q), fn((a, b, c), fn((x, y, z), (a(*)(x), mod(a(*)(y)(+)(b(*)(z)), 2), \
+              c(*)(z))))(p)(q))", Some (triple (1, 0, 1)) ) ];
+       (* `or` and `and` *)
+       example Semiring (numbers 2)
+         [ ("fn((x, y), if(=(x, 0), y, 1))", Some zero); ("fn((x, y), x(*)(y))", Some one) ];
+       example Ring (numbers 1) [ ("fn((x, y), 0)", Some zero); ("fn((x, y), 0)", Some zero) ] ])
 
 let examples_of kind =
   List.filter_map
     (fun (k, v, _) ->
-      let identity = match v with Value.Tuple [ _; _; _ ] -> true | _ -> false in
-      if k >= kind && identity = has_identity kind then Some v else None)
+      let identity = match v with Value.Tuple [ _; _ ] -> false | _ -> true in
+      if k >= kind && has_two k = has_two kind && identity = has_identity kind then Some v else None)
     (Lazy.force examples)
 
 (* As Value.describe, but an example is written out. *)
