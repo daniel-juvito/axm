@@ -1628,7 +1628,11 @@ and is_set st entries =
         when List.exists (function Any | Bool (Some true | None) | Kind "deferred" -> true | _ -> false)
             u.members -> all false rest
       | _ | (exception Fail _) -> `No
-      | exception Diverges -> give_up st; `Unknown)
+      | exception Diverges -> (
+        (* As in a recursive call. One value that is not true is still enough. *)
+        match all false rest with
+        | `No -> `No
+        | _ -> give_up st; `Unknown))
   in
   let unknown = function Any | Union _ | Kind _ -> true | _ -> false in
   if List.exists (function Sym _, _ -> true | _ -> false) entries then `No

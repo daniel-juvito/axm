@@ -37,6 +37,7 @@ type 'f term =
   | Same of 'f term  (* see Builtins.same_in *)
   | Builtin of string
   | On of 'f term * 'f term
+  | Start of 'f term * 'f term  (* x(op), for a number x *)
   (* An unknown structure: its operation, the function that gives inverses, and
      a member as the product of others, or of their inverses if the Boolean is
      false. A product of one is written without Word. *)
@@ -614,6 +615,9 @@ let run w ~choose sets law =
     | Lambda (ps, body, scope) -> enter ps body scope arg
     | Chain fs -> List.fold_left (fun x f -> apply f x) arg fs
     | Builtin name -> builtin name arg
+    | Num _ as x when (match resolve arg with Known f -> name f <> None || w.code f <> None | _ -> false) ->
+      Start (x, arg)
+    | Start (x, op) -> apply op (Tuple (x :: (match resolve arg with Tuple ts -> ts | t -> [ t ])))
     | On (a, f) -> require (is_in a arg); apply f arg
     | Operation s -> product_ s (List.concat_map (members_of s) (items 2 arg))
     | Inverse s -> word s (inverted (members_of s arg))
@@ -765,6 +769,16 @@ let run w ~choose sets law =
       match all () with
       | [] -> raise No_answer
       | fs -> Chain (if name = "." then List.rev fs else fs))
+    | "+" | "*" | "-" | "<" | ">" -> (
+      (* Only for numbers that are known, such as the n in power(x, n). *)
+      let number t = match resolve t with Num q -> q | _ -> raise No_answer in
+      match name, List.map number (all ()) with
+      | "+", (_ :: _ as qs) -> Num (List.fold_left Q.add Q.zero qs)
+      | "*", (_ :: _ as qs) -> Num (List.fold_left Q.mul Q.one qs)
+      | "-", [ a; b ] -> Num (Q.sub a b)
+      | "<", [ a; b ] -> Truth (Q.lt a b)
+      | ">", [ a; b ] -> Truth (Q.gt a b)
+      | _ -> raise No_answer)
     | "just" | "ok" | "err" | "left" | "right" -> Tag (name, arg)
     | "match" -> (
       let m, r = two () in
