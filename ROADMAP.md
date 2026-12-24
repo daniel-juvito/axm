@@ -52,6 +52,7 @@ Limits of this stage:
 - [ ] Type-level computation
 - [ ] Termination checking for `fix` — structural recursion
 - [x] Refinement types — `inter(Number, Positive)`, and `union`, `diff` and `comp` on types
+- [x] Finite sets as types, on either side of `sub` and `<` (issue 32)
 
 What is not proven is a warning (section 8 of the spec). Limits so far:
 

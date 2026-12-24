@@ -1574,6 +1574,13 @@ and apply_operator st o args =
                else { entries = []; default = Some (ready (Bool (Some true))); universe = true })
         | [ _ ] -> List.hd ms
         | _ when types -> algebra st o ms
+        | _ when o = "inter" && List.for_all (function Map _ -> true | _ -> false) ms -> (
+          let everything = function Map m -> m.universe | _ -> false in
+          match List.filter (fun v -> not (everything v)) ms with
+          | [] -> List.hd ms
+          | [ v ] -> v
+          | ms when List.exists (fun v -> is_type v = Some true) ms -> algebra st o ms
+          | ms -> combine st o (List.filter_map (function Map m -> Some m | _ -> None) ms))
         | _ when List.for_all (function Map _ -> true | _ -> false) ms ->
           combine st o (List.filter_map (function Map m -> Some m | _ -> None) ms)
         | _ when List.mem true (List.map Option.is_none ms') -> unsure st; Any
@@ -1595,17 +1602,55 @@ and is_type = function
   | Any | Kind "Map" -> None
   | _ -> Some false
 
+(* A set read as a type, as in Builtins. None when it is not known. *)
+and as_type st who v =
+  match v with
+  | Map ({ default = None; _ } as m) ->
+    let rec settle = function
+      | Tuple vs -> List.iter settle vs
+      | List (cells, tail) ->
+        List.iter (fun (v, _) -> settle v) cells;
+        (match tail with Later t -> settle (strict st (force st t)) | _ -> ())
+      | Map m -> List.iter (fun (_, t) -> settle (force st t)) m.entries
+      | _ -> ()
+    in
+    let rec has_function = function
+      | Tuple vs -> List.exists has_function vs
+      | List (cells, _) -> List.exists (fun (v, _) -> has_function v) cells
+      | Map { entries; default = None; _ } ->
+        List.exists
+          (function _, { state = Done v; _ } -> has_function v | _ -> false) entries
+      | v -> is_function v
+    in
+    let known = ref true in
+    let lose () = unsure st; known := false in
+    let member (k, _) =
+      match k with
+      | Sym s -> fail st "`%s` cannot use this set as a type: `%s` in it is a bare name" who s
+      | k ->
+        settle k;
+        if has_function k then
+          fail st "`%s` cannot use this set as a type: `=` cannot decide about %s" who (describe k);
+        if exact st k = None then lose ()
+    in
+    let answer (_, t) =
+      match strict st (force st t) with
+      | Bool (Some _) -> ()
+      | Bool None | Any | Union _ -> lose ()
+      | v -> fail st "`%s` expects a type or a set, got a map to %s" who (describe v)
+    in
+    List.iter member m.entries;
+    List.iter answer m.entries;
+    if !known then Some (Map { m with default = Some (ready (Bool (Some false))) }) else None
+  | Any | Kind "Map" -> unsure st; None
+  | v when is_type v = Some true -> Some v
+  | v -> fail st "`%s` expects a type or a set, got %s" who (describe v)
+
 and algebra st who args =
-  let unknown v =
-    match is_type v with
-    | Some true -> false
-    | None -> unsure st; true
-    | Some false ->
-      fail st "`%s` expects a type here, got %s; a set is a type once it ends in `_, false`" who
-        (describe v)
-  in
-  if List.mem true (List.map unknown args) then Kind "function"
+  let args = List.map (as_type st who) args in
+  if List.mem None args then Kind "function"
   else
+    let args = List.filter_map Fun.id args in
     let logic =
       [ ("and", Op "and"); ("or", Op "or"); ("not", Builtin { name = "not"; arg = None }) ]
     in
@@ -1631,11 +1676,7 @@ and combine st o ms =
         universe = false }
   in
   let inter a b =
-    if a.universe then b
-    else if b.universe then a
-    else if a.default <> None || b.default <> None then
-      fail st "`inter` of a map with a `_` default is not supported"
-    else { empty_map with entries = List.filter (fun (k, _) -> has b k) a.entries }
+    { empty_map with entries = List.filter (fun (k, _) -> has b k) a.entries }
   in
   match ms with
   | [] -> Kind "Map"
@@ -1866,8 +1907,6 @@ and tag_of st v =
 
 (* Maps compared as sets. *)
 and subset st a b =
-  if a.default <> None || b.default <> None then
-    fail st "only finite sets can be compared in Stage 1";
   let member t =
     match force st t with Bool b -> b | Any | Union _ -> None | _ -> Some true
   in
@@ -1912,6 +1951,16 @@ and exact st v : Value.t option =
   | Sym s -> Some (Sym s)
   | Tuple vs -> Option.map (fun vs -> Value.Tuple vs) (all vs)
   | List (cells, End) -> Option.map Value.of_list (all (List.map fst cells))
+  | List (cells, Later { state = Done (List (more, tail)); _ }) ->
+    exact st (List (cells @ more, tail))
+  | Map { entries; default = None; _ } ->
+    let keys = all (List.map fst entries) in
+    let done_ = function _, { state = Done v; _ } -> v | _ -> Any in
+    let values = all (List.map done_ entries) in
+    (match keys, values with
+     | Some ks, Some vs ->
+       Some (Value.Map (Value.make_map (List.map2 (fun k v -> (k, Value.ready v)) ks vs)))
+     | _ -> None)
   | _ -> None
 
 (* Types compared by Subtype, seen through descriptions. *)
@@ -1987,9 +2036,13 @@ and comparison st name a b =
   | (Num _ | Any), (Num _ | Any) ->
     unsure st;
     Bool None
-  | _ when is_type a = Some true && is_type b = Some true ->
-    let a, b = if name = "<" then (a, b) else (b, a) in
-    Bool (compare_types st Subtype.strict a b)
+  | _ when (let possible = function Map _ -> true | v -> is_type v = Some true in
+            is_type a = Some true && possible b || is_type b = Some true && possible a) -> (
+    let a = as_type st name a in
+    let b = as_type st name b in
+    match if name = "<" then (a, b) else (b, a) with
+    | Some a, Some b -> Bool (compare_types st Subtype.strict a b)
+    | _ -> unsure st; Bool None)
   | Map x, Map y -> Bool (if name = "<" then strict_subset st x y else strict_subset st y x)
   | (Any | Kind "Map"), (Map _ | Kind "Map" | Any) | Map _, (Any | Kind "Map") ->
     unsure st; Bool None
@@ -2062,21 +2115,30 @@ and run_builtin st name args =
       Map { m with entries = List.map (fun (k, _) -> (k, ready (Bool (Some true)))) m.entries }
     | Any | Kind "Map" -> unsure st; Kind "Map"
     | v -> fail st "`domain` expects a finite Map, got %s" (describe v))
+  | "has", [ s; x ] -> (
+    match as_type st "has" (strict st s) with
+    | Some t -> Bool (boolean st "has" (strict st (apply st t x)))
+    | None -> unsure st; Bool None)
   | "comp", [ a ] -> algebra st "comp" [ a ]
   | "diff", [ a; b ] -> (
-    if is_function a || is_function b then algebra st "diff" [ a; b ]
+    if is_type a = Some true || is_type b = Some true then algebra st "diff" [ a; b ]
     else
-      match finite_map st "diff" a, finite_map st "diff" b with
-      | Some x, Some y ->
-        if x.default <> None || y.default <> None then algebra st "diff" [ a; b ]
-        else combine st "diff" [ x; y ]
+      let x = finite_map st "diff" a in
+      let y = finite_map st "diff" b in
+      match x, y with
+      | Some x, Some y -> combine st "diff" [ x; y ]
       | _ -> unsure st; Any)
   | "sub", [ a; b ] ->
-    if is_type a = Some true && is_type b = Some true then
-      Bool (compare_types st Subtype.sub a b)
+    if is_type a = Some true || is_type b = Some true then begin
+      let a = as_type st "sub" a in
+      let b = as_type st "sub" b in
+      match a, b with
+      | Some a, Some b -> Bool (compare_types st Subtype.sub a b)
+      | _ -> unsure st; Bool None
+    end
     else begin
-      let y = if a = Any && is_function b then None else finite_map st "sub" b in
-      let x = if b = Any && is_function a then None else finite_map st "sub" a in
+      let y = finite_map st "sub" b in
+      let x = finite_map st "sub" a in
       match x, y with
       | Some a, Some b -> Bool (subset st a b)
       | _ -> unsure st; Bool None
@@ -2120,6 +2182,8 @@ and run_builtin st name args =
       | Any -> Bool None
       | v -> Bool (codepoint v))
   | "String", [ v ] -> is_list_of st (Builtin { name = "Char"; arg = None }) v
+  | "List", [ (Map { default = None; _ } as a) ] ->
+    Builtin { name; arg = Some (Option.value (as_type st "List" a) ~default:(Kind "function")) }
   | "List", [ a ] -> Builtin { name; arg = Some a }
   | ("ok" | "err" | "just" | "left" | "right"), [ v ] -> tagged name v
   | _ -> unsure st; Any

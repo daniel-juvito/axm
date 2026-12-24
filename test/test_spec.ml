@@ -330,7 +330,15 @@ let () =
   derived ~defs:any_even "sub(Even, union(Even, String)) = true";
   holds "diff({1, 2, 3}, {2})  =  {1, 3}";
   holds ~defs:"OneOrTwo  =  map(1, true, 2, true, _, false)" "inter(Number, OneOrTwo)(3)  =  false";
-  rejects "inter(Number, {1, 2})" "expects a type here";
+  List.iter holds
+    [ "inter(Number, {1, 2})(3)  =  false"; "comp({1, 2})(3)  =  true";
+      "has({1, 2}, 5)   =  false"; "has(Number, 5)   =  true";
+      "List({1, 2})([1, 2, 1])  =  true"; "<({1}, {1, 2})       =  true";
+      "<({1, 2}, Number)    =  true"; "<(Number, {1, 2})    =  false";
+      "<({}, Number)        =  true"; "sub({}, {})          =  true";
+      "<({}, {})            =  false" ];
+  rejects ~defs:any "sub({Number}, Any)" "is a bare name";
+  rejects ~defs:any "sub({[Number]}, Any)" "cannot decide";
   holds ~defs:"OneOrTwo  =  map(1, true, 2, true, _, false)" "sub(OneOrTwo, Number)  =  true";
   (* Operations that need a proof: checked in test_check.ml *)
   List.iter quoted

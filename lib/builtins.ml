@@ -52,10 +52,8 @@ let string ctx who v =
   | Some s -> s
   | None -> fail ctx "`%s` expects a String, got %s" who (describe v)
 
-(* Maps compared as sets: a member is a key not mapped to false. *)
+(* Two sets compared: a member is a key not mapped to false. *)
 let subset ctx a b =
-  if a.default <> None || b.default <> None then
-    fail ctx "only finite sets can be compared in Stage 1";
   let member t = match force ctx t with Bool false -> false | _ -> true in
   List.for_all
     (fun (k, t) ->
@@ -146,20 +144,45 @@ let cat =
         list ctx "cat" (List.fold_left (fun rest l -> append ctx l rest) last before))
 
 (* Types are functions. A map with a `_` answers for everything, so it can be
-   one too; a finite set is data. *)
+   one too. A finite set is read as one by [as_type]. *)
 let is_type = function Map m -> m.default <> None | v -> is_function v
 
 let sets_or_types ctx who v =
   if not (is_type v) then ignore (finite_map ctx who v)
 
+(* A set read as a type: its members are in, everything else is out. That
+   needs members that `=` can compare with any value. *)
+let as_type ctx who v =
+  match v with
+  | Map ({ default = None; _ } as m) ->
+    let rec settle = function
+      | Tuple vs -> List.iter settle vs
+      | Cons c -> settle c.head; settle (list ctx who c.rest)
+      | Map m -> List.iter (fun (_, t) -> settle (force ctx t)) m.entries
+      | _ -> ()
+    in
+    let member (k, _) =
+      match k with
+      | Sym s -> fail ctx "`%s` cannot use this set as a type: `%s` in it is a bare name" who s
+      | k ->
+        settle k;
+        if not (Subtype.comparable k) then
+          fail ctx "`%s` cannot use this set as a type: `=` cannot decide about %s" who (describe k)
+    in
+    let answer (_, t) =
+      match strict ctx (force ctx t) with
+      | Bool _ -> ()
+      | v -> fail ctx "`%s` expects a type or a set, got a map to %s" who (describe v)
+    in
+    List.iter member m.entries;
+    List.iter answer m.entries;
+    Map { m with default = Some (ready (Bool false)) }
+  | v when is_type v -> v
+  | v -> fail ctx "`%s` expects a type or a set, got %s" who (describe v)
+
 (* Combine types into a new one. *)
 let algebra ctx who args =
-  List.iter
-    (fun v ->
-      if not (is_type v) then
-        fail ctx "`%s` expects a type here, got %s; a set is a type once it ends in `_, false`" who
-          (describe v))
-    args;
+  let args = List.map (as_type ctx who) args in
   let logic = List.map (fun n -> (n, Hashtbl.find Eval.builtins n)) [ "and"; "or"; "not" ] in
   let vars = List.mapi (fun i v -> (Subtype.part (i + 1), v)) args @ logic in
   let modul = { dir = ""; binds = Hashtbl.create 1; names = [] } in
@@ -188,17 +211,15 @@ let inter =
   operator "inter" ~identity:(fun () -> Map universe)
     ~check:(fun ctx v -> sets_or_types ctx "inter" v)
     (fun ctx args ->
-      if List.exists is_function args then algebra ctx "inter" args
-      else
-      let meet a b =
-        if a.universe then b else if b.universe then a
-        else if a.default <> None || b.default <> None then
-          fail ctx "`inter` of a map with a `_` default is not supported"
-        else
-          make_map (List.filter (fun (k, _) -> find ctx b k <> None) a.entries)
-      in
-      let ms = List.map (finite_map ctx "inter") args in
-      Map (List.fold_left meet universe ms))
+      let everything = function Map m -> m.universe | _ -> false in
+      match List.filter (fun v -> not (everything v)) args with
+      | [] -> Map universe
+      | [ v ] -> v
+      | args when List.exists is_type args -> algebra ctx "inter" args
+      | first :: rest ->
+        let meet a b = make_map (List.filter (fun (k, _) -> find ctx b k <> None) a.entries) in
+        let map = finite_map ctx "inter" in
+        Map (List.fold_left meet (map first) (List.map map rest)))
 
 let effect_op =
   operator "effect" ~identity:(fun () -> ok unit) ~strict:false
@@ -292,10 +313,13 @@ let match_tag ctx m r =
 (* ---- symbols ---- *)
 
 let compare_fn ?types name nums sets =
+  let possible = function Map _ -> true | v -> is_type v in
   fn2 name (fun ctx a b ->
       match a, b with
       | Num a, Num b -> Bool (nums (Q.compare a b))
-      | _ when types <> None && is_type a && is_type b -> Bool ((Option.get types) ctx a b)
+      | _ when types <> None && (is_type a && possible b || is_type b && possible a) ->
+        let a = as_type ctx name a in
+        Bool ((Option.get types) ctx a (as_type ctx name b))
       | Map a, Map b -> Bool (sets ctx a b)
       | _ ->
         fail ctx "`%s` is not defined for %s and %s" name (describe a) (describe b))
@@ -348,7 +372,8 @@ let types =
     fn1 "Number" ~strict:false (fun ctx v ->
         Bool (match pure ctx v with Num _ -> true | _ -> false));
     fn1 "Tagged" ~strict:false (fun _ v -> Bool (has_tag v));
-    fn1 "List" ~strict:false (fun _ a ->
+    fn1 "List" ~strict:false (fun ctx a ->
+        let a = match a with Map { default = None; _ } -> as_type ctx "List" a | a -> a in
         let b =
           fn1 ("List(" ^ show (fun _ -> None) a ^ ")") ~strict:false
             (fun ctx v -> Bool (is_list_of ctx a v))
@@ -393,15 +418,19 @@ let functions =
         | Map ({ default = None; _ } as m) ->
           Map (make_map (List.map (fun (k, _) -> (k, ready (Bool true))) m.entries))
         | _ -> fail ctx "`domain` expects a finite Map, got %s" (describe v));
+    fn2 "has" ~strict:false (fun ctx s x ->
+        Bool (boolean ctx "has" (strict ctx (apply ctx (as_type ctx "has" (strict ctx s)) x))));
     fn1 "comp" (fun ctx a -> algebra ctx "comp" [ a ]);
     fn2 "diff" (fun ctx a b ->
-        if is_function a || is_function b then algebra ctx "diff" [ a; b ]
+        if is_type a || is_type b then algebra ctx "diff" [ a; b ]
         else
-          let a = finite_map ctx "diff" a and b = finite_map ctx "diff" b in
-          if a.default <> None || b.default <> None then algebra ctx "diff" [ Map a; Map b ]
-          else Map (make_map (List.filter (fun (k, _) -> find ctx b k = None) a.entries)));
+          let a = finite_map ctx "diff" a in
+          let b = finite_map ctx "diff" b in
+          Map (make_map (List.filter (fun (k, _) -> find ctx b k = None) a.entries)));
     fn2 "sub" (fun ctx a b ->
-        if is_type a && is_type b then Bool (subtype ctx a b)
+        if is_type a || is_type b then
+          let a = as_type ctx "sub" a in
+          Bool (subtype ctx a (as_type ctx "sub" b))
         else Bool (subset ctx (finite_map ctx "sub" a) (finite_map ctx "sub" b)));
     fn1 "force" ~strict:false Effects.force_effect;
     fn1 "fix" (fun ctx f ->

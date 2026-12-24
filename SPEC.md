@@ -555,21 +555,40 @@ Char("a")      =  false    -- a List, not a Number; 'a' is a Char
 
 `List` alone is not a type. It is a function from a type to a type; the type of all lists is `List(Any)`.
 
-### A Set is Data
+### A Set is a Type
 
-A finite set is a map to Boolean too, but only on its own members. Looking up anything else is a missing key, so a set is not total and therefore not a type:
+A finite set is a map to Boolean, but only on its own members. Looking up anything else is a missing key:
 
 ```
 {1, 2}(1)    =  true
 {1, 2}(5)    -- ERROR: key 5 is not in the domain
 ```
 
-To use its members as a type, say what the answer is for everything else:
+Where a type is needed, the set stands for its members and nothing else. `has` asks the same question about one value:
+
+```
+has(S, x)    -- is x in S? Never a missing key
+
+has({1, 2}, 5)   =  false
+has(Number, 5)   =  true
+List({1, 2})([1, 2, 1])  =  true
+```
+
+So a set `S` is read as `fn(x, has(S, x))` in `List(S)`, `sub`, `<`, `>`, `inter`, `union`, `diff` and `comp`. A map with `_` already answers for every value, and is a type as it is:
 
 ```
 OneOrTwo  =  map(1, true, 2, true, _, false)
 OneOrTwo(5)  =  false
 ```
+
+A set is only a type if `=` can compare each member with any value. A function cannot be compared, and a bare name in a set is a key and not a value, so both are errors:
+
+```
+sub({Number}, Any)       -- ERROR: `Number` in it is a bare name
+sub({[Number]}, Any)     -- ERROR: `=` cannot decide
+```
+
+A function written in Axm that asks its argument directly, as in `T(x)`, still does a lookup. It accepts a set too if it asks `has(T, x)`.
 
 ### Numbers are Exact
 
@@ -598,15 +617,16 @@ comp(A)      =  fn(x, not(A(x)))
 diff(A, B)   =  fn(x, and(A(x), not(B(x))))
 ```
 
-On two sets `diff` gives a set, as `union` and `inter` do. A type and a set cannot be mixed, because a set is data. Written as a type, with `_`, it can be used:
+On sets only, `inter`, `union` and `diff` give a set. When a type is among them the result is a type. `comp` always gives a type:
 
 ```
 diff({1, 2, 3}, {2})  =  {1, 3}
 inter(Number, OneOrTwo)(3)  =  false
-inter(Number, {1, 2})    -- ERROR: a set is not a type
+inter(Number, {1, 2})(3)  =  false
+comp({1, 2})(3)  =  true
 ```
 
-There is no `comp` of a set. Two maps are combined as maps, also when they have a `_`: the left value is kept (section 3).
+`union` of maps is a map, also when one has a `_`: the left value is kept (section 3).
 
 ### Subtyping is Subset
 
@@ -619,6 +639,17 @@ sub(String, List(Any))  =  true    -- String ⊆ List(Any)  ✓
 sub(Number, Even)    =  false   ✗
 sub(OneOrTwo, Number)  =  true    -- a map with `_` is a type too
 <(String, List(Any)) =  true    -- strict, see below  ✓
+```
+
+A set can stand on either side, and the empty set `{}` is the empty type:
+
+```
+<({1}, {1, 2})       =  true
+<({1, 2}, Number)    =  true
+<(Number, {1, 2})    =  false
+<({}, Number)        =  true
+sub({}, {})          =  true
+<({}, {})            =  false    -- strict: nothing is less than itself
 ```
 
 Between finite sets this is decided by looking at the members. Between predicates it is a claim about every possible value, so it has three outcomes:
