@@ -111,7 +111,10 @@ let errors () =
   fails "=(double, inc)" "cannot decide whether two functions are equal";
   fails {|cat(read("in"), "x")|} "only a description";
   fails {|force(log("x"))|} "only a description";
-  fails "proof(1)" "Stage 4"
+  fails "proof(1)" "`proof` takes 2 argument(s), got 1";
+  fails "proof({1}, 2)" "`proof` expects a type or a set, got Number 2";
+  fails "proof({1, 2}, fn(x, =(x, 1)))" "the law does not hold for Number 2";
+  fails "×(Number, 3)" "`product` expects a type or a set, got Number 3"
 
 (* The syntax decisions documented in GRAMMAR.md. *)
 let grammar () =

@@ -528,9 +528,7 @@ let () =
       fails ~defs "match(h, 1)" "expected a tagged value")
     [ ""; m ];
 
-  (* 3, 10 and 15. Laws and structures. `product`, `proof` and op(x, y, z) are
-     Stage 4. Until then a law about several values is asked one value at a
-     time, which gives the same answer on a finite type. *)
+  (* 3, 10 and 15. Laws and structures. The fold op(x, y, z) is not there yet. *)
   let bool = "Bool = {true, false}" in
   let two = "Two  =  fn(x, =(x, 2))" in
   quoted two;
@@ -540,6 +538,20 @@ let () =
   let integer = "Integer  =  fn(x, and(Number(x), =(mod(x,1), 0)))" in
   let law = "law  =  fn((x,y), or(not(x(<)(y)), not(y(<)(x(+)(1)))))" in
   List.iter quoted [ integer; law ];
+  holds "=(×, product)  =  true";
+  List.iter (holds ~defs:bool) [ "×(Number, Bool)(1, true)  =  true"; "×(Number, Bool)(1, 2)     =  false" ];
+  List.iter holds
+    [ "×(Number, Number, Number)(1, 2, 3)       =  true";
+      "×(×(Number, Number), Number)((1, 2), 3)  =  true";
+      "×(×(Number, Number), Number)(1, 2, 3)    =  false" ];
+  let pairs = "Pairs  =  fn(a, fn(x, or(a(x), ×(defer(Pairs(a)), defer(Pairs(a)))(x))))" in
+  quoted pairs;
+  List.iter (holds ~defs:pairs)
+    [ "Pairs(Number)((1, 2), 3)            =  true"; "sub(Pairs(Char), Pairs(Number))     =  true" ];
+  holds ~defs:bool "proof(Bool, fn(x, =(or(x, false), x)))";
+  rejects ~defs:bool "proof(Bool, fn(x, =(or(x, true), x)))" "the law does not hold for Boolean false";
+  holds ~defs:(integer ^ "\n" ^ law) "proof(×(Integer, Integer), law)";
+  rejects ~defs:(integer ^ "\n" ^ law) "proof(×(Number, Number), law)" "the law does not hold for tuple (0, 1/2)";
   derived ~defs:(integer ^ "\n" ^ law) "[Integer(1(/)(2)), law(0, 1), law(0, 1(/)(2))] = [false, true, false]";
   holds ~defs:max "max(1, 3)          =  3";
   let extended =
@@ -561,6 +573,9 @@ let () =
      sub(Number, Extended) = true";
   let copied =
     [ "xor = fn((x, y), ≠(x, y))";
+      "assoc  =  fn((T, op), sub(×(T, T, T), fn((x,y,z), =(op(op(x,y),z), op(x,op(y,z))))))";
+      "Magma      =  fn((S, op), sub(×(S, S), fn((x,y), has(S, op(x,y)))))";
+      "commutes  =  fn((S, op), sub(×(S, S), fn((x,y), =(op(x,y), op(y,x)))))";
       "Semigroup  =  fn((S, op), and(Magma(S, op), assoc(S, op)))";
       "Monoid     =  fn((S, op, e), and(Semigroup(S, op), has(S, e), neutral(S, op, e)))";
       "Group      =  fn((S, op, e), and(Monoid(S, op, e), inverses(S, op, e)))";
@@ -575,11 +590,8 @@ let () =
   let defs =
     String.concat "\n"
       (bool :: copied
-       @ [ "Magma = fn((S, op), sub(S, fn(x, sub(S, fn(y, has(S, op(x,y)))))))";
-           "assoc = fn((S, op), sub(S, fn(x, sub(S, fn(y, sub(S, fn(z, =(op(op(x,y),z), op(x,op(y,z))))))))))";
-           "commutes = fn((S, op), sub(S, fn(x, sub(S, fn(y, =(op(x,y), op(y,x)))))))";
-           "distributes = fn((S, a, m), sub(S, fn(x, sub(S, fn(y, sub(S, fn(z, and(\
-              =(m(x,a(y,z)), a(m(x,y),m(x,z))), =(m(a(x,y),z), a(m(x,z),m(y,z)))))))))))";
+       @ [ "distributes = fn((S, a, m), sub(×(S, S, S), fn((x, y, z), and(\
+              =(m(x,a(y,z)), a(m(x,y),m(x,z))), =(m(a(x,y),z), a(m(x,z),m(y,z)))))))";
            "Semiring = fn((S, a, z, m, u), and(Monoid(S, a, z), commutes(S, a), Monoid(S, m, u), \
               distributes(S, a, m), sub(S, fn(x, and(=(m(z,x), z), =(m(x,z), z))))))";
            "Ring = fn((S, a, z, m, u), and(Semiring(S, a, z, m, u), Abelian(S, a, z)))";

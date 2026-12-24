@@ -764,7 +764,7 @@ sub(Tree(Number), Tree(Char))  =  false
 sub(List(defer(Number)), List(Number))  =  true
 ```
 
-`sub` opens a deferred type when it needs it. Opening a recursive type never ends, so the rule is coinductive: while `sub(A, B)` is being checked, it counts as true if it comes up again for the elements of a list. This is sound because the elements are smaller than the list. If it comes up again for the same value, it proves nothing.
+`sub` opens a deferred type when it needs it. Opening a recursive type never ends, so the rule is coinductive: while `sub(A, B)` is being checked, it counts as true if it comes up again for the elements of a list or the parts of a tuple. This is sound because they are smaller than the whole. If it comes up again for the same value, it proves nothing.
 
 ### Checking a Program
 
@@ -939,7 +939,7 @@ That a type has a member does not make it true: `{2}` has one, and so does `comp
 
 ### `proof`
 
-`proof(T, law)` asks the checker to prove `sub(T, law)`. This is part of Stage 4. The three answers are as strict as in section 8:
+`proof(T, law)` asks the checker to prove `sub(T, law)`. The three answers are as strict as in section 8:
 
 | Answer | When |
 |--------|------|
@@ -947,10 +947,18 @@ That a type has a member does not make it true: `{2}` has one, and so does `comp
 | passed | the law is proven |
 | warning | neither. The program runs |
 
-There are two ways to prove a law:
+A proof is a statement and not a question, so its value is `()`. It is not `true`, because that would be wrong for a law that is not proven. To get a Boolean, use `sub`, which is an error where `proof` gives a warning.
 
-- **`T` is finite.** Every member is checked.
-- **The law is in a decidable fragment.** The first one is linear arithmetic: `+`, `-`, multiplication by a constant, comparisons, and `and`, `or`, `not` and `if`.
+```
+proof(Bool, fn(x, =(or(x, false), x)))    -- passed
+proof(Bool, fn(x, =(or(x, true), x)))     -- rejected: the law does not hold for Boolean false
+```
+
+There are three ways to prove a law:
+
+- **It follows from the definitions**, as for `sub` in section 8.
+- **`T` is finite.** Every member is checked. These types are finite: a set, a map with `_` mapped to `false`, a product of finite types, an `or` or `union` of them, and an `and` or `inter` with a finite part. `x` equal to one of a few numbers is such a part. Up to 10,000 members are checked; a larger type counts as infinite.
+- **The law is in a decidable fragment.** This is the next part of Stage 4. The first fragment is linear arithmetic: `+`, `-`, multiplication by a constant, comparisons, and `and`, `or`, `not` and `if`.
 
 Laws that multiply two variables, such as distributivity on `Number`, are outside this fragment. They give a warning until a procedure for them is added.
 
@@ -963,16 +971,16 @@ Integer  =  fn(x, and(Number(x), =(mod(x,1), 0)))
 
 law  =  fn((x,y), or(not(x(<)(y)), not(y(<)(x(+)(1)))))    -- nothing between x and x + 1
 
-proof(×(Integer, Integer), law)    -- passed
+proof(×(Integer, Integer), law)    -- a warning for now, passed once this fragment is added
 proof(×(Number, Number), law)      -- rejected: (0, 1/2)
 ```
 
 ### Laws with Several Variables
 
-A law about several values is a law about tuples. `product(A, B, ...)` is the type of the tuples with a first part in `A`, a second in `B`, and so on. `×` is another name for it. Both are part of Stage 4 too:
+A law about several values is a law about tuples. `product(A, B, ...)` is the type of the tuples with a first part in `A`, a second in `B`, and so on. `×` is another name for it:
 
 ```
-×  =  product
+=(×, product)  =  true
 
 ×(Number, Bool)(1, true)  =  true
 ×(Number, Bool)(1, 2)     =  false
@@ -982,7 +990,26 @@ assoc  =  fn((T, op), sub(×(T, T, T), fn((x,y,z), =(op(op(x,y),z), op(x,op(y,z)
 
 If `T` is finite, so is `×(T, T, T)`.
 
-`×` is a function and not a fold, because it is not associative: `×(A, B, C)` has triples, and `A(×)(B)(×)(C)` has pairs whose first part is a pair.
+`()` is the tuple without parts, and a tuple of one part is that part (section 1). So `×()` is the type of `()`, and `×(A)` is `A` as a type.
+
+`×` is a function and not a fold, because it is not associative: `×(A, B, C)` has triples, and `×(×(A, B), C)` has pairs whose first part is a pair:
+
+```
+×(Number, Number, Number)(1, 2, 3)       =  true
+×(×(Number, Number), Number)((1, 2), 3)  =  true
+×(×(Number, Number), Number)(1, 2, 3)    =  false
+```
+
+It is written in front of its arguments. In a chain, `A(×)` would call the type `A` with `×` as its argument.
+
+`sub` compares products part by part. A type can refer to itself in a part, as in a list (section 8):
+
+```
+Pairs  =  fn(a, fn(x, or(a(x), ×(defer(Pairs(a)), defer(Pairs(a)))(x))))
+
+Pairs(Number)((1, 2), 3)            =  true
+sub(Pairs(Char), Pairs(Number))     =  true
+```
 
 ---
 

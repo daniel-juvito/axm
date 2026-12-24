@@ -129,6 +129,7 @@ let tokens file src =
     end
     else if is 0 '.' && is 1 '.' then symbol 2 (Operator "..")
     else if c = 0x2260 then symbol 1 (Operator "≠")
+    else if c = 0xd7 then symbol 1 (Operator "×")
     else if c = 0x2205 then symbol 1 (Punct "∅")
     else if c < 128 && String.contains "+-*/.<>=" (Char.chr c) then
       symbol 1 (Operator (encode c))

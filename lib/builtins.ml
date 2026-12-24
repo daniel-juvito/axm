@@ -80,7 +80,14 @@ let predicates ctx : t Subtype.world =
   let rec same n a b =
     match opened a, opened b with
     | Builtin x, Builtin y -> (
-      x == y || match x.elem, y.elem with Some a, Some b -> n > 0 && same (n - 1) a b | _ -> false)
+      x == y
+      || n > 0
+         &&
+         match x.made, y.made with
+         | List_of a, List_of b -> same (n - 1) a b
+         | Product_of a, Product_of b ->
+           List.compare_lengths a b = 0 && List.for_all2 (same (n - 1)) a b
+         | _ -> false)
     | Closure x, Closure y ->
       x == y
       || n > 0 && x.body == y.body && x.env.modul == y.env.modul
@@ -99,12 +106,13 @@ let predicates ctx : t Subtype.world =
     same = same 4;
     name = (function
         | Operator o -> Some o.op
-        | Builtin { elem = None; name; _ } -> Some name
+        | Builtin { made = Itself; name; _ } -> Some name
         | _ -> None);
     constant = (function Num q -> Some (`Num q) | Nil -> Some `Empty | _ -> None);
     view = (function
         | Builtin { name = "String"; _ } -> Elem (builtin "Char")
-        | Builtin { elem = Some a; _ } -> Elem (opened a)
+        | Builtin { made = List_of a; _ } -> Elem (opened a)
+        | Builtin { made = Product_of ts; _ } -> Product (List.map opened ts)
         | Builtin { name = ("Number" | "Char" | "Tagged") as n; _ } -> Prim n
         | Closure { params = [ x ]; body; env } ->
           Rule (x, body, fun e ->
@@ -286,7 +294,7 @@ let effect_op =
 
 (* ---- functions ---- *)
 
-let fn ?(strict = true) name arity run = { name; arity; strict; elem = None; run }
+let fn ?(strict = true) name arity run = { name; arity; strict; made = Itself; run }
 
 let bad_arity _ _ = assert false (* arity is checked before run *)
 
@@ -418,6 +426,12 @@ let is_list_of ctx a v =
   in
   go v
 
+let is_tuple_of ts ctx v =
+  let has t v = boolean ctx "product" (strict ctx (apply ctx t v)) in
+  match pure ctx v with
+  | Tuple vs -> Bool (List.compare_lengths ts vs = 0 && List.for_all2 has ts vs)
+  | _ -> Bool false
+
 (* The same as the definition in section 8: a Unicode scalar value. *)
 let is_char ctx v = codepoint (pure ctx v) <> None
 
@@ -435,7 +449,18 @@ let types =
           fn1 ("List(" ^ show (fun _ -> None) a ^ ")") ~strict:false
             (fun ctx v -> Bool (is_list_of ctx a v))
         in
-        Builtin { b with elem = Some a }) ]
+        Builtin { b with made = List_of a });
+    fn1 "product" ~strict:false (fun ctx arg ->
+        let part = function Deferred _ as t -> t | t -> as_type ctx "product" t in
+        match items (pure ctx arg) with
+        (* A tuple of one part is that part. *)
+        | [ t ] -> part t
+        | ts ->
+          let ts = List.map part ts in
+          let name =
+            "product(" ^ String.concat ", " (List.map (show (fun _ -> None)) ts) ^ ")"
+          in
+          Builtin { (fn1 name ~strict:false (is_tuple_of ts)) with made = Product_of ts }) ]
 
 let effectful = function Ok v -> ok v | Error msg -> err msg
 
@@ -520,8 +545,14 @@ let functions =
         Effects.io (fun () -> effectful (Result.map (fun () -> unit) (ctx.rt.log s))));
     fn2 "async" ~strict:false (fun ctx f k ->
         Io (Bind (f, fun x -> apply ctx k x)));
-    fn1 "proof" ~strict:false (fun ctx _ ->
-        fail ctx "proofs are not checked in Stage 1; see ROADMAP.md, Stage 4") ]
+    (* A law that is neither proven nor disproven does not stop the program.
+       The checker gives a warning for it. *)
+    fn2 "proof" (fun ctx a law ->
+        let pos = ctx.pos in
+        let a = as_type ctx "proof" a in
+        match Subtype.decide (predicates ctx) a (as_type ctx "proof" law) with
+        | `Not v -> Ast.fail_at pos "the law does not hold for %s" (describe v)
+        | `Proven | `Undecided -> unit) ]
 
 let register () =
   if Hashtbl.length builtins = 0 then begin
@@ -532,6 +563,7 @@ let register () =
       (fun o -> Hashtbl.replace builtins o.op (Operator o))
       [ logic "and" true; logic "or" false; cat; union; inter; effect_op ];
     List.iter (fun b -> Hashtbl.replace builtins b.name (Builtin b)) (types @ functions);
+    Hashtbl.replace symbols "×" (Hashtbl.find builtins "product");
     List.iter
       (fun t ->
         Hashtbl.replace builtins t
