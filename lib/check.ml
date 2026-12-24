@@ -1007,11 +1007,23 @@ let unproven_key st keys =
 
 (* ---- environments ---- *)
 
+let no_module = new_module ""
+
 let of_builtin name =
   match Hashtbl.find_opt Eval.builtins name with
   | None -> None
   | Some (Value.Operator o) -> Some (Op o.op)
   | Some (Value.Builtin b) -> Some (Builtin { name = b.name; arg = None })
+  | Some (Value.Tuple _) ->
+    (* Axm *)
+    let part (e : Ast.t) =
+      match e.node with
+      | Fn (params, body) ->
+        Fn { params; body; env = { modul = no_module; vars = []; known = [] }; folds = [] }
+      | Op o -> Op o
+      | _ -> assert false
+    in
+    Some (Tuple (Builtin { name = Symbolic.objects; arg = None } :: List.map part Structure.axm))
   | Some _ -> Some (tagged "nothing" unit)
 
 let lookup env name =
@@ -1041,8 +1053,6 @@ let unpack st who want arg =
     | Tuple vs -> arity_error st (who ()) want (List.length vs)
     | Any | Kind "tuple" -> unsure st; List.init want (fun _ -> Any)
     | _ -> arity_error st (who ()) want 1
-
-let no_module = new_module ""
 
 (* A value, as the checker describes it. *)
 let rec describe_value = function
@@ -2100,6 +2110,13 @@ and apply_builtin st name partial arg =
   | "split", Some n -> run_builtin st name [ strict st arg; n ]
   | "List", Some a -> is_list_of st a arg
   | "product", Some (Tuple ts) -> is_tuple_of st ts arg
+  | _, None when name = Symbolic.objects -> fail st "%s are not a type" name
+  | _, Some _ when name = Symbolic.objects ->
+    each st (pure st arg) (fun v ->
+        match attempt st (fun () -> as_type st "has" v) with
+        | Some (Some _) -> Bool (Some true)
+        | Some None -> Bool None
+        | None -> Bool (Some false))
   | "functions", Some (Tuple [ a; b ]) -> is_function_of st a b arg
   | _ -> (
     let b =
@@ -2400,16 +2417,18 @@ and exact st v : Value.t option =
      | _ -> None)
   | _ -> None
 
+(* Try this without saying anything about it. *)
+and attempt : 'a. state_ -> (unit -> 'a) -> 'a option = fun st f ->
+  let pos = st.pos in
+  st.quiet <- st.quiet + 1;
+  let r = match f () with v -> Some v | exception (Fail _ | Diverges) -> None in
+  st.quiet <- st.quiet - 1;
+  st.pos <- pos;
+  r
+
 (* Types compared by Subtype, seen through descriptions. *)
 and predicates st : v Subtype.world =
-  let quietly f =
-    let pos = st.pos in
-    st.quiet <- st.quiet + 1;
-    let r = match f () with v -> Some v | exception (Fail _ | Diverges) -> None in
-    st.quiet <- st.quiet - 1;
-    st.pos <- pos;
-    r
-  in
+  let quietly f = attempt st f in
   let char = Builtin { name = "Char"; arg = None } in
   let opened = function
     | Deferred _ as v -> Option.value (quietly (fun () -> pure st v)) ~default:v
@@ -2441,7 +2460,10 @@ and predicates st : v Subtype.world =
   let inside env e = Option.map opened (quietly (fun () -> eval st env e)) in
   { assumed = []; pending = [];
     same = same 4;
-    name = (function Op o -> Some o | Builtin { name; arg = None } -> Some name | _ -> None);
+    name = (function
+        | Op o -> Some o
+        | Builtin { name; arg } when arg = None || name = Symbolic.objects -> Some name
+        | _ -> None);
     constant = (function
         | Num (Is q) -> Some (`Num q)
         | Bool (Some b) -> Some (`Bool b)
@@ -2449,6 +2471,11 @@ and predicates st : v Subtype.world =
         | Seed (x, op) -> Some (`Start (x, op))
         | Composite fs -> Some (`Chain fs)
         | List ([], End) -> Some `Empty
+        | Map ({ entries = _ :: _ as entries; _ } as m)
+          when List.for_all (function Sym _, _ -> true | _ -> false) entries ->
+          let get t () = quietly (fun () -> force st t) in
+          let entry = function Sym s, t -> (s, get t) | _ -> assert false in
+          Some (`Record (List.map entry entries, Option.map get m.default))
         | _ -> None);
     code = (function
         | Fn { params; body; env; _ } -> Some (params, body, inside env)
@@ -2727,23 +2754,41 @@ and structure st name parts =
         fail st "`%s` expects a function, got %s" name (describe op)
       | _ -> ())
     parts;
+  let is_objects = function
+    | Builtin { name; _ } -> name = Symbolic.objects
+    | _ -> false
+  in
+  (* As in Builtins: only the laws may ask what is a type. *)
+  let asks (x, v) = (x, if is_objects v then Builtin { name = Symbolic.objects; arg = Some unit } else v) in
+  let types = List.map (fun (x, t) -> (x, Option.map (fun t -> snd (asks (x, t))) t)) types in
+  let parts = List.map asks parts in
   let env =
     let known (x, t) = Option.map (fun t -> (x, t)) t in
     { modul = new_module ""; vars = (("same", Builtin { name = "same"; arg = None }) :: List.filter_map known types) @ parts;
       known = [] }
   in
-  let decide (law : Structure.law) =
+  let rec decide (law : Structure.law) =
     if List.exists (fun (_, t) -> t = None) types then `Undecided
     else
+      let sets = List.map (fun x -> List.assoc x env.vars) law.sets in
       let t =
-        match List.map (fun x -> List.assoc x env.vars) law.sets with
+        match sets with
         | [ t ] -> t
         | ts -> Builtin { name = "product"; arg = Some (Tuple ts) }
       in
       match law.test.node with
       | Fn (params, body) ->
-        aside st (fun () ->
-            Subtype.decide (predicates st) t (Fn { params; body; env; folds = [] }))
+        let test = Fn { params; body; env; folds = [] } in
+        if List.exists is_objects sets then
+          if aside st (fun () -> Symbolic.proven (predicates st) sets test) then `Proven
+          else
+            let fails v =
+              attempt st (fun () -> apply st test (describe_value v)) = Some (Bool (Some false))
+            in
+            Structure.try_types law ~fails
+              ~inside:(fun e v ->
+                Option.value (attempt st (fun () -> inside e v)) ~default:`Undecided)
+        else aside st (fun () -> Subtype.decide (predicates st) t test)
       | _ -> assert false
   and inside e v =
     aside st (fun () ->

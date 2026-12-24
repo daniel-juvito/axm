@@ -117,6 +117,11 @@ let predicates ctx : t Subtype.world =
         | Seed (x, op) -> Some (`Start (x, op))
         | Composite fs -> Some (`Chain fs)
         | Nil -> Some `Empty
+        | Map ({ entries = _ :: _ as entries; _ } as m)
+          when List.for_all (function Value.Sym _, _ -> true | _ -> false) entries ->
+          let get t () = Subtype.quietly ctx (fun () -> force ctx t) in
+          let entry = function Value.Sym s, t -> (s, get t) | _ -> assert false in
+          Some (`Record (List.map entry entries, Option.map get m.default))
         | _ -> None);
     code = (function
         | Closure { params; body; env; _ } -> Some (params, body, inside env)
@@ -527,6 +532,28 @@ let types =
 
 let same = ("same", Builtin (fn1 "same" same_in))
 
+(* The objects of Axm are all types. That is not a type itself, so only the laws
+   may ask whether something is one of them. *)
+let any_type =
+  Builtin
+    (fn1 Symbolic.objects ~strict:false (fun ctx v ->
+         Bool (Subtype.quietly ctx (fun () -> as_type ctx "has" (pure ctx v)) <> None)))
+
+let is_objects = function Builtin { name; _ } -> name = Symbolic.objects | _ -> false
+
+let axm =
+  let objects =
+    fn1 Symbolic.objects ~strict:false (fun ctx _ -> fail ctx "%s are not a type" Symbolic.objects)
+  in
+  let part (e : Ast.t) =
+    match e.node with
+    | Fn (params, body) ->
+      Closure { params; body; env = { modul = Subtype.no_module; vars = [] }; folds = [] }
+    | Op o -> Hashtbl.find symbols o
+    | _ -> assert false
+  in
+  fun () -> Tuple (Builtin objects :: List.map part Structure.axm)
+
 (* Do these parts follow the laws of this structure? *)
 let structure ctx name args =
   let pos = ctx.pos in
@@ -543,6 +570,7 @@ let structure ctx name args =
         fail ctx "`%s` expects a function, got %s" name (describe op)
       | _ -> ())
     parts;
+  let parts = List.map (fun (x, v) -> (x, if is_objects v then any_type else v)) parts in
   let env = { modul = new_module ""; vars = same :: parts } in
   let answer =
     let inside e v =
@@ -551,9 +579,15 @@ let structure ctx name args =
       | _ -> assert false
     in
     Structure.check name ~inside (fun law ->
-        Subtype.decide (predicates ctx)
-          (product (List.map (fun x -> List.assoc x parts) law.sets))
-          (eval ctx env law.test))
+        let sets = List.map (fun x -> List.assoc x parts) law.sets in
+        let test = eval ctx env law.test in
+        if List.exists is_objects sets then
+          if Symbolic.proven (predicates ctx) sets test then `Proven
+          else
+            Structure.try_types law ~inside:(fun e v ->
+                Option.value (Subtype.quietly ctx (fun () -> inside e v)) ~default:`Undecided)
+              ~fails:(fun v -> Subtype.quietly ctx (fun () -> apply ctx test v) = Some (Bool false))
+        else Subtype.decide (predicates ctx) (product sets) test)
   in
   ctx.pos <- pos;
   answer
@@ -679,5 +713,6 @@ let register () =
           (Builtin (fn1 t ~strict:false (fun _ v -> tagged t v))))
       [ "ok"; "err"; "just"; "left"; "right" ];
     Hashtbl.replace builtins "nothing" (tagged "nothing" unit);
+    Hashtbl.replace builtins "Axm" (axm ());
     identity := Hashtbl.find builtins "id"
   end
