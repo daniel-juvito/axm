@@ -62,9 +62,12 @@ What is not proven is a warning (section 8 of the spec). Limits so far:
 
 ## Stage 4 — Proof Checker
 
-- [ ] Monoid law verification — compiler checks user proofs. `proof(...)` has no meaning before issue 19 in `SPEC-ISSUES.md` is decided
-- [ ] User-defined operators with full certification
-- [ ] Algebraic structure hierarchy — Semigroup, Group, Ring, Field
+- [ ] `product(A, B, ...)`, the type of tuples
+- [ ] `proof(T, law)` — rejected with a counterexample, passed when proven, otherwise a warning (issue 19 in `SPEC-ISSUES.md`)
+- [ ] Proof by checking every member of a finite type
+- [ ] Proof by linear arithmetic, on whole numbers and on all of `Number`
+- [ ] User-defined operators — `operator(T, f)` and `operator(T, f, e)`
+- [ ] Algebraic structures as tuples — Semigroup, Monoid, Group, Semiring, Ring, Field
 - [ ] Generic algorithms over algebraic structures
 - [ ] Module and VectorSpace
 - [ ] Category, Functor, NatTrans

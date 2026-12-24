@@ -528,4 +528,65 @@ let () =
       fails ~defs "match(h, 1)" "expected a tagged value")
     [ ""; m ];
 
+  (* 3, 10 and 15. Laws and structures. `product`, `operator` and `proof` are
+     Stage 4. Until then a law about several values is asked one value at a
+     time, which gives the same answer on a finite type. *)
+  let bool = "Bool = {true, false}" in
+  let two = "Two  =  fn(x, =(x, 2))" in
+  quoted two;
+  holds ~defs:two "Two(1(+)(1))  =  true";
+  holds ~defs:bool "sub(Bool, fn(x, =(or(x, false), x)))  =  true";
+  holds ~defs:bool "sub(Bool, fn(x, =(or(x, true), x)))   =  false";
+  let integer = "Integer  =  fn(x, and(Number(x), =(mod(x,1), 0)))" in
+  let law = "law  =  fn((x,y), or(not(x(<)(y)), not(y(<)(x(+)(1)))))" in
+  List.iter quoted [ integer; law ];
+  derived ~defs:(integer ^ "\n" ^ law) "[Integer(1(/)(2)), law(0, 1), law(0, 1(/)(2))] = [false, true, false]";
+  holds ~defs:max "max(1, 3)          =  3";
+  let extended =
+    [ "NegInf    =  map(neginf, ())"; "Extended  =  union(Number, {(NegInf)})";
+      "emax      =  fn((x,y), if(=(x, NegInf), y, if(=(y, NegInf), x, max(x, y))))" ]
+  in
+  List.iter quoted extended;
+  derived ~defs:(String.concat "\n" (max :: extended))
+    "[Extended(NegInf), Extended(3), Extended([]), Number(NegInf)] = [true, true, false, false]\n\
+     [emax(NegInf, 3), emax(3, NegInf), emax(1, 3)] = [3, 3, 3]\n\
+     emax(NegInf, NegInf) = NegInf\n\
+     sub(Number, Extended) = true";
+  let copied =
+    [ "xor = fn((x, y), ≠(x, y))";
+      "Semigroup  =  fn((S, op), and(Magma(S, op), assoc(S, op)))";
+      "Monoid     =  fn((S, op, e), and(Semigroup(S, op), has(S, e), neutral(S, op, e)))";
+      "Group      =  fn((S, op, e), and(Monoid(S, op, e), inverses(S, op, e)))";
+      "Abelian    =  fn((S, op, e), and(Group(S, op, e), commutes(S, op)))";
+      "neutral   =  fn((S, op, e), sub(S, fn(x, and(=(op(e,x), x), =(op(x,e), x)))))";
+      "inverses  =  fn((S, op, e), sub(S, fn(x, not(sub(inter(S, fn(y, =(op(x,y), e))), {})))))";
+      "semigroup       =  fn((S, op, e), (S, op))";
+      "additive        =  fn((S, add, zero, mul, one), (S, add, zero))";
+      "multiplicative  =  fn((S, add, zero, mul, one), (S, mul, one))" ]
+  in
+  List.iter quoted copied;
+  let defs =
+    String.concat "\n"
+      (bool :: copied
+       @ [ "Magma = fn((S, op), sub(S, fn(x, sub(S, fn(y, has(S, op(x,y)))))))";
+           "assoc = fn((S, op), sub(S, fn(x, sub(S, fn(y, sub(S, fn(z, =(op(op(x,y),z), op(x,op(y,z))))))))))";
+           "commutes = fn((S, op), sub(S, fn(x, sub(S, fn(y, =(op(x,y), op(y,x)))))))";
+           "distributes = fn((S, a, m), sub(S, fn(x, sub(S, fn(y, sub(S, fn(z, and(\
+              =(m(x,a(y,z)), a(m(x,y),m(x,z))), =(m(a(x,y),z), a(m(x,z),m(y,z)))))))))))";
+           "Semiring = fn((S, a, z, m, u), and(Monoid(S, a, z), commutes(S, a), Monoid(S, m, u), \
+              distributes(S, a, m), sub(S, fn(x, and(=(m(z,x), z), =(m(x,z), z))))))";
+           "Ring = fn((S, a, z, m, u), and(Semiring(S, a, z, m, u), Abelian(S, a, z)))";
+           "Field = fn((S, a, z, m, u), and(Ring(S, a, z, m, u), Abelian(diff(S, fn(x, =(x, z))), m, u)))" ])
+  in
+  quoted "(Bool, or, false, and, true)    : Semiring";
+  quoted "(Bool, xor, false, and, true)   : Field";
+  List.iter (derived ~defs)
+    [ "Semiring(Bool, or, false, and, true) = true"; "Ring(Bool, or, false, and, true) = false";
+      "Field(Bool, xor, false, and, true) = true"; "Group(Bool, or, false) = false";
+      "Monoid((Bool, or, false)) = true"; ".(Semigroup, semigroup)(Bool, or, false) = true";
+      ".(Abelian, additive)(Bool, xor, false, and, true) = true";
+      ".(Monoid, multiplicative)(Bool, xor, false, and, true) = true";
+      "add = fn((x,y), mod(x(+)(y), 4))\nmul = fn((x,y), mod(x(*)(y), 4))\nZ = {0, 1, 2, 3}\n\
+       [Ring(Z, add, 0, mul, 1), Field(Z, add, 0, mul, 1)] = [true, false]" ];
+
   finish "spec"

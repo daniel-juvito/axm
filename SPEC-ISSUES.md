@@ -36,17 +36,16 @@ Places where the spec disagrees with itself. `SPEC-v0.md` is the original text; 
 | 31 | `NonEmpty(T) = diff(T, cat())` took a type and a value, because `cat()` is the empty list | `NonEmpty(T) = diff(T, Empty)`, where `Empty` is the type of the empty list (section 9). `inter`, `union`, `diff` and `comp` work on types (section 8) |
 | 32 | Issue 27 made a set data and not a type, so `<({1, 2}, Number)` and `inter(Number, {1, 2})` were errors | A set is read as `fn(x, has(S, x))` wherever a type is needed. Looking up a missing key is still an error. Its members must be values that `=` can compare: not functions, and not bare names (section 8) |
 | 33 | The table in section 3 listed `=` on types as type equality, but `=(Vec(3), Vec(3))` was an error | `=` on two functions that are types is `sub` in both directions, and an error if that cannot be decided or if one of them is found not to be total. Maps are still compared by their contents, so that equal values can replace each other. `sub` opens types written with `defer`, coinductively (section 8) |
+| 19 | A proposition was called a type, but `P = =(1(+)(1), 2)` is just `true`, so `get(P, proof(P))` looked something up in a Boolean. `proof(P) = ...` had the law on the right in section 3 and the evidence in section 10 | A law is a type, and "for all x in T" is `sub(T, law)`. `proof(T, law)` is rejected only with a counterexample, passes only when proven (`T` is finite, or the law is in a decidable fragment, starting with linear arithmetic), and is a warning otherwise. Samples never prove anything. Laws with several variables are about tuples (section 10) |
+| 20 | The chain `VectorSpace < Module < Field` said that every vector space is a field, and `Monoid(T,op)` had the members of `T` as its members | A structure is a tuple such as `(S, op, e)`, and `Monoid` is the type of those tuples. Being a Field is a condition on the scalars of a vector space (section 15) |
+| 21 | `(Bool, or, and)` was marked as a Ring, but `or` has no inverse for `true` | `(Bool, xor, and)` is the example of a Ring, and `(Bool, or, and)` of a Semiring, which is new (section 15) |
+| 34 | "No proofs, no operator" did not say what a function without proofs can do, and chains already worked for any function | A plain call and a chain need no proof. `op(x, y, z)` needs associativity and `op()` needs an identity. An operator without an identity is a semigroup (section 3) |
+| 35 | `max() = -∞`, but `-∞` is not a Number, so `max` broke the law it was the example for | `(Number, max)` is a semigroup and `max()` is an error. A separate type can add `-∞`; `Number` stays as it is (section 3) |
 | 22 | `filter` was eager beside a lazy `lmap` | `filter` defers its tail (section 12) |
 
 All Stage 1 contradictions found so far are decided. The rest belong to later stages.
 
 ## Later stages
-
-**19. Propositions (section 10).** `P = =(1(+)(1), 2)` evaluates to `true`, so `get(P, proof(P))` is a lookup in a Boolean, not in a type. *(Stage 4)*
-
-**20. Module and VectorSpace (section 15).** The chain `VectorSpace < Module < Field` says every vector space is a field. The definitions above it do not, and the spec's own `Vec2` example is not a field. *(Stage 4)*
-
-**21. `(Bool, or, and)` is marked as a Ring (section 15).** A Ring needs `(T, +)` to be an Abelian Group, but `or` has no inverse for `true`. Exclusive or would work. *(Stage 4)*
 
 **29. A strict mode.** Rejecting everything that is not proven would need annotation syntax. It is not part of Stage 2; if it is ever wanted, it is a separate decision. *(Undecided)*
 
@@ -69,9 +68,3 @@ The spec was silent on these. All but N6 are now in `SPEC.md`.
 **Known limit.** The built-in `sum` checks that its operator is a monoid. The definition in section 15 cannot check that by itself, because `=()` is `_` and not an error. A program that binds its own `sum` to that definition gets `false` from `sum(=, [2, 2, 2])` until Stage 2 or later checks the requirement.
 
 **Total, except for lists without an end.** `List(a)` answers `false` at the first element that is not an `a`. If there is none and the list is infinite, it never answers.
-
-## Never added to the spec
-
-After the final spec was written, the last exchange in the source chat raised gradual proving: ordinary functions need no proof, and proving a structure unlocks its properties. The reply offered to add it, and the chat ended there. It fits badly with section 3's "No proofs, no operator", so it needs a decision before Stage 4.
-
-In Stage 1 no proofs exist, so any two-argument function can be used in a chain, such as `1(max)(3)(max)(2)`. `max()` and `max(1, 3, 2)` are errors.
