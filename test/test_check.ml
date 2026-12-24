@@ -538,7 +538,7 @@ OneOrTwo = map(1, true, 2, true, _, false)|} in
   types "sub(List(List(List(List(Number)))), List(List(List(Number))))" "false";
   (* Neither provable nor refutable: an error, not a guess. *)
   types "P = fn(x, and(Number(x), =(mod(x, 4), 0)))\nQ = fn(x, and(Number(x), =(mod(x, 2), 0)))\n[sub(P, Q), sub(Q, P)]" "[true, false]";
-  let r, _ = run "P = fn(x, and(Number(x), not(<(x(*)(x), 0))))\nsub(Number, P)" in
+  let r, _ = run "P = fn(x, and(Number(x), not(<(x(*)(x), neg(1)))))\nsub(Number, P)" in
   check "undecided" (match r with Error m -> contains m "cannot decide whether" | _ -> false)
     (fun () -> show r)
 
@@ -725,7 +725,10 @@ let laws_of_types () =
   bool "proof(×(×(Number, Number), Number), fn((p, z), =(+(p)(+)(z), z(+)(+(p)))))" "()";
   fails "=(sq(x(+)(y)), sq(x)(+)(sq(y)))" "tuple (1, 2)";
   fails "=(x(id)(y, 1), x)" "tuple (1, 2)";
-  unknown "not(sq(x)(<)(0))";
+  unknown "not(sq(x)(+)(1)(<)(0))";
+  holds "not(sq(x)(<)(0))";
+  holds "or(not(x(<)(0)), not(y(<)(0)), x(*)(y)(>)(0))";
+  holds "or(≠(x(*)(y), 0), =(x, 0), =(y, 0))";
   (* Linear arithmetic *)
   holds "or(x(<)(y), =(x, y), y(<)(x))";
   holds "=(if(x(<)(y), x, x), x)";
@@ -743,7 +746,12 @@ let laws_of_types () =
   wrong "proof(×({0, 1, 2}, Number), fn((x, y), =(*(x, x, y), x(*)(y))))" "tuple (2, 1)";
   bool "proof(×(fn(x, >(x, 10)), fn(x, >(x, 10))), fn((x, y), x(+)(y)(>)(20)))" "()";
   wrong "proof(×(Even, Number), fn((x, y), or(not(x(>)(10)), not(x(<)(14)), y(<)(x))))" "tuple (12, 12)";
-  unknown "or(=(x, 0), =(x(/)(x), 1))";
+  holds "or(=(x, 0), =(x(/)(x), 1))";
+  holds "or(not({0, 1}(x)), =(x(*)(x), x))";
+  holds "or({0, 1}(x), =(x, 0), ≠(x, y), {5}(y), ≠(y, 1))";
+  holds "or(=(y, 0), =(x(/)(y)(*)(y), x))";
+  holds "or(not(x(>)(0)), 1(/)(x)(>)(0))";
+  unknown "=(x(/)(x), 1)";
   (* The zeros are the values that are always tried. Others are found. *)
   wrong "proof(Number, fn(x, =(*(x, x(-)(1), x(+)(1), x(-)(2), x(+)(2), x(-)(3), x(-)(1(/)(2)), x(-)(97), x(-)(55296), x(-)(1114112), x(-)(4)), 0)))"
     "Number -3";
@@ -1198,6 +1206,50 @@ let integers () =
   done;
   check "laws of whole numbers of both kinds" (!yes > 100 && !no > 100) (fun () -> p "%d %d" !yes !no)
 
+(* Has a * y + b = 0 a solution y for every x? The answer for one x is easy to
+   find here, so what the checker says can be tested. *)
+let solutions () =
+  Random.init 17;
+  let p = Printf.sprintf in
+  let pick a = a.(Random.int (Array.length a)) in
+  let yes = ref 0 and no = ref 0 and open_ = ref 0 in
+  let types =
+    [| ("Number", fun _ -> true); ("Integer", Range.is_whole);
+       ("Even", fun q -> Range.is_whole (Q.div q (Q.of_int 2)));
+       ("diff(Number, {0})", fun q -> Q.sign q <> 0); ("fn(x, and(Number(x), >(x, 0)))", fun q -> Q.sign q > 0) |]
+  in
+  let grid = List.init 97 (fun n -> Q.of_ints (n - 48) 4) in
+  for _ = 1 to 1_000 do
+    let n () = Q.of_int (Random.int 7 - 3) in
+    let a0 = n () and b1 = n () and b0 = pick [| Q.zero; n () |] in
+    let a1 = pick [| Q.zero; Q.zero; n () |] in
+    let s, in_s = pick types and t, in_t = pick types in
+    let line k c x = Q.add (Q.mul k x) c in
+    let solved x =
+      let a = line a1 a0 x and b = line b1 b0 x in
+      if Q.sign a = 0 then Q.sign b = 0 else in_t (Q.div (Q.neg b) a)
+    in
+    let text k c = p "x(*)(%s)(+)(%s)" (Q.to_string k) (Q.to_string c) in
+    let src =
+      p "proof(%s, fn(x, not(sub(inter(%s, fn(y, =(%s(*)(y)(+)(%s), 0))), {}))))" s t (text a1 a0) (text b1 b0)
+    in
+    let v, r, _ = both (prelude ^ "\n" ^ src) in
+    let ok =
+      match v, r with
+      | Passed, Ok _ -> incr yes; List.for_all (fun x -> (not (in_s x)) || solved x) grid
+      | Rejected i, Error m ->
+        incr no;
+        let start = String.rindex i.text ' ' + 1 in
+        let x = Q.of_string (String.sub i.text start (String.length i.text - start)) in
+        m = Check.message i && in_s x && not (solved x)
+      | Warned _, Ok _ -> incr open_; true
+      | _ -> false
+    in
+    check src ok (fun () -> shown v ^ "\n     interpreter: " ^ show r)
+  done;
+  check "equations with and without solutions" (!yes > 100 && !no > 300 && !open_ < 50) (fun () ->
+      p "%d %d %d" !yes !no !open_)
+
 (* Claims about structures, and what they allow. *)
 let claims () =
   let defs =
@@ -1229,7 +1281,32 @@ let claims () =
   ok "[Semigroup(Number, +), Monoid(Number, *, 1), Monoid(Number, +, 1), Semigroup(Number, -)]" "[true, true, false, false]";
   let complex = "C = ×(Number, Number)\nm = fn((p, q), t(fst(p), snd(p), fst(q), snd(q)))\nt = fn((a, b, c, d), (a(*)(c)(-)(b(*)(d)), a(*)(d)(+)(b(*)(c))))\n" in
   ok (complex ^ "Monoid(C, m, (1, 0)) = true\ni = (0, 1)\nm(i, i, i)") "(0, -1)";
-  open_ "Group(Number, +, 0) = true" "the claim Group is not proven: inverses" "";
+  let structures defs l =
+    ok (defs ^ "[" ^ String.concat ", " (List.map fst l) ^ "]")
+      ("[" ^ String.concat ", " (List.map (fun (_, b) -> string_of_bool b) l) ^ "]")
+  in
+  let types =
+    "Pos = fn(x, and(Number(x), >(x, 0)))\nNat = fn(x, and(Integer(x), not(<(x, 0))))\nN0 = diff(Number, {0})\n\
+     mul = fn((x, y), mod(x(*)(y), 5))\nmul4 = fn((x, y), mod(x(*)(y), 4))\nadd4 = fn((x, y), mod(x(+)(y), 4))\nZ4 = {0, 1, 2, 3}\n"
+  in
+  structures types
+    [ ("Group(Number, +, 0)", true); ("Abelian(Number, +, 0)", true); ("Group(Number, *, 1)", false);
+      ("Abelian(N0, *, 1)", true); ("Group(Pos, *, 1)", true); ("Group(diff(Integer, {0}), *, 1)", false);
+      ("Abelian(Integer, +, 0)", true); ("Abelian(Even, +, 0)", true); ("Group(Nat, +, 0)", false);
+      ("Group(Number, fn((x, y), +(x, y, 3)), -3)", true); ("Group(Number, fn((x, y), +(x, x, y)), 0)", false) ];
+  structures types
+    [ ("Field(Number, +, 0, *, 1)", true); ("Ring(Integer, +, 0, *, 1)", true);
+      ("Field(Integer, +, 0, *, 1)", false); ("Semiring(Nat, +, 0, *, 1)", true); ("Ring(Nat, +, 0, *, 1)", false);
+      ("Ring(Even, +, 0, *, 1)", false); ("Semiring(Bool, or, false, and, true)", true);
+      ("Ring(Bool, or, false, and, true)", false); ("Field(Bool, xor, false, and, true)", true);
+      ("Field(Z, add, 0, mul, 1)", true); ("Ring(Z4, add4, 0, mul4, 1)", true);
+      ("Field(Z4, add4, 0, mul4, 1)", false); ("Field({0}, add, 0, mul, 0)", false);
+      ("Semiring(Number, +, 0, -, 0)", false) ];
+  ok (types ^ "Field(Z, add, 0, mul, 1) = true\n[add(3, 3, 3), mul(3, 3, 3)]") "[4, 2]";
+  ok (types ^ "Field((Z, add, 0, mul, 1)) = true\nmul(2, 2, 2)") "3";
+  ok "plus = fn((p, q), (fst(p)(+)(fst(q)), snd(p)(+)(snd(q))))\nAbelian(×(Number, Integer), plus, (0, 0)) = true\nplus((1, 2), (3, 4), (5, 6))" "(9, 12)";
+  open_ (complex ^ "plus = fn((p, q), (fst(p)(+)(fst(q)), snd(p)(+)(snd(q))))\nField(C, plus, (0, 0), m, (1, 0)) = true")
+    "the claim Field is not proven: inverses of the multiplication" "";
   (* Broken: the error says which law, and for what. *)
   let wrong src why =
     let src = prelude ^ "\n" ^ defs ^ src in
@@ -1243,6 +1320,18 @@ let claims () =
   wrong "Monoid(Z, max, 1) = true" "the identity is not neutral for Number 0";
   wrong "Group(Bool, or, false) = true" "there is no inverse for Boolean true";
   wrong "Monoid({1, 2}, fst, 1) = true" "the identity is not neutral for Number 2";
+  wrong "Field(Integer, +, 0, *, 1) = true" "there is no inverse of the multiplication for Number 2";
+  wrong "Ring(Bool, or, false, and, true) = true" "there is no inverse of the addition for Boolean true";
+  wrong "Semiring(Z, max, 0, add, 0) = true" "it is not distributive for tuple";
+  wrong "Semiring(Number, +, 0, -, 0) = true" "the multiplication is not associative for tuple";
+  wrong "Semiring({0, 1}, max, 0, max, 0) = true" "zero times it is not zero for Number 1";
+  (* Only from one side *)
+  let near = "near = fn((x, y), if(or(=(x, 0), =(y, 0)), 0, if(=(x, 1), y, x)))\nraen = fn((x, y), near(y, x))\n" in
+  wrong (near ^ "Semiring({0, 1, 2, 3}, max, 0, near, 1) = true") "it is not distributive for tuple";
+  wrong (near ^ "Semiring({0, 1, 2, 3}, max, 0, raen, 1) = true") "it is not distributive for tuple";
+  wrong "Field({0}, +, 0, *, 0) = true" "zero and one are the same";
+  no "Ring(Number, 1, 0, *, 1) = true" "`Ring` expects a function, got Number 1";
+  no "Ring(Number, +, 0) = true" "`Ring` takes 5 argument(s), got 3";
   let words = "S = {(0, 1), (1, 0), (0, 0), (1, 1)}\nf = fn((p, q), p)\n" in
   wrong (words ^ "Semigroup(S, f) = true\nAbelian(S, f, (0, 1)) = true") "not neutral for tuple";
   no "Semigroup(3, max) = true" "`Semigroup` expects a type or a set, got Number 3";
@@ -1690,6 +1779,6 @@ let sessions () =
   step {|async(read("in"), fn(s, s(+)(1)))|} "warned"
 
 let () =
-  fixtures (); ranges (); proofs (); subtypes (); laws_of_types (); membership (); polynomials (); comparisons (); integers (); claims (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); random ();
+  fixtures (); ranges (); proofs (); subtypes (); laws_of_types (); membership (); polynomials (); comparisons (); integers (); solutions (); claims (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); random ();
   Sys.remove temp;
   finish "check"

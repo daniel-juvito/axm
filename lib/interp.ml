@@ -69,7 +69,7 @@ let read_claims ~bound ~operations stmts =
     | Claim (_, l, r) ->
       List.filter_map
         (fun f -> if List.mem f operations then Some (l.pos, f) else None)
-        (Option.to_list (Structure.folds ~bound l r))
+        (List.sort_uniq compare (Structure.folds ~bound l r))
     | _ -> []
   in
   (operations, List.concat_map claim stmts)
@@ -118,7 +118,7 @@ let evaluate ctx m checks =
       match Structure.claimed ~bound:(Hashtbl.mem m.binds) l r with
       | Some (name, args) -> (
         (* Neither proven nor broken: the checker has given a warning. *)
-        let arity = fst (List.assoc name Structure.all) in
+        let arity = Structure.arity name in
         let arg = pack (eval_all ctx env args) in
         ctx.pos <- l.pos;
         let args = unpack ctx (fun () -> "`" ^ name ^ "`") arity arg in

@@ -660,6 +660,7 @@ type 'f term =
   | Known of 'f
   | Lambda of string list * Ast.t * 'f scope
   | Start of 'f term * 'f term
+  | Meet of 'f term list  (* inter(A, B, ...) *)
   | Chain of 'f term list
 
 and 'f scope = { vars : (string * 'f term) list; outside : Ast.t -> 'f option }
@@ -676,6 +677,8 @@ type 'f questions = {
          negative? None if that depends on the values *)
   quotient : Poly.t -> Q.t -> Poly.t option;
       (* the whole number q such that p - q * n is at least 0 and less than n *)
+  inverse : Poly.t -> Poly.t option;  (* 1/p, if p is known not to be 0 *)
+  unknown : unit -> int option;  (* a new variable *)
 }
 
 (* The type t as a term. [number] makes a variable for a number of a type. *)
@@ -692,8 +695,15 @@ let rec general w number t =
     | _ -> Thing t
 
 (* If [assume] is true, the argument is known to have type a. *)
-let run_law ?(assume = false) w { type_of; integer; ask; quotient } a law arg =
+let run_law ?(assume = false) w { type_of; integer; ask; quotient; inverse; unknown } a law arg =
   let assuming = ref assume in
+  (* The variables to solve for, and what must be zero. See [has_member]. *)
+  let solving = ref None in
+  let solves p =
+    match !solving with
+    | Some (unknowns, _) -> List.exists (fun i -> Poly.mentions i p) unknowns
+    | None -> false
+  in
   let rec known f =
     match w.constant f with
     | Some (`Num q) -> Poly (Poly.constant q)
@@ -721,9 +731,16 @@ let run_law ?(assume = false) w { type_of; integer; ask; quotient } a law arg =
     | Parts a, Parts b when List.compare_lengths a b = 0 -> all (List.map2 (fun a b () -> equal a b) a b)
     | _ -> raise No_answer
   and zero p =
-    match Poly.to_constant p with Some q -> Some (Q.sign q = 0) | None -> ask `Zero p
+    match Poly.to_constant p, !solving with
+    | Some q, _ -> Some (Q.sign q = 0)
+    | None, Some (unknowns, equations) when solves p ->
+      solving := Some (unknowns, p :: equations);
+      Some true
+    | None, _ -> ask `Zero p
   and negative p =
-    match Poly.to_constant p with Some q -> Some (Q.sign q < 0) | None -> ask `Negative p
+    match Poly.to_constant p with
+    | Some q -> Some (Q.sign q < 0)
+    | None -> if solves p then raise No_answer else ask `Negative p
   (* No question is asked after the first that is false. *)
   and all = function
     | [] -> Some true
@@ -828,20 +845,104 @@ let run_law ?(assume = false) w { type_of; integer; ask; quotient } a law arg =
             | Some false -> Some true
             | None -> None) ]
     | (Prim "Tagged" | Elem _ | Product _), Poly _ -> Some false
+    | Table (entries, default), _ when List.compare_length_with entries max_cases <= 0 -> (
+      match belongs_by_type t arg with
+      | Some b -> Some b
+      | None ->
+        let rec look = function
+          | [] -> Some default
+          | (v, b) :: rest -> (
+            match is_value arg v with
+            | Some true -> Some b
+            | Some false -> look rest
+            | None -> None)
+        in
+        look entries)
     | Product ts, Parts args ->
       if List.compare_lengths ts args <> 0 then Some false
       else
         let one t arg () = match apply (Known t) arg with Truth b -> b | _ -> raise No_answer in
         all (List.map2 one ts args)
-    | _, Poly p -> (
+    | _ -> belongs_by_type t arg
+  and is_value arg (v : Value.t) =
+    match arg, v with
+    | Poly p, Num q -> zero (Poly.sub p (Poly.constant q))
+    | Truth b, Bool c -> Option.map (( = ) c) b
+    | Parts args, Tuple vs when List.compare_lengths args vs = 0 ->
+      all (List.map2 (fun a v () -> is_value a v) args vs)
+    | (Poly _ | Truth _ | Parts _), _ -> Some false
+    | _ -> raise No_answer
+  and belongs_by_type t arg =
+    match arg with
+    | Poly p -> (
       match Poly.to_variable p, Poly.to_constant p with
       | Some i, _
         when (not !assuming)
              && (match type_of i with Some u -> proves w depth u t | None -> false) -> Some true
       | _, Some q when w.name t = None -> holds w t (Value.Num q)
       | _ -> None)
-    | _, Thing u when proves w depth u t -> Some true
+    | Thing u when proves w depth u t -> Some true
     | _ -> None
+  (* Has this type a value? The conditions on it that are equations are solved,
+     as in x + y = 0, which gives y = -x. Then the value is tried. No answer
+     if this finds none. *)
+  and has_member types =
+    if !solving <> None then raise No_answer;
+    let new_ () = match unknown () with Some i -> i | None -> raise No_answer in
+    let unknowns = ref [] in
+    let number _ = let i = new_ () in unknowns := i :: !unknowns; Poly.variable i in
+    let kind = List.find_map (function Known t -> Some t | _ -> None) types in
+    let y = match kind with Some t -> general w number t | None -> raise No_answer in
+    let is_true = function Truth (Some true) -> true | _ -> false in
+    let equations =
+      solving := Some (!unknowns, []);
+      Fun.protect ~finally:(fun () -> solving := None) (fun () ->
+          let holds = function Known _ -> true | t -> is_true (apply t y) in
+          if not (List.for_all holds types) then raise No_answer;
+          match !solving with Some (_, equations) -> List.rev equations | None -> [])
+    in
+    let rec put i e = function
+      | Poly p -> Poly (Poly.substitute i e p)
+      | Parts ts -> Parts (List.map (put i e) ts)
+      | t -> t
+    in
+    let rec solve y left = function
+      | [] -> List.fold_left (fun y i -> put i Poly.zero y) y left
+      | p :: rest -> (
+        let candidates =
+          List.filter_map
+            (fun i ->
+              match Poly.linear_in i p with
+              | Some (a, b)
+                when not (Poly.is_zero a || List.exists (fun j -> Poly.mentions j a) left) ->
+                Some (i, a, b)
+              | _ -> None)
+            left
+        in
+        let constant (_, a, _) = Poly.to_constant a <> None in
+        match List.find_opt constant candidates, candidates with
+        | Some c, _ | None, c :: _ -> (
+          let i, a, b = c in
+          match zero a with
+          | Some true -> solve y left (b :: rest)
+          | Some false ->
+            let e = Poly.neg (over b a) in
+            solve (put i e y)
+              (List.filter (( <> ) i) left)
+              (List.map (Poly.substitute i e) rest)
+          | None -> raise No_answer)
+        | None, [] ->
+          if List.exists (fun i -> Poly.mentions i p) left || zero p <> Some true then
+            raise No_answer;
+          solve y left rest)
+    in
+    let y = solve y !unknowns equations in
+    List.for_all (fun t -> is_true (apply t y)) types
+  (* a / b, for a b that is known not to be 0. *)
+  and over a b =
+    match Poly.to_constant b with
+    | Some q -> Poly.scale (Q.inv q) a
+    | None -> (match inverse b with Some v -> Poly.mul a v | None -> raise No_answer)
   and is_whole p = if whole p then Some true else zero (snd (divide p Q.one))
   and builtin name args =
     match name, args with
@@ -849,9 +950,13 @@ let run_law ?(assume = false) w { type_of; integer; ask; quotient } a law arg =
     | "*", _ -> Poly (List.fold_left (fun a t -> Poly.mul a (poly t)) (Poly.constant Q.one) args)
     | "-", [ a; b ] -> Poly (Poly.sub (poly a) (poly b))
     | "/", [ a; b ] -> (
-      match Poly.to_constant (poly b) with
-      | Some q when Q.sign q <> 0 -> Poly (Poly.scale (Q.inv q) (poly a))
+      match zero (poly b) with
+      | Some false -> Poly (over (poly a) (poly b))
       | _ -> raise No_answer)
+    | "inter", _ :: _ -> Meet args
+    | "sub", [ a; Known b ] when w.view b = Table ([], false) ->
+      if has_member (match a with Meet ts -> ts | t -> [ t ]) then Truth (Some false)
+      else raise No_answer
     | ("div" | "mod" | "divmod"), [ a; b ] -> (
       match Poly.to_constant (poly b) with
       | Some n when Q.sign n <> 0 ->
@@ -910,14 +1015,21 @@ let max_runs = 500
 let by_cases w type_of integer start pick found a law arg =
   let spend () = if not (spend ()) then raise Poly.Too_large in
   let count = List.length start in
-  let solve conditions = Linear.solve ~spend ~integer count pick conditions in
-  let possible conditions =
-    match solve conditions with r -> r <> None | exception Poly.Too_large -> true
-  in
   (* The answers to come back to: each is a list of choices, the last first. *)
   let left = ref [ [] ] and runs = ref 0 and proven = ref true and stop = ref false in
   let run choices =
     let given = ref (List.rev choices) and made = ref [] and known = ref [] in
+    (* New variables, and whether they are whole numbers. *)
+    let added = ref [] in
+    let add whole =
+      added := !added @ [ whole ];
+      count + List.length !added - 1
+    in
+    let integer i = if i < count then integer i else List.nth !added (i - count) in
+    let solve conditions = Linear.solve ~spend ~integer count pick conditions in
+    let possible conditions =
+      match solve conditions with r -> r <> None | exception Poly.Too_large -> true
+    in
     let choose options =
       let take n =
         made := n :: !made;
@@ -935,13 +1047,50 @@ let by_cases w type_of integer start pick found a law arg =
           left := List.map (fun n -> n :: !made) others @ !left;
           take n)
     in
+    (* Each inverse is a new variable too. It has the sign of what it is the
+       inverse of. *)
+    let inverses = ref [] in
+    let inverted i =
+      List.find_map (fun (p, v) -> if Poly.to_variable v = Some i then Some p else None) !inverses
+    in
+    let rec sign p =
+      match Option.bind (Poly.to_variable p) inverted with
+      | Some p -> sign p
+      | None ->
+        choose
+          Linear.[ ([ (Zero, p) ], 0); ([ (Negative, p) ], -1); ([ (Negative, Poly.neg p) ], 1) ]
+    in
+    let is_zero p = sign p = 0 in
     let ask question p =
-      let q = Poly.neg p in
-      Some
-        (choose
-           (match question with
-            | `Zero -> Linear.[ ([ (Zero, p) ], true); ([ (Negative, p) ], false); ([ (Negative, q) ], false) ]
-            | `Negative -> Linear.[ ([ (Negative, p) ], true); ([ (Not_positive, q) ], false) ]))
+      match question with
+      | `Negative -> (
+        match Poly.factors p with
+        | variables, rest
+          when variables = []
+               || (match variables with
+                   | [ (i, 1) ] -> Poly.to_constant rest <> None && inverted i = None
+                   | _ -> false) ->
+          Some (choose Linear.[ ([ (Negative, p) ], true); ([ (Not_positive, Poly.neg p) ], false) ])
+        | variables, rest ->
+          (* The sign of a product follows from the signs of its factors. *)
+          let rec product = function
+            | [] -> 1
+            | (s, n) :: more -> (
+              match s () with
+              | 0 -> 0
+              | s -> (if n mod 2 = 0 then 1 else s) * product more)
+          in
+          let factor (i, n) = ((fun () -> sign (Poly.variable i)), n) in
+          let last () = match Poly.to_constant rest with Some q -> Q.sign q | None -> sign rest in
+          Some (product (List.map factor variables @ [ (last, 1) ]) < 0))
+      | `Zero -> (
+        (* A product is zero if one of its factors is. *)
+        match Poly.factors p with
+        | [], _ -> Some (is_zero p)
+        | variables, rest ->
+          Some
+            (List.exists (fun (i, _) -> is_zero (Poly.variable i)) variables
+             || (Poly.to_constant rest = None && is_zero rest)))
     in
     (* Every quotient is a new variable. *)
     let quotients = ref [] in
@@ -950,7 +1099,7 @@ let by_cases w type_of integer start pick found a law arg =
       match List.find_opt same !quotients with
       | Some (_, _, q) -> Some q
       | None ->
-        let q = Poly.variable (count + List.length !quotients) in
+        let q = Poly.variable (add true) in
         let rest = Poly.sub p (Poly.scale n q) in
         quotients := (p, n, q) :: !quotients;
         known :=
@@ -958,18 +1107,31 @@ let by_cases w type_of integer start pick found a law arg =
           :: (Negative, Poly.sub rest (Poly.constant n)) :: !known;
         Some q
     in
-    let integer i = i >= count || integer i in
-    match
-      List.iter choose start;
-      run_law ~assume:true w { type_of; integer; ask; quotient } a law arg
-    with
-    | Some true -> ()
-    | None -> proven := false
-    | Some false -> (
-      proven := false;
+    let inverse p =
+      match List.find_opt (fun (p', _) -> Poly.is_zero (Poly.sub p p')) !inverses with
+      | Some (_, v) -> Some v
+      | None ->
+        let v = Poly.variable (add false) in
+        inverses := (p, v) :: !inverses;
+        known := (Linear.Zero, Poly.sub (Poly.mul p v) (Poly.constant Q.one)) :: !known;
+        Some v
+    in
+    let unknown () = Some (add false) in
+    let try_ () =
       match solve !known with
       | Some numbers -> stop := found numbers
-      | None | (exception Poly.Too_large) -> ())
+      | None | (exception Poly.Too_large) -> ()
+    in
+    match
+      List.iter choose start;
+      run_law ~assume:true w { type_of; integer; ask; quotient; inverse; unknown } a law arg
+    with
+    | Some true -> ()
+    | None ->
+      (* The law may still be false here. *)
+      if !proven then try_ ();
+      proven := false
+    | Some false -> proven := false; try_ ()
     | exception Ruled_out -> ()
   in
   let rec go () =
@@ -1039,10 +1201,14 @@ let numeric_law w a b =
     if question = `Zero && List.length !differences < max_cases then differences := p :: !differences;
     None
   in
+  let questions =
+    { type_of; integer; ask = differ; quotient = (fun _ _ -> None); inverse = (fun _ -> None);
+      unknown = (fun () -> None) }
+  in
   let arg, answer =
     limited (fun () ->
         let arg = general w number a in
-        (arg, run_law w { type_of; integer; ask = differ; quotient = (fun _ _ -> None) } a b arg))
+        (arg, run_law w questions a b arg))
   in
   if answer = Some true then `Proven
   else

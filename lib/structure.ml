@@ -16,37 +16,82 @@ let law about parts source broken =
   in
   { about; parts; test; broken }
 
-let closed =
-  law "the operation stays in the set" 2 "fn((x, y), has(S, op(x, y)))"
-    (( ^ ) "the operation leaves the set for ")
+(* The laws of one operation. [the] says which one it is, if there are two. *)
+type operation = { op : string; e : string; the : string }
 
-let associative =
-  law "associativity" 3 "fn((x, y, z), =(op(op(x, y), z), op(x, op(y, z))))"
-    (( ^ ) "it is not associative for ")
+let of_ o = if o.the = "" then "" else " of the " ^ o.the
+let it o = if o.the = "" then "it" else "the " ^ o.the
 
-let member =
-  law "the identity is in the set" 0 "fn(_, has(S, e))"
-    (fun _ -> "the identity is not in the set")
+(* $ is the operation, and # its identity. *)
+let fill o source =
+  let put c x s = String.concat x (String.split_on_char c s) in
+  put '$' o.op (put '#' o.e source)
 
-let neutral =
-  law "the identity is neutral" 1 "fn(x, and(=(op(e, x), x), =(op(x, e), x)))"
-    (( ^ ) "the identity is not neutral for ")
+let closed o =
+  let it = if o.the = "" then "the operation" else it o in
+  law (it ^ " stays in the set") 2 (fill o "fn((x, y), has(S, $(x, y)))")
+    (( ^ ) (it ^ " leaves the set for "))
 
-let inverses =
-  law "inverses" 1 "fn(x, not(sub(inter(S, fn(y, =(op(x, y), e))), {})))"
-    (( ^ ) "there is no inverse for ")
+let associative o =
+  law ("associativity" ^ of_ o) 3 (fill o "fn((x, y, z), =($($(x, y), z), $(x, $(y, z))))")
+    (( ^ ) (it o ^ " is not associative for "))
 
-let commutative =
-  law "commutativity" 2 "fn((x, y), =(op(x, y), op(y, x)))"
-    (( ^ ) "it is not commutative for ")
+let member o =
+  law ("the identity" ^ of_ o ^ " is in the set") 0 (fill o "fn(_, has(S, #))")
+    (fun _ -> "the identity" ^ of_ o ^ " is not in the set")
 
-(* The number of arguments, and the laws. *)
+let neutral o =
+  law ("the identity" ^ of_ o ^ " is neutral") 1 (fill o "fn(x, and(=($(#, x), x), =($(x, #), x)))")
+    (( ^ ) ("the identity" ^ of_ o ^ " is not neutral for "))
+
+let inverses o =
+  law ("inverses" ^ of_ o) 1 (fill o "fn(x, not(sub(inter(S, fn(y, =($(x, y), #))), {})))")
+    (( ^ ) ("there is no inverse" ^ of_ o ^ " for "))
+
+let commutative o =
+  law ("commutativity" ^ of_ o) 2 (fill o "fn((x, y), =($(x, y), $(y, x)))")
+    (( ^ ) (it o ^ " is not commutative for "))
+
+let semigroup o = [ closed o; associative o ]
+let monoid o = semigroup o @ [ member o; neutral o ]
+
+let distributive =
+  law "distributivity" 3
+    "fn((x, y, z), and(=(mul(x, add(y, z)), add(mul(x, y), mul(x, z))), \
+     =(mul(add(x, y), z), add(mul(x, z), mul(y, z)))))"
+    (( ^ ) "it is not distributive for ")
+
+let absorbing =
+  law "zero times anything is zero" 1 "fn(x, and(=(mul(zero, x), zero), =(mul(x, zero), zero)))"
+    (( ^ ) "zero times it is not zero for ")
+
+let different =
+  law "zero is not one" 0 "fn(_, ≠(zero, one))" (fun _ -> "zero and one are the same")
+
+(* With the laws of a ring, the rest of what makes the multiplication a group
+   without zero follows: if x and y have inverses, x * y is not zero. *)
+let divisible =
+  law "inverses of the multiplication" 1
+    "fn(x, or(=(x, zero), not(sub(inter(S, fn(y, =(mul(x, y), one))), {}))))"
+    (( ^ ) "there is no inverse of the multiplication for ")
+
+(* What comes after S, and the laws. *)
 let all =
-  let semigroup = [ closed; associative ] in
-  let monoid = semigroup @ [ member; neutral ] in
-  let group = monoid @ [ inverses ] in
-  [ ("Magma", (2, [ closed ])); ("Semigroup", (2, semigroup)); ("Monoid", (3, monoid));
-    ("Group", (3, group)); ("Abelian", (3, group @ [ commutative ])) ]
+  let one = { op = "op"; e = "e"; the = "" } in
+  let add = { op = "add"; e = "zero"; the = "addition" } in
+  let mul = { op = "mul"; e = "one"; the = "multiplication" } in
+  let group = monoid one @ [ inverses one ] in
+  let semiring = monoid add @ [ commutative add ] @ monoid mul @ [ distributive; absorbing ] in
+  let ring = semiring @ [ inverses add ] in
+  let field = ring @ [ commutative mul; different; divisible ] in
+  let two = [ "add"; "zero"; "mul"; "one" ] in
+  [ ("Magma", ([ "op" ], [ closed one ])); ("Semigroup", ([ "op" ], semigroup one));
+    ("Monoid", ([ "op"; "e" ], monoid one)); ("Group", ([ "op"; "e" ], group));
+    ("Abelian", ([ "op"; "e" ], group @ [ commutative one ]));
+    ("Semiring", (two, semiring)); ("Ring", (two, ring)); ("Field", (two, field)) ]
+
+let arity name = 1 + List.length (fst (List.assoc name all))
+let is_function_part x = List.mem x [ "op"; "add"; "mul" ]
 
 (* One broken law is enough. Otherwise all must be proven, and `Open has the
    ones that are not. *)
@@ -71,14 +116,22 @@ let claimed ~bound (l : Ast.t) (r : Ast.t) =
     Some (s, args)
   | _ -> None
 
-(* The function that a claim allows to fold. *)
+(* The functions that a claim allows to fold. *)
 let folds ~bound l r =
   match claimed ~bound l r with
-  | None | Some ("Magma", _) -> None
-  | Some (_, args) -> (
+  | None | Some ("Magma", _) -> []
+  | Some (name, args) -> (
     match (match args with [ { node = Tuple es; _ } ] -> es | es -> es) with
-    | _ :: { node = Name f; _ } :: _ -> Some f
-    | _ -> None)
+    | _ :: rest ->
+      let names = fst (List.assoc name all) in
+      List.concat
+        (List.mapi
+           (fun i (e : Ast.t) ->
+             match List.nth_opt names i, e.node with
+             | Some x, Name f when is_function_part x -> [ f ]
+             | _ -> [])
+           rest)
+    | [] -> [])
 
 (* A function of two arguments, written out. Only its own module can say that
    it folds. *)

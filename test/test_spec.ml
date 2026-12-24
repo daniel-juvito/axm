@@ -622,23 +622,28 @@ let () =
       "Abelian    =  fn((S, op, e), and(Group(S, op, e), commutes(S, op)))";
       "neutral   =  fn((S, op, e), sub(S, fn(x, and(=(op(e,x), x), =(op(x,e), x)))))";
       "inverses  =  fn((S, op, e), sub(S, fn(x, not(sub(inter(S, fn(y, =(op(x,y), e))), {})))))";
+      "Semiring   =  fn((S, add, zero, mul, one), and(\n                Monoid(S, add, zero), commutes(S, add), Monoid(S, mul, one),\n                distributes(S, add, mul), absorbs(S, zero, mul)))";
+      "Ring       =  fn((S, add, zero, mul, one), and(\n                Semiring(S, add, zero, mul, one), Abelian(S, add, zero)))";
+      "Field      =  fn((S, add, zero, mul, one), and(\n                Ring(S, add, zero, mul, one), Abelian(diff(S, {(zero)}), mul, one)))";
+      "distributes  =  fn((S, add, mul), sub(×(S, S, S), fn((x,y,z), and(\n                  =(mul(x, add(y,z)), add(mul(x,y), mul(x,z))),\n                  =(mul(add(x,y), z), add(mul(x,z), mul(y,z)))))))";
+      "absorbs      =  fn((S, zero, mul), sub(S, fn(x, and(=(mul(zero,x), zero), =(mul(x,zero), zero)))))";
       "semigroup       =  fn((S, op, e), (S, op))";
       "additive        =  fn((S, add, zero, mul, one), (S, add, zero))";
       "multiplicative  =  fn((S, add, zero, mul, one), (S, mul, one))" ]
   in
   List.iter quoted copied;
   let defs =
-    String.concat "\n"
-      (bool :: copied
-       @ [ "distributes = fn((S, a, m), sub(×(S, S, S), fn((x, y, z), and(\
-              =(m(x,a(y,z)), a(m(x,y),m(x,z))), =(m(a(x,y),z), a(m(x,z),m(y,z)))))))";
-           "Semiring = fn((S, a, z, m, u), and(Monoid(S, a, z), commutes(S, a), Monoid(S, m, u), \
-              distributes(S, a, m), sub(S, fn(x, and(=(m(z,x), z), =(m(x,z), z))))))";
-           "Ring = fn((S, a, z, m, u), and(Semiring(S, a, z, m, u), Abelian(S, a, z)))";
-           "Field = fn((S, a, z, m, u), and(Ring(S, a, z, m, u), Abelian(diff(S, fn(x, =(x, z))), m, u)))" ])
+    String.concat "\n" (bool :: copied)
   in
   quoted "(Bool, or, false, and, true)    : Semiring";
   quoted "(Bool, xor, false, and, true)   : Field";
+  let ring = "[Field(Number, +, 0, *, 1), Ring(Integer, +, 0, *, 1), Field(Integer, +, 0, *, 1)] = [true, true, false]" in
+  (* The definitions in the spec, and what is built in. *)
+  derived ~defs ring;
+  derived ring;
+  holds "Field(Number, +, 0, *, 1)  =  true";
+  rejects "Field(Integer, +, 0, *, 1) =  true" "there is no inverse of the multiplication for Number 2";
+  holds "proof(Number, fn(x, or(=(x, 0), =(x(/)(x), 1))))";
   List.iter (derived ~defs)
     [ "Semiring(Bool, or, false, and, true) = true"; "Ring(Bool, or, false, and, true) = false";
       "Field(Bool, xor, false, and, true) = true"; "Group(Bool, or, false) = false";

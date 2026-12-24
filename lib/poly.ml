@@ -78,6 +78,38 @@ let substitute i e (p : t) =
       add acc (mul (term (List.remove_assoc i m) x) (power n)))
     p zero
 
+let mentions i (p : t) = M.exists (fun m _ -> List.mem_assoc i m) p
+
+(* p = a * variable i + b, without i in a and b. None if p is not like that. *)
+let linear_in i (p : t) =
+  let a, b = M.partition (fun m _ -> List.mem_assoc i m) p in
+  if M.exists (fun m _ -> List.assoc i m <> 1) a then None
+  else Some (M.fold (fun m q acc -> add acc (term (List.remove_assoc i m) q)) a zero, b)
+
+(* The variables that every term has, with their exponents, and the polynomial
+   without them. *)
+let factors (p : t) =
+  match M.bindings p with
+  | [] -> ([], p)
+  | (m, _) :: rest ->
+    let least (i, n) =
+      let n =
+        List.fold_left
+          (fun n (m, _) -> min n (Option.value (List.assoc_opt i m) ~default:0)) n rest
+      in
+      if n > 0 then Some (i, n) else None
+    in
+    let common = List.filter_map least m in
+    let without m =
+      List.filter_map
+        (fun (i, n) ->
+          let n = n - Option.value (List.assoc_opt i common) ~default:0 in
+          if n > 0 then Some (i, n) else None)
+        m
+    in
+    ( common,
+      M.fold (fun m q acc -> M.add (without m) q acc) p M.empty )
+
 (* Values for the variables 0 to n - 1 for which p is not 0. [pool i] has the
    values to choose from. In one variable, p has no more zeros than its degree,
    so this finds values if the pools are larger than that. *)
