@@ -579,7 +579,7 @@ let random_types () =
     | 7 when d > 0 -> p "diff(%s, %s)" (type_ (d - 1)) (type_ (d - 1))
     | 8 when d > 0 -> p "comp(%s)" (type_ (d - 1))
     | 9 | 10 ->
-      let members = [ "0"; "1"; "2"; "[]"; "\"a\""; "[1, 2]"; "true"; "(1, 2)"; "({1})" ] in
+      let members = [ "0"; "1"; "2"; "[]"; "\"a\""; "[1, 2]"; "true"; "(1, 2)"; "([], 1)"; "({1})" ] in
       let members = List.filter (fun _ -> Random.int 4 = 0) members in
       if Random.bool () then p "{%s}" (String.concat ", " members)
       else
@@ -594,6 +594,7 @@ let random_types () =
     | 5 -> p "fn(x, %s(x, %s))" (pick [| "="; "≠" |]) (pick [| n (); "[]" |])
     | 0 -> pick [| "Number"; "Char"; "String"; "Even"; "List(Any)"; "Any" |]
     | 1 when d > 0 -> p "List(%s)" (type_ (d - 1))
+    | 3 when d > 0 -> p "×(%s, %s)" (type_ (d - 1)) (type_ (d - 1))
     | 2 when d > 0 ->
       p "fn(x, and(List(%s)(x), %s, %s))" (type_ (d - 1)) (part "len(x)" 1) (part "len(x)" 1)
     | _ -> p "fn(x, and(Number(x), %s, %s))" (part "x" 1) (part "x" 1)
@@ -607,10 +608,146 @@ let random_types () =
             Value.[ int 0; int 1; int (-1); Bool true; Nil; of_list [ int 1; int 2 ] ])
         [ 0; 1; 2; 3; 4; 5; 6; 7 ]
     in
-    Array.of_list (nums @ lists @ Subtype.candidates)
+    let parts = Value.[ int 0; int 1; int 2; int (-1); Num (Q.of_ints 1 2); Bool true; Nil; of_string "a" ] in
+    let pairs = List.concat_map (fun a -> List.map (fun b -> Value.Tuple [ a; b ]) parts) parts in
+    Array.of_list (nums @ lists @ pairs @ Subtype.candidates)
   in
   let type_of src = Builtins.as_type ctx "sub" (parse src) in
   (type_, parse, type_of, w, values, Eval.show_value ctx)
+
+(* `product` and `proof`. *)
+let laws_of_types () =
+  let bool src = passed ("Bool = {true, false}\n" ^ src) in
+  bool "×(Number, Bool)(1, true)" "true";
+  bool "×(Number, Bool)(1, 2)" "false";
+  bool "×(Number, Bool)(1, true, 3)" "false";
+  bool "×(Number, Bool)(1)" "false";
+  bool "product((Number, Bool))(1, true)" "true";
+  bool "[×()(), ×()(1), ×(Number)(3), ×(Bool)(3)]" "[true, false, true, false]";
+  bool "×(×(Bool, Bool), Bool)((true, false), true)" "true";
+  bool "×(×(Bool, Bool), Bool)(true, false, true)" "false";
+  bool "=(×, product)" "true";
+  bool "=(×(Number, Bool), ×(Number, Bool))" "true";
+  bool "=(×(×(Number, Number), Number), ×(Number, Number, Number))" "false";
+  bool "×" "product";
+  bool "×(Number, String)" "product(Number, String)";
+  rejected "×(Number, 3)" "`product` expects a type or a set, got Number 3";
+  rejected "×(Number, {a})" "in it is a bare name";
+  (* Subtypes, part by part *)
+  bool "sub(×(Even, String), ×(Number, List(Any)))" "true";
+  bool "sub(×(Number, String), ×(Even, String))" "false";
+  bool "<(×(Bool, Bool), ×(Bool, Any))" "true";
+  bool "sub(×(Number, Number), ×(Number, Number, Number))" "false";
+  bool "sub(×(Number, Number), comp(Number))" "true";
+  bool "sub(×(Number, {}), {})" "true";
+  bool "sub(inter(×(Even, Number), ×(Number, Even)), ×(Even, Even))" "true";
+  bool "sub(×(Number, Number), ×(Number, inter(Number, Even)))" "false";
+  bool "sub({(1, 2), (3, 4)}, ×(Number, Even))" "true";
+  bool "S = {(true, true), (true, false), (false, true), (false, false)}\n[sub(×(Bool, Bool), S), sub(S, ×(Bool, Bool))]" "[true, true]";
+  bool "sub(List(×(Even, Bool)), List(×(Number, Bool)))" "true";
+  let tree = "Tree = fn(a, fn(x, or(a(x), ×(defer(Tree(a)), defer(Tree(a)))(x))))\n" in
+  bool (tree ^ "Tree(Number)((1, 2), 3)") "true";
+  bool (tree ^ "sub(Tree(Even), Tree(Number))") "true";
+  bool (tree ^ "sub(Tree(Number), Tree(Even))") "false";
+  bool (tree ^ "sub(×(Tree(Bool), Tree(Bool)), Tree(Bool))") "true";
+  (* Finite types: every member is asked. *)
+  let open_ src = warned ("Bool = {true, false}\n" ^ src) "this law is not proven" "()" in
+  let wrong src value =
+    let src = prelude ^ "\nBool = {true, false}\n" ^ src in
+    let v, r, _ = both src in
+    let want = "the law does not hold for " ^ value in
+    let ok = match v, r with Rejected i, Error m -> i.text = want && m = Check.message i | _ -> false in
+    check ("wrong law: " ^ src) ok (fun () -> shown v ^ "\n     interpreter: " ^ show r)
+  in
+  bool "proof(Bool, fn(x, =(or(x, false), x)))" "()";
+  wrong "proof(Bool, fn(x, =(or(x, true), x)))" "Boolean false";
+  wrong "proof(×(Bool, Bool),\n fn((x, y), or(x, y)))" "tuple (false, false)";
+  bool "proof({}, fn(x, false))" "()";
+  bool "proof(×({}, Number), fn(x, false))" "()";
+  bool "proof({1, 2, 3}, {1, 2, 3, 4})" "()";
+  wrong "proof({1, 2, 3}, {1, 2})" "Number 3";
+  bool "proof(inter({1, 2, 3, 4}, Even), fn(x, >(x, 1)))" "()";
+  bool "proof(fn(x, and(Even(x), or(=(x, 2), =(x, 4)))), fn(x, >(x, 1)))" "()";
+  wrong "proof(diff({1, 2, 3}, {1}), fn(x, =(x, 2)))" "Number 3";
+  bool "proof(map(1, true, 2, false), fn(x, =(x, 1)))" "()";
+  bool "proof(×(), fn(x, =(x, ())))" "()";
+  bool "proof(List({}), fn(x, =(x, [])))" "()";
+  let digits = "D = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9}\nadd = fn((x, y), mod(x(+)(y), 10))\n" in
+  bool (digits ^ "proof(×(D, D, D), fn((x, y, z), =(add(add(x, y), z), add(x, add(y, z)))))") "()";
+  wrong (digits ^ "sb = fn((x, y), mod(x(-)(y), 10))\nproof(×(D, D), fn((x, y), =(sb(x, y), sb(y, x))))") "tuple (0, 1)";
+  (* 10,000 members are asked, and the rest of the program is still checked. *)
+  let four = "proof(×(D, D, D, D), fn((a, b, c, d), <(a(+)(b)(+)(c)(+)(d), 37)))" in
+  bool (digits ^ "proof(×(D, D, D, D), fn((a, b, c, d), <(a(+)(b)(+)(c)(+)(d), 37)))") "()";
+  rejected (digits ^ four ^ "\n" ^ four ^ "\n1(+)(true)") "`+` expects Number";
+  open_ (digits ^ "proof(×(D, D, D, D, D), fn((a, b, c, d, e), Number(a)))");
+  (* Infinite types: a counterexample, a definition, or no answer. *)
+  let law = "law = fn((x, y), or(not(x(<)(y)), not(y(<)(x(+)(1)))))\n" in
+  wrong (law ^ "proof(×(Number, Number), law)") "tuple (0, 1/2)";
+  open_ (law ^ "proof(×(fn(x, and(Number(x), =(mod(x, 1), 0))), Even), law)");
+  bool "proof(×(Even, Even), ×(Number, Number))" "()";
+  open_ "proof(Number, fn(x, =(x(+)(0), x)))";
+  wrong "proof(Number, fn(x, ≠(x, 123456)))" "Number 123456";
+  (* The law has no answer for 1, so it is not proven. *)
+  open_ "proof({1, 2}, fn(x, Number(1(/)(x(-)(1)))))";
+  wrong "proof({1, 2}, fn(x, =(1(/)(x(-)(1)), 0)))" "Number 2";
+  open_ "proof({1, 2}, fn(x, x))";
+  warned {|main = async(read("in"), fn(s, log(proof({(s)}, fn(x, true)))))|} "this law is not proven" "";
+  passed "check = fn(T, proof(T, fn(x, false)))" "";
+  (* Random laws about finite types. The members are known here, so the answer
+     is too. *)
+  Random.init 10;
+  let pick a = a.(Random.int (Array.length a)) in
+  let p = Printf.sprintf in
+  let ctx = Interp.create (fst (recorder [])) in
+  let value src =
+    let m = { Value.dir = "."; binds = Hashtbl.create 1; names = [] } in
+    match Parser.program "" src with
+    | [ Expr e ] -> Eval.eval ctx (Interp.env_of m) e
+    | _ -> assert false
+  in
+  let set () =
+    let ns = List.filter (fun _ -> Random.int 3 > 0) [ -1; 0; 1; 2; 3 ] in
+    let s = p "{%s}" (String.concat ", " (List.map string_of_int ns)) in
+    match Random.int 4 with
+    | 0 -> (p "inter(%s, fn(x, >(x, 0)))" s, List.filter (fun n -> n > 0) ns)
+    | 1 -> (p "diff(%s, {1})" s, List.filter (fun n -> n <> 1) ns)
+    | 2 -> ("fn(x, or(=(x, 1), =(x, 2)))", [ 1; 2 ])
+    | _ -> (s, ns)
+  in
+  let rec number d =
+    if d = 0 then pick [| "x"; "y"; "x"; "y"; "0"; "1"; "2" |]
+    else p "%s(%s, %s)" (pick [| "+"; "-"; "*" |]) (number (d - 1)) (number (d - 1))
+  in
+  let test () = p "%s(%s, %s)" (pick [| "<"; ">"; "="; "≠" |]) (number (Random.int 3)) (number 1) in
+  let yes = ref 0 and no = ref 0 in
+  for _ = 1 to 1_500 do
+    let a, xs = set () and b, ys = set () in
+    let one = test () and two = test () in
+    let law =
+      p "fn((x, y), %s)"
+        (match Random.int 3 with
+         | 0 -> p "or(%s, %s)" one two
+         | 1 -> p "or(%s, not(%s))" one two
+         | _ -> p "and(%s, %s)" one two)
+    in
+    let pairs = List.concat_map (fun x -> List.map (fun y -> Value.(Tuple [ int x; int y ])) ys) xs in
+    let holds = value law in
+    let true_ = List.for_all (fun v -> Eval.apply ctx holds v = Value.Bool true) pairs in
+    let src = p "proof(×(%s, %s), %s)" a b law in
+    let v, r, _ = both src in
+    let ok =
+      match v, r with
+      | Passed, Ok _ -> incr yes; true_
+      | Rejected i, Error m ->
+        incr no;
+        let shown = List.map (fun v -> "the law does not hold for " ^ Value.describe v)
+            (List.filter (fun v -> Eval.apply ctx holds v = Value.Bool false) pairs) in
+        m = Check.message i && List.mem i.text shown
+      | _ -> false
+    in
+    check src ok (fun () -> p "%b, %s" true_ (shown v))
+  done;
+  check "random laws of both kinds" (!yes > 200 && !no > 200) (fun () -> p "%d true, %d false" !yes !no)
 
 let random_subtypes () =
   Random.init 5;
@@ -650,13 +787,15 @@ let recursive_types () =
   let p = Printf.sprintf in
   let ctx = Interp.create (fst (recorder [])) in
   let rec body i d =
-    match Random.int 9 with
+    let next () = pick [| "R0"; "R1"; "R2"; "defer(R0)"; "defer(R1)"; "Number" |] in
+    match Random.int 10 with
     | 0 | 1 when d > 0 -> p "or(%s, %s)" (body i (d - 1)) (body i (d - 1))
     | 2 when d > 0 -> p "and(%s, %s)" (body i (d - 1)) (body i (d - 1))
     | 3 when d > 0 -> p "not(%s)" (body i (d - 1))
     | 4 when i > 0 -> p "R%d(x)" (Random.int i)
     | 5 -> pick [| "Number(x)"; "=(x, [])"; "=(x, 1)"; "=(len(x), 1)" |]
-    | _ -> p "List(%s)(x)" (pick [| "R0"; "R1"; "R2"; "defer(R0)"; "defer(R1)"; "Number" |])
+    | 6 | 7 -> p "×(%s, %s)(x)" (next ()) (next ())
+    | _ -> p "List(%s)(x)" (next ())
   in
   let values =
     let rec grow n vs =
@@ -664,7 +803,8 @@ let recursive_types () =
       else
         let one = List.map (fun v -> Value.of_list [ v ]) vs in
         let two = List.map (fun v -> Value.(of_list [ v; Nil ])) vs in
-        grow (n - 1) (Subtype.distinct (vs @ one @ two))
+        let pairs = List.concat_map (fun v -> Value.[ Tuple [ v; v ]; Tuple [ int 1; v ]; Tuple [ v; Nil ] ]) vs in
+        grow (n - 1) (Subtype.distinct (vs @ one @ two @ pairs))
     in
     grow 3 Value.[ int 1; int 2; Nil; Bool true ]
   in
@@ -956,6 +1096,6 @@ let sessions () =
   step {|async(read("in"), fn(s, s(+)(1)))|} "warned"
 
 let () =
-  fixtures (); ranges (); proofs (); subtypes (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); random ();
+  fixtures (); ranges (); proofs (); subtypes (); laws_of_types (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); random ();
   Sys.remove temp;
   finish "check"

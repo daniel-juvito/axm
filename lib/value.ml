@@ -43,9 +43,12 @@ and builtin = {
   name : string;
   arity : int;
   strict : bool;  (* force deferred arguments first *)
-  elem : t option;  (* the a of List(a) *)
+  made : made;
   run : ctx -> t list -> t;
 }
+
+(* What a builtin gave when it was called to make this type. *)
+and made = Itself | List_of of t | Product_of of t list
 
 (* An operator is a monoid: it folds over any number of arguments. `=` also
    takes any number but is a relation, not a monoid. The symbols - / < > ≠ are ordinary builtins of two arguments. *)

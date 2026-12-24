@@ -97,6 +97,7 @@ type state_ = {
   modules : (string, modul) Hashtbl.t;
   mutable pos : Ast.pos;
   mutable steps : int;
+  mutable spare : int;  (* steps left for questions about types *)
   mutable level : int;
   mutable lowest : int;  (* the outermost unfinished work consulted *)
   mutable stack : thunk list;
@@ -117,6 +118,7 @@ type state_ = {
 }
 
 let max_steps = 300_000
+let max_spare = 3_000_000
 let max_unroll = 40  (* nested calls of one function followed exactly *)
 let max_walk = 2_000  (* cells of one list *)
 let max_edges = 5_000  (* calls looked at to see that recursion ends *)
@@ -125,6 +127,19 @@ let max_effects = 300  (* steps of one effect *)
 let tick st =
   st.steps <- st.steps + 1;
   if st.steps > max_steps then raise Tired
+
+(* A question about types may ask about thousands of values. Those steps have
+   their own limit, so that the rest of the program is still checked. *)
+let aside st f =
+  let spare = st.spare in
+  st.spare <- 0;
+  st.steps <- st.steps - spare;
+  let before = st.steps in
+  let r = f () in
+  let used = min spare (st.steps - before) in
+  st.spare <- spare - used;
+  st.steps <- st.steps + spare - used;
+  r
 
 (* Something here is not known, so an earlier error is possible... *)
 let unsure st = st.may_fail <- true
@@ -197,6 +212,7 @@ let plain s =
 
 let builtin_name name show = function
   | None -> name
+  | Some (Tuple _ as ts) when name = "product" -> name ^ show ts
   | Some a -> name ^ "(" ^ show a ^ ")"
 
 (* [see] is what to show of map values: all of them, the evaluated ones, or
@@ -1142,7 +1158,8 @@ let rec eval st env (e : Ast.t) =
   | Op o -> (
     match Hashtbl.find Eval.symbols o with
     | Value.Operator _ -> Op o
-    | _ -> Builtin { name = o; arg = None })
+    | Value.Builtin b -> Builtin { name = b.name; arg = None }
+    | _ -> assert false)
   | Name x -> (
     match lookup env x with
     | Some t -> force st t
@@ -1922,6 +1939,7 @@ and apply_builtin st name partial arg =
   | "duplicate", Some n -> run_builtin st name [ n; strict st arg ]
   | "split", Some n -> run_builtin st name [ strict st arg; n ]
   | "List", Some a -> is_list_of st a arg
+  | "product", Some (Tuple ts) -> is_tuple_of st ts arg
   | _ -> (
     let b =
       match Hashtbl.find_opt Eval.builtins name with
@@ -2031,6 +2049,25 @@ and is_list_of st a v =
       | _ -> Some false
   and holds h = boolean st "List" (strict st (apply st a h)) in
   Bool (go 0 v)
+
+and is_tuple_of st ts v =
+  let has t v = boolean st "product" (strict st (apply st t v)) in
+  let rec all = function
+    | [] -> Some true
+    | (t, v) :: rest -> (
+      match has t v with
+      | Some false -> Some false
+      | Some true -> all rest
+      | None -> (
+        match all rest with
+        | Some false -> Some false
+        | _ -> None
+        | exception (Fail _ | Diverges) -> give_up st; None))
+  in
+  each st (pure st v) (function
+    | Tuple vs when List.compare_lengths ts vs = 0 -> Bool (all (List.combine ts vs))
+    | Any | Kind ("tuple" | "deferred") -> unsure st; Bool None
+    | _ -> Bool (Some false))
 
 and take st n l =
   let rec go acc n l =
@@ -2212,6 +2249,9 @@ and predicates st : v Subtype.world =
     | Builtin { name = x; arg = None }, Builtin { name = y; arg = None } -> x = y
     | Builtin { name = "List"; arg = Some a }, Builtin { name = "List"; arg = Some b } ->
       n > 0 && same (n - 1) a b
+    | ( Builtin { name = "product"; arg = Some (Tuple a) },
+        Builtin { name = "product"; arg = Some (Tuple b) } ) ->
+      n > 0 && List.compare_lengths a b = 0 && List.for_all2 (same (n - 1)) a b
     | Fn x, Fn y ->
       x == y
       || n > 0 && x.body == y.body && x.env.modul == y.env.modul
@@ -2234,6 +2274,7 @@ and predicates st : v Subtype.world =
     view = (function
         | Builtin { name = "String"; arg = None } -> Elem char
         | Builtin { name = "List"; arg = Some a } -> Elem (opened a)
+        | Builtin { name = "product"; arg = Some (Tuple ts) } -> Product (List.map opened ts)
         | Builtin { name = ("Number" | "Char" | "Tagged") as n; _ } -> Prim n
         | Fn { params = [ x ]; body; env } ->
           Rule (x, body, fun e -> Option.map opened (quietly (fun () -> eval st env e)))
@@ -2262,7 +2303,7 @@ and predicates st : v Subtype.world =
         Option.value (quietly run) ~default:`Unknown) }
 
 and compare_types st decide a b =
-  match decide (predicates st) a b with
+  match aside st (fun () -> decide (predicates st) a b) with
   | Some b -> Some b
   | None -> unsure st; None
 
@@ -2405,7 +2446,37 @@ and run_builtin st name args =
     Io (Perform (fun () -> ok unit))
   | "log", [ v ] -> force_all st v; Io (Perform (fun () -> ok unit))
   | "async", [ f; k ] -> Io (Bind (f, fun x -> apply st k x))
-  | "proof", _ -> fail st "proofs are not checked in Stage 1; see ROADMAP.md, Stage 4"
+  | "proof", [ a; law ] ->
+    let pos = st.pos in
+    let a = as_type st "proof" a in
+    let law = as_type st "proof" law in
+    let open_ () =
+      unsure st;
+      if not st.assumed then warn st (issue st pos "this law is not proven");
+      unit
+    in
+    (match a, law with
+     | Some a, Some law -> (
+       match aside st (fun () -> Subtype.decide (predicates st) a law) with
+       | `Proven -> unit
+       | `Not v -> fail_at st pos "the law does not hold for %s" (hole (Value.describe v))
+       | `Undecided -> open_ ())
+     | _ -> open_ ())
+  | "product", [ arg ] ->
+    each st (pure st arg) (function
+      | Any | Kind "tuple" -> unsure st; Kind "function"
+      | arg ->
+        spread st (match arg with Tuple ts -> ts | t -> [ t ]) (fun ts ->
+            let part = function
+              | Deferred _ as t -> Some t
+              | t -> as_type st "product" t
+            in
+            let parts = List.map part ts in
+            if List.exists Option.is_none parts then Kind "function"
+            else
+              match List.map Option.get parts with
+              | [ t ] -> t
+              | ts -> Builtin { name; arg = Some (Tuple ts) }))
   | "Number", [ v ] -> has_kind st (function Num _ -> true | _ -> false) v
   | "Tagged", [ v ] ->
     each st v (function
@@ -2457,7 +2528,7 @@ and force_all st v =
 let () = apply_hook := apply
 
 let () =
-  same_type := fun st -> Subtype.same_type (predicates st)
+  same_type := fun st a b -> aside st (fun () -> Subtype.same_type (predicates st) a b)
 
 (* ---- modules ---- *)
 
@@ -2538,7 +2609,7 @@ let nothing : Value.runtime =
 
 let create ~effects_may_err =
   { ctx = Interp.create nothing; modules = Hashtbl.create 8; pos = Ast.no_pos;
-    steps = 0; level = 0; lowest = max_int; stack = []; active = []; edges = []; finished = [];
+    steps = 0; spare = max_spare; level = 0; lowest = max_int; stack = []; active = []; edges = []; finished = [];
     finished_size = 0; may_fail = false; may_escape = false; quiet = 0; assumed = false;
     warnings = []; fns = []; thunks = []; generic = Hashtbl.create 64; suspended = Hashtbl.create 64;
     effects_may_err }
@@ -2546,6 +2617,7 @@ let create ~effects_may_err =
 (* Start on new work with a clean slate, whatever interrupted the last. *)
 let reset st =
   st.steps <- 0;
+  st.spare <- max_spare;
   st.level <- 0;
   st.lowest <- max_int;
   st.stack <- [];

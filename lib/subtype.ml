@@ -6,12 +6,15 @@
    there is no answer. Types are taken to be total, as the spec asks: for a
    predicate that fails instead of answering, `true` may be wrong.
 
+   If the first type is finite, its members are listed and asked one by one.
+
    The interpreter and the checker represent functions differently, so this
    file works on any representation that can describe itself as a [world]. *)
 
 type 'f shape =
   | Prim of string  (* Number, Char or Tagged *)
   | Elem of 'f  (* List(a), and String = List(Char) *)
+  | Product of 'f list  (* product(a, b, ...): tuples, not of one part *)
   | Rule of string * Ast.t * (Ast.t -> 'f option)
       (* fn(x, body), and how to evaluate a part of body without x *)
   | Table of (Value.t * bool) list * bool
@@ -198,28 +201,35 @@ type 'f facts = {
   is_list : bool;
   length : Range.t;  (* if it is a list *)
   is_tagged : bool;
+  size : int option;  (* if it is a tuple: the number of parts *)
   value : Value.t option;  (* the value itself, if it is comparable *)
   impossible : bool;  (* there is no such value *)
 }
 
 let nothing =
   { is = []; is_not = []; is_number = false; range = Range.any; is_list = false;
-    length = Range.at_least 0; is_tagged = false; value = None; impossible = false }
+    length = Range.at_least 0; is_tagged = false; size = None; value = None; impossible = false }
 
 let both a b =
   let range = Range.meet a.range b.range and length = Range.meet a.length b.length in
   let is_number = a.is_number || b.is_number
   and is_list = a.is_list || b.is_list
-  and is_tagged = a.is_tagged || b.is_tagged in
-  { is = a.is @ b.is; is_not = a.is_not @ b.is_not; is_number; is_list; is_tagged;
+  and is_tagged = a.is_tagged || b.is_tagged
+  and size = if a.size = None then b.size else a.size in
+  let kinds = List.filter Fun.id [ is_number; is_list; is_tagged; size <> None ] in
+  { is = a.is @ b.is; is_not = a.is_not @ b.is_not; is_number; is_list; is_tagged; size;
     value = (if a.value = None then b.value else a.value);
     range = Option.value range ~default:Range.any;
     length = Option.value length ~default:(Range.at_least 0);
     impossible =
       a.impossible || b.impossible
       || (match a.value, b.value with Some v, Some w -> not (equal v w) | _ -> false)
-      || (is_number && is_list) || (is_number && is_tagged) || (is_list && is_tagged)
+      || List.length kinds > 1
+      || (b.size <> None && b.size <> size)
       || (is_number && range = None) || (is_list && length = None) }
+
+let not_number f = f.is_list || f.is_tagged || f.size <> None
+let not_list f = f.is_number || f.is_tagged || f.size <> None
 
 let exactly (v : Value.t) =
   let f = { nothing with value = Some v } in
@@ -228,6 +238,7 @@ let exactly (v : Value.t) =
   | Num q -> { f with is_number = true; range = Is q }
   | Nil | Cons _ -> { f with is_list = true; length = Is (Q.of_int (length v)) }
   | Map { entries = [ (Sym _, _) ]; _ } -> { f with is_tagged = true }
+  | Tuple vs -> { f with size = Some (List.length vs) }
   | _ -> f
 
 (* What a table says about the values that give [yes]. *)
@@ -268,6 +279,11 @@ let rec cases w fuel ps =
                 range = Range.between ~whole:true (q 0) (q 0x10ffff) } ]
           | Prim _ -> [ { nothing with is_tagged = true } ]
           | Elem _ -> [ { nothing with is_list = true } ]
+          | Product ts ->
+            (* None if one of the parts can have no value. *)
+            let empty t = match cases w (fuel / 2) [ Type t ] with [] -> true | _ -> false in
+            if List.exists empty ts then []
+            else [ { nothing with size = Some (List.length ts) } ]
           | Rule (x, body, eval) -> cases w (fuel - 1) (parts w x body eval)
           | Table (entries, default) -> table entries default true
           | Other -> [ nothing ]
@@ -297,8 +313,8 @@ let rec cases w fuel ps =
 
 (* Recursive types never stop unfolding, so [proves] is coinductive: while it
    checks that every a is a b, it may use that fact itself, but only about the
-   elements of a list. They are smaller than the list, so this is an induction
-   on the size of the value. Used about the same value it would be circular.
+   elements of a list or the parts of a tuple. They are smaller than the whole,
+   so this is an induction on the size of the value. Used about the same value it would be circular.
    [pending] holds the pairs being checked, [assumed] those that may be used. *)
 let inside w = { w with assumed = w.pending @ w.assumed; pending = [] }
 
@@ -319,11 +335,32 @@ let rec has w fuel f b =
       ||
       (match w.view b with
        | Prim "Number" -> f.is_number
+       | Product ts -> has_parts w (fuel - 1) f ts
        | Rule (x, body, eval) -> List.for_all (fits w (fuel - 1) f) (parts w x body eval)
        | Table (entries, default) -> in_table w f entries default true
        | _ -> false)
       (* This takes the most work, so it comes last. *)
       || contradicts w fuel f)
+
+(* Is it a tuple with these types? What is known about a part comes from every
+   product that the tuple is in. *)
+and has_parts w fuel f ts =
+  let count = List.length ts in
+  let products =
+    List.filter_map
+      (fun a ->
+        match w.view a with Product us when List.length us = count -> Some us | _ -> None)
+      f.is
+  in
+  let w = inside w in
+  let part i t =
+    match List.map (fun us -> List.nth us i) products with
+    | [ u ] -> proves w fuel u t
+    | us ->
+      List.exists (fun u -> proves w fuel u t) us
+      || List.for_all (fun g -> has w fuel g t) (cases w fuel (List.map (fun u -> Type u) us))
+  in
+  f.size = Some count && List.for_all Fun.id (List.mapi part ts)
 
 (* What b says about a known value. *)
 and answers w f b = Option.bind f.value (holds w b)
@@ -343,9 +380,12 @@ and in_table w f entries default yes =
       || List.exists (fun t -> holds w t v = Some true) f.is_not
       ||
       match v with
-      | Num q -> f.is_list || f.is_tagged || not (Range.mem q f.range)
-      | Nil -> f.is_number || f.is_tagged || not (Range.mem Q.zero f.length)
-      | _ -> f.is_number
+      | Num q -> not_number f || not (Range.mem q f.range)
+      | Nil -> not_list f || not (Range.mem Q.zero f.length)
+      | Tuple vs ->
+        f.is_number || f.is_list || f.is_tagged
+        || (f.size <> None && f.size <> Some (List.length vs))
+      | _ -> f.is_number || f.size <> None
     in
     default = yes && List.for_all (fun (v, b) -> b = yes || excluded v) entries
 
@@ -354,10 +394,10 @@ and fits w fuel f = function
   | Not t -> lacks w fuel f t
   | Self (only, Some r) ->
     if only then f.is_number && Range.covers r f.range
-    else f.is_list || f.is_tagged || Range.covers r f.range
+    else not_number f || Range.covers r f.range
   | Length (only, Some r) ->
     if only then f.is_list && Range.covers r f.length
-    else f.is_number || f.is_tagged || Range.covers r f.length
+    else not_list f || Range.covers r f.length
   | Either [] -> false
   | Either (one :: rest) -> (
     fuel > 0 && spend ()
@@ -439,6 +479,17 @@ let near r =
   let middle = match bounds with [ a; b ] -> [ Q.div (Q.add a b) (Q.of_int 2) ] | _ -> [] in
   middle @ List.concat_map around (bounds @ r.except)
 
+let max_members = 10_000  (* of a finite type; more are not listed *)
+
+(* Every tuple with one of these for each part, unless there are too many. *)
+let tuples parts =
+  let times n vs = if n > max_members then n else n * List.length vs in
+  if List.exists (function [] -> true | _ -> false) parts then Some []
+  else if List.fold_left times 1 parts > max_members then None
+  else
+    let extend rest vs = List.concat_map (fun v -> List.map (fun t -> v :: t) rest) vs in
+    Some (List.map (fun vs -> Value.Tuple vs) (List.fold_left extend [ [] ] (List.rev parts)))
+
 (* Values that are likely to tell this type from others. *)
 let rec samples w fuel t =
   (match w.view t with
@@ -473,7 +524,22 @@ and samples_of w fuel t f =
       (fun n -> List.map (fun v -> Value.of_list (List.init n (fun _ -> v))) elements)
       (List.sort_uniq compare (1 :: lengths))
   in
-  if f.is_number then numbers else if f.is_list then lists else numbers @ lists
+  if f.is_number then numbers
+  else if f.is_list then lists
+  else if f.size <> None then
+    match List.find_map (fun a -> match w.view a with Product ts -> Some ts | _ -> None) f.is with
+    | Some ts when fuel > 0 ->
+      (* Every combination of a few values for each part. *)
+      let count = List.length ts in
+      let rec power b n = if n = 0 then 1 else b * power b (n - 1) in
+      let few = Option.value (List.find_opt (fun b -> power b count <= 1_000) [ 8; 5; 3; 2 ]) ~default:1 in
+      let part t =
+        let has_type v = holds w t v = Some true in
+        first few (distinct (List.filter has_type (samples w (fuel - 1) t @ candidates)))
+      in
+      Option.value (tuples (List.map part ts)) ~default:[]
+    | _ -> []
+  else numbers @ lists
 
 (* The a of a type inside List(a). *)
 and elem w fuel t =
@@ -506,19 +572,80 @@ let witness w a b =
 
 let proven w a b = limited (fun () -> proves w depth a b)
 
+(* ---- finite types ---- *)
+
+(* All members of a type, if it can be seen to have finitely many. A condition
+   next to a finite type takes members away, so it is asked about each. *)
+let rec members w fuel t =
+  if fuel = 0 || not (spend ()) then None
+  else
+    match w.view t with
+    | Table (entries, false) ->
+      Some (List.filter_map (fun (v, yes) -> if yes then Some v else None) entries)
+    | Product ts ->
+      let parts = List.map (members w (fuel - 1)) ts in
+      if List.exists (function Some [] -> true | _ -> false) parts then Some []
+      else if List.exists Option.is_none parts then None
+      else tuples (List.map Option.get parts)
+    | Elem e -> (
+      match members w (fuel - 1) e with Some [] -> Some [ Value.Nil ] | _ -> None)
+    | Rule (x, body, eval) -> (
+      match any_finite w (fuel - 1) (parts w x body eval) with
+      | None -> None
+      | Some vs ->
+        let answers = List.map (fun v -> (v, holds w t v)) vs in
+        if List.exists (fun (_, yes) -> yes = None) answers then None
+        else Some (List.filter_map (fun (v, yes) -> if yes = Some true then Some v else None) answers))
+    | _ -> None
+
+(* A value with all these parts is in this list. *)
+and any_finite w fuel ps =
+  let finite = function
+    | Type t -> members w fuel t
+    | Self (true, Some r) -> Option.map (List.map (fun q -> Value.Num q)) (Range.few r)
+    | Length (true, Some (Is n)) when Q.sign n = 0 -> Some [ Value.Nil ]
+    | Either alternatives ->
+      let each = List.map (any_finite w fuel) alternatives in
+      if List.exists Option.is_none each then None
+      else Some (List.concat_map Option.get each)
+    | Self (_, None) | Length (_, None) | Never -> Some []
+    | _ -> None
+  in
+  List.find_map finite ps
+
+(* Ask b about every member of a, if a is finite. No answer if b does not
+   answer for one of them. *)
+let ask_all w a b =
+  match limited (fun () -> members w depth a) with
+  | None -> `Undecided
+  | Some vs when List.compare_length_with vs max_members > 0 -> `Undecided
+  | Some vs ->
+    let rec go sure = function
+      | [] -> if sure then `Proven else `Undecided
+      | v :: vs -> (
+        match holds w b v with
+        | Some false -> `Not v
+        | Some true -> go sure vs
+        | None -> go false vs)
+    in
+    go true vs
+
+(* ---- answers ---- *)
+
+(* Is every a also a b? If not, `Not has a value that shows it. *)
+let decide w a b =
+  match ask_all w a b with
+  | (`Proven | `Not _) as r -> r
+  | `Undecided -> (
+    if proven w a b then `Proven
+    else match witness w a b with Some v -> `Not v | None -> `Undecided)
+
 let sub w a b =
-  if proven w a b then Some true
-  else if witness w a b <> None then Some false
-  else None
+  match decide w a b with `Proven -> Some true | `Not _ -> Some false | `Undecided -> None
 
 (* a < b: every a is a b, and some b is not an a. *)
 let strict w a b =
-  match sub w a b with
-  | Some true ->
-    if witness w b a <> None then Some true
-    else if proven w b a then Some false
-    else None
-  | r -> r
+  match sub w a b with Some true -> Option.map not (sub w b a) | r -> r
 
 (* Is this function a type, as far as the candidates can tell? A type answers
    every value with a Boolean. This finds functions that do not; it does not
