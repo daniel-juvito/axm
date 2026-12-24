@@ -22,9 +22,11 @@ type 'f shape =
       (* map(1, true, ..., _, false): the answers, and the one for the rest *)
   | Other
 
-(* `Empty is [], `Start is x(op), and `Chain applies the functions in order. *)
+(* `Empty is [], `Start is x(op), and `Chain applies the functions in order.
+   `Record is a map with bare names as keys, such as just(x). *)
 type 'f constant =
-  [ `Num of Q.t | `Bool of bool | `Empty | `Tuple of 'f list | `Start of 'f * 'f | `Chain of 'f list ]
+  [ `Num of Q.t | `Bool of bool | `Empty | `Tuple of 'f list | `Start of 'f * 'f | `Chain of 'f list
+  | `Record of (string * (unit -> 'f option)) list * (unit -> 'f option) option ]
 
 type 'f world = {
   view : 'f -> 'f shape;
@@ -39,7 +41,22 @@ type 'f world = {
   pending : ('f * 'f) list;
 }
 
-let holds w f v = match w.answer f v with `Bool b -> Some b | _ -> None
+(* A question can ask others, which have their own limits. This is the limit for
+   all of them together. *)
+let total = ref 0
+let max_total = 100_000
+let nested = ref false
+
+let altogether f =
+  let inner = !nested in
+  if not inner then total := 0;
+  nested := true;
+  Fun.protect f ~finally:(fun () -> nested := inner)
+
+let holds w f v =
+  incr total;
+  if !total > max_total then None
+  else match w.answer f v with `Bool b -> Some b | _ -> None
 
 (* Can `=` compare this with any value? Functions and effects cannot be
    compared. What is inside a map must have been evaluated. *)
@@ -293,7 +310,10 @@ let max_cases = 16
 (* A search that takes too long ends without a proof. *)
 let work = ref 0
 let max_work = 5_000
-let spend () = incr work; !work <= max_work
+let spend () =
+  incr work;
+  incr total;
+  !work <= max_work && !total <= max_total
 
 let depth = 12  (* how deep to look into definitions *)
 
@@ -626,7 +646,7 @@ and elem w fuel t =
 let limited ?(more = 0) f =
   let before = !work in
   work := -more;
-  Fun.protect f ~finally:(fun () -> work := before)
+  altogether (fun () -> Fun.protect f ~finally:(fun () -> work := before))
 
 let nesting = 5  (* how deep the lists to try go *)
 
@@ -1350,6 +1370,7 @@ let numeric_law w a b =
 
 (* Is every a also a b? If not, `Not has a value that shows it. *)
 let decide w a b =
+  altogether @@ fun () ->
   match ask_all w a b with
   | (`Proven | `Not _) as r -> r
   | `Undecided -> (

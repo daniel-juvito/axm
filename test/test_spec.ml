@@ -235,6 +235,7 @@ let () =
              _,        fn(_, false)
            ), m))))|} in
   List.iter quoted [ unit; maybe; either; effect ];
+  let maybe_type = unit ^ "\n\n" ^ maybe in
   let defs =
     String.concat "\n\n" [ even; positive; unit; maybe; either; any;
         char;
@@ -783,6 +784,19 @@ natural   =  fn((Obj, Hom, comp, id), fn((Obj2, Hom2, comp2, id2), fn((F, fmap),
          NatTrans(Add, Add, same, same, fn(a, 7)), NatTrans(Add, Add, same, (fn(a, a), fn(x, x(*)(2))), fn(a, 7))] \
          = [true, false, true, false, false, true, false, true, false]")
     [ []; [ category; functor_; natural ] ];
+  let types = "maybe  =  (Maybe, fmap_Maybe)" in
+  quoted types;
+  holds "Category(Axm)  =  true";
+  let with_maybe = String.concat "\n\n" [ maybe_type; maybe; "same   =  (fn(a, a), fn(f, f))"; types ] in
+  List.iter (holds ~defs:with_maybe)
+    [ "Functor(Axm, Axm, Maybe, fmap_Maybe)             =  true";
+      "Functor(Axm, Axm, fn(a, ×(a, a)), fn(f, fn((x, y), (f(x), f(y)))))  =  true";
+      "Functor(Axm, Axm, fn(a, →(Number, a)), fn(f, fn(g, .(f, g))))       =  true";
+      "NatTrans(Axm, Axm, same, maybe, fn(a, just))                                    =  true" ];
+  rejects ~defs:with_maybe "Functor(Axm, Axm, Maybe, fn(f, fn(m, nothing)))  =  true"
+    "fmap does not keep the identity of Map map(0, true, 1, true)";
+  rejects ~defs:with_maybe "NatTrans(Axm, Axm, same, maybe, fn(a, fn(x, if(Number(x), nothing, just(x)))))  =  true"
+    "η is not natural for";
   let list = "fmap_List   =  fn(f, fn(xs, lmap(f, xs)))" in
   quoted list;
   derived ~defs:list "fmap_List(succ)([1, 2]) = [2, 3]";

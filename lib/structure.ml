@@ -174,6 +174,31 @@ let natural =
     arrows "naturality" [ "a"; "b" ] "Hom(a, b)"
       "fn(f, same(Hom2(F(a), G(b)))(comp2(η(b), fmap(f)), comp2(gmap(f), η(a))))" (( ^ ) "η is not natural for ") ]
 
+(* ---- the category Axm ---- *)
+
+(* Its morphisms, their composition, and the identities. The objects are all
+   types. *)
+let axm = List.map parse [ "fn((a, b), →(a, b))"; "."; "fn(a, id)" ]
+
+(* A law about all types that is not proven may be false for some of these.
+   [inside] is as in [check], and [fails] is for a law without morphisms. *)
+let try_types law ~inside ~fails =
+  let set vs = Value.Map (Value.make_map (List.map (fun v -> (v, Value.ready (Value.Bool true))) vs)) in
+  let types = [ set [ Value.int 0; Value.int 1 ]; set [ Value.Bool false; Value.Bool true ] ] in
+  let rec choices = function
+    | 0 -> [ [] ]
+    | n -> List.concat_map (fun t -> List.map (List.cons t) (choices (n - 1))) types
+  in
+  let broken v =
+    match law.detail with
+    | Some e -> (match inside e v with `Not _ -> true | _ -> false)
+    | None -> fails v
+  in
+  let pack = function [ v ] -> v | vs -> Value.Tuple vs in
+  match Subtype.altogether (fun () -> List.find_opt broken (List.map pack (choices (List.length law.sets)))) with
+  | Some v -> `Not v
+  | None -> `Undecided
+
 (* ---- the structures ---- *)
 
 (* What a structure is made of. A module has an Abelian group and a ring. *)

@@ -1330,6 +1330,75 @@ let functions () =
   passed (defs ^ "Category({1}, fn((a, b), →({0}, →(Two, Two))), fn((f, g), fn(x, .(f(x), g(x)))), fn(a, fn(x, id))) = true") "";
   wrong "=(fn(x, x), fn(y, y))" "cannot"
 
+let axm () =
+  let defs =
+    "Either = fn((e, a), fn(m, and(Tagged(m), match(map(left, e, right, a, _, fn(_, false)), m))))\n\
+     may = fn(f, fn(m, match(map(just, .(just, f), nothing, fn((), nothing)), m)))\n\
+     eit = fn(f, fn(m, match(map(right, .(right, f), left, left), m)))\n\
+     eff = fn(f, fn(e, match(map(ok, .(ok, f), err, err, deferred, fn(d, async(d, .(ok, f)))), e)))\n\
+     duo = fn(f, fn((x, y), (f(x), f(y))))\nDuo = fn(a, ×(a, a))\nDD = (Duo, duo)\nMM = (Maybe, may)\nII = (fn(a, a), fn(f, f))\n\
+     Obj = fn((o, h, c, i), o)(Axm)\nOne = ({1}, fn((a, b), {()}), fn((f, g), ()), fn(a, ()))\n\
+     Or = fn(t, (fn(a, fn(m, and(Tagged(m), match(map(left, t, right, a), m)))), eit))\n"
+  in
+  let is claim = passed (defs ^ claim) "true"; passed (defs ^ claim ^ " = true") "" in
+  let wrong claim why = passed (defs ^ claim) "false"; rejected (defs ^ claim ^ " = true") why in
+  let open_ claim what = warned (defs ^ claim ^ " = true") ("is not proven: " ^ what) "" in
+  let functor_ f = "Functor(Axm, Axm, " ^ f ^ ")" and natural f = "NatTrans(Axm, Axm, " ^ f ^ ")" in
+  is "Category(Axm)";
+  List.iter
+    (fun f -> is (functor_ f))
+    [ "fn(a, a), fn(f, f)"; "Maybe, may"; "fn(a, Either(String, a)), eit"; "Duo, duo";
+      "fn(a, Maybe(Maybe(a))), .(may, may)"; "fn(a, Maybe(×(a, a))), .(may, duo)";
+      "fn(a, →(Number, a)), fn(f, fn(g, .(f, g)))"; "fn(a, Number), fn(f, id)";
+      "fn(a, →(Number, ×(a, Number))), fn(f, fn(s, fn(n, fn((x, m), (f(x), m))(s(n)))))";
+      "Maybe, fn(f, fn(m, match(map(just, fn(x, just(f(x))), _, fn(x, nothing)), m)))";
+      "fn(a, Maybe({})), fn(f, fn(x, nothing))"; "fn(a, {1, 2}), fn(f, fn(x, if(=(x, 1), 1, 2)))" ];
+  is "Functor(Axm, One, fn(a, 1), fn(f, ()))";
+  List.iter
+    (fun f -> is (natural f))
+    [ "II, II, fn(a, id)"; "II, MM, fn(a, just)"; "II, MM, fn(a, fn(x, nothing))"; "DD, II, fn(a, fst)"; "DD, DD, fn(a, swap)";
+      "DD, DD, fn(a, fn((x, y), (x, x)))"; "II, DD, fn(a, fn(x, (x, x)))";
+      "(fn(a, Maybe(Maybe(a))), .(may, may)), MM, fn(a, fn(m, match(map(just, id, nothing, fn((), nothing)), m)))" ];
+  (* False for some types *)
+  wrong "Category(fn((o, h, c, i), (o, h, .., i))(Axm))" "the composition is not a morphism for tuple";
+  wrong "Category(fn((o, h, c, i), (o, h, c, fn(a, fn(x, 0))))(Axm))" "the identity is not a morphism from Map map(false, true, true, true) to itself";
+  wrong (functor_ "fn(a, 3), may") "F does not give an object for Map map(0, true, 1, true)";
+  wrong (functor_ "Maybe, fn(f, id)") "fmap does not give a morphism for";
+  wrong (functor_ "Maybe, fn(f, fn(m, nothing))") "fmap does not keep the identity of Map map(0, true, 1, true)";
+  wrong (functor_ "Duo, fn(f, fn((x, y), (f(y), f(x))))") "fmap does not keep the identity of";
+  wrong (functor_ "Duo, fn(f, fn((x, y), (f(x), f(x))))") "fmap does not keep the identity of";
+  wrong (functor_ "fn(a, →(a, Number)), fn(f, fn(g, .(g, f)))") "fmap does not give a morphism for";
+  wrong (functor_ "fn(a, fn(m, or(=(m, 0), a(m)))), fn(f, fn(m, if(=(m, 0), 0, f(m))))") "fmap does not keep the composition for";
+  wrong (natural "II, MM, fn(a, fn(x, if(Number(x), nothing, just(x))))") "η is not natural for";
+  wrong (natural "DD, II, fn(a, if(a(0), fst, snd))") "η is not natural for";
+  wrong (natural "MM, II, fn(a, id)") "η does not give a morphism for Map map(0, true, 1, true)";
+  wrong (functor_ "fn(a, Either(a, a)), fn(f, fn(m, match(map(right, .(left, f), left, .(right, f)), m)))")
+    "fmap does not keep the identity of";
+  is (natural "Or({1}), Or({1}), fn(a, id)");
+  wrong (natural "Or({1}), Or({2}), fn(a, id)") "η does not give a morphism for";
+  is (functor_ "fn(a, fn(m, and(Tagged(m), match(map(some, a), m)))), fn(f, fn(m, match(map(some, fn(x, map(some, f(x)))), m)))");
+  wrong (natural "II, DD, fn(a, fn(x, (x, 0)))") "η does not give a morphism for";
+  wrong
+    (functor_
+       "fn(a, fn(m, and(Tagged(m), match(map(just, a, _, fn(_, true)), m)))), fn(f, fn(m, match(map(just, .(just, f), _, fn(x, nothing)), m)))")
+    "fmap does not keep the identity of";
+  open_ (functor_ "Effect, fn(f, fn(e, match(map(ok, .(ok, f), err, err, deferred, fn(d, map(deferred, d))), e)))")
+    "fmap gives morphisms, fmap keeps the identities, fmap keeps the composition";
+  (* Not understood *)
+  open_ (functor_ "Effect, eff") "fmap gives morphisms, fmap keeps the identities, fmap keeps the composition";
+  open_ (functor_ "List, fn(f, fn(xs, lmap(f, xs)))") "F gives objects";
+  open_ (natural "II, II, fn(a, if(a(0), fn(x, x), fn(x, x)))") "η gives morphisms, naturality";
+  (* A function can tell a map k from .(k, id), so this is not a functor. *)
+  open_ (functor_ "fn(a, →(→(a, Number), Number)), fn(f, fn(c, fn(k, c(.(k, f)))))") "fmap keeps the identities";
+  (* What depends on the value of x is not known. *)
+  open_ (natural "II, II, fn(a, fn(x, if(Number(x), if(<(x, 5), x, 7), x)))") "η gives morphisms, naturality";
+  open_ (natural "II, MM, fn(a, fn(x, if(=(x, 9), nothing, just(x))))") "η gives morphisms, naturality";
+  (* The objects of Axm are not a type. *)
+  List.iter
+    (fun use -> rejected (defs ^ use) "the types of Axm are not a type")
+    [ "Obj(Number)"; "has(Obj, Number)" ];
+  passed (defs ^ "Number(Axm)") "false"
+
 let categories () =
   let defs =
     "under = fn((a, b), if(>(a, b), {}, {()}))\nbefore = fn((a, b), if(<(a, b), {()}, {}))\n\
@@ -2016,6 +2085,6 @@ let sessions () =
   step {|async(read("in"), fn(s, s(+)(1)))|} "warned"
 
 let () =
-  fixtures (); ranges (); proofs (); subtypes (); laws_of_types (); membership (); polynomials (); comparisons (); integers (); solutions (); claims (); categories (); functions (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); random ();
+  fixtures (); ranges (); proofs (); subtypes (); laws_of_types (); membership (); polynomials (); comparisons (); integers (); solutions (); claims (); categories (); functions (); axm (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); random ();
   Sys.remove temp;
   finish "check"

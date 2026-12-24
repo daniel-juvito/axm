@@ -1848,7 +1848,24 @@ NatTrans(FinSet, FinSet, Same, Same, fn(a, id))        =  true
 NatTrans(FinSet, FinSet, Same, Same, fn(a, fn(x, 0)))  =  true    -- rejected: η is not natural
 ```
 
-For infinite types, a claim about `→(A, B)` is rejected if a counterexample is found, and is a warning otherwise. That all types and functions together are a category is not something a program can claim yet. A name for this category is a later part of Stage 4.
+The category of all types and all functions is built in under the name `Axm`:
+
+```
+Category(Axm)  =  true
+```
+
+It is the tuple of the four parts above, with `fn((a, b), →(a, b))` as `Hom`, `.` as `comp` and `fn(a, id)` as `id`. Its first part stands for all types, but it is not a type itself, and asking whether something is one of its values is an error. Only the claims of this section can use it as the objects of a category. A type of all types would have to contain itself.
+
+A law about all types and all functions cannot be checked one by one. It is run once with symbols in place of the types and functions, and holds if both sides give the same expression:
+
+```
+.(.(f, g), h)(x)    -- gives f(g(h(x)))
+.(f, .(g, h))(x)    -- gives f(g(h(x)))
+```
+
+If a law looks into an unknown value, with `match` for example, it is run again for every form that the type of the value allows. If this does not prove the law, it is tried on the types `{0, 1}` and `{false, true}`, and the claim is rejected if it is false for these. Otherwise it is a warning. Recursive functions and `lmap` are not understood yet.
+
+For other categories with infinite types, a claim about `→(A, B)` is rejected if a counterexample is found, and is a warning otherwise.
 
 ### Functors
 
@@ -1883,20 +1900,32 @@ Functor(Add, Add, fn(a, a), fn(x, x(+)(3)))  =  true     -- rejected: fmap does 
 Functor(Mul, Mul, fn(a, a), fn(x, x(*)(x)))  =  true     -- (xy)² = x²y²
 ```
 
-`List` and `Maybe` are functors from axm to itself, which cannot be claimed yet. `fmap(f)` is a function again, so these take one argument at a time:
+A functor from `Axm` to itself takes types to types and functions to functions. `fmap(f)` is a function again, so `fmap` takes one argument at a time. `Maybe` (section 13) is one:
 
 ```
--- List functor
-fmap_List   =  fn(f, fn(xs, lmap(f, xs)))
-
--- Maybe functor
 fmap_Maybe  =  fn(f, fn(m, match(map(
                  just,    .(just,f),
                  nothing, fn((), nothing)
                ), m)))
+
+Functor(Axm, Axm, Maybe, fmap_Maybe)             =  true
+Functor(Axm, Axm, Maybe, fn(f, fn(m, nothing)))  =  true    -- rejected: fmap does not keep the identity
 ```
 
-`Effect` has such a function too. It is not called a functor here, because two effects cannot be compared, so its laws can be neither proven nor broken:
+So are pairs, and the functions from a fixed type:
+
+```
+Functor(Axm, Axm, fn(a, ×(a, a)), fn(f, fn((x, y), (f(x), f(y)))))  =  true
+Functor(Axm, Axm, fn(a, →(Number, a)), fn(f, fn(g, .(f, g))))       =  true
+```
+
+`List` is a functor too, but this is not proven yet, so the claim gives a warning:
+
+```
+fmap_List   =  fn(f, fn(xs, lmap(f, xs)))
+```
+
+`Effect` has such a function as well. It is not called a functor here, because two effects cannot be compared, so its laws can be neither proven nor broken, and the claim gives a warning:
 
 ```
 fmap_Effect  =  fn(f, fn(e, match(map(
@@ -1934,6 +1963,15 @@ NatTrans(Order, Order, same, top, fn(a, ()))  =  true     -- every object is und
 NatTrans(Order, Order, top, same, fn(a, ()))  =  true     -- rejected: η does not give a morphism for Number 1
 ```
 
+For functors from `Axm` to itself, a natural transformation is a function that treats all types alike. `just` is one, from the functor that changes nothing to `Maybe`. A function that asks for the type of its argument is not:
+
+```
+maybe  =  (Maybe, fmap_Maybe)
+
+NatTrans(Axm, Axm, same, maybe, fn(a, just))                                    =  true
+NatTrans(Axm, Axm, same, maybe, fn(a, fn(x, if(Number(x), nothing, just(x)))))  =  true    -- rejected: η is not natural
+```
+
 Another example — `head` is a natural transformation from `List` to `Maybe`:
 
 ```
@@ -1943,7 +1981,7 @@ Another example — `head` is a natural transformation from `List` to `Maybe`:
       ), xs)))
 ```
 
-This is between functors from axm to itself, so it cannot be claimed yet either.
+This is not proven yet either, like the functor `List`.
 
 ### Full Structure Hierarchy
 
