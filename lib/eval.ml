@@ -309,8 +309,11 @@ and apply ctx f arg =
     | Composite fs -> List.fold_left (fun v g -> apply ctx g v) arg fs
     | Seed (x, op) -> fold_from ctx x op (items arg)
     | Map m -> apply_map ctx m arg
+    (* An effect stands for map(deferred, ...), so this is a lookup too. *)
+    | Io _ | Seq _ -> missing ctx.pos (pure ctx arg)
     | v ->
-      (* Everything else is a plain value, and v(op) starts a fold. *)
+      (* Everything else is a plain value, and v(op) starts a fold. For a
+         function or a map it is an ordinary call. *)
       if is_function arg then Seed (v, arg)
       else
         fail ctx
@@ -321,7 +324,7 @@ and apply_map ctx m arg =
   let k = pure ctx arg in
   match find ctx m k, m.default with
   | Some t, _ | None, Some t -> force ctx t
-  | None, None -> if is_function k then Seed (Map m, k) else missing ctx.pos k
+  | None, None -> missing ctx.pos k
 
 and apply_builtin ctx b arg =
   let partial name run = Builtin { b with name; arity = 1; run } in

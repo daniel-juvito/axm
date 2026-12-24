@@ -65,6 +65,29 @@ Results are values. Values are functions. So results are functions — chains fl
 "a"(cat)("b")     = "ab"
 ```
 
+### A Call Always Wins
+
+`x(y)` has one meaning for every `x`. If `x` is a function or a map, it is an ordinary call, `get(x, y)`, also when `y` is an operator. Types and sets are functions and maps too. Only when `x` is neither, as a number or a list is, does `x(op)` wait for arguments to fold:
+
+```
+1(+)(2)        =  3        -- 1 is not a function: +(1, 2)
+[1](cat)([2])  =  [1, 2]   -- a list is neither
+Number(×)      =  false    -- Number is a function: is × a Number? no
+fn(x, 7)(+)    =  7        -- called with +
+{1}(union)({2})            -- ERROR: the set has no key union
+```
+
+So an operator on functions, types, sets or maps is written in front:
+
+```
+.(neg, abs)(3)     =  -3
+×(Number, String)
+union({1}, {2})    =  {1, 2}
+<(Char, Number)    =  true
+```
+
+`neg(.)(abs)` is not a composition. It is `neg(.)`, an error because `.` is not a number, and the result would then be called with `abs`. An effect is a map as well (section 13): write `effect(e1, e2)`.
+
 ### An Argument List is a Tuple
 
 Every function takes exactly one argument. Writing several builds a tuple:
@@ -247,7 +270,7 @@ What `op(x, y, z)` does depends on the claim. This is part of Stage 4:
 | not proven | the fold `op(op(x, y), z)`, with a warning |
 | proven | the fold `op(op(x, y), z)`, passed if `x`, `y` and `z` are proven to be in `T`, and otherwise a warning |
 
-The other forms need no claim. `op(x, y)` is a plain call, and `x(op)(y)(op)(z)` and `x(op)(y, z)` say themselves that they are read from the left.
+The other forms need no claim. `op(x, y)` is a plain call, and `x(op)(y)(op)(z)` and `x(op)(y, z)` say themselves that they are read from the left. They are for values that are not functions or maps (section 1).
 
 **`op()`** is `op` applied to `()` (section 1), so the identity is whatever the function gives for `()`. That is a plain call as well. A function that does not accept `()` has no identity. That `op()` is neutral is the claim `Monoid(T, op, op()) = true`, which gives a warning as long as it is not proven.
 
@@ -836,6 +859,8 @@ Three rules cover everything:
 x(op)(args...)   requires   x : A and args : B for some (A, B) ∈ domain(op)
 ```
 
+This is for an `x` that is not a function or a map. For those, `x(op)` is a call (section 1).
+
 **Rule 2 — Composition requires what the call requires:**
 ```
 .(f, g)(x)       requires   g(x) ∈ domain(f)
@@ -1000,7 +1025,7 @@ If `T` is finite, so is `×(T, T, T)`.
 ×(×(Number, Number), Number)(1, 2, 3)    =  false
 ```
 
-It is written in front of its arguments. In a chain, `A(×)` would call the type `A` with `×` as its argument.
+It is written in front of its arguments, because `A(×)` calls the type `A` (section 1).
 
 `sub` compares products part by part. A type can refer to itself in a part, as in a list (section 8):
 

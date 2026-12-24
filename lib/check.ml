@@ -1512,6 +1512,11 @@ and apply st f arg =
     | Composite fs -> List.fold_left (fun v g -> apply st g v) arg fs
     | Seed (x, op) -> fold_from st x op arg
     | Map m -> apply_map st m arg
+    | Io _ | Seq _ ->
+      let pos = st.pos in
+      each st (pure st arg) (function
+        | Any -> unproven_key st []; Any
+        | k -> missing st pos k)
     | v ->
       let not_callable () =
         fail st "%s is a value; to combine it, pass an operator first, as in 1(+)(2)"
@@ -1542,14 +1547,11 @@ and apply_map st m arg =
     | `Miss -> (
       match m.default with
       | Some t -> Some (fun () -> force st t)
-      | None ->
-        if is_function k then Some (fun () -> Seed (Map m, k))
-        else
-          match k with
-          | Union u when List.exists is_function u.members -> unsure st; Some (fun () -> Any)
-          | Any -> unproven_key st (List.map fst m.entries); Some (fun () -> Any)
-          | _ when soft -> unproven_key st (List.map fst m.entries); None
-          | k -> Some (fun () -> missing st pos k))
+      | None -> (
+        match k with
+        | Any -> unproven_key st (List.map fst m.entries); Some (fun () -> Any)
+        | _ when soft -> unproven_key st (List.map fst m.entries); None
+        | k -> Some (fun () -> missing st pos k)))
   in
   match List.filter_map hit (find st m k) with
   | [] -> unsure st; Any

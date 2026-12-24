@@ -21,8 +21,8 @@ let values () =
   prints "inter({1,2}, inter())" "map(1, true, 2, true)";
   prints "inter({1,2}, {2,3})" "map(2, true)";
   prints "union({1}, {2})" "map(1, true, 2, true)";
-  prints "{1}(<)({1,2})" "true";
-  prints "{1}(<)({1})" "false";
+  prints "<({1}, {1,2})" "true";
+  prints "<({1}, {1})" "false";
   prints "1(/)(3)(*)(3)" "1";
   prints "1(/)(2)" "1/2";
   prints "0.1(+)(0.2)(=)(0.3)" "true";
@@ -111,6 +111,20 @@ let errors () =
   fails "=(double, inc)" "cannot decide whether two functions are equal";
   fails {|cat(read("in"), "x")|} "only a description";
   fails {|force(log("x"))|} "only a description";
+  (* A call always wins: x(op) is a lookup if x is a function or a map. *)
+  prints "Number(×)" "false";
+  prints "1(+)(2)" "3";
+  prints "fn(x, 7)(+)" "7";
+  prints "fn(f, fn(g, (f, g)))(.)(3)" "(., 3)";
+  prints "map(1, true, _, false)(<)" "false";
+  prints "f = fn(x, if(=(x, 1), 2, fn(y, 5)))\nf(1)(+)(3)" "5";
+  fails "neg(.)(abs)" "`neg` expects Number, got operator .";
+  fails "{1}(union)({2})" "key union is not in the domain of the map";
+  fails "{1}(<)({1, 2})" "key < is not in the domain of the map";
+  fails "map(1, 2)(=)(map(1, 2))" "key = is not in the domain of the map";
+  fails "get({1}, union)" "key union is not in the domain of the map";
+  fails "ok(1)(effect)(ok(2))" "key effect is not in the domain of the map";
+  fails {|log("x")(effect)(log("y"))|} "key effect is not in the domain of the map";
   fails "proof(1)" "`proof` takes 2 argument(s), got 1";
   fails "proof({1}, 2)" "`proof` expects a type or a set, got Number 2";
   fails "proof({1, 2}, fn(x, =(x, 1)))" "the law does not hold for Number 2";
@@ -179,7 +193,7 @@ let effects () =
   in
   let unit = "map(ok, ())" in
   case {|effect(log("a"), log("b"))|} unit "log a;log b";
-  case {|log("a")(effect)(log("b"))|} unit "log a;log b";
+  case {|effect(log("a"), log("b"))|} unit "log a;log b";
   case {|async(read("in"), fn(s, write("out", cat(s, "!"))))|} unit "read in;write out data!";
   case {|effect(read("gone"), log("b"))|} {|map(err, "no such file: gone")|} "read gone";
   case {|async(read("gone"), fn(s, log(s)))|} {|map(err, "no such file: gone")|} "read gone";
