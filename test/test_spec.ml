@@ -346,6 +346,17 @@ let () =
   derived ~defs:range "Range(1, 5)(9(/)(2)) = true";
   derived ~defs:range "Range(1, 5)(neg) = false";
   derived ~defs:range "Range(5, 1)(3) = false";
+  let matrix = "fn(xs, and(List(Vec(m))(xs), =(len(xs), n)))" in
+  quoted ("Matrix(n,m)  =  " ^ matrix);
+  let all = vec ^ "\n" ^ range ^ "\nMatrix = fn((n, m), " ^ matrix ^ ")" in
+  derived ~defs:all "Matrix(2, 3)([[1, 2, 3], [4, 5, 6]]) = true";
+  derived ~defs:all "Matrix(2, 3)([[1, 2], [4, 5]]) = false";
+  derived ~defs:all "Matrix(2, 3)([1, 2]) = false";
+  holds ~defs:all "sub(Range(1, 5), Range(0, 9))  =  true";
+  holds ~defs:all "sub(Range(0, 9), Range(1, 5))  =  false";
+  holds ~defs:all "sub(Vec(3), Vec(2))            =  false";
+  holds ~defs:all "<(Vec(3), List(Any))           =  true";
+  holds ~defs:all "sub(Matrix(2, 3), Vec(2))      =  true";
   fails ">(1)" "`>` takes 2 argument(s), got 1";
 
   (* 11. Pattern matching *)

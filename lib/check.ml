@@ -1895,7 +1895,8 @@ and predicates st : v Subtype.world =
         | Builtin { name = x; arg = None }, Builtin { name = y; arg = None } -> x = y
         | Fn x, Fn y -> x == y
         | _ -> false);
-    is_and = (function Op "and" -> true | _ -> false);
+    name = (function Op o -> Some o | Builtin { name; arg = None } -> Some name | _ -> None);
+    number = (function Num (Is q) -> Some q | _ -> None);
     view = (function
         | Builtin { name = "String"; arg = None } -> Elem char
         | Builtin { name = "List"; arg = Some a } -> Elem a

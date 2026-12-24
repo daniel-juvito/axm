@@ -292,10 +292,105 @@ let subtypes () =
   check "String < List(Any): the witness is [55296]"
     (match w with Some v -> Eval.show_value ctx v = "[55296]" | None -> false)
     (fun () -> match w with Some v -> Eval.show_value ctx v | None -> "none");
+  (* Types that depend on values: bounds and lengths *)
+  let given defs src want = passed (defs ^ "\n" ^ src) want in
+  let types = {|Range = fn((a, b), fn(x, and(Number(x), <(a, x), <(x, b))))
+Vec = fn(n, fn(xs, and(List(Any)(xs), =(len(xs), n))))
+VecOf = fn((T, n), fn(xs, and(List(T)(xs), =(len(xs), n))))
+Positive = fn(x, and(Number(x), >(x, 0)))
+NonZero = fn(x, and(Number(x), ≠(x, 0)))
+Filled = fn(xs, and(List(Any)(xs), not(=(len(xs), 0))))|} in
+  let types = given types in
+  types "sub(Range(1, 5), Range(0, 9))" "true";
+  types "sub(Range(0, 9), Range(1, 5))" "false";
+  types "<(Range(1, 5), Range(0, 9))" "true";
+  types "<(Range(1, 5), Range(1, 5))" "false";
+  types "sub(Range(1000, 1001), Positive)" "true";
+  types "sub(Range(5, 1), Range(7, 8))" "true";
+  types "sub(Positive, NonZero)" "true";
+  types "sub(NonZero, Positive)" "false";
+  types "sub(Vec(3), Vec(3))" "true";
+  types "sub(Vec(3), Vec(2))" "false";
+  types "sub(Vec(30), Vec(31))" "false";
+  types "<(Vec(3), List(Any))" "true";
+  types "sub(Vec(3), Filled)" "true";
+  types "sub(Vec(0), Filled)" "false";
+  types "sub(VecOf(Positive, 3), VecOf(Number, 3))" "true";
+  types "sub(VecOf(Vec(2), 3), VecOf(Vec(3), 3))" "false";
+  types "sub(Char, fn(x, and(Number(x), not(<(x, 0)))))" "true";
+  types "sub(fn(x, and(Number(x), x(>)(3))), fn(x, 2(<)(x)))" "true";
+  types "sub(fn(x, ≠(x, 0)), Number)" "false";
   (* Neither provable nor refutable: an error, not a guess. *)
-  let r, _ = run "P = fn(x, and(Number(x), >(x, 1000000)))\nQ = fn(x, and(Number(x), >(x, 999999)))\nsub(P, Q)" in
+  let r, _ = run "P = fn(x, and(Number(x), =(mod(x, 4), 0)))\nQ = fn(x, and(Number(x), =(mod(x, 2), 0)))\nsub(P, Q)" in
   check "undecided" (match r with Error m -> contains m "cannot decide whether" | _ -> false)
     (fun () -> show r)
+
+(* Random types, compared by `sub` and by trying values. *)
+let random_subtypes () =
+  Random.init 5;
+  let pick a = a.(Random.int (Array.length a)) in
+  let p = Printf.sprintf in
+  let n () = pick [| "0"; "1"; "2"; "3"; "-1"; "5" |] in
+  let rec part subject d =
+    let op () = pick [| "<"; ">"; "="; "≠" |] in
+    match Random.int 9 with
+    | 0 | 1 -> p "%s(%s, %s)" (op ()) subject (n ())
+    | 2 -> p "%s(%s, %s)" (op ()) (n ()) subject
+    | 3 -> p "%s(%s)(%s)" subject (pick [| "<"; ">"; "≠" |]) (n ())
+    | 4 when d > 0 -> p "not(%s)" (part subject (d - 1))
+    | 5 -> pick [| "true"; "Even(x)" |]
+    | 6 -> p "or(%s(%s, %s), %s(%s, %s))" (op ()) subject (n ()) (op ()) subject (n ())
+    | _ -> p "<(%s, %s)" subject (n ())
+  in
+  let rec type_ d =
+    match Random.int 6 with
+    | 0 -> pick [| "Number"; "Char"; "String"; "Even"; "List(Any)"; "Any" |]
+    | 1 when d > 0 -> p "List(%s)" (type_ (d - 1))
+    | 2 when d > 0 ->
+      p "fn(x, and(List(%s)(x), %s, %s))" (type_ (d - 1)) (part "len(x)" 1) (part "len(x)" 1)
+    | _ -> p "fn(x, and(Number(x), %s, %s))" (part "x" 1) (part "x" 1)
+  in
+  let ctx = Interp.create (fst (recorder [])) in
+  let env =
+    let m = { Value.dir = "."; binds = Hashtbl.create 8; names = [] } in
+    List.iter
+      (function
+        | Ast.Bind (_, x, e) ->
+          let v = Eval.eval ctx (Interp.env_of m) e in
+          Hashtbl.replace m.binds x (Value.ready v)
+        | _ -> ())
+      (Parser.program "" "Any = fn(_, true)\nEven = fn(x, and(Number(x), =(mod(x,2), 0)))");
+    Interp.env_of m
+  in
+  let parse src =
+    match Parser.program "" src with [ Expr e ] -> Eval.eval ctx env e | _ -> assert false
+  in
+  let w = Builtins.predicates ctx in
+  let values =
+    let nums = List.init 33 (fun i -> Value.Num (Q.of_ints (i - 12) 2)) in
+    let lists =
+      List.concat_map
+        (fun k -> List.map (fun v -> Value.of_list (List.init k (fun _ -> v)))
+            Value.[ int 0; int 1; int (-1); Bool true; Nil; of_list [ int 1; int 2 ] ])
+        [ 0; 1; 2; 3; 4; 5; 6; 7 ]
+    in
+    nums @ lists @ Subtype.candidates
+  in
+  let yes = ref 0 and no = ref 0 and unknown = ref 0 in
+  for _ = 1 to 4_000 do
+    let a = type_ 2 in
+    let b = type_ 2 in
+    let ta = parse a and tb = parse b in
+    let outside = List.find_opt (fun v -> w.holds ta v = Some true && w.holds tb v <> Some true) values in
+    match Subtype.sub w ta tb, outside with
+    | Some true, Some v ->
+      check (p "sub(%s, %s)" a b) false (fun () -> "proven, but not for " ^ Eval.show_value ctx v)
+    | Some true, None -> incr yes
+    | Some false, _ -> incr no
+    | None, _ -> incr unknown
+  done;
+  check "random subtypes of every kind" (!yes > 200 && !no > 200 && !unknown < 400) (fun () ->
+      p "%d true, %d false, %d undecided" !yes !no !unknown)
 
 (* Mostly well-typed random programs, with functions, recursion and a file
    whose content the checker does not know. *)
@@ -412,6 +507,6 @@ let sessions () =
   step {|async(read("in"), fn(s, s(+)(1)))|} "warned"
 
 let () =
-  fixtures (); ranges (); proofs (); subtypes (); sessions (); random ();
+  fixtures (); ranges (); proofs (); subtypes (); random_subtypes (); sessions (); random ();
   Sys.remove temp;
   finish "check"

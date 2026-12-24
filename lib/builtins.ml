@@ -71,7 +71,11 @@ let predicates ctx : t Subtype.world =
         | Builtin x, Builtin y -> x == y
         | Closure x, Closure y -> x == y
         | _ -> false);
-    is_and = (fun v -> match v with Operator o -> o.op = "and" | _ -> false);
+    name = (function
+        | Operator o -> Some o.op
+        | Builtin { elem = None; name; _ } -> Some name
+        | _ -> None);
+    number = (function Num q -> Some q | _ -> None);
     view = (function
         | Builtin { name = "String"; _ } -> Elem (builtin "Char")
         | Builtin { elem = Some a; _ } -> Elem a
