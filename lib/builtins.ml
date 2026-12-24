@@ -114,7 +114,7 @@ let predicates ctx : t Subtype.world =
         | Builtin { made = List_of a; _ } -> Elem (opened a)
         | Builtin { made = Product_of ts; _ } -> Product (List.map opened ts)
         | Builtin { name = ("Number" | "Char" | "Tagged") as n; _ } -> Prim n
-        | Closure { params = [ x ]; body; env } ->
+        | Closure { params = [ x ]; body; env; _ } ->
           Rule (x, body, fun e ->
               Option.map opened (Subtype.quietly ctx (fun () -> eval ctx env e)))
         | Map { entries; default = Some d; _ } -> (
@@ -152,6 +152,23 @@ let strict_subtype ctx a b =
 
 let same_type ctx a b =
   Subtype.same_type (predicates ctx) a b
+
+(* ---- products ---- *)
+
+let is_tuple_of ts ctx v =
+  let has t v = boolean ctx "product" (strict ctx (apply ctx t v)) in
+  match pure ctx v with
+  | Tuple vs -> Bool (List.compare_lengths ts vs = 0 && List.for_all2 has ts vs)
+  | _ -> Bool false
+
+let product = function
+  (* A tuple of one part is that part. *)
+  | [ t ] -> t
+  | ts ->
+    let name = "product(" ^ String.concat ", " (List.map (show (fun _ -> None)) ts) ^ ")" in
+    Builtin { name; arity = 1; strict = false; made = Product_of ts; run = (fun ctx -> function
+      | [ v ] -> is_tuple_of ts ctx v
+      | _ -> assert false) }
 
 (* ---- operators ---- *)
 
@@ -222,10 +239,9 @@ let algebra ctx who args =
   let args = List.map (as_type ctx who) args in
   let logic = List.map (fun n -> (n, Hashtbl.find Eval.builtins n)) [ "and"; "or"; "not" ] in
   let vars = List.mapi (fun i v -> (Subtype.part (i + 1), v)) args @ logic in
-  let modul = { dir = ""; binds = Hashtbl.create 1; names = [] } in
   Closure
     { params = [ "x" ]; body = Subtype.algebra who ctx.pos (List.length args);
-      env = { modul; vars } }
+      env = { modul = new_module ""; vars }; folds = false }
 
 (* What two maps say about a key: `or` or `and` if both answers are Boolean,
    else the first. [open_] is the answer that leaves it to the other map. A
@@ -426,12 +442,6 @@ let is_list_of ctx a v =
   in
   go v
 
-let is_tuple_of ts ctx v =
-  let has t v = boolean ctx "product" (strict ctx (apply ctx t v)) in
-  match pure ctx v with
-  | Tuple vs -> Bool (List.compare_lengths ts vs = 0 && List.for_all2 has ts vs)
-  | _ -> Bool false
-
 (* The same as the definition in section 8: a Unicode scalar value. *)
 let is_char ctx v = codepoint (pure ctx v) <> None
 
@@ -452,15 +462,43 @@ let types =
         Builtin { b with made = List_of a });
     fn1 "product" ~strict:false (fun ctx arg ->
         let part = function Deferred _ as t -> t | t -> as_type ctx "product" t in
-        match items (pure ctx arg) with
-        (* A tuple of one part is that part. *)
-        | [ t ] -> part t
-        | ts ->
-          let ts = List.map part ts in
-          let name =
-            "product(" ^ String.concat ", " (List.map (show (fun _ -> None)) ts) ^ ")"
-          in
-          Builtin { (fn1 name ~strict:false (is_tuple_of ts)) with made = Product_of ts }) ]
+        product (List.map part (items (pure ctx arg)))) ]
+
+(* ---- structures ---- *)
+
+(* Does (S, op) or (S, op, e) follow the laws of this structure? *)
+let structure ctx name args =
+  let pos = ctx.pos in
+  let s, op, e =
+    match args with
+    | [ s; op ] -> (s, op, [])
+    | [ s; op; e ] -> (s, op, [ ("e", e) ])
+    | _ -> assert false
+  in
+  let s = as_type ctx name s in
+  (match op with
+   | Map _ -> ()
+   | op when is_function op -> ()
+   | op -> fail ctx "`%s` expects a function, got %s" name (describe op));
+  let env = { modul = new_module ""; vars = ("S", s) :: ("op", op) :: e } in
+  let answer =
+    Structure.check name (fun law ->
+        Subtype.decide (predicates ctx)
+          (product (List.init law.parts (fun _ -> s)))
+          (eval ctx env law.test))
+  in
+  ctx.pos <- pos;
+  answer
+
+let structures =
+  List.map
+    (fun (name, (arity, _)) ->
+      fn name arity (fun ctx args ->
+          match structure ctx name args with
+          | `Proven -> Bool true
+          | `Broken _ -> Bool false
+          | `Open laws -> fail ctx "cannot decide whether this is a %s: %s" name laws))
+    Structure.all
 
 let effectful = function Ok v -> ok v | Error msg -> err msg
 
@@ -562,7 +600,7 @@ let register () =
     List.iter
       (fun o -> Hashtbl.replace builtins o.op (Operator o))
       [ logic "and" true; logic "or" false; cat; union; inter; effect_op ];
-    List.iter (fun b -> Hashtbl.replace builtins b.name (Builtin b)) (types @ functions);
+    List.iter (fun b -> Hashtbl.replace builtins b.name (Builtin b)) (types @ functions @ structures);
     Hashtbl.replace symbols "×" (Hashtbl.find builtins "product");
     List.iter
       (fun t ->

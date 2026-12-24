@@ -184,7 +184,7 @@ and eval_tail ctx env (e : Ast.t) =
   | Paren e -> eval_tail ctx env e
   | Tuple es -> Value.Tuple (eval_all ctx env es)
   | List es -> of_list (eval_all ctx env es)
-  | Fn (params, body) -> Closure { params; body; env }
+  | Fn (params, body) -> Closure { params; body; env; folds = false }
   | Defer e -> Deferred (suspend_expr ctx env e)
   | Map m -> build_map ctx env m
   | Import path -> !static_import ctx env.modul path
@@ -223,6 +223,7 @@ and eval_tail ctx env (e : Ast.t) =
       | (Deferred _ | Io _ | Seq _), Sym "deferred" -> f
       | _ -> (
         match pure ctx f with
+        | Closure c when is_fold ctx c arg -> fold_closure ctx c arg
         | Closure c -> eval_tail ctx (bind ctx c arg) c.body
         | f -> apply ctx f arg)))
 
@@ -301,6 +302,7 @@ and apply ctx f arg =
   | (Deferred _ | Io _ | Seq _), Sym "deferred" -> f
   | _ -> (
     match pure ctx f with
+    | Closure c when is_fold ctx c arg -> fold_closure ctx c arg
     | Closure c -> eval ctx (bind ctx c arg) c.body
     | Builtin b -> apply_builtin ctx b arg
     | Operator o ->
@@ -348,6 +350,15 @@ and apply_operator ctx o args =
   | [] -> o.identity ()
   | [ x ] -> x
   | _ -> o.fold ctx args
+
+(* f(x, y, z) = f(f(x, y), z), if f is claimed to be associative. *)
+and is_fold ctx c arg =
+  c.folds && match pure ctx arg with Tuple (_ :: _ :: _ :: _) -> true | _ -> false
+
+and fold_closure ctx c arg =
+  match items (pure ctx arg) with
+  | x :: rest -> fold_from ctx x (Closure c) rest
+  | [] -> assert false
 
 (* x(op)(args...) = foldl(op, x, args) *)
 and fold_from ctx x op args =

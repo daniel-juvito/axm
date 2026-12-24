@@ -261,7 +261,7 @@ Semigroup(T, op)  =  true      -- op stays inside T and is associative
 Monoid(T, op, e)  =  true      -- and e is neutral
 ```
 
-What `op(x, y, z)` does depends on the claim. This is part of Stage 4:
+What `op(x, y, z)` does depends on the claim:
 
 | Claim | `op(x, y, z)` |
 |-------|---------------|
@@ -274,9 +274,9 @@ The other forms need no claim. `op(x, y)` is a plain call, and `x(op)(y)(op)(z)`
 
 **`op()`** is `op` applied to `()` (section 1), so the identity is whatever the function gives for `()`. That is a plain call as well. A function that does not accept `()` has no identity. That `op()` is neutral is the claim `Monoid(T, op, op()) = true`, which gives a warning as long as it is not proven.
 
-**How a run knows the claim.** A claim is a statement at the top level of a module, next to the definition of `op`. The interpreter reads the claims of a module before it evaluates anything else in it, and marks the function. The checker does the same, so both reject the same calls with the same error. Three rules keep this predictable:
+**How a run knows the claim.** A claim is a statement at the top level of a module, next to the definition of `op`. The interpreter reads the claims of a module before it evaluates anything else in it, and marks the function. The checker does the same, so both reject the same calls with the same error. `Monoid`, `Group` and `Abelian` include the claim of a semigroup, so they do the same. Three rules keep this predictable:
 
-- The claim must be in the module that defines `op`. Another module cannot change what a call to `op` does.
+- The claim must be in the module that defines `op`, and name it. There `op` must be a function of two arguments that is written out, `op = fn((x, y), ...)`. Another module cannot change what a call to `op` does. A claim about any other function is checked, but does not make it fold.
 - The mark belongs to the function and not to its name. `op` can be passed on or imported, and still folds.
 - A claim only turns an error into a result. It never changes a result, because calls that work without it do not look at it.
 
@@ -1474,7 +1474,7 @@ ModuleB  =  map(g, fn(x, ModuleA(f)(x)))
 
 ## 15. Algebraic Structures
 
-A structure is a tuple: a type, its operations and their identities. `(Number, +, 0)` is a monoid, and `Monoid` is the type of all monoids. This is part of Stage 4.
+A structure is a tuple: a type, its operations and their identities. `(Number, +, 0)` is a monoid, and `Monoid` is the type of all monoids. The structures with one operation are there; the others are the next part of Stage 4.
 
 ### The Hierarchy
 
@@ -1533,6 +1533,16 @@ Monoid     =  fn((S, op, e), and(Semigroup(S, op), has(S, e), neutral(S, op, e))
 Group      =  fn((S, op, e), and(Monoid(S, op, e), inverses(S, op, e)))
 Abelian    =  fn((S, op, e), and(Group(S, op, e), commutes(S, op)))
 ```
+
+These five are built in, and mean the same as these definitions. The answer is a Boolean, or an error if it cannot be decided. As a claim at the top level of a module, they have the three answers of `proof` (section 10):
+
+```
+Abelian(Bool, xor, false)  =  true     -- passed
+Group(Bool, or, false)     =  true     -- rejected: there is no inverse for Boolean true
+Semigroup(Number, max)     =  true     -- warning for now: linear arithmetic will prove it
+```
+
+A module can still define a name such as `Group` itself. A claim with its own definition is an ordinary claim, and does not make a function fold.
 
 `assoc` is defined in section 10. The other laws are written the same way:
 

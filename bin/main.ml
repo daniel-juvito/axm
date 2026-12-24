@@ -38,12 +38,12 @@ let repl () =
       let src = pending ^ line ^ "\n" in
       if Lexer.incomplete src then loop src
       else begin
-        let names = checker.m.names in
+        let before = Check.save checker in
         (if report (Check.source checker src) then
            match Interp.eval_source session src with
            | Ok out -> List.iter print_endline out
            | Error msg ->
-             Check.restore checker names;
+             Check.restore checker before;
              prerr_endline ("error: " ^ msg));
         loop ""
       end

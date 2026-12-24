@@ -54,6 +54,7 @@ Running a file evaluates its bindings, checks its claims, prints its bare expres
 | `lib/builtins.ml` | Operators and functions |
 | `lib/interp.ml` | Modules, static checks, files, REPL sessions |
 | `lib/subtype.ml` | Proofs and witnesses for `sub` and `<` between types |
+| `lib/structure.ml` | The laws of Semigroup, Group and the like, and claims about them |
 | `lib/check.ml` | The checker: rejected, warned or passed |
 | `lib/range.ml` | What the checker knows about a number |
 | `lib/descent.ml` | Proof that recursion ends |

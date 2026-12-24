@@ -46,7 +46,15 @@ and io =
   | Bind of v * (v -> v)
 
 and map = { entries : (v * thunk) list; default : thunk option; universe : bool }
-and closure = { params : string list; body : Ast.t; env : env }
+and closure = {
+  params : string list;
+  body : Ast.t;
+  env : env;
+  mutable folds : claim list;  (* why f(x, y, z) is f(f(x, y), z) *)
+}
+
+(* Semigroup(T, f) = true. [proven_for] is T, once this is proven. *)
+and claim = { at : Ast.pos; operation : string; mutable proven_for : v option }
 and thunk = { mutable state : state; label : string }
 
 and state =
@@ -65,6 +73,8 @@ and modul = {
   dir : string;
   binds : (string, thunk) Hashtbl.t;
   mutable names : string list;
+  mutable operations : string list;  (* as in Value *)
+  mutable claims : claim list;
 }
 
 (* [stem] is the message up to the first part that depends on an unknown
@@ -110,6 +120,8 @@ type state_ = {
   mutable quiet : int;
   mutable assumed : bool;  (* looking at code the run did not reach *)
   mutable warnings : issue list;
+  mutable folded : (Ast.pos * claim list * v list) list;
+      (* f(x, y, z) for a user's f, to be judged when all claims are checked *)
   mutable fns : closure list;  (* created, to be checked for any argument *)
   mutable thunks : thunk list;  (* created, perhaps never forced *)
   suspended : (Ast.pos, int) Hashtbl.t;
@@ -168,6 +180,9 @@ let tagged t v =
 let ok v = tagged "ok" v
 let err v = tagged "err" v
 let empty_map = { entries = []; default = None; universe = false }
+
+let new_module dir =
+  { dir; binds = Hashtbl.create 16; names = []; operations = []; claims = [] }
 
 let suspend f = { state = Pending f; label = "" }
 
@@ -1168,7 +1183,7 @@ let rec eval st env (e : Ast.t) =
   | Tuple es -> Tuple (eval_all st env es)
   | List es -> List (List.map (fun v -> (v, false)) (eval_all st env es), End)
   | Fn (params, body) ->
-    let c = { params; body; env } in
+    let c = { params; body; env; folds = [] } in
     if st.quiet = 0 && not (Hashtbl.mem st.generic body.pos) then st.fns <- c :: st.fns;
     Fn c
   | Defer e -> Deferred (suspend_code st e.pos (fun () -> eval st env e))
@@ -1495,7 +1510,12 @@ and apply st f arg =
     | Fn c -> (
       if List.length c.params = 1 then enter_fn st c [ arg ]
       else
-        each st (pure st arg) (fun arg ->
+        each st (pure st arg) (function
+          | Tuple (x :: (_ :: _ :: _ as rest) as args) when c.folds <> [] ->
+            if st.quiet = 0 && not st.assumed then
+              st.folded <- (st.pos, c.folds, args) :: st.folded;
+            List.fold_left (fun acc a -> enter_fn st c [ acc; a ]) x rest
+          | arg ->
             enter_fn st c
               (unpack st (fun () -> describe (Fn c)) (List.length c.params) arg)))
     | Builtin b -> apply_builtin st b.name b.arg arg
@@ -1845,9 +1865,8 @@ and algebra st who args =
       [ ("and", Op "and"); ("or", Op "or"); ("not", Builtin { name = "not"; arg = None }) ]
     in
     let vars = List.mapi (fun i v -> (Subtype.part (i + 1), v)) args @ logic in
-    let modul = { dir = ""; binds = Hashtbl.create 1; names = [] } in
     Fn { params = [ "x" ]; body = Subtype.algebra who st.pos (List.length args);
-         env = { modul; vars; known = [] } }
+         env = { modul = new_module ""; vars; known = [] }; folds = [] }
 
 and combine st o ms =
   let exception Unknown in
@@ -2278,7 +2297,7 @@ and predicates st : v Subtype.world =
         | Builtin { name = "List"; arg = Some a } -> Elem (opened a)
         | Builtin { name = "product"; arg = Some (Tuple ts) } -> Product (List.map opened ts)
         | Builtin { name = ("Number" | "Char" | "Tagged") as n; _ } -> Prim n
-        | Fn { params = [ x ]; body; env } ->
+        | Fn { params = [ x ]; body; env; _ } ->
           Rule (x, body, fun e -> Option.map opened (quietly (fun () -> eval st env e)))
         | Map { entries; default = Some d; _ } -> (
           let answer t =
@@ -2464,6 +2483,11 @@ and run_builtin st name args =
        | `Not v -> fail_at st pos "the law does not hold for %s" (hole (Value.describe v))
        | `Undecided -> open_ ())
      | _ -> open_ ())
+  | _ when List.mem_assoc name Structure.all -> (
+    match structure st name args with
+    | `Proven -> Bool (Some true)
+    | `Broken _ -> Bool (Some false)
+    | `Open _ -> unsure st; Bool None)
   | "product", [ arg ] ->
     each st (pure st arg) (function
       | Any | Kind "tuple" -> unsure st; Kind "function"
@@ -2496,6 +2520,37 @@ and run_builtin st name args =
   | "List", [ a ] -> Builtin { name; arg = Some a }
   | ("ok" | "err" | "just" | "left" | "right"), [ v ] -> tagged name v
   | _ -> unsure st; Any
+
+(* As in Builtins. *)
+and structure st name args =
+  let s, op, e =
+    match args with
+    | [ s; op ] -> (s, op, [])
+    | [ s; op; e ] -> (s, op, [ ("e", e) ])
+    | _ -> assert false
+  in
+  let s = as_type st name s in
+  (match op with
+   | Map _ | Any | Kind "Map" -> ()
+   | op when is_function op -> ()
+   | op -> fail st "`%s` expects a function, got %s" name (describe op));
+  let decide =
+    match s with
+    | None -> fun _ -> `Undecided
+    | Some s ->
+      let env = { modul = new_module ""; vars = ("S", s) :: ("op", op) :: e; known = [] } in
+      fun (law : Structure.law) ->
+        let t =
+          if law.parts = 1 then s
+          else Builtin { name = "product"; arg = Some (Tuple (List.init law.parts (fun _ -> s))) }
+        in
+        match law.test.node with
+        | Fn (params, body) ->
+          aside st (fun () ->
+              Subtype.decide (predicates st) t (Fn { params; body; env; folds = [] }))
+        | _ -> assert false
+  in
+  Structure.check name decide
 
 and has_kind st test v =
   each st (pure st v) (function Any -> Bool None | v -> Bool (Some (test v)))
@@ -2539,7 +2594,17 @@ let module_value m =
 
 type todo = { claims : (Ast.pos * Ast.t * Ast.t * string) list; exprs : Ast.t list }
 
+let mark m x =
+  match (Hashtbl.find m.binds x).state with
+  | Done (Fn c) -> c.folds <- List.filter (fun a -> a.operation = x) m.claims
+  | _ -> ()
+
 let declare st m stmts =
+  let operations, folding =
+    Interp.read_claims ~bound:(Hashtbl.mem m.binds) ~operations:m.operations stmts
+  in
+  m.operations <- operations;
+  m.claims <- List.map (fun (at, operation) -> { at; operation; proven_for = None }) folding @ m.claims;
   let add acc (s : Ast.stmt) =
     match s with
     | Expr e -> { acc with exprs = e :: acc.exprs }
@@ -2548,37 +2613,92 @@ let declare st m stmts =
       let l = { Ast.pos = p; node = Name x } in
       { acc with claims = (p, l, r, "`" ^ x ^ "` is bound twice: ") :: acc.claims }
     | Bind (_, x, r) ->
-      let f () = eval st { modul = m; vars = []; known = [] } r in
+      let f () =
+        let v = eval st { modul = m; vars = []; known = [] } r in
+        match v, List.filter (fun a -> a.operation = x) m.claims with
+        | Fn c, (_ :: _ as claims) -> c.folds <- claims; v
+        | _ -> v
+      in
       Hashtbl.replace m.binds x { state = Pending f; label = x };
       m.names <- m.names @ [ x ];
       acc
   in
   let todo = List.fold_left add { claims = []; exprs = [] } stmts in
+  List.iter (fun (_, x) -> mark m x) folding;
   Interp.resolve_stmts stmts ~bound:(Hashtbl.mem m.binds)
     ~import:(fun pos path ->
       st.pos <- pos;
       ignore (!static_import st m path));
   { claims = List.rev todo.claims; exprs = List.rev todo.exprs }
 
+let check_claim st env pos name args =
+  let arity = fst (List.assoc name Structure.all) in
+  let arg = pack (eval_all st env args) in
+  st.pos <- pos;
+  let args = List.map (strict st) (unpack st (fun () -> "`" ^ name ^ "`") arity arg) in
+  let judge args =
+    (match structure st name args with
+     | `Broken why -> fail_at st pos "the claim %s is false: %s" name (hole why)
+     | `Open laws ->
+       unsure st;
+       warn st (issue st pos (Printf.sprintf "the claim %s is not proven: %s" name laws))
+     | `Proven ->
+       List.iter
+         (fun a -> if a.at = pos then a.proven_for <- as_type st name (List.hd args))
+         env.modul.claims);
+    unit
+  in
+  let known = List.for_all (function Union _ -> false | _ -> true) args in
+  ignore (spread st args judge);
+  (* What is proven for each of several types may not be about the real one. *)
+  if not known then
+    List.iter (fun a -> if a.at = pos then a.proven_for <- None) env.modul.claims
+
+(* A fold gives the same result in any order if the function is associative on
+   a type that has all the arguments. *)
+let check_folds st =
+  let has t v =
+    match strict st (apply st t v) with
+    | Bool (Some true) -> true
+    | _ | (exception (Fail _ | Diverges)) -> false
+  in
+  List.iter
+    (fun (pos, claims, args) ->
+      let proven = List.filter_map (fun a -> a.proven_for) claims in
+      st.quiet <- 1;
+      let ok = List.exists (fun t -> List.for_all (has t) args) proven in
+      st.quiet <- 0;
+      if not ok then
+        warn st
+          (issue st pos
+             (Printf.sprintf "%d arguments are folded, but %s" (List.length args)
+                (if proven = [] then
+                   "`" ^ (List.hd claims).operation ^ "` is not proven to be associative"
+                 else "they are not proven to be in the type of the claim"))))
+    (List.rev st.folded)
+
 let evaluate st m todo =
   List.iter (fun n -> ignore (force st (Hashtbl.find m.binds n))) m.names;
   let env = { modul = m; vars = []; known = [] } in
   List.iter
     (fun (pos, l, r, what) ->
-      let l = strict st (eval st env l) in
-      let r = strict st (eval st env r) in
-      st.pos <- pos;
-      match l, r with
-      | Wild, _ | _, Wild -> ()
-      | _ -> (
-        match equal st l r with
-        | Some true -> ()
-        | None -> unsure st
-        | Some false ->
-          force_all st r;
-          force_all st l;
-          fail_at st pos "%sunification of %s and %s fails" what (show `All l)
-            (show `All r)))
+      match Structure.claimed ~bound:(Hashtbl.mem m.binds) l r with
+      | Some (name, args) -> check_claim st env l.pos name args
+      | None -> (
+        let l = strict st (eval st env l) in
+        let r = strict st (eval st env r) in
+        st.pos <- pos;
+        match l, r with
+        | Wild, _ | _, Wild -> ()
+        | _ -> (
+          match equal st l r with
+          | Some true -> ()
+          | None -> unsure st
+          | Some false ->
+            force_all st r;
+            force_all st l;
+            fail_at st pos "%sunification of %s and %s fails" what (show `All l)
+              (show `All r))))
     todo.claims
 
 let load_with st path k =
@@ -2589,7 +2709,7 @@ let load_with st path k =
     match Interp.read_file id with
     | Error msg -> fail st "cannot load module: %s" msg
     | Ok src ->
-      let m = { dir = Filename.dirname id; binds = Hashtbl.create 16; names = [] } in
+      let m = new_module (Filename.dirname id) in
       Hashtbl.replace st.modules id m;
       let todo = declare st m (Parser.program path src) in
       evaluate st m todo;
@@ -2613,7 +2733,7 @@ let create ~effects_may_err =
   { ctx = Interp.create nothing; modules = Hashtbl.create 8; pos = Ast.no_pos;
     steps = 0; spare = max_spare; level = 0; lowest = max_int; stack = []; active = []; edges = []; finished = [];
     finished_size = 0; may_fail = false; may_escape = false; quiet = 0; assumed = false;
-    warnings = []; fns = []; thunks = []; generic = Hashtbl.create 64; suspended = Hashtbl.create 64;
+    warnings = []; folded = []; fns = []; thunks = []; generic = Hashtbl.create 64; suspended = Hashtbl.create 64;
     effects_may_err }
 
 (* Start on new work with a clean slate, whatever interrupted the last. *)
@@ -2661,6 +2781,7 @@ let unreached st =
 let check st f =
   reset st;
   st.warnings <- [];
+  st.folded <- [];
   st.may_fail <- false;
   st.may_escape <- false;
   st.fns <- [];
@@ -2682,6 +2803,10 @@ let check st f =
   with
   | Some i -> Rejected i
   | None -> (
+    reset st;
+    (match check_folds st with
+     | () -> ()
+     | exception (Tired | Stack_overflow) -> warn st (issue st st.pos too_long));
     reset st;
     st.assumed <- true;
     (match unreached st with
@@ -2732,15 +2857,20 @@ type session = { st : state_; m : modul }
 
 let session () =
   { st = create ~effects_may_err:true;
-    m = { dir = Sys.getcwd (); binds = Hashtbl.create 16; names = [] } }
+    m = new_module (Sys.getcwd ()) }
 
-(* Drop the bindings of an input that did not make it. *)
-let restore { m; _ } names =
+(* Drop what an input that did not make it has added. *)
+let save { m; _ } = (m.names, m.operations, m.claims)
+
+let restore { m; _ } (names, operations, claims) =
   List.iter (fun n -> if not (List.mem n names) then Hashtbl.remove m.binds n) m.names;
-  m.names <- names
+  m.names <- names;
+  m.operations <- operations;
+  m.claims <- claims;
+  List.iter (mark m) operations
 
 let source ({ st; m } as s) src =
-  let before = m.names in
+  let before = save s in
   let v =
     check st (fun () ->
         let todo = declare st m (Parser.program "<repl>" src) in

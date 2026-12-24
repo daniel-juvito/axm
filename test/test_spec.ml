@@ -528,7 +528,7 @@ let () =
       fails ~defs "match(h, 1)" "expected a tagged value")
     [ ""; m ];
 
-  (* 3, 10 and 15. Laws and structures. The fold op(x, y, z) is not there yet. *)
+  (* 3, 10 and 15. Laws and structures. *)
   let bool = "Bool = {true, false}" in
   let two = "Two  =  fn(x, =(x, 2))" in
   quoted two;
@@ -570,6 +570,17 @@ let () =
   derived "[10(-)(3)(-)(2), 10(-)(3(-)(2))] = [5, 9]";
   (* Without a claim that it is associative, a function does not fold. *)
   fails ~defs:max "max(1, 3, 2)" "takes 2 argument(s), got 3";
+  holds ~defs:max "Semigroup(Number, max)  =  true";
+  holds ~defs:(max ^ "\nSemigroup(Number, max) = true") "max(1, 3, 2)  =  3";
+  fails ~defs:(max ^ "\nSemigroup(Number, max) = true") "max()" "takes 2 argument(s), got 0";
+  List.iter (holds ~defs:(String.concat "\n" (max :: extended)))
+    [ "Semigroup(Extended, join)       =  true"; "Monoid(Extended, emax, NegInf)  =  true" ];
+  derived ~defs:(String.concat "\n" (max :: extended @ [ "Semigroup(Extended, join) = true" ]))
+    "emax(1, NegInf, 3, 2) = 3";
+  let xor = "xor = fn((x, y), ≠(x, y))\nBool = {true, false}" in
+  holds ~defs:xor "Abelian(Bool, xor, false)  =  true";
+  rejects ~defs:xor "Group(Bool, or, false)     =  true" "there is no inverse for Boolean true";
+  holds ~defs:max "Semigroup(Number, max)     =  true";
   derived ~defs:(String.concat "\n" (max :: extended))
     "[Extended(NegInf), Extended(3), Extended([]), Number(NegInf)] = [true, true, false, false]\n\
      [emax(NegInf, 3), emax(3, NegInf), emax(1, 3)] = [3, 3, 3]\n\
