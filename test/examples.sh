@@ -30,4 +30,16 @@ for file in examples/*.axm; do
     failed=1
   fi
 done
+
+# A library must pass the checker without a warning.
+for file in examples/lib/*.axm; do
+  out=$("$axm" check "$file" 2>&1)
+  if [ "$out" = "passed" ]; then
+    echo "ok      $file"
+  else
+    echo "FAILED  $file"
+    printf '%s\n' "$out"
+    failed=1
+  fi
+done
 exit $failed
