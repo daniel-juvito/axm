@@ -127,7 +127,7 @@ let predicates ctx : t Subtype.world =
         | Builtin { name = ("Number" | "Integer" | "Char" | "Tagged") as n; _ } -> Prim n
         | Closure { params = [ x ]; body; env; _ } ->
           Rule (x, body, inside env)
-        | Map { entries; default = Some d; _ } -> (
+        | Map { entries; default; _ } -> (
           let answer t =
             match Subtype.quietly ctx (fun () -> strict ctx (force ctx t)) with
             | Some (Bool b) -> b
@@ -137,8 +137,11 @@ let predicates ctx : t Subtype.world =
             ignore (Subtype.quietly ctx (fun () -> settle ctx "sub" k));
             if Subtype.comparable k then (k, answer t) else raise Exit
           in
-          match (List.map entry entries, answer d) with
-          | entries, d -> Table (entries, d)
+          let known (k, yes) = yes && match k with Sym _ -> false | _ -> true in
+          match (List.map entry entries, Option.map answer default) with
+          | entries, Some d -> Table (entries, d)
+          | entries, None when List.for_all known entries -> Table (entries, false)
+          | _ -> Other
           | exception Exit -> Other)
         | _ -> Other);
     answer = (fun f v ->
@@ -481,18 +484,16 @@ let types =
 (* Does (S, op) or (S, op, e) follow the laws of this structure? *)
 let structure ctx name args =
   let pos = ctx.pos in
-  let s, op, e =
-    match args with
-    | [ s; op ] -> (s, op, [])
-    | [ s; op; e ] -> (s, op, [ ("e", e) ])
-    | _ -> assert false
-  in
-  let s = as_type ctx name s in
-  (match op with
-   | Map _ -> ()
-   | op when is_function op -> ()
-   | op -> fail ctx "`%s` expects a function, got %s" name (describe op));
-  let env = { modul = new_module ""; vars = ("S", s) :: ("op", op) :: e } in
+  let s = as_type ctx name (List.hd args) in
+  let parts = List.combine (fst (List.assoc name Structure.all)) (List.tl args) in
+  List.iter
+    (function
+      | _, Map _ -> ()
+      | x, op when Structure.is_function_part x && not (is_function op) ->
+        fail ctx "`%s` expects a function, got %s" name (describe op)
+      | _ -> ())
+    parts;
+  let env = { modul = new_module ""; vars = ("S", s) :: parts } in
   let answer =
     Structure.check name (fun law ->
         Subtype.decide (predicates ctx)
@@ -504,8 +505,8 @@ let structure ctx name args =
 
 let structures =
   List.map
-    (fun (name, (arity, _)) ->
-      fn name arity (fun ctx args ->
+    (fun (name, _) ->
+      fn name (Structure.arity name) (fun ctx args ->
           match structure ctx name args with
           | `Proven -> Bool true
           | `Broken _ -> Bool false

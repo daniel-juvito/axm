@@ -2382,7 +2382,7 @@ and predicates st : v Subtype.world =
         | Builtin { name = "product"; arg = Some (Tuple ts) } -> Product (List.map opened ts)
         | Builtin { name = ("Number" | "Integer" | "Char" | "Tagged") as n; _ } -> Prim n
         | Fn { params = [ x ]; body; env; _ } -> Rule (x, body, inside env)
-        | Map { entries; default = Some d; _ } -> (
+        | Map { entries; default; _ } -> (
           let answer t =
             match quietly (fun () -> strict st (force st t)) with
             | Some (Bool (Some b)) -> b
@@ -2392,8 +2392,11 @@ and predicates st : v Subtype.world =
             ignore (quietly (fun () -> settle st k));
             match exact st k with Some k -> (k, answer t) | None -> raise Exit
           in
-          match (List.map entry entries, answer d) with
-          | entries, d -> Table (entries, d)
+          let known (k, yes) = yes && match k with Value.Sym _ -> false | _ -> true in
+          match (List.map entry entries, Option.map answer default) with
+          | entries, Some d -> Table (entries, d)
+          | entries, None when List.for_all known entries -> Table (entries, false)
+          | _ -> Other
           | exception Exit -> Other)
         | _ -> Other);
     answer = (fun f v ->
@@ -2612,22 +2615,20 @@ and run_builtin st name args =
 
 (* As in Builtins. *)
 and structure st name args =
-  let s, op, e =
-    match args with
-    | [ s; op ] -> (s, op, [])
-    | [ s; op; e ] -> (s, op, [ ("e", e) ])
-    | _ -> assert false
-  in
-  let s = as_type st name s in
-  (match op with
-   | Map _ | Any | Kind "Map" -> ()
-   | op when is_function op -> ()
-   | op -> fail st "`%s` expects a function, got %s" name (describe op));
+  let s = as_type st name (List.hd args) in
+  let parts = List.combine (fst (List.assoc name Structure.all)) (List.tl args) in
+  List.iter
+    (function
+      | _, (Map _ | Any | Kind "Map") -> ()
+      | x, op when Structure.is_function_part x && not (is_function op) ->
+        fail st "`%s` expects a function, got %s" name (describe op)
+      | _ -> ())
+    parts;
   let decide =
     match s with
     | None -> fun _ -> `Undecided
     | Some s ->
-      let env = { modul = new_module ""; vars = ("S", s) :: ("op", op) :: e; known = [] } in
+      let env = { modul = new_module ""; vars = ("S", s) :: parts; known = [] } in
       fun (law : Structure.law) ->
         let t =
           if law.parts = 1 then s
@@ -2721,7 +2722,7 @@ let declare st m stmts =
   { claims = List.rev todo.claims; exprs = List.rev todo.exprs }
 
 let check_claim st env pos name args =
-  let arity = fst (List.assoc name Structure.all) in
+  let arity = Structure.arity name in
   let arg = pack (eval_all st env args) in
   st.pos <- pos;
   let args = List.map (strict st) (unpack st (fun () -> "`" ^ name ^ "`") arity arg) in

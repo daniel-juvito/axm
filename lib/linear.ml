@@ -58,16 +58,17 @@ let distinct conditions =
     (List.fold_left (fun acc c -> if List.exists (same c) acc then acc else c :: acc) [] conditions)
 
 (* Values for the variables below n that meet the conditions, or None if there
-   are none. [integer i] says whether variable i is a whole number; from n on
-   all of them are. [pick i lo hi] chooses a value for variable i between two
+   are none. [integer i] says whether variable i is a whole number. [pick i lo hi] chooses a value for variable i between two
    bounds. Products are not checked, so for conditions that are not linear the
    values are only a guess. [spend] is called for every step. *)
 let solve ~spend ~integer n pick conditions =
-  let whole m = List.for_all (fun (i, _) -> i >= n || integer i) m in
-  let fresh =
+  let last =
     let variables (_, p) = List.concat_map (fun (m, _) -> List.map fst m) (Poly.terms p) in
-    ref (List.fold_left max (n - 1) (List.concat_map variables conditions))
+    List.fold_left max (n - 1) (List.concat_map variables conditions)
   in
+  (* New variables are whole numbers. *)
+  let fresh = ref last in
+  let whole m = List.for_all (fun (i, _) -> i > last || integer i) m in
   let product = function [ (_, 1) ] -> false | _ -> true in
   let choose m lo hi =
     let fits q = Range.above lo q && Range.below hi q && ((not (whole m)) || Range.is_whole q) in
@@ -92,23 +93,27 @@ let solve ~spend ~integer n pick conditions =
   let value given p =
     List.fold_left (fun sum (m, q) -> Q.add sum (Q.mul q (given_to given m))) Q.zero (Poly.terms p)
   in
+  let alone p = function
+    | [ (i, 1) ] as m ->
+      not (List.exists (fun (m', _) -> m' <> m && List.mem_assoc i m') (Poly.terms p))
+    | _ -> false
+  in
   let is_unit q = Q.equal (Q.abs q) Q.one in
   let rec go conditions =
     spend ();
     let conditions = simplify whole conditions in
-    match List.partition (fun (r, _) -> r = Zero) conditions with
-    | (_, p) :: equations, others -> equation p (equations @ others)
-    | [], others -> eliminate (distinct others)
+    (* An equation that gives a variable says more than one that only gives a
+       product, so it comes first. *)
+    let gives_variable (r, p) = r = Zero && List.exists (fun (m, _) -> alone p m) (Poly.terms p) in
+    let equations, others = List.partition (fun (r, _) -> r = Zero) conditions in
+    match List.partition gives_variable equations with
+    | (_, p) :: some, rest | ([] as some), (_, p) :: rest -> equation p (some @ rest @ others)
+    | [], [] -> eliminate (distinct others)
   (* Put e in the place of a variable, or of a product. *)
   and replace p m e conditions =
-    let alone =
-      match m with
-      | [ (i, 1) ] -> not (List.exists (fun (m', _) -> m' <> m && List.mem_assoc i m') (Poly.terms p))
-      | _ -> false
-    in
     let in_ c =
       match m with
-      | [ (i, 1) ] when alone -> Poly.substitute i e c
+      | [ (i, 1) ] when alone p m -> Poly.substitute i e c
       | _ ->
         let k = Poly.coefficient m c in
         Poly.add (Poly.sub c (Poly.term m k)) (Poly.scale k e)
@@ -119,11 +124,12 @@ let solve ~spend ~integer n pick conditions =
   and equation p rest =
     let terms = List.filter (fun (m, _) -> m <> []) (Poly.terms p) in
     let first test = List.find_opt test terms in
-    let variable (m, _) = not (product m) in
     let fraction (m, _) = not (whole m) in
     let simple t = fraction t || (is_unit (snd t) && not (List.exists fraction terms)) in
     let found =
-      match first (fun t -> simple t && variable t) with Some t -> Some t | None -> first simple
+      match first (fun t -> simple t && alone p (fst t)) with
+      | Some t -> Some t
+      | None -> first simple
     in
     match found with
     | Some (m, q) -> replace p m (Poly.scale (Q.neg (Q.inv q)) (Poly.sub p (Poly.term m q))) rest

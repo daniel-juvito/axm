@@ -1037,7 +1037,7 @@ proof(×(Number, Number), fn((x,y), =(square(x(+)(y)), square(x)(+)(square(y))))
 
 The functions that the law calls are followed, so a law about `square` is one about `x(*)(x)`. Equations can be joined with `and`, `or` and `not`. A type with only numbers in it works like `Number`: what holds for all numbers holds for these too. A counterexample has to be in the type.
 
-A law that divides by a variable is not proven this way. Very large polynomials are not followed: those of a degree above 32 or with more than 500 terms. Both give a warning, unless a counterexample is found.
+Very large polynomials are not followed: those of a degree above 32 or with more than 500 terms. These give a warning, unless a counterexample is found.
 
 ### Laws with Comparisons
 
@@ -1062,7 +1062,13 @@ proof(Number, fn(x, or(Even(x), Odd(x))))     -- rejected: not for 1/2
 Semigroup(Integer, fn((x,y), mod(x(+)(y), 5)))    =  true
 ```
 
-A product of two variables is taken as a number about which nothing is known. So `x(*)(y)(<)(x(*)(y)(+)(1))` is proven, but that `x(*)(x)` is never negative is not. A law with too many cases is not proven either. These give a warning.
+A product is 0 if one of its factors is, and its sign follows from theirs. So it is proven that `x(*)(x)` is never negative. Apart from that, a product of two variables is taken as a number about which nothing is known: `x(*)(y)(<)(x(*)(y)(+)(1))` is proven, but that `x(*)(x)(+)(1)` is positive is not. A law with too many cases is not proven either. These give a warning.
+
+A division by a variable is followed where the variable is known not to be 0:
+
+```
+proof(Number, fn(x, or(=(x, 0), =(x(/)(x), 1))))    -- passed
+```
 
 ### Laws with Several Variables
 
@@ -1545,7 +1551,7 @@ ModuleB  =  map(g, fn(x, ModuleA(f)(x)))
 
 ## 15. Algebraic Structures
 
-A structure is a tuple: a type, its operations and their identities. `(Number, +, 0)` is a monoid, and `Monoid` is the type of all monoids. The structures with one operation are there; the others are the next part of Stage 4.
+A structure is a tuple: a type, its operations and their identities. `(Number, +, 0)` is a monoid, and `Monoid` is the type of all monoids. The structures up to Field are there; Module and VectorSpace are the next part of Stage 4.
 
 ### The Hierarchy
 
@@ -1603,16 +1609,27 @@ Semigroup  =  fn((S, op), and(Magma(S, op), assoc(S, op)))
 Monoid     =  fn((S, op, e), and(Semigroup(S, op), has(S, e), neutral(S, op, e)))
 Group      =  fn((S, op, e), and(Monoid(S, op, e), inverses(S, op, e)))
 Abelian    =  fn((S, op, e), and(Group(S, op, e), commutes(S, op)))
+Semiring   =  fn((S, add, zero, mul, one), and(
+                Monoid(S, add, zero), commutes(S, add), Monoid(S, mul, one),
+                distributes(S, add, mul), absorbs(S, zero, mul)))
+Ring       =  fn((S, add, zero, mul, one), and(
+                Semiring(S, add, zero, mul, one), Abelian(S, add, zero)))
+Field      =  fn((S, add, zero, mul, one), and(
+                Ring(S, add, zero, mul, one), Abelian(diff(S, {(zero)}), mul, one)))
 ```
 
-These five are built in, and mean the same as these definitions. The answer is a Boolean, or an error if it cannot be decided. As a claim at the top level of a module, they have the three answers of `proof` (section 10):
+These eight are built in, and mean the same as these definitions. The answer is a Boolean, or an error if it cannot be decided. As a claim at the top level of a module, they have the three answers of `proof` (section 10):
 
 ```
 Abelian(Bool, xor, false)  =  true     -- passed
 Group(Bool, or, false)     =  true     -- rejected: there is no inverse for Boolean true
 Monoid(Number, *, 1)       =  true     -- passed: polynomials
 Semigroup(Number, max)     =  true     -- passed: linear arithmetic
+Field(Number, +, 0, *, 1)  =  true     -- passed
+Field(Integer, +, 0, *, 1) =  true     -- rejected: there is no inverse of the multiplication for Number 2
 ```
+
+A claim with two operations is about both, so after `Ring(S, add, zero, mul, one) = true` both `add(x, y, z)` and `mul(x, y, z)` are folds.
 
 A module can still define a name such as `Group` itself. A claim with its own definition is an ordinary claim, and does not make a function fold.
 
@@ -1622,7 +1639,14 @@ A module can still define a name such as `Group` itself. A claim with its own de
 neutral   =  fn((S, op, e), sub(S, fn(x, and(=(op(e,x), x), =(op(x,e), x)))))
 commutes  =  fn((S, op), sub(×(S, S), fn((x,y), =(op(x,y), op(y,x)))))
 inverses  =  fn((S, op, e), sub(S, fn(x, not(sub(inter(S, fn(y, =(op(x,y), e))), {})))))
+
+distributes  =  fn((S, add, mul), sub(×(S, S, S), fn((x,y,z), and(
+                  =(mul(x, add(y,z)), add(mul(x,y), mul(x,z))),
+                  =(mul(add(x,y), z), add(mul(x,z), mul(y,z)))))))
+absorbs      =  fn((S, zero, mul), sub(S, fn(x, and(=(mul(zero,x), zero), =(mul(x,zero), zero)))))
 ```
+
+An inverse is a value that exists, and not one that is given. For numbers the checker solves the equation: `x + y = 0` gives `y = -x`, and `x * y = 1` gives `y = 1/x` if `x` is not 0. Then it proves that this `y` is in `S`.
 
 ### Examples
 
