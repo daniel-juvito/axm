@@ -760,6 +760,17 @@ power  =  on(Monoid, fn((S, op, e), fn((x, n), get(map(\n\
   derived ~defs:pairs "proof(Group, fn((S, op, e), Group(×(S, S), pairs(op), (e, e)))) = ()";
   rejects "proof(Semigroup, fn((S, op), sub(×(S, S), fn((x, y), =(op(x, y), op(y, x))))))"
     "the law does not hold for the structure ({0, 1}, fn((x, y), x))";
+  derived "sub(Ring, .(Abelian, fn((S, add, zero, mul, one), (S, add, zero)))) = true";
+  derived "[<(Field, Ring), <(Ring, Semiring)] = [true, true]";
+  let law = "proof(Field, fn((S, add, zero, mul, one), sub(×(S, diff(S, {(zero)})), fn((a, b),\n\
+\  =(mul(solve(S, add, zero, mul, one)(a, b), b), a)))))  =  ()" in
+  holds ~defs:solve law;
+  let integral = "integral  =  fn((S, add, zero, mul, one), sub(×(S, S), fn((x, y),\n\
+\               or(≠(mul(x, y), zero), =(x, zero), =(y, zero)))))" in
+  quoted integral;
+  holds ~defs:integral "proof(Field, integral)  =  ()";
+  rejects ~defs:integral "proof(Ring, integral)"
+    "the law does not hold for the structure ({0, 1, 2, 3}, fn((x, y), mod(x(+)(y), 4)), 0, fn((x, y), mod(x(*)(y), 4)), 1)";
   derived "[Monoid(List(Number), cat, []), Monoid(String, cat, \"\")] = [true, true]";
   (* 16. Category theory *)
   let from s = String.concat "\n" s in

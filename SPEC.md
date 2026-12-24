@@ -1640,7 +1640,7 @@ sub(Monoid, .(Semigroup, semigroup))    -- every monoid contains a semigroup
 sub(Ring, .(Abelian, additive))         -- every ring contains an abelian group
 ```
 
-The checker proves this for the structures of one operation (see "Laws about All Structures" below). For the others, such as the last line, it cannot decide yet, and asking is an error.
+The checker proves both (see "Laws about All Structures" below).
 
 ### Proof Requirements
 
@@ -1829,13 +1829,16 @@ proof(Group, fn((S, op, e), sub(×(S, S), fn((x, y),
     op(inverse(S, op, e)(y), inverse(S, op, e)(x)))))))  =  ()
 ```
 
-This works for `Semigroup`, `Monoid`, `Group` and `Abelian`. An equation holds in all of them if and only if both sides have the same normal form:
+This works for the structures in this table. An equation holds in all of them if and only if both sides have the same normal form:
 
 | Structure | Normal form |
 |-----------|-------------|
 | Semigroup, Monoid | the word of the variables in order, where `e` is the empty word |
 | Group | the same with inverses, where `x` next to its inverse cancels |
 | Abelian | the same, where the order does not matter |
+| Semiring | a sum of words, with natural numbers as coefficients |
+| Ring | a sum of words, with whole numbers as coefficients |
+| Field | a fraction of two of these sums, where the order in a word does not matter |
 
 The law can also be a structure. If the arguments of the operation are swapped, a group stays a group, and so do the pairs of its members:
 
@@ -1855,7 +1858,27 @@ proof(Semigroup, fn((S, op), sub(×(S, S), fn((x, y), =(op(x, y), op(y, x))))))
 
 For the same law about all groups, that structure is the group of the symmetries of a triangle, the smallest group whose operation is not commutative.
 
-A law with a condition, such as "if `x * y = x * z` then `y = z`", and a law about lists of any length are not proven. These give a warning.
+In a field, `1/x` is only used if it is proven that `x` is not zero. The type of `x` says so if it is `diff(S, {(zero)})`. So `solve` gives a solution in every field:
+
+```
+proof(Field, fn((S, add, zero, mul, one), sub(×(S, diff(S, {(zero)})), fn((a, b),
+  =(mul(solve(S, add, zero, mul, one)(a, b), b), a)))))  =  ()
+```
+
+In a ring and a field, a law can also ask whether something is zero. Then both answers are tried. A product in a field is zero only if a factor is, but in the ring of the numbers modulo 4, `2 * 2 = 0`:
+
+```
+integral  =  fn((S, add, zero, mul, one), sub(×(S, S), fn((x, y),
+               or(≠(mul(x, y), zero), =(x, zero), =(y, zero)))))
+
+proof(Field, integral)  =  ()
+proof(Ring, integral)
+-- ERROR: the law does not hold for the structure ({0, 1, 2, 3}, fn((x, y), mod(x(+)(y), 4)), 0, fn((x, y), mod(x(*)(y), 4)), 1)
+```
+
+Nothing is assumed about `1 + 1`: it is zero in the field of the numbers modulo 2. So a law that divides by it is not proven.
+
+These give a warning: a law about all modules, vector spaces or categories, a law about lists of any length, and a law with another condition, such as "if `x * y = x * z` then `y = z`". But that every field is a vector space over itself is a law about fields, and is proven.
 
 `<` and `sub` ask the same question, so `<(Abelian, Group)` is `true`, and `sub(Group, Abelian)` is `false`.
 
