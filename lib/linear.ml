@@ -1,6 +1,7 @@
 (* Can these conditions on numbers hold at the same time? This is Gaussian
    elimination for the equations and Fourier-Motzkin elimination for the rest,
-   which is exact for linear conditions on fractions.
+   which is exact for linear conditions on fractions. Where the numbers are
+   whole it is the Omega test (Pugh, 1991), which is exact too.
 
    In a condition that is not linear, every product of variables counts as a
    number of its own. Then the conditions say less than they do, so the answer
@@ -16,99 +17,151 @@ exception Impossible
 
 let max_conditions = 200
 
+(* The sum without its constant is a whole number, so dividing by the largest
+   factor and rounding the constant loses nothing. *)
+let tighten (relation, p) =
+  let sum = List.filter (fun (m, _) -> m <> []) (Poly.terms p) in
+  let nums = List.fold_left (fun g (_, (q : Q.t)) -> Z.gcd g q.num) Z.zero sum
+  and dens = List.fold_left (fun l (_, (q : Q.t)) -> Z.lcm l q.den) Z.one sum in
+  let p = Poly.scale (Q.make dens nums) p in
+  let c = Poly.coefficient [] p in
+  let round q = Poly.add p (Poly.constant (Q.sub q c)) in
+  match relation with
+  | Zero -> if Range.is_whole c then (Zero, p) else raise Impossible
+  | Not_positive -> (Not_positive, round (Range.ceil c))
+  | Negative -> (Not_positive, round (Q.add (Range.floor c) Q.one))
+
 (* Conditions with only a constant left are true, or there is no solution. *)
-let simplify conditions =
+let simplify whole conditions =
   let useful (relation, p) =
     match Poly.to_constant p with
-    | None -> true
+    | None ->
+      let c = (relation, p) in
+      Some (if List.for_all (fun (m, _) -> whole m) (Poly.terms p) then tighten c else c)
     | Some q ->
       let s = Q.sign q in
       let true_ = match relation with Zero -> s = 0 | Negative -> s < 0 | Not_positive -> s <= 0 in
-      if true_ then false else raise Impossible
+      if true_ then None else raise Impossible
   in
-  let kept = List.filter useful conditions in
+  let kept = List.filter_map useful conditions in
   if List.compare_length_with kept max_conditions > 0 then raise Poly.Too_large;
   kept
 
-(* The same condition with a first coefficient of 1 or -1, once. *)
+(* Every condition once. *)
 let distinct conditions =
-  let unit (relation, p) =
-    let q = snd (Poly.leading p) in
-    (relation, Poly.scale (Q.inv (Q.abs q)) p)
+  let unit (relation, p) = (relation, Poly.scale (Q.inv (Q.abs (snd (Poly.leading p)))) p) in
+  let same c d =
+    let (r, p) = unit c and (s, q) = unit d in
+    r = s && Poly.is_zero (Poly.sub p q)
   in
-  let same (r, p) (s, q) = r = s && Poly.is_zero (Poly.sub p q) in
-  List.fold_left
-    (fun acc c -> let c = unit c in if List.exists (same c) acc then acc else c :: acc)
-    [] conditions
-  |> List.rev
+  List.rev
+    (List.fold_left (fun acc c -> if List.exists (same c) acc then acc else c :: acc) [] conditions)
 
-(* Values for all variables below n that meet the conditions, or None if there
-   are none. [pick i lo hi] chooses a value for variable i between two bounds.
-   Products are not checked, so for conditions that are not linear the values
-   are only a guess. [spend] is called for every step. *)
-let solve ~spend n pick conditions =
-  let product = function [ (_, 1) ] -> false | _ -> true in
-  (* The value of p, and what each variable or product was given. *)
-  let value given p =
-    List.fold_left
-      (fun sum (m, q) ->
-        let v = if m = [] then Q.one else Option.value (List.assoc_opt m given) ~default:Q.zero in
-        Q.add sum (Q.mul q v))
-      Q.zero (Poly.terms p)
+(* Values for the variables below n that meet the conditions, or None if there
+   are none. [integer i] says whether variable i is a whole number; from n on
+   all of them are. [pick i lo hi] chooses a value for variable i between two
+   bounds. Products are not checked, so for conditions that are not linear the
+   values are only a guess. [spend] is called for every step. *)
+let solve ~spend ~integer n pick conditions =
+  let whole m = List.for_all (fun (i, _) -> i >= n || integer i) m in
+  let fresh =
+    let variables (_, p) = List.concat_map (fun (m, _) -> List.map fst m) (Poly.terms p) in
+    ref (List.fold_left max (n - 1) (List.concat_map variables conditions))
   in
+  let product = function [ (_, 1) ] -> false | _ -> true in
   let choose m lo hi =
-    match m with
-    | [ (i, 1) ] -> pick i lo hi
-    | _ -> (
+    let fits q = Range.above lo q && Range.below hi q && ((not (whole m)) || Range.is_whole q) in
+    let own () =
       match lo, hi with
+      | _ when fits Q.zero -> Q.zero
+      | Some (l, _), _ when whole m -> Range.ceil l
+      | _, Some (h, _) when whole m -> Range.floor h
       | Some (l, _), Some (h, _) -> Q.div (Q.add l h) (Q.of_int 2)
       | Some (l, _), None -> Q.add l Q.one
       | None, Some (h, _) -> Q.sub h Q.one
-      | None, None -> Q.zero)
+      | None, None -> Q.zero
+    in
+    match m with
+    | [ (i, 1) ] when i < n -> let q = pick i lo hi in if fits q then q else own ()
+    | _ -> own ()
   in
+  let given_to given m =
+    if m = [] then Q.one
+    else match List.assoc_opt m given with Some q -> q | None -> choose m None None
+  in
+  let value given p =
+    List.fold_left (fun sum (m, q) -> Q.add sum (Q.mul q (given_to given m))) Q.zero (Poly.terms p)
+  in
+  let is_unit q = Q.equal (Q.abs q) Q.one in
   let rec go conditions =
     spend ();
-    let conditions = simplify conditions in
+    let conditions = simplify whole conditions in
     match List.partition (fun (r, _) -> r = Zero) conditions with
     | (_, p) :: equations, others -> equation p (equations @ others)
     | [], others -> eliminate (distinct others)
-  (* Solve p = 0 for a variable that is not in a product, if there is one, and
-     put the solution in its place. *)
-  and equation p rest =
-    let terms = Poly.terms p in
-    let alone (m, _) =
+  (* Put e in the place of a variable, or of a product. *)
+  and replace p m e conditions =
+    let alone =
       match m with
-      | [ (i, 1) ] -> not (List.exists (fun (m', _) -> m' <> m && List.mem_assoc i m') terms)
+      | [ (i, 1) ] -> not (List.exists (fun (m', _) -> m' <> m && List.mem_assoc i m') (Poly.terms p))
       | _ -> false
     in
-    let solution (m, q) = Poly.scale (Q.neg (Q.inv q)) (Poly.sub p (Poly.term m q)) in
-    match List.find_opt alone terms with
-    | Some (([ (i, _) ] as m), q) ->
-      let e = solution (m, q) in
-      let given = go (List.map (fun (r, c) -> (r, Poly.substitute i e c)) rest) in
-      (m, value given e) :: given
-    | _ ->
-      let m, q = Poly.leading p in
-      let e = solution (m, q) in
-      let replace c =
+    let in_ c =
+      match m with
+      | [ (i, 1) ] when alone -> Poly.substitute i e c
+      | _ ->
         let k = Poly.coefficient m c in
         Poly.add (Poly.sub c (Poly.term m k)) (Poly.scale k e)
+    in
+    let given = go (List.map (fun (r, c) -> (r, in_ c)) conditions) in
+    (m, value given e) :: given
+  (* Solve p = 0 for a variable, or else for a product. *)
+  and equation p rest =
+    let terms = List.filter (fun (m, _) -> m <> []) (Poly.terms p) in
+    let first test = List.find_opt test terms in
+    let variable (m, _) = not (product m) in
+    let fraction (m, _) = not (whole m) in
+    let simple t = fraction t || (is_unit (snd t) && not (List.exists fraction terms)) in
+    let found =
+      match first (fun t -> simple t && variable t) with Some t -> Some t | None -> first simple
+    in
+    match found with
+    | Some (m, q) -> replace p m (Poly.scale (Q.neg (Q.inv q)) (Poly.sub p (Poly.term m q))) rest
+    | None ->
+      (* All are whole, and no coefficient is 1. This gives an equation with
+         smaller coefficients and a new variable. *)
+      let smaller a b = if Q.lt (Q.abs (snd b)) (Q.abs (snd a)) then b else a in
+      let m, q = List.fold_left smaller (List.hd terms) terms in
+      let by = Q.add (Q.abs q) Q.one in
+      let rest_of a = Q.sub a (Q.mul by (Range.floor (Q.add (Q.div a by) (Q.of_ints 1 2)))) in
+      incr fresh;
+      let others =
+        List.fold_left
+          (fun acc (m', a) -> if m' = m then acc else Poly.add acc (Poly.term m' (rest_of a)))
+          (Poly.scale (Q.neg by) (Poly.variable !fresh))
+          (Poly.terms p)
       in
-      let given = go (List.map (fun (r, c) -> (r, replace c)) rest) in
-      (m, value given e) :: given
-  (* Products first and variable 0 last, so that it gets its value first. *)
+      replace p m (Poly.scale (Q.of_int (Q.sign q)) others) ((Zero, p) :: rest)
+  (* Fractions first, products before variables, and variable 0 last, so that it
+     gets its value first. *)
   and eliminate conditions =
+    let with_ m = List.partition (fun (_, p) -> Q.sign (Poly.coefficient m p) <> 0) conditions in
+    (* Nothing is lost if all coefficients on one side are 1. *)
+    let exact m =
+      let ks = List.map (fun (_, p) -> Poly.coefficient m p) (fst (with_ m)) in
+      List.for_all (fun k -> Q.leq k Q.one) ks || List.for_all (fun k -> Q.geq k Q.minus_one) ks
+    in
+    let order m = (whole m, not (product m), whole m && not (exact m)) in
     let monomials =
       List.concat_map (fun (_, p) -> List.map fst (Poly.terms p)) conditions
       |> List.filter (( <> ) [])
-      |> List.sort_uniq (fun a b -> compare (product b, b) (product a, a))
+      |> List.sort_uniq (fun a b -> compare (order a, b) (order b, a))
     in
     match monomials with
     | [] -> []
+    | m :: _ when whole m -> eliminate_whole m conditions (with_ m)
     | m :: _ ->
-      let with_m, without =
-        List.partition (fun (_, p) -> Q.sign (Poly.coefficient m p) <> 0) conditions
-      in
+      let with_m, without = with_ m in
       (* Each says m < e or m > e, or allows both to be equal. *)
       let bound (relation, p) =
         let k = Poly.coefficient m p in
@@ -131,13 +184,61 @@ let solve ~spend n pick conditions =
             | _ -> Some (q, strict))
           None bounds
       in
-      let v = choose m (nearest Q.gt lower) (nearest Q.lt upper) in
-      (m, v) :: given
+      (m, choose m (nearest Q.gt lower) (nearest Q.lt upper)) :: given
+  (* Each condition says b * m >= e or a * m <= e, with whole numbers. *)
+  and eliminate_whole m conditions (with_m, without) =
+    let side (_, p) =
+      let k = Poly.coefficient m p in
+      let e = Poly.sub p (Poly.term m k) in
+      if Q.sign k > 0 then Either.Left (k, Poly.neg e) else Right (Q.neg k, e)
+    in
+    let upper, lower = List.partition_map side with_m in
+    (* With [gap] there is always a whole number between the bounds. *)
+    let pairs gap =
+      List.concat_map
+        (fun (b, l) ->
+          List.map
+            (fun (a, u) ->
+              spend ();
+              let extra = if gap then Q.mul (Q.sub a Q.one) (Q.sub b Q.one) else Q.zero in
+              ( Not_positive,
+                Poly.add (Poly.sub (Poly.scale a l) (Poly.scale b u)) (Poly.constant extra) ))
+            upper)
+        lower
+      @ without
+    in
+    let finish given =
+      let bound better round sides =
+        List.fold_left
+          (fun best (k, e) ->
+            let q = round (Q.div (value given e) k) in
+            match best with Some (b, _) when not (better q b) -> best | _ -> Some (q, false))
+          None sides
+      in
+      (m, choose m (bound Q.gt Range.ceil lower) (bound Q.lt Range.floor upper)) :: given
+    in
+    let one (k, _) = Q.equal k Q.one in
+    if List.for_all one upper || List.for_all one lower then finish (go (pairs false))
+    else
+      match go (pairs true) with
+      | given -> finish given
+      | exception Impossible ->
+        ignore (go (pairs false));
+        (* If there is a solution, m is close to one of its lower bounds. *)
+        let a = List.fold_left (fun a (k, _) -> Q.max a k) Q.one upper in
+        let near (b, e) =
+          let last = Range.floor (Q.div (Q.sub (Q.sub (Q.mul a b) a) b) a) in
+          if Q.gt last (Q.of_int max_conditions) then raise Poly.Too_large;
+          List.init (max 0 (Q.to_int last + 1)) (fun i ->
+              (Zero, Poly.sub (Poly.term m b) (Poly.add e (Poly.constant (Q.of_int i)))))
+        in
+        let rec try_ = function
+          | [] -> raise Impossible
+          | c :: rest -> (
+            match go (c :: conditions) with given -> given | exception Impossible -> try_ rest)
+        in
+        try_ (List.concat_map near lower)
   in
   match go conditions with
-  | given ->
-    let one i =
-      match List.assoc_opt [ (i, 1) ] given with Some q -> q | None -> pick i None None
-    in
-    Some (List.init n one)
+  | given -> Some (List.init n (fun i -> given_to given [ (i, 1) ]))
   | exception Impossible -> None

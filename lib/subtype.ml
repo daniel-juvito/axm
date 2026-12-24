@@ -12,7 +12,7 @@
    file works on any representation that can describe itself as a [world]. *)
 
 type 'f shape =
-  | Prim of string  (* Number, Char or Tagged *)
+  | Prim of string  (* Number, Integer, Char or Tagged *)
   | Elem of 'f  (* List(a), and String = List(Char) *)
   | Product of 'f list  (* product(a, b, ...): tuples, not of one part *)
   | Rule of string * Ast.t * (Ast.t -> 'f option)
@@ -139,11 +139,14 @@ type 'f part =
 let parts ?(yes = true) w x body eval =
   let named e = if mentions x e then None else Option.bind (eval e) w.name in
   let constant e = if mentions x e then None else Option.bind (eval e) w.constant in
-  (* x itself, or its length *)
+  (* x itself, its length, or mod(x, 1) *)
   let subject (e : Ast.t) =
     match (strip e).node with
     | Name y when y = x -> Some `Self
     | Call (f, [ a ]) when (strip a).node = Name x && named f = Some "len" -> Some `Length
+    | Call (f, [ a; b ])
+      when (strip a).node = Name x && named f = Some "mod" && constant b = Some (`Num Q.one) ->
+      Some `Rest
     | _ -> None
   in
   let on what ~only r =
@@ -158,7 +161,9 @@ let parts ?(yes = true) w x body eval =
       | "=", true | "≠", false -> Length (true, Some (Range.Is Q.zero))
       | "=", false | "≠", true -> Length (false, Some (Range.at_least 1))
       | _ -> Opaque)
-    | Some s, Some (`Num q) -> (
+    | Some `Rest, Some (`Num q) when Q.sign q = 0 && op = (if yes then "=" else "≠") ->
+      Self (true, Some (Range.between ~whole:true None None))
+    | Some ((`Self | `Length) as s), Some (`Num q) -> (
       let at strict = Some (q, strict) in
       let is = Some (Range.Is q) and is_not = Range.make { Range.full with except = [ q ] } in
       match op, yes with
@@ -279,6 +284,8 @@ let rec cases w fuel ps =
         let inner =
           match w.view t with
           | Prim "Number" -> [ { nothing with is_number = true } ]
+          | Prim "Integer" ->
+            [ { nothing with is_number = true; range = Range.between ~whole:true None None } ]
           | Prim "Char" ->
             let q n = Some (Q.of_int n, false) in
             [ { nothing with is_number = true;
@@ -334,13 +341,14 @@ let rec has w fuel f b =
              w.same a b
              ||
              match w.view a, w.view b with
-             | Prim x, Prim y -> x = y || (x = "Char" && y = "Number")
+             | Prim x, Prim y -> x = y || List.mem (x, y) [ ("Char", "Integer"); ("Char", "Number"); ("Integer", "Number") ]
              | Elem x, Elem y -> proves (inside w) (fuel - 1) x y
              | _ -> false)
            f.is
       ||
       (match w.view b with
        | Prim "Number" -> f.is_number
+       | Prim "Integer" -> f.is_number && Range.whole f.range
        | Product ts -> has_parts w (fuel - 1) f ts
        | Rule (x, body, eval) -> List.for_all (fits w (fuel - 1) f) (parts w x body eval)
        | Table (entries, default) -> in_table w f entries default true
@@ -657,6 +665,18 @@ type 'f term =
 and 'f scope = { vars : (string * 'f term) list; outside : Ast.t -> 'f option }
 
 exception No_answer
+exception Ruled_out  (* no values are like this *)
+
+(* What running a law needs to know about the variables. *)
+type 'f questions = {
+  type_of : int -> 'f option;
+  integer : int -> bool;
+  ask : [ `Zero | `Negative ] -> Poly.t -> bool option;
+      (* about a polynomial that is not a constant: is it zero, or is it
+         negative? None if that depends on the values *)
+  quotient : Poly.t -> Q.t -> Poly.t option;
+      (* the whole number q such that p - q * n is at least 0 and less than n *)
+}
 
 (* The type t as a term. [number] makes a variable for a number of a type. *)
 let rec general w number t =
@@ -671,10 +691,9 @@ let rec general w number t =
       Parts (List.map (general w number) (Option.get (product f)))
     | _ -> Thing t
 
-(* [type_of i] is the type of variable i. [ask] is about a polynomial that is
-   not a constant: is it zero, or is it negative? It may say that this depends
-   on the values. *)
-let run_law w type_of (ask : [ `Zero | `Negative ] -> Poly.t -> bool option) law arg =
+(* If [assume] is true, the argument is known to have type a. *)
+let run_law ?(assume = false) w { type_of; integer; ask; quotient } a law arg =
+  let assuming = ref assume in
   let rec known f =
     match w.constant f with
     | Some (`Num q) -> Poly (Poly.constant q)
@@ -696,14 +715,15 @@ let run_law w type_of (ask : [ `Zero | `Negative ] -> Poly.t -> bool option) law
   let rec equal a b =
     match a, b with
     | Poly p, Poly q ->
-      let d = Poly.sub p q in
-      if Poly.is_zero d then Some true
-      else if Poly.to_constant d <> None then Some false
-      else ask `Zero d
+      zero (Poly.sub p q)
     | Truth (Some a), Truth (Some b) -> Some (a = b)
     | Truth _, Truth _ -> None
     | Parts a, Parts b when List.compare_lengths a b = 0 -> all (List.map2 (fun a b () -> equal a b) a b)
     | _ -> raise No_answer
+  and zero p =
+    match Poly.to_constant p with Some q -> Some (Q.sign q = 0) | None -> ask `Zero p
+  and negative p =
+    match Poly.to_constant p with Some q -> Some (Q.sign q < 0) | None -> ask `Negative p
   (* No question is asked after the first that is false. *)
   and all = function
     | [] -> Some true
@@ -712,6 +732,22 @@ let run_law w type_of (ask : [ `Zero | `Negative ] -> Poly.t -> bool option) law
       | Some false -> Some false
       | Some true -> all rest
       | None -> if all rest = Some false then Some false else None)
+  in
+  let whole p =
+    List.for_all
+      (fun (m, q) -> Range.is_whole q && List.for_all (fun (i, _) -> integer i) m) (Poly.terms p)
+  in
+  (* As in Builtins: the quotient and the rest, for a constant that is not 0. *)
+  let divide p n =
+    let size = Q.abs n in
+    let exact = Poly.scale (Q.inv size) p in
+    let q =
+      match Poly.to_constant exact with
+      | Some q -> Poly.constant (Range.floor q)
+      | None when whole exact -> exact
+      | None -> (match quotient p size with Some q -> q | None -> raise No_answer)
+    in
+    ((if Q.sign n < 0 then Poly.neg q else q), Poly.sub p (Poly.scale size q))
   in
   let rec eval scope (e : Ast.t) =
     if not (spend ()) then raise No_answer;
@@ -779,6 +815,18 @@ let run_law w type_of (ask : [ `Zero | `Negative ] -> Poly.t -> bool option) law
     match w.view t, arg with
     | Prim "Number", Poly _ -> Some true
     | Prim "Number", (Parts _ | Truth _) -> Some false
+    | Prim "Integer", Poly p -> is_whole p
+    | Prim "Integer", (Parts _ | Truth _) -> Some false
+    | Prim "Char", Poly p ->
+      let at_least n p = Option.map not (negative (Poly.sub p (Poly.constant (Q.of_int n)))) in
+      all
+        [ (fun () -> is_whole p); (fun () -> at_least 0 p);
+          (fun () -> at_least (-0x10ffff) (Poly.neg p));
+          (fun () ->
+            match at_least 0xd800 p with
+            | Some true -> at_least 0xe000 p
+            | Some false -> Some true
+            | None -> None) ]
     | (Prim "Tagged" | Elem _ | Product _), Poly _ -> Some false
     | Product ts, Parts args ->
       if List.compare_lengths ts args <> 0 then Some false
@@ -787,15 +835,15 @@ let run_law w type_of (ask : [ `Zero | `Negative ] -> Poly.t -> bool option) law
         all (List.map2 one ts args)
     | _, Poly p -> (
       match Poly.to_variable p, Poly.to_constant p with
-      | Some i, _ when proves w depth (type_of i) t -> Some true
+      | Some i, _
+        when (not !assuming)
+             && (match type_of i with Some u -> proves w depth u t | None -> false) -> Some true
       | _, Some q when w.name t = None -> holds w t (Value.Num q)
       | _ -> None)
     | _, Thing u when proves w depth u t -> Some true
     | _ -> None
+  and is_whole p = if whole p then Some true else zero (snd (divide p Q.one))
   and builtin name args =
-    let negative p =
-      match Poly.to_constant p with Some q -> Some (Q.sign q < 0) | None -> ask `Negative p
-    in
     match name, args with
     | "+", _ -> Poly (List.fold_left (fun a t -> Poly.add a (poly t)) Poly.zero args)
     | "*", _ -> Poly (List.fold_left (fun a t -> Poly.mul a (poly t)) (Poly.constant Q.one) args)
@@ -803,6 +851,12 @@ let run_law w type_of (ask : [ `Zero | `Negative ] -> Poly.t -> bool option) law
     | "/", [ a; b ] -> (
       match Poly.to_constant (poly b) with
       | Some q when Q.sign q <> 0 -> Poly (Poly.scale (Q.inv q) (poly a))
+      | _ -> raise No_answer)
+    | ("div" | "mod" | "divmod"), [ a; b ] -> (
+      match Poly.to_constant (poly b) with
+      | Some n when Q.sign n <> 0 ->
+        let q, r = divide (poly a) n in
+        if name = "div" then Poly q else if name = "mod" then Poly r else Parts [ Poly q; Poly r ]
       | _ -> raise No_answer)
     | "neg", [ a ] -> Poly (Poly.neg (poly a))
     | "abs", [ a ] -> (
@@ -825,6 +879,18 @@ let run_law w type_of (ask : [ `Zero | `Negative ] -> Poly.t -> bool option) law
     | "swap", [ a; b ] -> Parts [ b; a ]
     | _ -> raise No_answer
   in
+  (* What is not clear about the argument is left out. *)
+  let rec know t arg =
+    match w.view t, arg with
+    | Product ts, Parts args when List.compare_lengths ts args = 0 -> List.iter2 know ts args
+    | _, Thing _ -> ()
+    | _ -> (
+      match apply (Known t) arg with
+      | Truth (Some false) -> raise Ruled_out
+      | _ | (exception (No_answer | Poly.Too_large)) -> ())
+  in
+  if assume then know a arg;
+  assuming := false;
   match apply (Known law) arg with
   | Truth b -> b
   | _ -> None
@@ -839,14 +905,12 @@ let whole_numbers = 0 :: List.concat_map (fun n -> [ n; -n ]) (List.init Poly.ma
    Linear.solve. If the law can be false, [found] is told for which numbers,
    and it says whether that is enough. The result is whether the law is true in
    all runs. *)
-exception Answered_all
-
 let max_runs = 500
 
-let by_cases w type_of start pick found law arg =
+let by_cases w type_of integer start pick found a law arg =
   let spend () = if not (spend ()) then raise Poly.Too_large in
   let count = List.length start in
-  let solve conditions = Linear.solve ~spend count pick conditions in
+  let solve conditions = Linear.solve ~spend ~integer count pick conditions in
   let possible conditions =
     match solve conditions with r -> r <> None | exception Poly.Too_large -> true
   in
@@ -866,7 +930,7 @@ let by_cases w type_of start pick found law arg =
       | [] -> (
         let fits n = possible (fst (List.nth options n) @ !known) in
         match List.filter fits (List.init (List.length options) Fun.id) with
-        | [] -> raise Answered_all
+        | [] -> raise Ruled_out
         | n :: others ->
           left := List.map (fun n -> n :: !made) others @ !left;
           take n)
@@ -879,9 +943,25 @@ let by_cases w type_of start pick found law arg =
             | `Zero -> Linear.[ ([ (Zero, p) ], true); ([ (Negative, p) ], false); ([ (Negative, q) ], false) ]
             | `Negative -> Linear.[ ([ (Negative, p) ], true); ([ (Not_positive, q) ], false) ]))
     in
+    (* Every quotient is a new variable. *)
+    let quotients = ref [] in
+    let quotient p n =
+      let same (p', n', _) = Q.equal n n' && Poly.is_zero (Poly.sub p p') in
+      match List.find_opt same !quotients with
+      | Some (_, _, q) -> Some q
+      | None ->
+        let q = Poly.variable (count + List.length !quotients) in
+        let rest = Poly.sub p (Poly.scale n q) in
+        quotients := (p, n, q) :: !quotients;
+        known :=
+          (Linear.Not_positive, Poly.neg rest)
+          :: (Negative, Poly.sub rest (Poly.constant n)) :: !known;
+        Some q
+    in
+    let integer i = i >= count || integer i in
     match
       List.iter choose start;
-      run_law w type_of ask law arg
+      run_law ~assume:true w { type_of; integer; ask; quotient } a law arg
     with
     | Some true -> ()
     | None -> proven := false
@@ -890,7 +970,7 @@ let by_cases w type_of start pick found law arg =
       match solve !known with
       | Some numbers -> stop := found numbers
       | None | (exception Poly.Too_large) -> ())
-    | exception Answered_all -> ()
+    | exception Ruled_out -> ()
   in
   let rec go () =
     match !left with
@@ -949,7 +1029,12 @@ let numeric_law w a b =
     types := !types @ [ t ];
     Poly.variable (List.length !types - 1)
   in
-  let type_of i = List.nth !types i in
+  let type_of i = List.nth_opt !types i in
+  let integer i =
+    match type_of i with
+    | Some t -> List.for_all (fun f -> Range.whole f.range) (cases w depth [ Type t ])
+    | None -> false
+  in
   let differ question p =
     if question = `Zero && List.length !differences < max_cases then differences := p :: !differences;
     None
@@ -957,7 +1042,7 @@ let numeric_law w a b =
   let arg, answer =
     limited (fun () ->
         let arg = general w number a in
-        (arg, run_law w type_of differ b arg))
+        (arg, run_law w { type_of; integer; ask = differ; quotient = (fun _ _ -> None) } a b arg))
   in
   if answer = Some true then `Proven
   else
@@ -1004,7 +1089,9 @@ let numeric_law w a b =
         List.mapi ranges !types
       in
       let proven =
-        limited ~more:(9 * max_work) (fun () -> by_cases w type_of start pick found b arg)
+        limited ~more:(9 * max_work) (fun () ->
+            let known = List.mapi (fun i _ -> integer i) !types in
+            by_cases w type_of (List.nth known) start pick found a b arg)
       in
       if proven then `Proven
       else match !shown with Some v -> `Not v | None -> `Undecided

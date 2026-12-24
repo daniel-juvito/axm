@@ -2380,7 +2380,7 @@ and predicates st : v Subtype.world =
         | Builtin { name = "String"; arg = None } -> Elem char
         | Builtin { name = "List"; arg = Some a } -> Elem (opened a)
         | Builtin { name = "product"; arg = Some (Tuple ts) } -> Product (List.map opened ts)
-        | Builtin { name = ("Number" | "Char" | "Tagged") as n; _ } -> Prim n
+        | Builtin { name = ("Number" | "Integer" | "Char" | "Tagged") as n; _ } -> Prim n
         | Fn { params = [ x ]; body; env; _ } -> Rule (x, body, inside env)
         | Map { entries; default = Some d; _ } -> (
           let answer t =
@@ -2587,6 +2587,12 @@ and run_builtin st name args =
               | [ t ] -> t
               | ts -> Builtin { name; arg = Some (Tuple ts) }))
   | "Number", [ v ] -> has_kind st (function Num _ -> true | _ -> false) v
+  | "Integer", [ v ] ->
+    each st (pure st v) (function
+      | Any -> Bool None
+      | Num n when Range.whole n -> Bool (Some true)
+      | Num n when Range.(meet n (between ~whole:true None None)) <> None -> Bool None
+      | _ -> Bool (Some false))
   | "Tagged", [ v ] ->
     each st v (function
       | Deferred _ | Io _ | Seq _ | Kind "deferred" -> Bool (Some true)
