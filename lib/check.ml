@@ -1,0 +1,2088 @@
+(* The Stage 2 checker. It runs before the program and has three answers:
+
+   - Rejected: running the program certainly fails.
+   - Warned: some code would fail if it were reached, or fails for some of the
+     values it may get. The program still runs.
+   - Passed: nothing to report. This is not a proof that the program is free
+     of errors.
+
+   It works by evaluating the program on descriptions of values instead of
+   values. A description may be exact (the number 3) or not (some Number).
+   The order of evaluation is the one in Eval, so the first error found here
+   is the first error of a real run. Two things keep `Rejected` honest: code
+   that is not certain to run can only give a warning, and once something may
+   run forever, nothing after it can be rejected. *)
+open Value
+
+type v =
+  | Any  (* nothing is known *)
+  | Kind of string  (* some value of this Value.kind *)
+  | Num of Q.t option
+  | Bool of bool option
+  | Wild
+  | Sym of string
+  | Tuple of v list
+  | List of (v * bool) list * tail  (* known cells; the flag is Value.char *)
+  | Map of map
+  | Fn of closure
+  | Builtin of { name : string; arg : v option }  (* arg: split(2), List(a) *)
+  | Op of string
+  | Composite of v list
+  | Seed of v * v
+  | Deferred of thunk
+  | Io of io
+  | Seq of v * v
+  | Union of { soft : bool; members : v list }
+      (* one of these; soft when it only splits up an unknown value *)
+
+and tail =
+  | End
+  | More of { elt : v; ends : bool }  (* any number of further elements *)
+  | Later of thunk
+
+and io =
+  | Perform of (unit -> v)
+  | Bind of v * (v -> v)
+
+and map = { entries : (v * thunk) list; default : thunk option; universe : bool }
+and closure = { params : string list; body : Ast.t; env : env }
+and thunk = { mutable state : state; label : string }
+
+and state =
+  | Pending of (unit -> v)
+  | Running of int
+  | Done of v
+  | Failed of exn
+
+and env = { modul : modul; vars : (string * v) list }
+
+and modul = {
+  dir : string;
+  binds : (string, thunk) Hashtbl.t;
+  mutable names : string list;
+}
+
+(* [stem] is the message up to the first part that depends on an unknown
+   value; the interpreter's message for the same error starts with it. *)
+type issue = { pos : Ast.pos; text : string; stem : string; exact : bool }
+
+exception Fail of issue
+
+(* This path never produces a value. *)
+exception Diverges
+
+(* The checker has done enough work. *)
+exception Tired
+
+type call = {
+  fn : closure;
+  arg : (string * v) list;
+  level : int;
+  mutable guess : v option;
+  mutable used : bool;
+}
+
+type state_ = {
+  ctx : Value.ctx;  (* for running builtins on exact numbers *)
+  modules : (string, modul) Hashtbl.t;
+  mutable pos : Ast.pos;
+  mutable steps : int;
+  mutable level : int;
+  mutable lowest : int;  (* the outermost unfinished work consulted *)
+  mutable stack : thunk list;
+  mutable active : call list;
+  mutable finished : (closure * (string * v) list * (v, exn) result * Ast.pos) list;
+  mutable finished_size : int;
+  mutable may_fail : bool;  (* an earlier error is possible *)
+  mutable may_escape : bool;  (* the program may run forever, or end early *)
+  mutable quiet : int;
+  mutable warnings : issue list;
+  mutable fns : closure list;  (* created, to be checked for any argument *)
+  mutable thunks : thunk list;  (* created, perhaps never forced *)
+  suspended : (Ast.pos, int) Hashtbl.t;
+  generic : (Ast.pos, unit) Hashtbl.t;  (* bodies checked for any argument *)
+  effects_may_err : bool;  (* a failing effect is not a failing program *)
+}
+
+let max_steps = 300_000
+let max_unroll = 40  (* nested calls of one function followed exactly *)
+let max_walk = 2_000  (* cells of one list *)
+let max_effects = 300  (* steps of one effect *)
+
+let tick st =
+  st.steps <- st.steps + 1;
+  if st.steps > max_steps then raise Tired
+
+(* Something here is not known, so an earlier error is possible... *)
+let unsure st = st.may_fail <- true
+
+(* ...or the program may not get past this point. *)
+let give_up st = st.may_fail <- true; st.may_escape <- true
+
+let nil = List ([], End)
+let some_list ?(ends = false) elt = List ([], More { elt; ends })
+let string_ = some_list ~ends:true (Num None)
+let ready v = { state = Done v; label = "" }
+let unit = Tuple []
+
+let of_string s =
+  let cs = Option.value (Lexer.decode s) ~default:[] in
+  List (List.map (fun c -> (Num (Some (Q.of_int c)), true)) cs, End)
+
+let tagged t v =
+  Map { entries = [ (Sym t, ready v) ]; default = None; universe = false }
+
+let ok v = tagged "ok" v
+let err v = tagged "err" v
+let empty_map = { entries = []; default = None; universe = false }
+
+let suspend f = { state = Pending f; label = "" }
+
+(* Suspended code from the program itself, as opposed to the inside of a
+   builtin, is looked at even if nothing asks for it. A few times each:
+   infinite lists keep producing more. *)
+let suspend_code st pos f =
+  let t = suspend f in
+  let seen = Option.value (Hashtbl.find_opt st.suspended pos) ~default:0 in
+  if st.quiet = 0 && seen < 5 then begin
+    Hashtbl.replace st.suspended pos (seen + 1);
+    st.thunks <- t :: st.thunks
+  end;
+  t
+
+(* ---- messages ---- *)
+
+let kind = function
+  | Any -> "value"
+  | Kind k -> k
+  | Num _ -> "Number"
+  | Bool _ -> "Boolean"
+  | Wild -> "wildcard"
+  | Sym _ -> "name"
+  | Tuple _ -> "tuple"
+  | List _ -> "List"
+  | Map _ -> "Map"
+  | Fn _ | Builtin _ | Composite _ -> "function"
+  | Op "=" -> "relation"
+  | Op _ -> "operator"
+  | Seed _ -> "seed"
+  | Deferred _ | Io _ | Seq _ -> "deferred"
+  | Union _ -> "value"
+
+(* A description of an unknown value is put between \000 and \001. *)
+let hole s = "\000" ^ s ^ "\001"
+
+(* The same text without the marks. *)
+let plain s =
+  String.concat "" (String.split_on_char '\000' s)
+  |> String.split_on_char '\001' |> String.concat ""
+
+let builtin_name name show = function
+  | None -> name
+  | Some a -> name ^ "(" ^ show a ^ ")"
+
+(* [see] is what to show of map values: all of them, the evaluated ones, or
+   none. The interpreter does the same in the same places. *)
+let rec show see v =
+  let show = show see in
+  let commas vs = String.concat ", " (List.map show vs) in
+  match v with
+  | Any -> hole "unknown"
+  | Kind k -> hole k
+  | Num None -> hole "Number"
+  | Bool None -> hole "Boolean"
+  | Num (Some q) -> Q.to_string q
+  | Bool (Some b) -> string_of_bool b
+  | Wild -> "_"
+  | Sym s -> s
+  | Tuple vs -> "(" ^ commas vs ^ ")"
+  | List (cells, tail) -> (
+    let rec go acc cells tail =
+      let acc = List.rev_append cells acc in
+      match tail with
+      | End -> (List.rev acc, `Whole)
+      | More { elt; _ } -> (List.rev acc, `Unknown elt)
+      | Later { state = Done (List (c, t)); _ } -> go acc c t
+      | Later _ -> (List.rev acc, `Part)
+    in
+    match go [] cells tail with
+    | [], `Whole -> "[]"
+    | _, `Unknown elt ->
+      hole ("List(" ^ plain (show elt) ^ ")")
+    | cells, `Whole when List.for_all snd cells
+        && List.for_all (function Num (Some _), _ -> true | _ -> false) cells ->
+      let char = function
+        | Num (Some q), _ -> { head = Value.Num q; rest = Nil; char = true }
+        | _ -> assert false
+      in
+      "\"" ^ String.concat "" (List.map (fun c -> show_char (char c)) cells) ^ "\""
+    | cells, whole ->
+      "[" ^ commas (List.map fst cells)
+      ^ if whole = `Whole then "]" else ", ...]")
+  | Map { universe = true; _ } -> "U"
+  | Map m ->
+    let entry (k, t) =
+      show k ^ ", "
+      ^ match t.state with
+        | Done v when see <> `None -> show v
+        | _ -> if see = `All then hole "unknown" else "..."
+    in
+    let default = Option.map (fun t -> (Wild, t)) m.default in
+    "map(" ^ String.concat ", " (List.map entry (m.entries @ Option.to_list default)) ^ ")"
+  | Fn { params = [ x ]; _ } -> "fn(" ^ x ^ ", ...)"
+  | Fn c -> "fn((" ^ String.concat ", " c.params ^ "), ...)"
+  | Builtin b -> builtin_name b.name show b.arg
+  | Op o -> o
+  | Composite fs -> "..(" ^ commas fs ^ ")"
+  | Seed (x, op) -> show x ^ "(" ^ show op ^ ")"
+  | Deferred _ | Io _ | Seq _ -> "defer(...)"
+  | Union { members; _ } ->
+    hole (String.concat " or " (List.sort_uniq compare (List.map (fun v -> plain (show v)) members)))
+
+let cut s =
+  match Lexer.decode s with
+  | Some cs when List.length cs > 60 ->
+    String.concat "" (List.map Lexer.encode (List.filteri (fun i _ -> i < 57) cs))
+    ^ if List.mem 0 (List.filteri (fun i _ -> i < 57) cs) then "" else "..."
+  | _ -> s
+
+let describe v =
+  match v with
+  | Any | Union _ -> hole (plain (show `Done v))
+  | Num None | Bool None -> kind v ^ hole ""
+  | Kind k -> k ^ hole ""
+  | _ -> kind v ^ " " ^ cut (show `Done v)
+
+let issue st pos s =
+  let stem = match String.index_opt s '\000' with Some i -> String.sub s 0 i | None -> s in
+  { pos; text = plain s; stem; exact = not st.may_fail }
+
+let fail_at st pos fmt = Printf.ksprintf (fun s -> raise (Fail (issue st pos s))) fmt
+let fail st fmt = fail_at st st.pos fmt
+
+let warn st (i : issue) =
+  if st.quiet = 0 && not (List.exists (fun (w : issue) -> w.pos = i.pos && w.text = i.text) st.warnings)
+  then st.warnings <- i :: st.warnings
+
+(* ---- comparing and joining descriptions ---- *)
+
+let rec same a b =
+  a == b
+  ||
+  match a, b with
+  | Any, Any | Wild, Wild -> true
+  | Kind x, Kind y | Sym x, Sym y | Op x, Op y -> x = y
+  | Num x, Num y -> Option.equal Q.equal x y
+  | Bool x, Bool y -> x = y
+  | Tuple x, Tuple y | Composite x, Composite y -> same_all x y
+  | List (x, t), List (y, u) ->
+    List.compare_lengths x y = 0
+    && List.for_all2 (fun (a, _) (b, _) -> same a b) x y
+    && (match t, u with
+        | End, End -> true
+        | More x, More y -> x.ends = y.ends && same x.elt y.elt
+        | Later t, Later u -> same_thunk t u
+        | _ -> false)
+  | Map x, Map y ->
+    x.universe = y.universe
+    && List.compare_lengths x.entries y.entries = 0
+    && List.for_all2 (fun (k, t) (l, u) -> same k l && same_thunk t u) x.entries y.entries
+    && Option.equal same_thunk x.default y.default
+  | Fn x, Fn y -> same_fn x y
+  | Builtin x, Builtin y -> x.name = y.name && Option.equal same x.arg y.arg
+  | Seed (a, b), Seed (c, d) | Seq (a, b), Seq (c, d) -> same a c && same b d
+  | Deferred t, Deferred u -> same_thunk t u
+  | Io x, Io y -> x == y
+  | Union x, Union y -> x.soft = y.soft && same_all x.members y.members
+  | _ -> false
+
+and same_all x y = List.compare_lengths x y = 0 && List.for_all2 same x y
+
+and same_thunk t u =
+  t == u || match t.state, u.state with Done a, Done b -> same a b | _ -> false
+
+and same_fn x y =
+  x == y
+  || x.body == y.body && x.env.modul == y.env.modul && same_vars x.env.vars y.env.vars
+
+and same_vars x y =
+  x == y
+  || List.compare_lengths x y = 0
+     && List.for_all2 (fun (n, a) (m, b) -> n = m && same a b) x y
+
+(* Forget exact numbers and lengths, so that recursion reaches an end. *)
+let rec widen depth v =
+  if depth = 0 then Any
+  else
+    let go = widen (depth - 1) in
+    match v with
+    | Num _ -> Num None
+    | List ([], End) -> v
+    | List (cells, tail) ->
+      let elts = List.map (fun (v, _) -> go v) cells in
+      let elts, ends =
+        match tail with
+        | End -> (elts, true)
+        | More m -> (go m.elt :: elts, m.ends)
+        | Later _ -> (Any :: elts, false)
+      in
+      some_list ~ends (join_all elts)
+    | Tuple vs -> Tuple (List.map go vs)
+    | Map { entries = [ ((Sym _ as k), { state = Done p; _ }) ]; default = None; universe } ->
+      Map { entries = [ (k, ready (go p)) ]; default = None; universe }
+    | Union u -> join_all ~soft:u.soft (List.map go u.members)
+    | v -> v
+
+and join_all ?(soft = false) vs =
+  let rec flat v = match v with Union u -> List.concat_map flat u.members | v -> [ v ] in
+  let soft = soft || List.exists (function Union { soft; _ } -> soft | _ -> false) vs in
+  let add acc v = if List.exists (same v) acc then acc else acc @ [ v ] in
+  let vs = List.fold_left add [] (List.concat_map flat vs) in
+  if List.mem Any (List.filter (function Any -> true | _ -> false) vs) then Any
+  else
+    (* Keep a few exact alternatives; merge the rest by shape. *)
+    let vs =
+      if List.length vs <= 4 || soft then vs
+      else
+        let lists, rest = List.partition (function List _ -> true | _ -> false) vs in
+        let nums, rest = List.partition (function Num _ -> true | _ -> false) rest in
+        let list =
+          match lists with
+          | [] | [ _ ] -> lists
+          | _ ->
+            let part = function
+              | List (cells, tail) -> (
+                let c = List.map fst cells in
+                match tail with
+                | End -> (c, true)
+                | More m -> (m.elt :: c, m.ends)
+                | Later _ -> (Any :: c, false))
+              | _ -> ([], true)
+            in
+            let ps = List.map part lists in
+            [ some_list ~ends:(List.for_all snd ps) (join_all (List.concat_map fst ps)) ]
+        in
+        (match nums with [] | [ _ ] -> nums | _ -> [ Num None ]) @ list @ rest
+    in
+    match vs with
+    | [] -> Any
+    | [ v ] -> v
+    | [ Bool _; Bool _ ] -> Bool None
+    | _ when List.length vs > 16 -> Any
+    | members -> Union { soft; members }
+
+(* The cases an incomplete description stands for. *)
+let rec split_up v =
+  match v with
+  | Any ->
+    [ Num None; Bool (Some true); Bool (Some false); Wild; Kind "name"; unit;
+      Kind "tuple"; nil; List ([ (Any, false) ], More { elt = Any; ends = false });
+      Kind "Map"; Kind "function"; Kind "deferred" ]
+  | Bool None -> [ Bool (Some true); Bool (Some false) ]
+  | List ([], (More m as t)) -> [ nil; List ([ (m.elt, false) ], t) ]
+  | Union u -> List.concat_map split_up u.members
+  | v -> [ v ]
+
+(* The same, without taking apart what is entirely unknown. *)
+let alternatives = function
+  | Union u ->
+    List.concat_map (function Bool None as b -> split_up b | v -> [ v ]) u.members
+  | Bool None as b -> split_up b
+  | v -> [ v ]
+
+let is_soft = function Any | Union { soft = true; _ } -> true | _ -> false
+
+(* Exactly one of these will happen, but not which one. An error in one of
+   them is only a possible error, unless all of them fail. *)
+let branches ?(soft = false) st fs =
+  match fs with
+  | [ f ] -> f ()
+  | _ ->
+    let failed = ref [] and stuck = ref false in
+    let run f =
+      match f () with
+      | v -> Some v
+      | exception Fail i -> failed := i :: !failed; None
+      | exception Diverges -> stuck := true; None
+    in
+    let vs = List.filter_map run fs in
+    if !failed <> [] then unsure st;
+    match vs, List.rev !failed with
+    | [], _ when !stuck -> raise Diverges
+    | [], i :: _ -> raise (Fail { i with exact = false })
+    | [], [] -> raise Diverges
+    | vs, failed ->
+      if not soft then List.iter (warn st) failed;
+      join_all vs
+
+(* Apply f to each alternative of v. *)
+let each st v f =
+  match v with
+  | Union u -> branches ~soft:u.soft st (List.map (fun m () -> f m) u.members)
+  | v -> f v
+
+(* ---- forcing ---- *)
+
+(* Run one unit of work that may refer back to itself. [keep] tells whether
+   the result can be reused: it cannot if it relied on unfinished work. *)
+let scoped st f =
+  let level = st.level + 1 and saved = st.lowest and stack = st.stack in
+  st.level <- level;
+  st.lowest <- max_int;
+  let r = match f level with v -> Ok v | exception ((Fail _ | Diverges) as e) -> Error e in
+  st.level <- level - 1;
+  st.stack <- stack;
+  let keep = st.lowest >= level in
+  st.lowest <- min saved (if keep then max_int else st.lowest);
+  (r, keep)
+
+let cycle st t =
+  let rec upto acc = function
+    | [] -> acc
+    | s :: rest ->
+      let acc = if s.label = "" then acc else s.label :: acc in
+      if s == t then acc else upto acc rest
+  in
+  let base = "circular dependency without a base case" in
+  match upto [] st.stack with
+  | [] -> base
+  | first :: _ as names -> base ^ ": " ^ String.concat " -> " (names @ [ first ])
+
+let get = function Ok v -> v | Error e -> raise e
+
+let force st t =
+  match t.state with
+  | Done v -> v
+  | Failed e -> raise e
+  | Running level ->
+    st.lowest <- min st.lowest level;
+    fail st "%s" (cycle st t)
+  | Pending f ->
+    tick st;
+    let r, keep =
+      scoped st (fun level ->
+          t.state <- Running level;
+          st.stack <- t :: st.stack;
+          match f () with
+          | v -> v
+          | exception Tired -> t.state <- Pending f; raise Tired)
+    in
+    t.state <-
+      (if not keep then Pending f
+       else match r with Ok v -> Done v | Error e -> Failed e);
+    get r
+
+(* The tag of an effect: known, none, or unknown. *)
+let tag = function
+  | Deferred _ | Io _ | Seq _ | Kind "deferred" -> `Tag "deferred"
+  | Map { entries = [ (Sym (("ok" | "err" | "deferred") as t), _) ]; _ } -> `Tag t
+  | Any | Kind "Map" | Union _ -> `Unknown
+  | _ -> `None
+
+let entry m name =
+  List.find_map (function Sym s, t when s = name -> Some t | _ -> None) m.entries
+
+let payload st v name =
+  match v with
+  | Map m -> force st (Option.get (entry m name))
+  | _ -> assert false
+
+let not_effect st v = fail st "expected ok, err or deferred, got %s" (describe v)
+
+(* Is this ok(())? None when it is not known. *)
+let is_unit st v =
+  let rec unit = function
+    | Tuple [] -> Some true
+    | Deferred t -> unit (force st t)
+    | Any | Kind "tuple" | Kind "deferred" | Union _ -> None
+    | _ -> Some false
+  in
+  if tag v = `Tag "ok" then unit (payload st v "ok") else Some false
+
+let resume st t =
+  match t.state with
+  | Pending f ->
+    let v = force st t in
+    if tag v = `Tag "deferred" then t.state <- Pending f;
+    v
+  | _ -> force st t
+
+(* ---- the effect machine, as in Effects ---- *)
+
+type frame = After of v | Keep of v | Then of (v -> v)
+
+let apply_hook : (state_ -> v -> v -> v) ref = ref (fun _ _ _ -> assert false)
+
+let enter st = function
+  | Fn { params = []; _ } as f -> !apply_hook st f unit
+  | v -> v
+
+let open_literal st v =
+  match payload st v "deferred" with
+  | Map m as body -> (
+    match entry m "compute", entry m "continue" with
+    | Some f, Some k ->
+      let k = force st k in
+      Io (Bind (force st f, fun x -> !apply_hook st k x))
+    | _ -> body)
+  | body -> enter st body
+
+let rec go st ~io n v frames =
+  tick st;
+  let go = go st ~io (n + 1) in
+  if n > max_effects then (give_up st; Any)
+  else
+    match v with
+    | Any | Kind ("deferred" | "Map") -> give_up st; Any
+    | Union u -> branches ~soft:u.soft st (List.map (fun m () -> go m frames) u.members)
+    | Deferred t ->
+      let v = resume st t in
+      go (if io || frames <> [] then enter st v else v) frames
+    | Seq (a, b) -> go a (After b :: frames)
+    | Io _ when not io -> remaining v frames
+    | Io (Perform f) ->
+      (* It may give err, which skips the rest. *)
+      unsure st;
+      if st.effects_may_err then st.may_escape <- true;
+      let v = go (f ()) frames in
+      join_all [ v; err string_ ]
+    | Io (Bind (f, k)) -> go f (Then k :: frames)
+    | Map _ when (io || frames <> []) && tag v = `Tag "deferred" ->
+      go (open_literal st v) frames
+    | _ -> finish st ~io n v frames
+
+and finish st ~io n v frames =
+  match frames, tag v with
+  | [], _ -> v
+  | _ :: rest, `Tag "err" -> finish st ~io n v rest
+  | _, `Unknown -> give_up st; Any
+  | After e :: rest, `Tag _ -> (
+    let unit () = go st ~io (n + 1) e rest
+    and value () = go st ~io (n + 1) e (keep v rest) in
+    match is_unit st v with
+    | Some true -> unit ()
+    | Some false -> value ()
+    | None -> branches st [ unit; value ])
+  | Keep w :: rest, `Tag _ -> (
+    let old () = finish st ~io n w rest and value () = finish st ~io n v rest in
+    match is_unit st v with
+    | Some true -> old ()
+    | Some false -> value ()
+    | None -> branches st [ old; value ])
+  | Then k :: rest, `Tag _ -> go st ~io (n + 1) (k (payload st v "ok")) rest
+  | Then k :: rest, `None -> go st ~io (n + 1) (k v) rest
+  | (After _ | Keep _) :: _, `None -> not_effect st v
+
+and keep v = function Keep _ :: rest -> Keep v :: rest | rest -> Keep v :: rest
+
+and remaining v = function
+  | [] -> v
+  | After e :: rest -> remaining (Seq (v, e)) rest
+  | Keep w :: rest -> remaining (Seq (w, v)) rest
+  | Then k :: rest -> remaining (Io (Bind (v, k))) rest
+
+let rec pure st v =
+  match v with
+  | Deferred _ | Seq _ -> go st ~io:false 0 v []
+  | Kind "deferred" -> give_up st; Any
+  | Union u when List.exists (function Deferred _ | Seq _ | Kind "deferred" -> true | _ -> false) u.members ->
+    each st v (pure st)
+  | v -> v
+
+let misuse st =
+  fail st
+    "an I/O effect is only a description; pass its result on with `async` or \
+     sequence it with `effect`"
+
+let strict st v =
+  match pure st v with
+  | Io _ | Seq _ -> misuse st
+  | Union u as v when List.exists (function Io _ | Seq _ -> true | _ -> false) u.members ->
+    each st v (function Io _ | Seq _ -> misuse st | v -> v)
+  | Any -> give_up st; Any
+  | v -> v
+
+let force_effect st v =
+  match v with
+  | Io _ -> strict st v
+  | Deferred t -> enter st (resume st t)
+  | Seq _ -> pure st v
+  | Map _ when tag v = `Tag "deferred" -> open_literal st v
+  | v when tag v = `Unknown || v = Kind "deferred" -> give_up st; Any
+  | v -> v
+
+let rec sequence st e1 e2 =
+  match tag e1, tag e2 with
+  | _ when (match e1, e2 with Union _, _ | _, Union _ -> true | _ -> false) ->
+    each st e1 (fun a -> each st e2 (fun b -> sequence st a b))
+  | `None, _ -> not_effect st e1
+  | _, `None -> not_effect st e2
+  | `Tag "err", _ -> e1
+  | `Unknown, _ | _, `Unknown -> unsure st; Any
+  | `Tag "ok", _ when is_unit st e1 = Some true -> e2
+  | `Tag "ok", `Tag (("ok" | "err") as t) -> (
+    match (if t = "ok" then is_unit st e2 else Some false), is_unit st e1 with
+    | Some true, Some false -> e1
+    | Some false, _ -> e2
+    | _ -> join_all [ e1; e2 ])
+  | `Tag "ok", _ when is_unit st e1 = None -> join_all [ e2; Seq (e1, e2) ]
+  | _ -> Seq (e1, e2)
+
+(* ---- lists ---- *)
+
+let is_function = function
+  | Fn _ | Builtin _ | Op _ | Composite _ | Seed _ | Kind "function" -> true
+  | _ -> false
+
+let not_list st who v = fail st "`%s` expects a List, got %s" who (describe v)
+
+(* What remains after the first cells. A suspended rest stays suspended. *)
+let rest cells tail =
+  match cells, tail with [], Later t -> Deferred t | _ -> List (cells, tail)
+
+(* Take a list apart. `Maybe: it is either empty or this cell. *)
+let rec uncons st who v =
+  match strict st v with
+  | List ((h, c) :: cells, tail) -> `Cell ((h, c), rest cells tail)
+  | List ([], End) -> `Nil
+  | List ([], Later t) -> uncons st who (Deferred t)
+  | List ([], More m) as l ->
+    if not m.ends then st.may_escape <- true;
+    `Maybe ((m.elt, false), l)
+  | Any | Kind "List" -> unsure st; `Maybe ((Any, false), some_list Any)
+  | Union _ as v -> (
+    (* Merge the alternatives; the ones that are no lists are errors. *)
+    match each st v (fun m ->
+              ignore (uncons st who m);
+              match m with
+              | List (_, (Later _)) | Any | Kind _ -> some_list Any
+              | m -> widen 4 m)
+    with
+    | List ([], End) -> `Nil
+    | v -> (
+      let rec elts = function
+        | List (c, t) ->
+          List.map fst c @ (match t with More m -> [ m.elt ] | Later _ -> [ Any ] | End -> [])
+        | Union u -> List.concat_map elts u.members
+        | _ -> [ Any ]
+      in
+      let e = join_all (elts v) in
+      unsure st;
+      `Maybe ((e, false), some_list ~ends:true e)))
+  | v -> not_list st who v
+
+let check_list st who v = ignore (uncons st who v)
+
+(* All elements in order, and what is left if the end is not known. *)
+let elements st who v =
+  let rec go n acc v =
+    tick st;
+    if n > max_walk then (give_up st; (List.rev acc, Some Any))
+    else
+      match uncons st who v with
+      | `Nil -> (List.rev acc, None)
+      | `Cell (c, rest) -> go (n + 1) (c :: acc) rest
+      | `Maybe ((e, _), _) -> (List.rev acc, Some e)
+  in
+  go 0 [] v
+
+let rec append st l stop =
+  let attach cells =
+    match cells, stop with
+    | [], _ -> stop
+    | _, Deferred t -> List (List.rev cells, Later t)
+    | _, List (c, t) -> List (List.rev_append cells c, t)
+    | _, Union _ | _, Any | _, Kind _ -> List (List.rev cells, More { elt = Any; ends = false })
+    | _ -> List (List.rev cells, Later (ready stop))
+  in
+  let rec go n acc l =
+    tick st;
+    match l with
+    | Deferred { state = Pending _ | Running _; _ } when acc <> [] ->
+      List (List.rev acc, Later (suspend (fun () -> append st l stop)))
+    | _ when n > max_walk -> give_up st; some_list Any
+    | _ -> (
+      match uncons st "cat" l with
+      | `Nil -> attach acc
+      | `Cell (c, rest) -> go (n + 1) (c :: acc) rest
+      | `Maybe ((e, _), _) ->
+        let e, ends =
+          match stop with
+          | List (c, End) -> (join_all (e :: List.map fst c), true)
+          | List (c, More m) -> (join_all (e :: m.elt :: List.map fst c), m.ends)
+          | _ -> (Any, false)
+        in
+        List (List.rev acc, More { elt = e; ends }))
+  in
+  go 0 [] l
+
+let codepoint = function
+  | Num (Some q) -> Some (Value.codepoint (Value.Num q) <> None)
+  | Num None | Any | Union _ -> None
+  | _ -> Some false
+
+(* Is it a String? None when it is not known. *)
+let is_text st v =
+  match strict st v with
+  | List _ as l -> (
+    let cells, more = elements st "text" l in
+    let cs = List.map (fun (c, _) -> codepoint (strict st c)) cells in
+    if List.mem (Some false) cs then Some false
+    else if more <> None || List.mem None cs then None
+    else Some true)
+  | Any | Kind "List" | Union _ -> None
+  | _ -> Some false
+
+let text st who v =
+  match is_text st v with
+  | Some true -> ()
+  | None -> unsure st
+  | Some false -> fail st "`%s` expects a String, got %s" who (describe v)
+
+(* ---- equality and maps ---- *)
+
+let possible_kinds k v =
+  match v with Any | Union _ -> true | v -> kind v = k
+
+(* Some b, or None when it is not known. *)
+let rec equal st a b =
+  tick st;
+  let a = pure st a in
+  let b = pure st b in
+  let ( &&& ) x f = match x with Some false -> x | Some true -> f () | None -> (
+    (* the rest is only compared if this part is equal *)
+    match f () with Some false -> Some false | _ -> None | exception Fail _ -> unsure st; None)
+  in
+  let rec all = function [] -> Some true | f :: fs -> f () &&& fun () -> all fs in
+  match a, b with
+  | (Any | Union _), _ | _, (Any | Union _) -> unsure st; None
+  | _ when is_function a && is_function b -> (
+    match a, b with
+    | Fn x, Fn y when x == y -> Some true
+    | Builtin x, Builtin y when x.name = y.name && x.arg = None && y.arg = None -> Some true
+    | Op x, Op y when x = y -> Some true
+    | Kind _, _ | _, Kind _ | Fn _, Fn _ | Builtin _, Builtin _ | Composite _, Composite _ ->
+      (* The same function described twice cannot be told apart here. *)
+      if same a b || a = Kind "function" || b = Kind "function" then (unsure st; None)
+      else fail st "cannot decide whether two functions are equal"
+    | _ -> fail st "cannot decide whether two functions are equal")
+  | (Io _ | Seq _), (Io _ | Seq _) ->
+    if same a b then (unsure st; None)
+    else fail st "cannot decide whether two effects are equal"
+  | Kind k, v | v, Kind k -> if possible_kinds k v then (unsure st; None) else Some false
+  | Num (Some x), Num (Some y) -> Some (Q.equal x y)
+  | Bool (Some x), Bool (Some y) -> Some (x = y)
+  | Num _, Num _ | Bool _, Bool _ -> None
+  | Sym x, Sym y -> Some (x = y)
+  | Wild, Wild -> Some true
+  | Tuple x, Tuple y ->
+    if List.compare_lengths x y <> 0 then Some false
+    else all (List.map2 (fun a b () -> equal st a b) x y)
+  | List _, List _ -> equal_lists st 0 a b
+  | Map x, Map y ->
+    if x == y then Some true
+    else if List.compare_lengths x.entries y.entries <> 0 then Some false
+    else
+      let same_value t u () =
+        let a = force st t in
+        equal st a (force st u)
+      in
+      all
+        (List.map
+           (fun (k, t) () ->
+             match find st y k with
+             | [ `Hit u ] -> same_value t u ()
+             | [ `Miss ] -> Some false
+             | _ -> unsure st; None)
+           x.entries
+         @ [ (fun () ->
+               match x.default, y.default with
+               | None, None -> Some true
+               | Some t, Some u -> same_value t u ()
+               | _ -> Some false) ])
+  | _ -> Some false
+
+and equal_lists st n a b =
+  tick st;
+  let known = function `Maybe _ -> false | _ -> true in
+  if n > max_walk then (give_up st; None)
+  else
+    match uncons st "=" a, uncons st "=" b with
+    | `Nil, `Nil -> Some true
+    | `Cell ((x, _), r), `Cell ((y, _), s) -> (
+      match equal st x y with
+      | Some false -> Some false
+      | e -> (
+        let r = pure st r in
+        let s = pure st s in
+        match r, s with
+        | List _, List _ -> (
+          match e, equal_lists st (n + 1) r s with
+          | _, Some false -> Some false
+          | Some true, r -> r
+          | _ -> None)
+        | _ -> unsure st; None))
+    | x, y when known x && known y -> Some false
+    | _ -> unsure st; None
+
+(* The entries a key may lead to, without falling back to `_`. *)
+and find st m k =
+  match k with
+  | Union _ | Bool None ->
+    let found = List.concat_map (find st m) (alternatives k) in
+    List.fold_left
+      (fun acc r ->
+        let dup = function
+          | `Hit t, `Hit u -> t == u
+          | `Miss, `Miss -> true
+          | _ -> false
+        in
+        if List.exists (fun a -> dup (a, r)) acc then acc else acc @ [ r ])
+      [] found
+  | _ when is_function k -> [ `Miss ]
+  | _ ->
+    let rec go acc = function
+      | [] -> List.rev (`Miss :: acc)
+      | (k', t) :: rest ->
+        if not (possible_kinds (kind k') k) then go acc rest
+        else (
+          match equal st k' k with
+          | Some true -> List.rev (`Hit t :: acc)
+          | Some false -> go acc rest
+          | None -> go (`Hit t :: acc) rest)
+    in
+    go [] m.entries
+
+let missing st pos k = fail_at st pos "key %s is not in the domain of the map" (show `None k)
+
+(* ---- environments ---- *)
+
+let of_builtin name =
+  match Hashtbl.find_opt Eval.builtins name with
+  | None -> None
+  | Some (Value.Operator o) -> Some (Op o.op)
+  | Some (Value.Builtin b) -> Some (Builtin { name = b.name; arg = None })
+  | Some _ -> Some (tagged "nothing" unit)
+
+let lookup env name =
+  match List.assoc_opt name env.vars with
+  | Some v -> Some (ready v)
+  | None -> (
+    match Hashtbl.find_opt env.modul.binds name with
+    | Some t -> Some t
+    | None -> Option.map ready (of_builtin name))
+
+let named_key f (arg : Ast.t) =
+  match f, arg.node with Map m, Name x -> entry m x | _ -> None
+
+let pack = function [ v ] -> v | vs -> Tuple vs
+let static_import : (state_ -> modul -> string -> v) ref = ref (fun _ _ _ -> assert false)
+
+(* ---- calls ---- *)
+
+let arity_error st who want got = fail st "%s takes %d argument(s), got %d" who want got
+
+(* Split an argument into [want] parts. *)
+let unpack st who want arg =
+  if want = 1 then [ arg ]
+  else
+    match pure st arg with
+    | Tuple vs when List.length vs = want -> vs
+    | Tuple vs -> arity_error st (who ()) want (List.length vs)
+    | Any | Kind "tuple" -> unsure st; List.init want (fun _ -> Any)
+    | _ -> arity_error st (who ()) want 1
+
+let rec free (e : Ast.t) =
+  match e.node with
+  | Name x -> [ x ]
+  | Num _ | Str _ | Bool _ | Wild | Op _ | Import _ | Fn _ -> []
+  | Paren e | Defer e | Import_dyn e -> free e
+  | Call (f, es) -> List.concat_map free (f :: es)
+  | Tuple es | List es -> List.concat_map free es
+  | Get (a, b) -> free a @ free b
+  | Map { pairs; default } ->
+    List.concat_map (fun (k, v) -> free k @ free v) pairs
+    @ (match default with Some e -> free e | None -> [])
+
+let rec eval st env (e : Ast.t) =
+  tick st;
+  st.pos <- e.pos;
+  match e.node with
+  | Num q -> Num (Some q)
+  | Str s -> of_string s
+  | Bool b -> Bool (Some b)
+  | Wild -> Wild
+  | Op o -> (
+    match Hashtbl.find Eval.symbols o with
+    | Value.Operator _ -> Op o
+    | _ -> Builtin { name = o; arg = None })
+  | Name x -> (
+    match lookup env x with
+    | Some t -> force st t
+    | None -> fail st "`%s` is not bound" x)
+  | Paren e -> eval st env e
+  | Tuple es -> Tuple (eval_all st env es)
+  | List es -> List (List.map (fun v -> (v, false)) (eval_all st env es), End)
+  | Fn (params, body) ->
+    let c = { params; body; env } in
+    if st.quiet = 0 && not (Hashtbl.mem st.generic body.pos) then st.fns <- c :: st.fns;
+    Fn c
+  | Defer e -> Deferred (suspend_code st e.pos (fun () -> eval st env e))
+  | Map m -> build_map st env m
+  | Import path -> !static_import st env.modul path
+  | Import_dyn e ->
+    text st "import" (eval st env e);
+    (* The file is read when the effect runs, so its content is not known. *)
+    Io (Perform (fun () -> ok Any))
+  | Get ({ node = Map m; _ }, k) -> select st env e.pos m k
+  | Get (m, k) ->
+    each st (strict st (eval st env m)) (fun m ->
+        match named_key m k with
+        | Some t -> force st t
+        | None ->
+          let k = eval st env k in
+          st.pos <- e.pos;
+          apply st m k)
+  | Call (f, args) -> each st (eval st env f) (fun f -> call st env e.pos f args)
+
+and eval_all st env es = List.map (eval st env) es
+
+and call st env pos f args =
+  let es = match args with [ { Ast.node = Tuple es; _ } ] -> es | es -> es in
+  let many = List.length es > 1 in
+  match f, args with
+  | Op (("and" | "or") as o), _ when many -> decide_exprs st env o es
+  | Seed (x, Op (("and" | "or") as o)), _ when many -> (
+    match truth st o x with
+    | Some b when b = (o = "or") -> Bool (Some b)
+    | Some _ -> decide_exprs st env o es
+    | None -> branches st [ (fun () -> Bool (Some (o = "or"))); (fun () -> decide_exprs st env o es) ])
+  | Seed (x, Op (("and" | "or") as o)), [ e ] when (match x with Union _ | Any | Bool None -> false | _ -> true) ->
+    let b = truth st o x in
+    if b = Some (o = "or") then Bool b
+    else begin
+      let v = eval st env e in
+      st.pos <- pos;
+      apply st f v
+    end
+  | Seed (_, Op ("and" | "or")), [ _ ] -> unsure st; Bool None
+  | _ -> (
+    match by_name st env f args with
+    | Some v -> v
+    | None -> (
+      let arg = pack (eval_all st env args) in
+      st.pos <- pos;
+      match f, arg with
+      | (Deferred _ | Io _ | Seq _), Sym "deferred" -> f
+      | _ -> apply st (pure st f) arg))
+
+and by_name st env f args =
+  match f, args with
+  | (Deferred _ | Io _ | Seq _), [ { node = Name "deferred"; _ } ] -> Some f
+  | (Deferred _ | Seq _), [ { node = Name x; _ } ] -> (
+    match Option.map (force st) (lookup env x) with
+    | Some (Sym "deferred") -> Some f
+    | _ -> Option.map (force st) (named_key (pure st f) (List.hd args)))
+  | _, [ a ] -> Option.map (force st) (named_key f a)
+  | _ -> None
+
+(* ---- and, or ---- *)
+
+and truth st o v =
+  let v = strict st v in
+  match v with
+  | Bool b -> b
+  | Any -> None
+  | Union _ -> (
+    match each st v (function
+      | Bool _ as b -> b
+      | Any -> Bool None
+      | v -> fail st "`%s` expects Boolean, got %s" o (describe v))
+    with Bool b -> b | _ -> None)
+  | v -> fail st "`%s` expects Boolean, got %s" o (describe v)
+
+and decide_values st o vs =
+  let stop = o = "or" in
+  match vs with
+  | [] -> Bool (Some (not stop))
+  | v :: vs -> (
+    match truth st o v with
+    | Some b when b = stop -> Bool (Some stop)
+    | Some _ -> decide_values st o vs
+    | None -> branches st [ (fun () -> Bool (Some stop)); (fun () -> decide_values st o vs) ])
+
+and decide_exprs st env o es =
+  let stop = o = "or" in
+  match es with
+  | [] -> Bool (Some (not stop))
+  | e :: es -> (
+    match truth st o (eval st env e) with
+    | Some b when b = stop -> Bool (Some stop)
+    | Some _ -> decide_exprs st env o es
+    | None when es = [] -> Bool None
+    | None -> (
+      match narrow st env e (function Bool (Some b) -> b <> stop | _ -> true) with
+      | None -> Bool (Some stop)
+      | Some env ->
+        branches st
+          [ (fun () -> Bool (Some stop)); (fun () -> decide_exprs st env o es) ]))
+
+(* What is known about the variables of e once its value passes [test]. None
+   when it never does. *)
+and narrow st env e test =
+  let quietly f =
+    st.quiet <- st.quiet + 1;
+    Fun.protect ~finally:(fun () -> st.quiet <- st.quiet - 1) f
+  in
+  let rec refine env = function
+    | [] -> Some env
+    | x :: xs -> (
+      let value = match lookup env x with Some { state = Done v; _ } -> v | _ -> Wild in
+      match value with
+      | Any | Bool None | Union _ | List ([], More _) -> (
+        let passes alt =
+          match quietly (fun () -> eval st { env with vars = (x, alt) :: env.vars } e) with
+          | v -> List.exists test (match v with Union u -> u.members | v -> split_up v)
+          | exception (Fail _ | Diverges) -> false
+        in
+        match List.filter passes (split_up value) with
+        | [] -> None
+        | kept ->
+          let v =
+            match kept with
+            | [ v ] -> v
+            | members when List.compare_lengths members (split_up value) = 0 -> value
+            | members -> Union { soft = is_soft value; members }
+          in
+          refine { env with vars = (x, v) :: env.vars } xs)
+      | _ -> refine env xs)
+  in
+  let pos = st.pos in
+  let r = refine env (List.filteri (fun i _ -> i < 3) (List.sort_uniq compare (free e))) in
+  st.pos <- pos;
+  r
+
+(* ---- maps ---- *)
+
+and key st env (e : Ast.t) =
+  match e.node with
+  | Name x -> Sym x
+  | _ -> (
+    match strict st (eval st env e) with
+    | (Wild | Fn _ | Builtin _ | Op _ | Composite _ | Seed _ | Kind "function") as k ->
+      fail_at st e.pos "%s cannot be a map key" (describe k)
+    | k -> k)
+
+and keyed st env (m : Ast.map) =
+  let add acc ((k : Ast.t), v) =
+    let kv = key st env k in
+    List.iter
+      (fun (k', _) ->
+        if possible_kinds (kind k') kv then
+          match equal st k' kv with
+          | Some true ->
+            fail_at st k.pos "key %s is bound twice in one map" (show `None kv)
+          | Some false -> ()
+          | None -> unsure st)
+      (List.rev acc);
+    (kv, v) :: acc
+  in
+  List.rev (List.fold_left add [] m.pairs)
+
+and build_map st env m =
+  let later (e : Ast.t) = suspend_code st e.pos (fun () -> eval st env e) in
+  let entries = List.map (fun (k, v) -> (k, later v)) (keyed st env m) in
+  Map { entries; default = Option.map later m.default; universe = false }
+
+(* get(map(...), k) picks a branch without building the map. When k is not
+   known exactly, every branch it may pick is evaluated, with what the choice
+   says about the variables in k. *)
+and select st env pos m (k : Ast.t) =
+  let pairs = keyed st env m in
+  let by_name =
+    match k.node with
+    | Name x -> List.find_opt (function Sym s, _ -> s = x | _ -> false) pairs
+    | _ -> None
+  in
+  match by_name with
+  | Some (_, v) -> eval st env v
+  | None -> (
+    let kv = pure st (eval st env k) in
+    (* The branches one alternative of the key may take. *)
+    let choices alt =
+      let rec go acc = function
+        | [] ->
+          List.rev ((match m.default with Some e -> `Default e | None -> `Missing alt) :: acc)
+        | ((k', _) as pair) :: rest ->
+          if not (possible_kinds (kind k') alt) then go acc rest
+          else (
+            match equal st k' alt with
+            | Some true -> List.rev (`Pair pair :: acc)
+            | Some false -> go acc rest
+            | None -> go (`Pair pair :: acc) rest)
+      in
+      go [] pairs
+    in
+    let alts = alternatives kv in
+    let same_choice a b =
+      match a, b with
+      | `Pair p, `Pair q -> p == q
+      | `Default _, `Default _ | `Missing _, `Missing _ -> true
+      | _ -> false
+    in
+    let all =
+      List.fold_left
+        (fun acc c -> if List.exists (same_choice c) acc then acc else acc @ [ c ])
+        [] (List.concat_map choices alts)
+    in
+    match all with
+    | [ `Pair (_, v) ] | [ `Default v ] -> eval st env v
+    | [ `Missing k ] -> missing st pos k
+    | all ->
+      let soft = is_soft kv in
+      let run c =
+        let test alt = List.exists (same_choice c) (choices alt) in
+        let env =
+          match c, k.node with
+          | `Pair (k', _), Name x when kind k' <> "Map" && kind k' <> "tuple" ->
+            Some { env with vars = (x, k') :: env.vars }
+          | _ -> narrow st env k test
+        in
+        match env, c with
+        | None, _ -> None
+        | Some env, (`Pair (_, v) | `Default v) -> Some (fun () -> eval st env v)
+        | Some _, `Missing k ->
+          if soft then (unsure st; None) else Some (fun () -> missing st pos k)
+      in
+      match List.filter_map run all with
+      | [] -> raise Diverges
+      | fs -> branches st fs)
+
+(* ---- applying values ---- *)
+
+and apply st f arg =
+  match f, arg with
+  | (Deferred _ | Io _ | Seq _), Sym "deferred" -> f
+  | _ -> (
+    match pure st f with
+    | Union _ as f -> each st f (fun f -> apply st f arg)
+    | Any | Kind ("function" | "Map" | "deferred") -> give_up st; Any
+    | Fn c -> (
+      if List.length c.params = 1 then enter_fn st c [ arg ]
+      else
+        each st (pure st arg) (fun arg ->
+            enter_fn st c
+              (unpack st (fun () -> describe (Fn c)) (List.length c.params) arg)))
+    | Builtin b -> apply_builtin st b.name b.arg arg
+    | Op o -> (
+      match (if o = "cat" || o = "effect" || o = "=" then arg else pure st arg) with
+      | Tuple vs -> apply_operator st o vs
+      | (Any | Kind "tuple") as v -> unknown_args st o v
+      | Union _ as v ->
+        each st v (function
+          | Tuple vs -> apply_operator st o vs
+          | (Any | Kind "tuple") as v -> unknown_args st o v
+          | v -> apply_operator st o [ v ])
+      | v -> apply_operator st o [ v ])
+    | Composite fs -> List.fold_left (fun v g -> apply st g v) arg fs
+    | Seed (x, op) -> fold_from st x op arg
+    | Map m -> apply_map st m arg
+    | v ->
+      let not_callable () =
+        fail st "%s is a value; to combine it, pass an operator first, as in 1(+)(2)"
+          (describe v)
+      in
+      each st arg (function
+        | arg when is_function arg -> Seed (v, arg)
+        | Any -> unsure st; Any
+        | _ -> not_callable ()))
+
+(* An operator applied to an argument list of unknown length. *)
+and unknown_args st o _ =
+  unsure st;
+  match o with
+  | "+" | "*" -> Num None
+  | "and" | "or" -> Bool None
+  | "cat" -> give_up st; some_list Any
+  | "." | ".." -> Kind "function"
+  | "union" | "inter" -> Kind "Map"
+  | _ -> Any
+
+and apply_map st m arg =
+  let k = pure st arg in
+  let soft = is_soft k in
+  let hit = function
+    | `Hit t -> Some (fun () -> force st t)
+    | `Miss -> (
+      match m.default with
+      | Some t -> Some (fun () -> force st t)
+      | None ->
+        if is_function k then Some (fun () -> Seed (Map m, k))
+        else
+          match k with
+          | Union u when List.exists is_function u.members -> unsure st; Some (fun () -> Any)
+          | Any -> unsure st; Some (fun () -> Any)
+          | _ when soft -> unsure st; None
+          | k -> Some (fun () -> missing st st.pos k))
+  in
+  match List.filter_map hit (find st m k) with
+  | [] -> unsure st; Any
+  | fs -> branches ~soft st fs
+
+(* Call a function. Its body is evaluated for each argument it gets; deep
+   recursion is followed exactly for a while, and then with less and less
+   detail until the result no longer changes. *)
+and enter_fn st c args =
+  tick st;
+  let nested = List.length (List.filter (fun a -> a.fn.body == c.body) st.active) in
+  if nested > max_unroll + 20 then (give_up st; Any)
+  else
+    let args = if nested >= max_unroll then List.map (widen 4) args else args in
+    let vars = List.combine c.params args in
+    let matches fn arg = same_fn fn c && same_vars arg vars in
+    match List.find_opt (fun a -> matches a.fn a.arg) st.active with
+    | Some a -> (
+      a.used <- true;
+      st.lowest <- min st.lowest a.level;
+      give_up st;
+      match a.guess with None -> raise Diverges | Some v -> v)
+    | None -> (
+      match List.find_opt (fun (fn, arg, _, _) -> matches fn arg) st.finished with
+      | Some (_, _, r, pos) -> st.pos <- pos; get r
+      | None ->
+        let env = { c.env with vars = List.rev_append vars c.env.vars } in
+        let active = st.active in
+        let r, keep =
+          scoped st (fun level ->
+              let a = { fn = c; arg = vars; level; guess = None; used = false } in
+              st.active <- a :: active;
+              let rec settle n =
+                a.used <- false;
+                let r = eval st env c.body in
+                if not a.used then r
+                else
+                  let next =
+                    match a.guess with
+                    | None -> widen 4 r
+                    | Some g -> widen 4 (join_all [ g; r ])
+                  in
+                  if n > 6 then Any
+                  else if a.guess <> None && same next (Option.get a.guess) then next
+                  else (a.guess <- Some next; settle (n + 1))
+              in
+              settle 0)
+        in
+        st.active <- active;
+        if keep && st.quiet = 0 then begin
+          st.finished_size <- st.finished_size + 1;
+          if st.finished_size > 60 then begin
+            st.finished <- List.filteri (fun i _ -> i < 30) st.finished;
+            st.finished_size <- 31
+          end;
+          st.finished <- (c, vars, r, st.pos) :: st.finished
+        end;
+        get r)
+
+(* Each argument may have alternatives; try the combinations. *)
+and spread st vs f =
+  let size = List.fold_left (fun n v -> match v with Union u -> n * List.length u.members | _ -> n) 1 vs in
+  let vs = if size > 24 then List.map (function Union _ -> Any | v -> v) vs else vs in
+  let rec go acc = function
+    | [] -> f (List.rev acc)
+    | v :: vs -> each st v (fun v -> go (v :: acc) vs)
+  in
+  go [] vs
+
+and number st who = function
+  | Num q -> q
+  | Any -> unsure st; None
+  | v -> fail st "`%s` expects Number, got %s" who (describe v)
+
+and finite_map st who = function
+  | Map m -> Some m
+  | Any | Kind "Map" -> unsure st; None
+  | v -> fail st "`%s` expects a finite Set or Map, got %s" who (describe v)
+
+and apply_operator st o args =
+  match o with
+  | "and" | "or" -> decide_values st o args
+  | "+" | "*" ->
+    spread st (List.map (strict st) args) (fun args ->
+        let ns = List.map (number st o) args in
+        let unit, f = if o = "+" then (Q.zero, Q.add) else (Q.one, Q.mul) in
+        Num
+          (List.fold_left
+             (fun acc n -> match acc, n with Some a, Some b -> Some (f a b) | _ -> None)
+             (Some unit) ns))
+  | "=" -> (
+    if args = [] then Wild
+    else if List.length args = 1 then List.hd args
+    else
+      match List.filter (function Wild -> false | _ -> true) (List.map (pure st) args) with
+      | [] -> Wild
+      | [ x ] -> x
+      | vs when List.exists (function Any -> true | Union u -> List.mem true (List.map (function Wild -> true | _ -> false) u.members) | _ -> false) vs ->
+        unsure st;
+        (* `_` is possible, and gives the other argument back. *)
+        if List.exists (function Any -> true | _ -> false) vs && List.length vs = 2 then
+          join_all ~soft:true (Bool None :: List.filter (function Any -> false | _ -> true) vs)
+        else Any
+      | x :: rest ->
+        let rec all = function
+          | [] -> Some true
+          | y :: ys -> (
+            match equal st x y with
+            | Some false -> Some false
+            | Some true -> all ys
+            | None -> (
+              match all ys with
+              | Some false -> Some false
+              | _ -> None
+              | exception Fail _ -> unsure st; None))
+        in
+        Bool (all rest))
+  | "." | ".." -> (
+    let args = List.map (strict st) args in
+    spread st args (fun args ->
+        List.iter
+          (function
+            | Map _ -> ()
+            | v when is_function v -> ()
+            | Any | Kind "Map" -> unsure st
+            | v -> fail st "composition expects functions, got %s" (describe v))
+          args;
+        let id = function Builtin { name = "id"; arg = None } -> true | _ -> false in
+        match args with
+        | [] -> Builtin { name = "id"; arg = None }
+        | [ f ] -> f
+        | _ -> (
+          let flat = function Composite fs -> fs | f -> [ f ] in
+          let fs = List.filter (fun f -> not (id f)) (if o = "." then List.rev args else args) in
+          match List.concat_map flat fs with
+          | [] -> Builtin { name = "id"; arg = None }
+          | [ f ] -> f
+          | fs -> Composite fs)))
+  | "cat" -> (
+    List.iter (function Deferred _ -> () | v -> check_list st "cat" v) args;
+    match List.rev args with
+    | [] -> nil
+    | [ x ] -> x
+    | last :: before -> (
+      let v = List.fold_left (fun rest l -> append st l rest) last before in
+      match v with
+      | Deferred _ | Seq _ -> (
+        let v = strict st v in
+        check_list st "cat" v;
+        v)
+      | v -> v))
+  | "union" | "inter" ->
+    let ms = List.map (strict st) args in
+    spread st ms (fun ms ->
+        let ms' = List.map (finite_map st o) ms in
+        match ms' with
+        | [] ->
+          Map (if o = "union" then empty_map
+               else { entries = []; default = Some (ready (Bool (Some true))); universe = true })
+        | [ _ ] -> List.hd ms
+        | _ when List.mem true (List.map Option.is_none ms') -> Kind "Map"
+        | _ -> combine st o (List.map Option.get ms'))
+  | "effect" -> (
+    List.iter (fun v -> each st v (fun v -> match tag v with
+      | `None -> not_effect st v
+      | `Unknown -> unsure st; v
+      | `Tag _ -> v) |> ignore) args;
+    match args with
+    | [ x ] -> x
+    | _ -> List.fold_left (sequence st) (ok unit) args)
+  | _ -> assert false
+
+and combine st o ms =
+  let exception Unknown in
+  let has m k =
+    match find st m k with
+    | [ `Hit _ ] -> true
+    | [ `Miss ] -> false
+    | _ -> raise Unknown
+  in
+  let union a b =
+    if a.universe then a
+    else if b.universe then b
+    else
+      { entries = a.entries @ List.filter (fun (k, _) -> not (has a k)) b.entries;
+        default = (if a.default = None then b.default else a.default);
+        universe = false }
+  in
+  let inter a b =
+    if a.universe then b
+    else if b.universe then a
+    else if a.default <> None || b.default <> None then
+      fail st "`inter` of a map with a `_` default is not supported"
+    else { empty_map with entries = List.filter (fun (k, _) -> has b k) a.entries }
+  in
+  match ms with
+  | [] -> Kind "Map"
+  | m :: ms -> (
+    match List.fold_left (if o = "union" then union else inter) m ms with
+    | m -> Map m
+    | exception Unknown -> unsure st; Kind "Map")
+
+and fold_from st x op arg =
+  match arg with
+  | Tuple [] -> x
+  | Union _ -> each st arg (fold_from st x op)
+  | Any | Kind "tuple" -> (
+    unsure st;
+    match op with
+    | Op o -> (match x with Any | Union _ -> Any | _ -> join_all [ x; unknown_args st o arg ])
+    | _ -> give_up st; Any)
+  | _ -> (
+    let args = match arg with Tuple vs -> vs | v -> [ v ] in
+    match op with
+    | Op o -> apply_operator st o (x :: args)
+    | _ -> List.fold_left (fun acc a -> apply st op (Tuple [ acc; a ])) x args)
+
+(* ---- builtins ---- *)
+
+and apply_builtin st name partial arg =
+  match name, partial with
+  | "duplicate", Some n -> run_builtin st name [ n; strict st arg ]
+  | "split", Some n -> run_builtin st name [ strict st arg; n ]
+  | "List", Some a -> is_list_of st a arg
+  | _ -> (
+    let b =
+      match Hashtbl.find_opt Eval.builtins name with
+      | Some (Value.Builtin b) -> b
+      | _ -> (
+        match Hashtbl.find Eval.symbols name with
+        | Value.Builtin b -> b
+        | _ -> assert false)
+    in
+    let arg = if b.arity > 1 then pure st arg else arg in
+    each st (if b.arity > 1 then arg else Tuple [ arg ]) (fun arg ->
+        match name, arg with
+        | ("duplicate" | "split"), Num _ -> Builtin { name; arg = Some arg }
+        | _ ->
+          let args =
+            match b.arity, arg with
+            | 1, Tuple a -> a
+            | n, arg -> unpack st (fun () -> "`" ^ name ^ "`") n arg
+          in
+          if b.strict then
+            spread st (List.map (strict st) args) (run_builtin st name)
+          else run_builtin st name args))
+
+(* A builtin on exact numbers: ask the real one. *)
+and really st name args =
+  let b =
+    match Hashtbl.find_opt Eval.symbols name with
+    | Some (Value.Builtin b) -> b
+    | _ -> ( match Hashtbl.find Eval.builtins name with Value.Builtin b -> b | _ -> assert false)
+  in
+  st.ctx.pos <- st.pos;
+  let rec back = function
+    | Value.Num q -> Num (Some q)
+    | Value.Bool b -> Bool (Some b)
+    | Value.Tuple vs -> Tuple (List.map back vs)
+    | _ -> Any
+  in
+  match b.run st.ctx (List.map (fun q -> Value.Num q) args) with
+  | v -> back v
+  | exception Ast.Error (pos, text) ->
+    raise (Fail { pos; text; stem = text; exact = not st.may_fail })
+
+and arithmetic st name args result =
+  (* The interpreter looks at the right side of - and / first. *)
+  let turn = if name = "-" || name = "/" then List.rev else Fun.id in
+  let ns = turn (List.map (number st name) (turn args)) in
+  if List.mem true (List.map Option.is_none ns) then begin
+    (match name, List.rev ns with
+     | ("/" | "div" | "mod" | "divmod"), Some q :: _ when Q.sign q = 0 ->
+       fail st "division by zero"
+     | ("/" | "div" | "mod" | "divmod"), None :: _ -> unsure st
+     | _ -> ());
+    result
+  end
+  else really st name (List.map Option.get ns)
+
+and count st who v =
+  match number st who v with
+  | None -> unsure st; None
+  | Some q ->
+    if Z.equal (Q.den q) Z.one && Q.sign q >= 0 && Q.leq q (Q.of_int 0x3fffffff) then
+      Some (Z.to_int (Q.num q))
+    else fail st "`%s` expects a whole number of elements, got %s" who (Q.to_string q)
+
+and boolean st who v =
+  match v with
+  | Bool b -> b
+  | Any -> unsure st; None
+  | Union _ -> (
+    match each st v (fun v -> Bool (boolean st who v)) with Bool b -> b | _ -> None)
+  | v -> fail st "`%s` expects Boolean, got %s" who (describe v)
+
+and is_list_of st a v =
+  let rec go n l =
+    tick st;
+    if n > max_walk then (give_up st; None)
+    else
+      match pure st l with
+      | List ([], End) -> Some true
+      | List ([], Later t) -> go n (Deferred t)
+      | List ([], More m) -> (
+        if not m.ends then st.may_escape <- true;
+        match branches st [ (fun () -> Bool (Some true)); (fun () -> Bool (holds m.elt)) ] with
+        | Bool b -> b
+        | _ -> None)
+      | List ((h, _) :: cells, tail) -> (
+        match holds h with
+        | Some false -> Some false
+        | Some true -> go (n + 1) (rest cells tail)
+        | None -> (
+          match go (n + 1) (rest cells tail) with
+          | Some false -> Some false
+          | _ -> None
+          | exception (Fail _ | Diverges) -> give_up st; None))
+      | Any | Kind ("List" | "deferred") -> unsure st; None
+      | Union _ as v -> (
+        match each st v (fun v -> Bool (go n v)) with Bool b -> b | _ -> None)
+      | _ -> Some false
+  and holds h = boolean st "List" (strict st (apply st a h)) in
+  Bool (go 0 v)
+
+and take st n l =
+  let rec go acc n l =
+    tick st;
+    if n = 0 then (List (List.rev acc, End), l)
+    else if List.length acc > max_walk then (give_up st; (some_list Any, Any))
+    else
+      match uncons st "take" l with
+      | `Cell (c, rest) -> go (c :: acc) (n - 1) rest
+      | `Nil -> (List (List.rev acc, End), nil)
+      | `Maybe ((e, _), l) -> (List (List.rev acc, More { elt = e; ends = true }), l)
+  in
+  go [] n l
+
+and lmap st f l =
+  match uncons st "lmap" l with
+  | `Nil -> nil
+  | `Cell ((h, _), rest) ->
+    let head = apply st f h in
+    List ([ (head, false) ], Later (suspend (fun () -> lmap st f rest)))
+  | `Maybe ((e, _), l) ->
+    let ends = match l with List (_, More m) -> m.ends | _ -> false in
+    branches st [ (fun () -> nil); (fun () -> some_list ~ends (apply st f e)) ]
+
+and filter st f l =
+  let rec go n l =
+    tick st;
+    if n > max_walk then (give_up st; some_list Any)
+    else
+      match uncons st "filter" l with
+      | `Nil -> nil
+      | `Cell ((h, c), rest) -> (
+        match boolean st "filter" (strict st (apply st f h)) with
+        | Some true -> List ([ (h, c) ], Later (suspend (fun () -> filter st f rest)))
+        | Some false -> go (n + 1) rest
+        | None -> give_up st; some_list Any)
+      | `Maybe ((e, _), l) ->
+        let ends = match l with List (_, More m) -> m.ends | _ -> false in
+        branches st
+          [ (fun () -> nil);
+            (fun () -> ignore (boolean st "filter" (strict st (apply st f e))); some_list ~ends e) ]
+  in
+  go 0 l
+
+and fold st op acc xs =
+  let rec go n acc l =
+    tick st;
+    if n > max_walk then (give_up st; Any)
+    else
+      match uncons st "fold" l with
+      | `Nil -> acc
+      | `Cell ((h, _), rest) -> go (n + 1) (apply st op (Tuple [ acc; h ])) rest
+      | `Maybe ((e, _), _) ->
+        let rec settle n acc =
+          let next =
+            branches st [ (fun () -> acc); (fun () -> apply st op (Tuple [ acc; e ])) ]
+          in
+          let next = widen 4 (join_all [ acc; next ]) in
+          if same next acc then acc else if n > 6 then Any else settle (n + 1) next
+        in
+        settle 0 (widen 4 acc)
+  in
+  go 0 acc xs
+
+and tag_of st v =
+  match v with
+  | Deferred _ | Io _ | Seq _ | Kind "deferred" -> Some "deferred"
+  | Map { entries = [ (Sym t, _) ]; default = None; _ } -> Some t
+  | Any | Kind "Map" -> unsure st; None
+  | v -> fail st "expected a tagged value such as ok(x), got %s" (describe v)
+
+(* Maps compared as sets. *)
+and subset st a b =
+  if a.default <> None || b.default <> None then
+    fail st "only finite sets can be compared in Stage 1";
+  let member t =
+    match force st t with Bool b -> b | Any | Union _ -> None | _ -> Some true
+  in
+  let rec go = function
+    | [] -> Some true
+    | (k, t) :: rest -> (
+      let here =
+        match member t with
+        | Some false -> Some true
+        | m -> (
+          let other =
+            match find st b k with
+            | [ `Hit u ] -> member u
+            | [ `Miss ] -> Some false
+            | _ -> None
+          in
+          match m, other with Some true, o -> o | _, Some true -> Some true | _ -> None)
+      in
+      match here with
+      | Some false -> Some false
+      | Some true -> go rest
+      | None -> unsure st; None)
+  in
+  go a.entries
+
+and not3 = Option.map not
+
+and strict_subset st a b =
+  match subset st a b with
+  | Some true -> not3 (subset st b a)
+  | r -> r
+
+(* Types compared by Subtype, seen through descriptions. *)
+and predicates st : v Subtype.world =
+  let quietly f =
+    let pos = st.pos in
+    st.quiet <- st.quiet + 1;
+    let r = match f () with v -> Some v | exception (Fail _ | Diverges) -> None in
+    st.quiet <- st.quiet - 1;
+    st.pos <- pos;
+    r
+  in
+  let char = Builtin { name = "Char"; arg = None } in
+  let rec describe_value = function
+    | Value.Num q -> Num (Some q)
+    | Bool b -> Bool (Some b)
+    | Sym s -> Sym s
+    | Tuple vs -> Tuple (List.map describe_value vs)
+    | Nil -> nil
+    | Cons c -> (
+      match describe_value c.rest with
+      | List (cells, t) -> List ((describe_value c.head, c.char) :: cells, t)
+      | _ -> Any)
+    | Map m ->
+      let entry (k, (t : Value.thunk)) =
+        (describe_value k, ready (match t.state with Done v -> describe_value v | _ -> Any))
+      in
+      Map { empty_map with entries = List.map entry m.entries }
+    | _ -> Any
+  in
+  { same = (fun a b ->
+        match a, b with
+        | Builtin { name = x; arg = None }, Builtin { name = y; arg = None } -> x = y
+        | Fn x, Fn y -> x == y
+        | _ -> false);
+    is_and = (function Op "and" -> true | _ -> false);
+    view = (function
+        | Builtin { name = "String"; arg = None } -> Elem char
+        | Builtin { name = "List"; arg = Some a } -> Elem a
+        | Builtin { name = ("Number" | "Char" | "Tagged") as n; _ } -> Prim n
+        | Fn { params = [ x ]; body; env } ->
+          Rule (x, body, fun e -> quietly (fun () -> eval st env e))
+        | _ -> Other);
+    holds = (fun f v ->
+        match quietly (fun () -> strict st (apply st f (describe_value v))) with
+        | Some (Bool b) -> b
+        | _ -> None) }
+
+and compare_types st decide a b =
+  match decide (predicates st) a b with
+  | Some b -> Some b
+  | None -> unsure st; None
+
+and comparison st name a b =
+  match a, b with
+  | Num (Some x), Num (Some y) -> really st name [ x; y ]
+  | (Num _ | Any), (Num _ | Any) ->
+    if a = Any || b = Any then unsure st;
+    Bool None
+  | Map x, Map y -> Bool (if name = "<" then strict_subset st x y else strict_subset st y x)
+  | _ when is_function a && is_function b ->
+    let a, b = if name = "<" then (a, b) else (b, a) in
+    Bool (compare_types st Subtype.strict a b)
+  | (Any | Kind "Map"), (Map _ | Kind "Map" | Any) | Map _, (Any | Kind "Map") ->
+    unsure st; Bool None
+  | Any, f when is_function f -> unsure st; Bool None
+  | f, Any when is_function f -> unsure st; Bool None
+  | _ -> fail st "`%s` is not defined for %s and %s" name (describe a) (describe b)
+
+and run_builtin st name args =
+  match name, args with
+  | "id", [ v ] -> v
+  | ("neg" | "abs" | "succ" | "pred"), _ -> arithmetic st name args (Num None)
+  | ("-" | "/" | "div" | "mod"), _ -> arithmetic st name args (Num None)
+  | "divmod", _ -> arithmetic st name args (Tuple [ Num None; Num None ])
+  | ("<" | ">"), [ a; b ] -> comparison st name a b
+  | "≠", [ a; b ] -> Bool (not3 (equal st a b))
+  | "not", [ v ] -> Bool (not3 (boolean st "not" v))
+  | "fst", [ a; _ ] -> a
+  | "snd", [ _; b ] -> b
+  | "swap", [ a; b ] -> Tuple [ b; a ]
+  | "duplicate", [ n; x ] -> (
+    match count st "duplicate" n with
+    | Some 1 -> x
+    | Some n when n <= max_walk -> Tuple (List.init n (fun _ -> x))
+    | _ -> unsure st; Any)
+  | (("head" | "tail") as who), [ l ] -> (
+    let pick h rest =
+      if who = "head" then h
+      else
+        let v = strict st rest in
+        (match v with List _ | Any | Union _ | Kind "List" -> () | v -> not_list st "tail" v);
+        v
+    in
+    match uncons st who l with
+    | `Nil -> fail st "`%s` of an empty list" who
+    | `Cell ((h, _), rest) -> pick h rest
+    | `Maybe ((h, _), rest) -> unsure st; pick h rest)
+  | "len", [ l ] -> (
+    match elements st "len" l with
+    | cells, None -> Num (Some (Q.of_int (List.length cells)))
+    | _, Some _ -> Num None)
+  | "take", [ n; l ] -> (
+    check_list st "take" l;
+    let n = count st "take" n in
+    match n with
+    | Some n -> fst (take st n l)
+    | None -> some_list ~ends:true Any)
+  | "split", [ l; n ] -> (
+    check_list st "split" l;
+    let n = count st "split" n in
+    match n with
+    | None -> Tuple [ some_list ~ends:true Any; some_list Any ]
+    | Some n ->
+      let a, b = take st n l in
+      let b = strict st b in
+      if b <> Any then check_list st "split" b;
+      Tuple [ a; b ])
+  | "lmap", [ f; l ] -> lmap st f l
+  | "filter", [ f; l ] -> filter st f l
+  | "fold", [ op; acc; xs ] -> fold st op acc xs
+  | "sum", [ op; xs ] -> (
+    match op with
+    | Op o when o <> "=" -> fold st op (apply_operator st o []) xs
+    | Any -> give_up st; Any
+    | _ -> fail st "`sum` needs a monoid, and %s is not one" (describe op))
+  | "domain", [ v ] -> (
+    match v with
+    | Map ({ default = None; _ } as m) ->
+      Map { m with entries = List.map (fun (k, _) -> (k, ready (Bool (Some true)))) m.entries }
+    | Any | Kind "Map" -> unsure st; Kind "Map"
+    | v -> fail st "`domain` expects a finite Map, got %s" (describe v))
+  | "sub", [ a; b ] ->
+    if is_function a && is_function b then Bool (compare_types st Subtype.sub a b)
+    else begin
+      let y = if a = Any && is_function b then None else finite_map st "sub" b in
+      let x = if b = Any && is_function a then None else finite_map st "sub" a in
+      match x, y with
+      | Some a, Some b -> Bool (subset st a b)
+      | _ -> unsure st; Bool None
+    end
+  | "force", [ v ] -> each st v (force_effect st)
+  | "fix", [ f ] ->
+    let rec t = { label = ""; state = Pending (fun () -> apply st f self) }
+    and self = Deferred t in
+    force st t
+  | "tag", [ v ] ->
+    each st v (fun v -> match tag_of st v with Some t -> Sym t | None -> Kind "name")
+  | "match", [ m; r ] ->
+    each st r (fun r ->
+        match tag_of st r with
+        | None -> give_up st; Any
+        | Some t ->
+          let h = apply st m (Sym t) in
+          let x =
+            match r with
+            | Kind _ -> r
+            | r -> apply st r (Sym t)
+          in
+          apply st h x)
+  | "read", [ p ] -> text st "read" p; Io (Perform (fun () -> ok string_))
+  | "write", [ p; x ] ->
+    text st "write" p;
+    text st "write" x;
+    Io (Perform (fun () -> ok unit))
+  | "log", [ v ] -> force_all st v; Io (Perform (fun () -> ok unit))
+  | "async", [ f; k ] -> Io (Bind (f, fun x -> apply st k x))
+  | "proof", _ -> fail st "proofs are not checked in Stage 1; see ROADMAP.md, Stage 4"
+  | "Number", [ v ] -> has_kind st (function Num _ -> true | _ -> false) v
+  | "Tagged", [ v ] ->
+    each st v (function
+      | Deferred _ | Io _ | Seq _ | Kind "deferred" -> Bool (Some true)
+      | Map { entries = [ (Sym _, _) ]; default = None; _ } -> Bool (Some true)
+      | Any | Kind "Map" -> Bool None
+      | _ -> Bool (Some false))
+  | "Char", [ v ] ->
+    each st (pure st v) (function
+      | Any -> Bool None
+      | v -> Bool (codepoint v))
+  | "String", [ v ] -> is_list_of st (Builtin { name = "Char"; arg = None }) v
+  | "List", [ a ] -> Builtin { name; arg = Some a }
+  | ("ok" | "err" | "just" | "left" | "right"), [ v ] -> tagged name v
+  | _ -> unsure st; Any
+
+and has_kind st test v =
+  each st (pure st v) (function Any -> Bool None | v -> Bool (Some (test v)))
+
+(* Everything that printing a value evaluates. *)
+and force_all st v =
+  tick st;
+  match v with
+  | Tuple vs | Composite vs -> List.iter (force_all st) vs
+  | Seed (a, b) -> force_all st b; force_all st a
+  | List (cells, tail) ->
+    let rec go budget acc = function
+      | List (c, t) -> (
+        let acc = List.rev_append c acc in
+        match t with
+        | Later { state = Done v; _ } -> go budget acc v
+        | Later t when budget > 0 -> go (budget - 1) acc (force st t)
+        | _ -> acc)
+      | Deferred { state = Done v; _ } -> go budget acc v
+      | Deferred t when budget > 0 -> go (budget - 1) acc (force st t)
+      | _ -> acc
+    in
+    List.iter (fun (v, _) -> force_all st v)
+      (List.rev (go Value.print_limit [] (List (cells, tail))))
+  | Map { universe = true; _ } -> ()
+  | Map m ->
+    List.iter (fun (_, t) -> force_all st (force st t)) m.entries;
+    Option.iter (fun t -> force_all st (force st t)) m.default
+  | Any | Kind _ | Union _ -> unsure st
+  | _ -> ()
+
+let () = apply_hook := apply
+
+(* ---- modules ---- *)
+
+let module_value m =
+  Map { empty_map with entries = List.map (fun n -> (Sym n, Hashtbl.find m.binds n)) m.names }
+
+type todo = { claims : (Ast.pos * Ast.t * Ast.t * string) list; exprs : Ast.t list }
+
+let declare st m stmts =
+  let add acc (s : Ast.stmt) =
+    match s with
+    | Expr e -> { acc with exprs = e :: acc.exprs }
+    | Claim (p, l, r) -> { acc with claims = (p, l, r, "") :: acc.claims }
+    | Bind (p, x, r) when Hashtbl.mem m.binds x ->
+      let l = { Ast.pos = p; node = Name x } in
+      { acc with claims = (p, l, r, "`" ^ x ^ "` is bound twice: ") :: acc.claims }
+    | Bind (_, x, r) ->
+      let f () = eval st { modul = m; vars = [] } r in
+      Hashtbl.replace m.binds x { state = Pending f; label = x };
+      m.names <- m.names @ [ x ];
+      acc
+  in
+  let todo = List.fold_left add { claims = []; exprs = [] } stmts in
+  Interp.resolve_stmts stmts ~bound:(Hashtbl.mem m.binds)
+    ~import:(fun pos path ->
+      st.pos <- pos;
+      ignore (!static_import st m path));
+  { claims = List.rev todo.claims; exprs = List.rev todo.exprs }
+
+let evaluate st m todo =
+  List.iter (fun n -> ignore (force st (Hashtbl.find m.binds n))) m.names;
+  let env = { modul = m; vars = [] } in
+  List.iter
+    (fun (pos, l, r, what) ->
+      let l = strict st (eval st env l) in
+      let r = strict st (eval st env r) in
+      st.pos <- pos;
+      match l, r with
+      | Wild, _ | _, Wild -> ()
+      | _ -> (
+        match equal st l r with
+        | Some true -> ()
+        | None -> unsure st
+        | Some false ->
+          force_all st r;
+          force_all st l;
+          fail_at st pos "%sunification of %s and %s fails" what (show `All l)
+            (show `All r)))
+    todo.claims
+
+let load_with st path k =
+  let id = Interp.normalize path in
+  match Hashtbl.find_opt st.modules id with
+  | Some m -> m
+  | None -> (
+    match Interp.read_file id with
+    | Error msg -> fail st "cannot load module: %s" msg
+    | Ok src ->
+      let m = { dir = Filename.dirname id; binds = Hashtbl.create 16; names = [] } in
+      Hashtbl.replace st.modules id m;
+      let todo = declare st m (Parser.program path src) in
+      evaluate st m todo;
+      k m todo;
+      m)
+
+let () =
+  static_import := fun st m name ->
+    module_value (load_with st (Interp.module_path m.dir name) (fun _ _ -> ()))
+
+(* ---- entry points ---- *)
+
+type verdict = Rejected of issue | Warned of issue list | Passed
+
+let message (i : issue) = Ast.error_message i.pos i.text
+
+let nothing : Value.runtime =
+  { read = (fun _ -> Error ""); write = (fun _ _ -> Error ""); log = (fun _ -> Error "") }
+
+let create ~effects_may_err =
+  { ctx = Interp.create nothing; modules = Hashtbl.create 8; pos = Ast.no_pos;
+    steps = 0; level = 0; lowest = max_int; stack = []; active = []; finished = [];
+    finished_size = 0; may_fail = false; may_escape = false; quiet = 0;
+    warnings = []; fns = []; thunks = []; generic = Hashtbl.create 64; suspended = Hashtbl.create 64;
+    effects_may_err }
+
+(* Start on new work with a clean slate, whatever interrupted the last. *)
+let reset st =
+  st.steps <- 0;
+  st.level <- 0;
+  st.lowest <- max_int;
+  st.stack <- [];
+  st.active <- [];
+  st.quiet <- 0
+
+(* Code that the run did not reach: map values and deferred values that are
+   never needed, and functions, once more, for an argument nothing is known
+   about. *)
+let unreached st =
+  let try_ f =
+    match f () with
+    | _ -> ()
+    | exception Fail i -> warn st i
+    | exception Diverges -> ()
+  in
+  let rec go () =
+    let thunks = List.rev st.thunks and fns = List.rev st.fns in
+    st.thunks <- [];
+    st.fns <- [];
+    if thunks <> [] || fns <> [] then begin
+      List.iter
+        (fun t -> match t.state with Pending _ -> try_ (fun () -> force st t) | _ -> ())
+        thunks;
+      List.iter
+        (fun c ->
+          if not (Hashtbl.mem st.generic c.body.pos) then begin
+            Hashtbl.replace st.generic c.body.pos ();
+            try_ (fun () -> enter_fn st c (List.map (fun _ -> Any) c.params))
+          end)
+        fns;
+      go ()
+    end
+  in
+  go ()
+
+let check st f =
+  reset st;
+  st.warnings <- [];
+  st.may_fail <- false;
+  st.may_escape <- false;
+  st.fns <- [];
+  st.thunks <- [];
+  match
+    match f () with
+    | () -> None
+    | exception (Diverges | Tired) -> None
+    | exception Fail i ->
+      if st.may_escape then (reset st; warn st i; None) else Some i
+    | exception Ast.Error (pos, text) ->
+      let i = { pos; text; stem = text; exact = not st.may_fail } in
+      if st.may_escape then (reset st; warn st i; None) else Some i
+  with
+  | Some i -> Rejected i
+  | exception Stack_overflow -> reset st; Passed
+  | None -> (
+    reset st;
+    (match unreached st with
+     | () -> ()
+     | exception (Tired | Stack_overflow) -> reset st);
+    match List.sort (fun (a : issue) (b : issue) -> compare a.pos b.pos) st.warnings with
+    | [] -> Passed
+    | ws -> Warned ws)
+
+(* Follow Interp.run_file. *)
+let file path =
+  let st = create ~effects_may_err:false in
+  check st (fun () ->
+      let run m todo =
+        List.iter
+          (fun e -> force_all st (eval st { modul = m; vars = [] } e))
+          todo.exprs;
+        match Hashtbl.find_opt m.binds "main" with
+        | None -> ()
+        | Some t -> (
+          let v = force st t in
+          st.pos <- Ast.no_pos;
+          if tag v = `None then fail st "`main` must be an effect, got %s" (describe v);
+          let v = go st ~io:true 0 v [] in
+          (* Every possible outcome is an err: report the one that is known. *)
+          let is_err v = tag v = `Tag "err" in
+          let v =
+            match v with
+            | Union { members = v :: _ as vs; _ } when List.for_all is_err vs -> v
+            | v -> v
+          in
+          match tag v with
+          | `None -> not_effect st v
+          | `Tag "err" ->
+            let msg = payload st v "err" in
+            st.pos <- Ast.no_pos;
+            let known = is_text st msg = Some true in
+            let s = show `All msg in
+            fail st "main: %s"
+              (if known && String.length s >= 2 && s.[0] = '"' then hole (String.sub s 1 (String.length s - 2))
+               else hole s)
+          | _ -> ())
+      in
+      ignore (load_with st path run))
+
+(* Follow Interp.eval_source: a REPL session, one input at a time. *)
+type session = { st : state_; m : modul }
+
+let session () =
+  { st = create ~effects_may_err:true;
+    m = { dir = Sys.getcwd (); binds = Hashtbl.create 16; names = [] } }
+
+(* Drop the bindings of an input that did not make it. *)
+let restore { m; _ } names =
+  List.iter (fun n -> if not (List.mem n names) then Hashtbl.remove m.binds n) m.names;
+  m.names <- names
+
+let source ({ st; m } as s) src =
+  let before = m.names in
+  let v =
+    check st (fun () ->
+        let todo = declare st m (Parser.program "<repl>" src) in
+        evaluate st m todo;
+        List.iter
+          (fun e ->
+            match eval st { modul = m; vars = [] } e with
+            | (Io _ | Seq _) as v -> (
+              let v = go st ~io:true 0 v [] in
+              match tag v with `None -> not_effect st v | _ -> force_all st v)
+            | Union _ | Any -> give_up st
+            | v -> force_all st v)
+          todo.exprs)
+  in
+  (match v with Rejected _ -> restore s before | _ -> ());
+  v

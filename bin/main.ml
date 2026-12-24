@@ -1,5 +1,6 @@
-(* axm file.axm   evaluate a file and run its main effect
-   axm            start the REPL *)
+(* axm file.axm         check a file, evaluate it and run its main effect
+   axm check file.axm   only check it
+   axm                  start the REPL *)
 open Axm
 
 let os : Value.runtime =
@@ -14,9 +15,20 @@ let os : Value.runtime =
                 flush oc)));
     log = (fun s -> attempt (fun () -> print_endline s)) }
 
+(* False if the program is rejected. Warnings do not stop it. *)
+let report (v : Check.verdict) =
+  match v with
+  | Passed -> true
+  | Warned is ->
+    List.iter (fun i -> prerr_endline ("warning: " ^ Check.message i)) is;
+    true
+  | Rejected i ->
+    prerr_endline ("rejected: " ^ Check.message i);
+    false
+
 let repl () =
-  let session = Interp.session (Interp.create os) in
-  print_endline "axm, Stage 1. Type :q to quit.";
+  let checker = Check.session () and session = Interp.session (Interp.create os) in
+  print_endline "axm, Stage 2. Type :q to quit.";
   let rec loop pending =
     print_string (if pending = "" then "> " else "| ");
     match read_line () with
@@ -26,9 +38,13 @@ let repl () =
       let src = pending ^ line ^ "\n" in
       if Lexer.incomplete src then loop src
       else begin
-        (match Interp.eval_source session src with
-         | Ok out -> List.iter print_endline out
-         | Error msg -> print_endline ("error: " ^ msg));
+        let names = checker.m.names in
+        (if report (Check.source checker src) then
+           match Interp.eval_source session src with
+           | Ok out -> List.iter print_endline out
+           | Error msg ->
+             Check.restore checker names;
+             prerr_endline ("error: " ^ msg));
         loop ""
       end
   in
@@ -38,8 +54,13 @@ let () =
   let failed msg = prerr_endline ("axm: " ^ msg); exit 1 in
   match Array.to_list Sys.argv with
   | [ _ ] -> repl ()
+  | [ _; "check"; path ] ->
+    let v = Check.file path in
+    if not (report v) then exit 1;
+    if v = Passed then print_endline "passed"
   | [ _; path ] -> (
+    if not (report (Check.file path)) then exit 1;
     match Interp.run_file (Interp.create os) ~print:print_endline path with
     | Ok () -> ()
     | Error msg -> failed msg)
-  | _ -> failed "usage: axm [file.axm]"
+  | _ -> failed "usage: axm [file.axm | check file.axm]"

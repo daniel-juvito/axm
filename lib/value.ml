@@ -43,6 +43,7 @@ and builtin = {
   name : string;
   arity : int;
   strict : bool;  (* force deferred arguments first *)
+  elem : t option;  (* the a of List(a) *)
   run : ctx -> t list -> t;
 }
 

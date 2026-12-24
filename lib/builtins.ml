@@ -63,6 +63,41 @@ let subset ctx a b =
       || match find ctx b k with Some u -> member u | None -> false)
     a.entries
 
+(* Type predicates as Subtype sees them. *)
+let predicates ctx : t Subtype.world =
+  let builtin = Hashtbl.find Eval.builtins in
+  { same = (fun a b ->
+        match a, b with
+        | Builtin x, Builtin y -> x == y
+        | Closure x, Closure y -> x == y
+        | _ -> false);
+    is_and = (fun v -> match v with Operator o -> o.op = "and" | _ -> false);
+    view = (function
+        | Builtin { name = "String"; _ } -> Elem (builtin "Char")
+        | Builtin { elem = Some a; _ } -> Elem a
+        | Builtin { name = ("Number" | "Char" | "Tagged") as n; _ } -> Prim n
+        | Closure { params = [ x ]; body; env } ->
+          Rule (x, body, fun e ->
+              Subtype.quietly ctx (fun () -> eval ctx env e))
+        | _ -> Other);
+    holds = (fun f v ->
+        match Subtype.quietly ctx (fun () -> strict ctx (apply ctx f v)) with
+        | Some (Bool b) -> Some b
+        | _ -> None) }
+
+let undecided ctx a b =
+  fail ctx "cannot decide whether %s is a subtype of %s" (describe a) (describe b)
+
+let subtype ctx a b =
+  match Subtype.sub (predicates ctx) a b with
+  | Some r -> r
+  | None -> undecided ctx a b
+
+let strict_subtype ctx a b =
+  match Subtype.strict (predicates ctx) a b with
+  | Some r -> r
+  | None -> undecided ctx a b
+
 (* ---- operators ---- *)
 
 let operator ?(monoid = true) ?stop ?(check = fun _ _ -> ()) ?(strict = true) op ~identity
@@ -133,7 +168,7 @@ let effect_op =
 
 (* ---- functions ---- *)
 
-let fn ?(strict = true) name arity run = { name; arity; strict; run }
+let fn ?(strict = true) name arity run = { name; arity; strict; elem = None; run }
 
 let bad_arity _ _ = assert false (* arity is checked before run *)
 
@@ -216,11 +251,13 @@ let match_tag ctx m r =
 
 (* ---- symbols ---- *)
 
-let compare_fn name nums sets =
+let compare_fn ?types name nums sets =
   fn2 name (fun ctx a b ->
       match a, b with
       | Num a, Num b -> Bool (nums (Q.compare a b))
       | Map a, Map b -> Bool (sets ctx a b)
+      | _ when types <> None && is_function a && is_function b ->
+        Bool ((Option.get types) ctx a b)
       | _ ->
         fail ctx "`%s` is not defined for %s and %s" name (describe a) (describe b))
 
@@ -232,8 +269,8 @@ let binary =
   [ arith "-" (fun _ -> Q.sub);
     arith "/" (fun ctx x y ->
         if Q.sign y = 0 then fail ctx "division by zero" else Q.div x y);
-    compare_fn "<" (fun c -> c < 0) strictly;
-    compare_fn ">" (fun c -> c > 0) (fun ctx a b -> strictly ctx b a);
+    compare_fn "<" ~types:strict_subtype (fun c -> c < 0) strictly;
+    compare_fn ">" ~types:(fun ctx a b -> strict_subtype ctx b a) (fun c -> c > 0) (fun ctx a b -> strictly ctx b a);
     fn2 "≠" ~strict:false (fun ctx a b -> Bool (not (equal ctx a b))) ]
 
 let operators =
@@ -273,8 +310,11 @@ let types =
         Bool (match pure ctx v with Num _ -> true | _ -> false));
     fn1 "Tagged" ~strict:false (fun _ v -> Bool (has_tag v));
     fn1 "List" ~strict:false (fun _ a ->
-        Builtin (fn1 ("List(" ^ show (fun _ -> None) a ^ ")") ~strict:false
-                   (fun ctx v -> Bool (is_list_of ctx a v)))) ]
+        let b =
+          fn1 ("List(" ^ show (fun _ -> None) a ^ ")") ~strict:false
+            (fun ctx v -> Bool (is_list_of ctx a v))
+        in
+        Builtin { b with elem = Some a }) ]
 
 let effectful = function Ok v -> ok v | Error msg -> err msg
 
@@ -315,7 +355,8 @@ let functions =
           Map (make_map (List.map (fun (k, _) -> (k, ready (Bool true))) m.entries))
         | _ -> fail ctx "`domain` expects a finite Map, got %s" (describe v));
     fn2 "sub" (fun ctx a b ->
-        Bool (subset ctx (finite_map ctx "sub" a) (finite_map ctx "sub" b)));
+        if is_function a && is_function b then Bool (subtype ctx a b)
+        else Bool (subset ctx (finite_map ctx "sub" a) (finite_map ctx "sub" b)));
     fn1 "force" ~strict:false Effects.force_effect;
     fn1 "fix" (fun ctx f ->
         let rec t =

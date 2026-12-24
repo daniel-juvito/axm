@@ -13,14 +13,14 @@ let env_of modul = { modul; vars = [] }
 
 (* Reject unbound names and load static imports before anything runs, so a
    mistake in a branch that is never taken is still reported. *)
-let rec resolve ctx m scope (e : Ast.t) =
-  let go = resolve ctx m scope in
+let rec resolve ~bound ~import scope (e : Ast.t) =
+  let go = resolve ~bound ~import scope in
   (* A position where a bare name may stand for itself. *)
   let key (e : Ast.t) = match e.node with Name _ -> () | _ -> go e in
   match e.node with
   | Num _ | Str _ | Bool _ | Wild | Op _ -> ()
   | Name x ->
-    if not (List.mem x scope || Hashtbl.mem m.binds x || Hashtbl.mem builtins x)
+    if not (List.mem x scope || bound x || Hashtbl.mem builtins x)
     then
       if List.mem x Parser.reserved then
         Ast.fail_at e.pos "`%s` is syntax and must be called" x
@@ -30,13 +30,20 @@ let rec resolve ctx m scope (e : Ast.t) =
   | Map { pairs; default } ->
     List.iter (fun (k, v) -> key k; go v) pairs;
     Option.iter go default
-  | Fn (ps, body) -> resolve ctx m (ps @ scope) body
+  | Fn (ps, body) -> resolve ~bound ~import (ps @ scope) body
   | Get (f, k) -> go f; key k
   | Call (f, [ a ]) -> go f; key a
   | Call (f, args) -> go f; List.iter go args
-  | Import path ->
-    ctx.pos <- e.pos;
-    ignore (!static_import ctx m path)
+  | Import path -> import e.pos path
+
+let resolve_stmts ~bound ~import stmts =
+  let go = resolve ~bound ~import [] in
+  List.iter
+    (fun (s : Ast.stmt) ->
+      match s with
+      | Expr e | Bind (_, _, e) -> go e
+      | Claim (_, l, r) -> go l; go r)
+    stmts
 
 (* Declare statements without evaluating them, so bindings may refer to each
    other in any order, across files too. *)
@@ -55,12 +62,10 @@ let declare ctx m stmts =
       acc
   in
   let checks = List.fold_left add { claims = []; exprs = [] } stmts in
-  List.iter
-    (fun (s : Ast.stmt) ->
-      match s with
-      | Expr e | Bind (_, _, e) -> resolve ctx m [] e
-      | Claim (_, l, r) -> resolve ctx m [] l; resolve ctx m [] r)
-    stmts;
+  resolve_stmts stmts ~bound:(Hashtbl.mem m.binds)
+    ~import:(fun pos path ->
+      ctx.pos <- pos;
+      ignore (!static_import ctx m path));
   { claims = List.rev checks.claims; exprs = List.rev checks.exprs }
 
 (* Force every binding, which visits them in dependency order, then verify
@@ -83,9 +88,9 @@ let evaluate ctx m checks =
 
 (* ---- files ---- *)
 
-let module_path m name =
+let module_path dir name =
   let name = if Filename.check_suffix name ".axm" then name else name ^ ".axm" in
-  if Filename.is_relative name then Filename.concat m.dir name else name
+  if Filename.is_relative name then Filename.concat dir name else name
 
 (* Resolve `.` and `..` so one file has one identity however it is reached. *)
 let normalize path =
@@ -134,11 +139,11 @@ let load ctx path = load_with ctx path (fun _ _ -> ())
 let overflow = "recursion is too deep: out of stack"
 
 let () =
-  static_import := (fun ctx m name -> module_value (load ctx (module_path m name)));
+  static_import := (fun ctx m name -> module_value (load ctx (module_path m.dir name)));
   (* import(expr) is an effect that yields the module or err. Like any effect
      it is not cached: the file is read again each time it runs. *)
   dynamic_import := fun ctx m name ->
-    let path = module_path m (Builtins.string ctx "import" name) in
+    let path = module_path m.dir (Builtins.string ctx "import" name) in
     Effects.io (fun () ->
         let depth = ctx.depth and stack = ctx.stack and modules = ctx.modules in
         ctx.modules <- Hashtbl.create 8;

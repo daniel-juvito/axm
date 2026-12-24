@@ -1,5 +1,5 @@
 (tests
- (names test_spec test_interp)
+ (names test_spec test_interp test_check)
  (libraries axm)
  (deps
   ../SPEC.md

@@ -18,7 +18,7 @@ The five stages come from section 18 of `SPEC.md`. Time estimates and deliverabl
 
 Limits of this stage:
 
-- No type checking. Mistakes in types are reported when the code runs. Unbound names and missing static imports are reported before anything runs.
+- Mistakes in types are reported when the code runs, unless the Stage 2 checker finds them first. Unbound names and missing static imports are reported before anything runs.
 - Effects run one at a time. An effect loop runs in constant stack space and constant memory, unless work is left to do after the recursive call, as in `effect(defer(loop(n)), step)`.
 - Evaluation may nest 10,000 calls deep. Calls in tail position do not count.
 
@@ -26,16 +26,23 @@ No contradiction known so far stands in the way of Stage 2. The open ones in `SP
 
 ## Stage 2 — Type Checker
 
-- [ ] Basic type inference — resolve types of expressions
-- [ ] The content of a deferred `Effect(a)`
-- [ ] Monoid operator domain checking
-- [ ] Arity checking for calls, composed or not
-- [ ] Overloading dispatch by domain type
-- [ ] `String < List(Any)`, `Char < Number` subtyping
-- [ ] `get` domain proof — simple cases (literal keys)
-- [ ] Module interface checking
-- [ ] Tagged union dispatch — `ok`, `err`, `deferred`
-- [ ] Type error messages
+- [x] Basic type inference — resolve types of expressions
+- [x] The content of a deferred `Effect(a)`
+- [x] Monoid operator domain checking
+- [x] Arity checking for calls, composed or not
+- [x] Overloading dispatch by domain type
+- [x] `String < List(Any)`, `Char < Number` subtyping
+- [x] `get` domain proof — simple cases (literal keys)
+- [x] Module interface checking
+- [x] Tagged union dispatch — `ok`, `err`, `deferred`
+- [x] Type error messages
+
+Limits of this stage:
+
+- Only certain failures are rejected (issue 28 in `SPEC-ISSUES.md`). Nothing is said about values the checker knows nothing about.
+- Exact values are followed for a limited number of steps. After a loop that is too long to follow, errors are reported as warnings, because the program might never get there.
+- A module imported at run time, `import(expr)`, is not checked.
+- `sub` and `<` prove what follows from the definitions of the types. Anything else needs a witness, or is an error.
 
 ## Stage 3 — Dependent Types
 

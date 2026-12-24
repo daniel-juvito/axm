@@ -35,10 +35,29 @@ let recorder files =
   in
   (rt, fun () -> String.concat ";" (List.rev !trace))
 
+(* `Rejected` must be true: the interpreter fails too. Unless an earlier error
+   was possible, it is the same error in the same place. *)
+let rejected = ref 0
+let agree src (verdict : Check.verdict) r =
+  match verdict with
+  | Passed | Warned _ -> ()
+  | Rejected i ->
+    incr rejected;
+    let same m =
+      let want = Ast.error_message i.pos i.stem in
+      String.length m >= String.length want && String.sub m 0 (String.length want) = want
+    in
+    let ok = match r with Ok _ -> false | Error m -> (not i.exact) || same m in
+    if not ok then
+      check ("rejected for good reason: " ^ src) false (fun () ->
+          Printf.sprintf "checker      %s\n     interpreter  %s" (Check.message i)
+            (match r with Ok _ -> "succeeds" | Error m -> m))
+
 (* Run src in a fresh session: the last printed expression, and the effects. *)
 let run ?(files = [ ("in", "data") ]) src =
   let rt, trace = recorder files in
   let r = Interp.eval_source (Interp.session (Interp.create rt)) src in
+  agree src (Check.source (Check.session ()) src) r;
   let last l = match List.rev l with x :: _ -> x | [] -> "" in
   (Result.map last r, trace ())
 

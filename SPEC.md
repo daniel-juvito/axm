@@ -493,7 +493,7 @@ Char       <  Number         -- the exact definition is in section 8
 "abc"      =  [97, 98, 99]
 ""         =  []
 
--- String is a strict subtype of List(Any)  (a Stage 2 claim, see section 8)
+-- String is a strict subtype of List(Any)  (section 8)
 String  <  List(Any)
 
 -- Functions are infinite maps
@@ -595,19 +595,43 @@ diff(Number, Zero)       -- Numbers excluding 0
 sub(A, B)   -- A ⊆ B, non-strict
 A < B       -- A ⊂ B, strict (A ≠ B)
 
--- Stage 2 claims: comparing predicates needs the type checker
 sub(Even, Number)    =  true    -- Even ⊆ Number  ✓
 sub(String, List(Any))  =  true    -- String ⊆ List(Any)  ✓
 sub(Number, Even)    =  false   ✗
 <(String, List(Any)) =  true    -- strict, see below  ✓
 ```
 
-In Stage 1, `sub` compares only finite sets, and `<` only numbers and finite sets. Between predicates they are claims about every possible value, which running a program cannot settle. A single value can still show that the two types differ, and so that the subtyping is strict:
+Between finite sets this is decided by looking at the members. Between predicates it is a claim about every possible value, so it has three outcomes:
+
+- **`true`** when it follows from the definitions. `Even` is an `and` that starts with `Number(x)`, so everything in `Even` is in `Number`.
+- **`false`** when there is a witness: a value of the first type that is not in the second. `1` is a `Number` but not `Even`.
+- **An error** when neither is found. The question is undecidable in general, just like whether two functions are equal.
+
+`A < B` needs both: a proof that `A ⊆ B`, and a witness that is in `B` but not in `A`. For `String < List(Any)` the witness is `[55296]`:
 
 ```
 List(Any)([55296])  =  true
 String([55296])     =  false    -- 55296 is a surrogate, not a Char
 ```
+
+### Checking a Program
+
+A program is checked before it runs. There are three answers:
+
+| Answer | Meaning | What happens |
+|--------|---------|--------------|
+| rejected | running it certainly fails | it is not run |
+| warning | some code would fail if it were reached, or fails for some of the values it may get | it runs |
+| passed | nothing to report | it runs |
+
+A rejected program really fails: running it anyway gives the same error, unless something else, such as a missing file, fails first. So code that may never run is not a reason to reject:
+
+```
+map(1, "one", 2, 1(+)(true))(1)    -- warning: key 2 cannot be evaluated, but nobody asks for it
+map(1, "one", 2, 1(+)(true))(2)    -- rejected
+```
+
+Passing is not a proof. Where nothing is known about a value, the checker stays silent and the error, if any, appears when the program runs. There is no syntax for type annotations.
 
 ### Type Checking is Map Lookup
 

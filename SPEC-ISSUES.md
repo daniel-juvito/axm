@@ -2,7 +2,7 @@
 
 Places where the spec disagrees with itself. `SPEC-v0.md` is the original text; `SPEC.md` contains the decisions made since. Numbers never change, so they can be cited.
 
-"Now" is what the Stage 1 interpreter does until a decision is made; it is not a claim that this is the right reading.
+"Now" is what the interpreter does until a decision is made; it is not a claim that this is the right reading.
 
 ## Decided
 
@@ -30,6 +30,7 @@ Places where the spec disagrees with itself. `SPEC-v0.md` is the original text; 
 | 26 | `List` was both a type and a function from types to types | Only `List(a)` exists; the type of all lists is `List(Any)` (sections 7 and 8) |
 | 27 | A finite set was called a type, but `{1, 2}(5)` is an error | A set is data. As a type it is written `map(1, true, 2, true, _, false)` (section 8). A module interface is a set, not a type (section 14) |
 | 16 | `Char` was defined with `Range`, which leaves out both ends; and `Range` used `>(a)`, although `>` takes exactly two arguments | `Range` still leaves out both ends, now written `fn(x, and(Number(x), <(a, x), <(x, b)))` (section 9). `Char` is a total predicate of its own, without surrogates (section 8) |
+| 28 | The spec did not say how strict type checking is. `get` "requires a proof", but a proof of everything needs annotations, which the grammar does not have | Only a program that certainly fails is rejected. What may fail is a warning and still runs. No annotation syntax in Stage 2 (section 8) |
 | 22 | `filter` was eager beside a lazy `lmap` | `filter` defers its tail (section 12) |
 
 All Stage 1 contradictions found so far are decided. The rest belong to later stages.
@@ -43,6 +44,8 @@ All Stage 1 contradictions found so far are decided. The rest belong to later st
 **20. Module and VectorSpace (section 15).** The chain `VectorSpace < Module < Field` says every vector space is a field. The definitions above it do not, and the spec's own `Vec2` example is not a field. *(Stage 4)*
 
 **21. `(Bool, or, and)` is marked as a Ring (section 15).** A Ring needs `(T, +)` to be an Abelian Group, but `or` has no inverse for `true`. Exclusive or would work. *(Stage 4)*
+
+**29. A strict mode.** Rejecting everything that is not proven would need annotation syntax. It is not part of Stage 2; if it is ever wanted, it is a separate decision. *(Undecided)*
 
 ## Gaps in the original spec
 

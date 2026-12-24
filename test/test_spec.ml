@@ -318,6 +318,15 @@ let () =
   rejects "{1, 2}(5)" "key 5 is not in the domain";
   holds ~defs:"OneOrTwo  =  map(1, true, 2, true, _, false)" "OneOrTwo(5)  =  false";
 
+  (* Subtyping between predicates *)
+  let any_even = even ^ "\n" ^ any in
+  holds ~defs:any_even "sub(Even, Number)    =  true";
+  holds ~defs:any_even "sub(String, List(Any))  =  true";
+  holds ~defs:any_even "sub(Number, Even)    =  false";
+  holds ~defs:any_even "<(String, List(Any)) =  true";
+  quoted {|map(1, "one", 2, 1(+)(true))(1)|};
+  quoted {|map(1, "one", 2, 1(+)(true))(2)|};
+
   (* 9. Dependent types, as functions returning predicates *)
   let vec = any ^ "\nVec = fn(n, fn(xs, and(List(Any)(xs), =(len(xs), n))))" in
   holds ~defs:vec "get(Vec(3), [1,2,3])   =  true";

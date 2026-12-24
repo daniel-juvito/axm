@@ -338,6 +338,8 @@ let modules () =
       Interp.run_file (Interp.create rt) ~print:(fun s -> out := s :: !out)
         (Filename.concat dir "main.axm")
     in
+    agree (String.concat "\n" (List.map snd files))
+      (Check.file (Filename.concat dir "main.axm")) r;
     (r, String.concat ";" (List.rev !out), trace ())
   in
   let shown r = match r with Ok () -> "ok" | Error e -> e in
@@ -418,6 +420,8 @@ let examples () =
   let go name =
     let rt, trace = recorder [] in
     let r = Interp.run_file (Interp.create rt) ~print:ignore ("../examples/" ^ name) in
+    check (name ^ " passes the checker") (Check.file ("../examples/" ^ name) = Passed)
+      (fun () -> "it does not");
     (r, trace ())
   in
   let show (r, t) () = (match r with Ok () -> "ok" | Error e -> e) ^ " / " ^ t in
