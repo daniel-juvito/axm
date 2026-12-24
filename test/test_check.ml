@@ -75,6 +75,12 @@ let fixtures () =
   rejected {|map(1, "one", 2, 1(+)(true))(2)|} "`+` expects Number, got Boolean true";
 
   passed "" "";
+  (* A recursive call in the first branch does not make an `if` a set. *)
+  passed "f = fn((p, xs), if(p(xs), cat([1], f(p, xs)), []))" "";
+  passed "f = fn((p, n), if(p(n), 1(+)(f(p, n(-)(1))), 0))\nf(fn(x, x(>)(0)), 3)" "3";
+  warned "f = fn(n, if(=(n, 0), true, snd(if(5, f(n(-)(1)), true), true)))\nmain = async(read(\"in\"), fn(s, log(f(len(s)))))"
+    "" "";
+  passed "f = fn(x, if(x(>)(3), f(x(-)(1)), true))\nf(9)" "true";
   (* Operators and argument counts *)
   rejected "1(+)(true)" "`+` expects Number, got Boolean true";
   rejected {|1(<)("a")|} "`<` is not defined for Number 1 and List \"a\"";
@@ -1958,6 +1964,18 @@ let all_structures () =
   passed (total ^ "proof(Group, fn(G, =(total(G)([]), fn((S, op, e), e)(G))))") "()";
   warned (total ^ "proof(Monoid, fn((S, op, e), sub(List(S), fn(xs, S(total(S, op, e)(xs))))))") "this law is not proven" "()";
   open_ "Monoid" "on(Group, fn((S, op, e), true))(S, op, e)";
+  (* A number that is known *)
+  let power = "power = fn((S, op, e), fn((x, n), if(=(n, 0), e, op(x, power(S, op, e)(x, n(-)(1))))))\n" in
+  let powers t n =
+    Printf.sprintf "%sproof(%s, fn((S, op, e), %s))" power t
+      (all (Printf.sprintf "=(power(S, op, e)(op(x, y), %d), op(power(S, op, e)(x, %d), power(S, op, e)(y, %d)))" n n n))
+  in
+  passed (powers "Abelian" 5) "()";
+  rejected (powers "Group" 2) ("the law does not hold for the structure " ^ triangle);
+  passed (power ^ "proof(Monoid, fn((S, op, e), sub(S, fn(x, =(power(S, op, e)(x, 3), op(x, op(x, x)))))))") "()";
+let pick = "pick = fn((x, y, n), (if(n(<)(3), x, y), if(n(>)(3), x, y), if(=(n(+)(2, 3), 7), x, y), if(=(n(*)(3), 6), x, y)))\n" in
+  passed (pick ^ "proof(Monoid, fn((S, op, e), sub(×(S, S), fn((x, y), =(pick(x, y, 2), (x, y, x, x))))))") "()";
+  passed (pick ^ "proof(Monoid, fn((S, op, e), sub(×(S, S), fn((x, y), =(pick(x, y, 3), (y, y, y, y))))))") "()";
   proves "Group" "on(Monoid, fn((S, op, e), true))(S, op, e)";
   proves "Monoid" (all "=(on(S, id)(op(x, y)), op(x, y))");
   open_ "Group" "sub(S, fn(x, sub(inter(S, fn(y, =(op(x, y), x))), {(e)})))"
