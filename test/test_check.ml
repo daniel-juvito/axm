@@ -322,7 +322,7 @@ let subtypes () =
   (* The witness for `strict` is the one in the spec. *)
   let ctx = Interp.create (fst (recorder [])) in
   let type_ src =
-    let m = { Value.dir = "."; binds = Hashtbl.create 1; names = [] } in
+    let m = Value.new_module "." in
     match Parser.program "" src with
     | [ Expr e ] -> Eval.eval ctx (Interp.env_of m) e
     | _ -> assert false
@@ -559,7 +559,7 @@ let random_types () =
   in
   let ctx = Interp.create (fst (recorder [])) in
   let env =
-    let m = { Value.dir = "."; binds = Hashtbl.create 8; names = [] } in
+    let m = Value.new_module "." in
     List.iter
       (function
         | Ast.Bind (_, x, e) ->
@@ -700,7 +700,7 @@ let laws_of_types () =
   let p = Printf.sprintf in
   let ctx = Interp.create (fst (recorder [])) in
   let value src =
-    let m = { Value.dir = "."; binds = Hashtbl.create 1; names = [] } in
+    let m = Value.new_module "." in
     match Parser.program "" src with
     | [ Expr e ] -> Eval.eval ctx (Interp.env_of m) e
     | _ -> assert false
@@ -748,6 +748,143 @@ let laws_of_types () =
     check src ok (fun () -> p "%b, %s" true_ (shown v))
   done;
   check "random laws of both kinds" (!yes > 200 && !no > 200) (fun () -> p "%d true, %d false" !yes !no)
+
+(* Claims about structures, and what they allow. *)
+let claims () =
+  let defs =
+    "Bool = {true, false}\nZ = {0, 1, 2, 3, 4}\nxor = fn((x, y), ≠(x, y))\n\
+     add = fn((x, y), mod(x(+)(y), 5))\nmax = fn((x, y), if(x(>)(y), x, y))\n"
+  in
+  let arity = "takes 2 argument(s), got 3" in
+  let ok src want = passed (defs ^ src) want in
+  let no src want = rejected (defs ^ src) want in
+  let open_ src want out = warned (defs ^ src) want out in
+  (* No claim: no fold. *)
+  no "max(1, 3, 2)" arity;
+  no "Magma(Z, max) = true\nmax(1, 3, 2)" arity;
+  no "m = max\nSemigroup(Z, m) = true\nmax(1, 3, 2)" arity;
+  no "Semigroup(Z, max) = Bool(true)\nmax(1, 3, 2)" arity;
+  no "Semigroup = fn((S, op), true)\nSemigroup(Z, max) = true\nmax(1, 3, 2)" arity;
+  no "Semigroup(Z, max) = true\nmax(1)" "takes 2 argument(s), got 1";
+  no "Semigroup(Z, max) = true\nmax()" "takes 2 argument(s), got 0";
+  (* Proven *)
+  ok "Semigroup(Z, max) = true\nmax(1, 3, 2)" "3";
+  ok "f = fn(x, max(x, 1, 2))\ny = f(4)\nSemigroup(Z, max) = true\ny" "4";
+  ok "Semigroup((Z, max)) = true\nmax(1, 3, 2)" "3";
+  ok "Monoid(Z, max, 0) = true\nmax(1, 3, 2, 4, 1)" "4";
+  ok "Abelian(Z, add, 0) = true\nadd(4, 4, 4)" "2";
+  ok "Abelian(Bool, xor, false) = true\nf = xor\nfn(g, g(true, true, true))(f)" "true";
+  ok "[Group(Z, add, 0), Monoid(Z, add, 1), Group(Z, max, 0), Magma(Z, +)]" "[true, false, false, false]";
+  ok "Monoid(Z, max, 0) = true\nSemigroup(Bool, xor) = true\nxor(xor(true, false), max(0, 1, 2)(=)(2), true)" "true";
+  (* Broken: the error says which law, and for what. *)
+  let wrong src why =
+    let src = prelude ^ "\n" ^ defs ^ src in
+    let v, r, _ = both src in
+    let ok = match v, r with Rejected i, Error m -> contains i.text why && m = Check.message i | _ -> false in
+    check ("wrong claim: " ^ src) ok (fun () -> shown v ^ "\n     interpreter: " ^ show r)
+  in
+  wrong "Magma(Z, +) = true" "the claim Magma is false: the operation leaves the set for tuple (1, 4)";
+  wrong "s = fn((x, y), x(-)(y))\nSemigroup(Number, s) = true\ns(3, 2, 1)" "it is not associative for tuple (0, 0, 1)";
+  wrong "Monoid(Z, max, 7) = true" "the identity is not in the set";
+  wrong "Monoid(Z, max, 1) = true" "the identity is not neutral for Number 0";
+  wrong "Group(Bool, or, false) = true" "there is no inverse for Boolean true";
+  wrong "Monoid({1, 2}, fst, 1) = true" "the identity is not neutral for Number 2";
+  let words = "S = {(0, 1), (1, 0), (0, 0), (1, 1)}\nf = fn((p, q), p)\n" in
+  wrong (words ^ "Semigroup(S, f) = true\nAbelian(S, f, (0, 1)) = true") "not neutral for tuple";
+  no "Semigroup(3, max) = true" "`Semigroup` expects a type or a set, got Number 3";
+  no "Semigroup(Z, 3) = true" "`Semigroup` expects a function, got Number 3";
+  no "Semigroup(Z) = true" "`Semigroup` takes 2 argument(s), got 1";
+  no "Semigroup(Z, max) = false" "unification of true and false fails";
+  (* Open: the program runs, with a warning at the claim and at the fold. *)
+  open_ "Semigroup(Number, max) = true\nmax(1, 3, 2)" "the claim Semigroup is not proven: the operation stays in the set, associativity" "3";
+  open_ "Semigroup(Number, max) = true\nmax(1, 3, 2)" "3 arguments are folded, but `max` is not proven to be associative" "3";
+  open_ "Semigroup(Z, max) = true\nmax(1, 9, 2)" "they are not proven to be in the type of the claim" "9";
+  open_ "Semigroup(Z, max) = true\nmain = async(read(\"in\"), fn(s, log(max(len(s), 1, 2))))" "they are not proven to be in the type" "";
+  ok "Semigroup(Z, max) = true\nmain = async(read(\"in\"), fn(s, log(max(mod(len(s), 2), 1, 2))))" "";
+  let r, _ = run (defs ^ "Semigroup(Number, max)") in
+  check "an undecided question is an error" (match r with Error m -> contains m "<repl>:6:1: cannot decide whether this is a Semigroup" | _ -> false) (fun () -> show r);
+  (* Imported functions keep the mark, and another module cannot add it. *)
+  let lib = Filename.temp_file "axm" ".axm" in
+  let write src = let oc = open_out_bin lib in output_string oc src; close_out oc in
+  let import = Printf.sprintf "L = import(\"%s\")\nZ = {0, 1, 2}\n" lib in
+  let max = "max = fn((x, y), if(x(>)(y), x, y))\n" in
+  write (max ^ "Semigroup({0, 1, 2}, max) = true");
+  passed (import ^ "get(L, max)(1, 2, 0)") "2";
+  write max;
+  rejected (import ^ "m = get(L, max)\nSemigroup(Z, m) = true\nm(1, 2, 0)") arity;
+  Sys.remove lib;
+  (* A session can claim it later, and a claim that fails leaves no mark. *)
+  let c = Check.session () in
+  let rt, _ = recorder [] in
+  let s = Interp.session (Interp.create rt) in
+  let step src want =
+    let v = Check.source c src in
+    let r = Interp.eval_source s src in
+    let ok =
+      match want, v, r with
+      | Ok w, (Passed | Warned _), Ok out -> out = w
+      | Error w, Rejected i, Error m -> contains i.text w && contains m w
+      | _ -> false
+    in
+    check ("session with claims: " ^ src) ok (fun () ->
+        shown v ^ "\n     " ^ show (Result.map (String.concat ";") r))
+  in
+  step "s = fn((x, y), x(-)(y))" (Ok []);
+  step max (Ok []);
+  step "Semigroup({1, 2}, s) = true" (Error "leaves the set");
+  step "s(1, 2, 3)" (Error arity);
+  step "max(1, 2, 3)" (Error arity);
+  step "Semigroup({1, 2, 3}, max) = true" (Ok []);
+  step "max(1, 2, 3)" (Ok [ "3" ]);
+  step "Semigroup({1, 2, 3}, max) = true\n1(+)(true)" (Error "expects Number");
+  step "max(1, 2, 3)" (Ok [ "3" ]);
+  (* Random tables for an operation on three values. *)
+  Random.init 12;
+  let p = Printf.sprintf in
+  let seen = Hashtbl.create 8 in
+  for i = 1 to 2_000 do
+    let op =
+      match Random.int 6 with
+      | 0 -> let a = Random.int 3 in Array.init 9 (fun i -> ((i / 3) + (i mod 3) + a) mod 3)
+      | 1 -> Array.init 9 (fun i -> if Random.int 9 = 0 then Random.int 3 else Stdlib.max (i / 3) (i mod 3))
+      | 2 -> let a = Array.init 3 (fun _ -> Random.int 3) in Array.init 9 (fun i -> a.(i / 3))
+      | 3 -> Array.init 9 (fun i -> if i < 3 then i else if i mod 3 = 0 then i / 3 else Random.int 3)
+      | _ -> let hi = if Random.int 4 = 0 then 4 else 3 in Array.init 9 (fun _ -> Random.int hi)
+    in
+    let f x y = if x > 2 || y > 2 then 9 else op.((3 * x) + y) in
+    let e = Random.int 3 in
+    let all = [ 0; 1; 2 ] in
+    let for2 g = List.for_all (fun x -> List.for_all (g x) all) all in
+    let magma = for2 (fun x y -> f x y < 3) in
+    let semigroup = magma && for2 (fun x y -> List.for_all (fun z -> f (f x y) z = f x (f y z)) all) in
+    let monoid = semigroup && List.for_all (fun x -> f x e = x && f e x = x) all in
+    let group = monoid && List.for_all (fun x -> List.exists (fun y -> f x y = e) all) all in
+    let abelian = group && for2 (fun x y -> f x y = f y x) in
+    let name, args, truth =
+      match i mod 5 with
+      | 0 -> ("Magma", "", magma)
+      | 1 -> ("Semigroup", "", semigroup)
+      | 2 -> ("Monoid", p ", %d" e, monoid)
+      | 3 -> ("Group", p ", %d" e, group)
+      | _ -> ("Abelian", p ", %d" e, abelian)
+    in
+    let table = String.concat ", " (List.init 9 (fun i -> p "(%d, %d), %d" (i / 3) (i mod 3) op.(i))) in
+    let x = Random.int 3 and y = Random.int 3 and z = Random.int 3 in
+    let call = if name = "Magma" then "0" else p "op(%d, %d, %d)" x y z in
+    let src = p "T = map(%s, _, 9)\nop = fn((x, y), T(x, y))\n%s({0, 1, 2}, op%s) = true\n%s" table name args call in
+    let v, r, _ = both src in
+    Hashtbl.replace seen (name, truth) ();
+    let ok =
+      match v, r with
+      | Passed, Ok out ->
+        truth && out = string_of_int (if name = "Magma" then 0 else f (f x y) z)
+      | Rejected i, Error m -> (not truth) && m = Check.message i
+      | _ -> false
+    in
+    check src ok (fun () -> p "%b, %s\n     interpreter: %s" truth (shown v) (show r))
+  done;
+  check "random structures of every kind" (Hashtbl.length seen >= 9) (fun () ->
+      string_of_int (Hashtbl.length seen))
 
 let random_subtypes () =
   Random.init 5;
@@ -811,7 +948,7 @@ let recursive_types () =
   let yes = ref 0 and no = ref 0 in
   for _ = 1 to 1_500 do
     let src = String.concat "\n" (List.init 3 (fun i -> p "R%d = fn(x, %s)" i (body i 2))) in
-    let m = { Value.dir = "."; binds = Hashtbl.create 8; names = [] } in
+    let m = Value.new_module "." in
     List.iter
       (function
         | Ast.Bind (_, x, e) ->
@@ -1096,6 +1233,6 @@ let sessions () =
   step {|async(read("in"), fn(s, s(+)(1)))|} "warned"
 
 let () =
-  fixtures (); ranges (); proofs (); subtypes (); laws_of_types (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); random ();
+  fixtures (); ranges (); proofs (); subtypes (); laws_of_types (); claims (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); random ();
   Sys.remove temp;
   finish "check"

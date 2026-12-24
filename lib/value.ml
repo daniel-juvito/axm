@@ -37,7 +37,12 @@ and map = {
   universe : bool;  (* the identity of inter *)
 }
 
-and closure = { params : string list; body : Ast.t; env : env }
+and closure = {
+  params : string list;
+  body : Ast.t;
+  env : env;
+  mutable folds : bool;  (* f(x, y, z) is f(f(x, y), z); see Interp.claim *)
+}
 
 and builtin = {
   name : string;
@@ -79,6 +84,8 @@ and modul = {
   dir : string;
   binds : (string, thunk) Hashtbl.t;
   mutable names : string list;  (* in declaration order *)
+  mutable operations : string list;  (* functions of two arguments, written out *)
+  mutable folding : string list;  (* those claimed to be associative *)
 }
 
 (* The effects a program can ask for. The only door to the world. *)
@@ -113,6 +120,9 @@ let kind = function
 let is_function = function
   | Closure _ | Builtin _ | Operator _ | Composite _ | Seed _ -> true
   | _ -> false
+
+let new_module dir =
+  { dir; binds = Hashtbl.create 16; names = []; operations = []; folding = [] }
 
 let int n = Num (Q.of_int n)
 let unit = Tuple []

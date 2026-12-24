@@ -45,9 +45,44 @@ let resolve_stmts ~bound ~import stmts =
       | Claim (_, l, r) -> go l; go r)
     stmts
 
+(* May the function bound to x fold more than two arguments? The mark is on
+   the function, so it stays when the function is passed on. *)
+let mark m x folds =
+  match (Hashtbl.find m.binds x).state with
+  | Done (Closure c) -> c.folds <- folds
+  | _ -> ()
+
+(* The names that these statements bind to an operation, and the claims that
+   one of them is associative. This only reads the code, so it is known before
+   anything runs. *)
+let read_claims ~bound ~operations stmts =
+  let own (operations, all) (s : Ast.stmt) =
+    match s with
+    | Bind (_, x, e) when not (bound x || List.mem x all) ->
+      ((if Structure.is_operation e then x :: operations else operations), x :: all)
+    | _ -> (operations, all)
+  in
+  let operations, all = List.fold_left own (operations, []) stmts in
+  let bound x = bound x || List.mem x all in
+  let claim (s : Ast.stmt) =
+    match s with
+    | Claim (_, l, r) ->
+      List.filter_map
+        (fun f -> if List.mem f operations then Some (l.pos, f) else None)
+        (Option.to_list (Structure.folds ~bound l r))
+    | _ -> []
+  in
+  (operations, List.concat_map claim stmts)
+
 (* Declare statements without evaluating them, so bindings may refer to each
    other in any order, across files too. *)
 let declare ctx m stmts =
+  let operations, folding =
+    read_claims ~bound:(Hashtbl.mem m.binds) ~operations:m.operations stmts
+  in
+  let folding = List.map snd folding in
+  m.operations <- operations;
+  m.folding <- folding @ m.folding;
   let add acc (s : Ast.stmt) =
     match s with
     | Expr e -> { acc with exprs = e :: acc.exprs }
@@ -56,12 +91,17 @@ let declare ctx m stmts =
       let l = { Ast.pos = p; node = Name x } in
       { acc with claims = (p, l, r, "`" ^ x ^ "` is bound twice: ") :: acc.claims }
     | Bind (_, x, r) ->
-      let t = suspend ~label:x (fun () -> eval ctx (env_of m) r) in
-      Hashtbl.replace m.binds x t;
+      let value () =
+        match eval ctx (env_of m) r with
+        | Closure c as f when List.mem x m.folding -> c.folds <- true; f
+        | v -> v
+      in
+      Hashtbl.replace m.binds x (suspend ~label:x value);
       m.names <- m.names @ [ x ];
       acc
   in
   let checks = List.fold_left add { claims = []; exprs = [] } stmts in
+  List.iter (fun x -> mark m x true) folding;
   resolve_stmts stmts ~bound:(Hashtbl.mem m.binds)
     ~import:(fun pos path ->
       ctx.pos <- pos;
@@ -75,15 +115,26 @@ let evaluate ctx m checks =
   let env = env_of m in
   List.iter
     (fun (pos, l, r, what) ->
-      let l = strict ctx (eval ctx env l) in
-      let r = strict ctx (eval ctx env r) in
-      ctx.pos <- pos;
-      match l, r with
-      | Wild, _ | _, Wild -> ()
-      | _ ->
-        if not (equal ctx l r) then
-          Ast.fail_at pos "%sunification of %s and %s fails" what
-            (show_value ctx l) (show_value ctx r))
+      match Structure.claimed ~bound:(Hashtbl.mem m.binds) l r with
+      | Some (name, args) -> (
+        (* Neither proven nor broken: the checker has given a warning. *)
+        let arity = fst (List.assoc name Structure.all) in
+        let arg = pack (eval_all ctx env args) in
+        ctx.pos <- l.pos;
+        let args = unpack ctx (fun () -> "`" ^ name ^ "`") arity arg in
+        match Builtins.structure ctx name (List.map (strict ctx) args) with
+        | `Broken why -> Ast.fail_at l.pos "the claim %s is false: %s" name why
+        | `Proven | `Open _ -> ())
+      | None -> (
+        let l = strict ctx (eval ctx env l) in
+        let r = strict ctx (eval ctx env r) in
+        ctx.pos <- pos;
+        match l, r with
+        | Wild, _ | _, Wild -> ()
+        | _ ->
+          if not (equal ctx l r) then
+            Ast.fail_at pos "%sunification of %s and %s fails" what
+              (show_value ctx l) (show_value ctx r)))
     checks.claims
 
 (* ---- files ---- *)
@@ -124,7 +175,7 @@ let load_with ctx path k =
     match read_file id with
     | Error msg -> fail ctx "cannot load module: %s" msg
     | Ok src -> (
-      let m = { dir = Filename.dirname id; binds = Hashtbl.create 16; names = [] } in
+      let m = new_module (Filename.dirname id) in
       Hashtbl.replace ctx.modules id m;
       match
         let checks = declare ctx m (Parser.program path src) in
@@ -198,12 +249,12 @@ let run_file ctx ~print path =
 type session = { ctx : ctx; m : modul }
 
 let session ctx =
-  { ctx; m = { dir = Sys.getcwd (); binds = Hashtbl.create 16; names = [] } }
+  { ctx; m = new_module (Sys.getcwd ()) }
 
 (* Returns the printed form of each bare expression; effects are run. On
    failure the new bindings are dropped so they can be corrected. *)
 let eval_source { ctx; m } src =
-  let before = m.names in
+  let before = m.names and operations = m.operations and folding = m.folding in
   let r =
     guard ctx (fun () ->
         let checks = declare ctx m (Parser.program "<repl>" src) in
@@ -219,6 +270,9 @@ let eval_source { ctx; m } src =
     List.iter
       (fun n -> if not (List.mem n before) then Hashtbl.remove m.binds n)
       m.names;
-    m.names <- before
+    m.names <- before;
+    m.operations <- operations;
+    m.folding <- folding;
+    List.iter (fun x -> mark m x (List.mem x folding)) operations
   end;
   r
