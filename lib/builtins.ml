@@ -88,6 +88,8 @@ let predicates ctx : t Subtype.world =
          | Product_of a, Product_of b ->
            List.compare_lengths a b = 0 && List.for_all2 (same (n - 1)) a b
          | Arrow_of (a, b), Arrow_of (c, d) -> same (n - 1) a c && same (n - 1) b d
+         | Restricted r, Restricted s ->
+           same (n - 1) r.domain s.domain && same (n - 1) r.inside s.inside
          | _ -> false)
     | Closure x, Closure y ->
       x == y
@@ -554,6 +556,12 @@ let axm =
   in
   fun () -> Tuple (Builtin objects :: List.map part Structure.axm)
 
+(* Is this cat on all lists of some type, with []? *)
+let is_elements ctx = function
+  | "S", t -> (match (predicates ctx).view t with Elem _ -> true | _ -> false)
+  | "op", Operator { op = "cat"; _ } | "e", Nil -> true
+  | _ -> false
+
 (* Do these parts follow the laws of this structure? *)
 let structure ctx name args =
   let pos = ctx.pos in
@@ -587,6 +595,7 @@ let structure ctx name args =
             Structure.try_types law ~inside:(fun e v ->
                 Option.value (Subtype.quietly ctx (fun () -> inside e v)) ~default:`Undecided)
               ~fails:(fun v -> Subtype.quietly ctx (fun () -> apply ctx test v) = Some (Bool false))
+        else if Structure.is_free law ~elements:(is_elements ctx) parts then `Proven
         else Subtype.decide (predicates ctx) (product sets) test)
   in
   ctx.pos <- pos;
@@ -601,6 +610,58 @@ let structures =
           | `Broken _ -> Bool false
           | `Open laws -> fail ctx "cannot decide whether this is a %s: %s" name laws))
     Structure.all
+
+(* on(A, f) is f for the members of A, and an error for anything else. What
+   cannot be decided does not stop the program: the checker gives a warning. *)
+let restrict domain inside =
+  let show = show (fun t -> match t.state with Done v -> Some v | _ -> None) in
+  let known = ref [] in
+  (* An algorithm that calls itself passes the same structure on. *)
+  let rec identical a b =
+    a == b
+    ||
+    match a, b with
+    | Tuple a, Tuple b -> List.compare_lengths a b = 0 && List.for_all2 identical a b
+    | _ -> false
+  in
+  let is_in ctx v =
+    match domain with
+    | Builtin { made = Itself; name; arity; _ } when List.mem_assoc name Structure.all -> (
+      let args = unpack ctx (fun () -> "`" ^ name ^ "`") arity v in
+      match structure ctx name (List.map (strict ctx) args) with
+      | `Proven ->
+        known := v :: List.filteri (fun i _ -> i < 7) !known;
+        `Yes
+      | `Broken why -> `No (": " ^ why)
+      | `Open _ -> `Unknown)
+    | _ -> if boolean ctx "on" (strict ctx (apply ctx (as_type ctx "on" domain) v)) then `Yes else `No ""
+  in
+  let check ctx v =
+    if not (List.exists (identical v) !known) then begin
+      let pos = ctx.pos and depth = ctx.depth and stack = ctx.stack in
+      let answer =
+        match is_in ctx v with
+        | r -> r
+        | exception Ast.Error (_, text) when is_undecided text ->
+          ctx.depth <- depth;
+          ctx.stack <- stack;
+          `Unknown
+      in
+      ctx.pos <- pos;
+      match answer with
+      | `Yes -> ()
+      | `No why -> fail ctx "%s is not in the domain %s%s" (describe v) (show domain) why
+      | `Unknown ->
+        if !asking then
+          fail ctx "cannot decide whether %s is in the domain %s" (describe v) (show domain)
+    end
+  in
+  Builtin
+    { name = "on(" ^ show domain ^ ", " ^ show inside ^ ")"; arity = 1; strict = false;
+      made = Restricted { domain; inside; check };
+      run = (fun ctx -> function
+        | [ v ] -> check ctx v; apply ctx inside v
+        | _ -> assert false) }
 
 let effectful = function Ok v -> ok v | Error msg -> err msg
 
@@ -642,6 +703,12 @@ let functions =
         | _ -> fail ctx "`domain` expects a finite Map, got %s" (describe v));
     fn2 "has" ~strict:false (fun ctx s x ->
         Bool (boolean ctx "has" (strict ctx (apply ctx (as_type ctx "has" (strict ctx s)) x))));
+    fn2 "on" (fun ctx a f ->
+        ignore (as_type ctx "on" a);
+        match f with
+        | Map _ -> restrict a f
+        | f when is_function f -> restrict a f
+        | f -> fail ctx "`on` expects a function, got %s" (describe f));
     fn1 "comp" (fun ctx a -> algebra ctx "comp" [ a ]);
     fn2 "diff" (fun ctx a b ->
         if is_type a || is_type b then algebra ctx "diff" [ a; b ]

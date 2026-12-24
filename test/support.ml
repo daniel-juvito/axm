@@ -54,7 +54,7 @@ let agree src (verdict : Check.verdict) r =
             (match r with Ok _ -> "succeeds" | Error m -> m))
 
 (* What the checker has to prove, or else say that it could not. *)
-let duties = [ "division by zero"; "of an empty list"; "is not in the domain of the map" ]
+let duties = [ "division by zero"; "of an empty list"; "in the domain " ]
 
 (* If the run ends in one of these, there was a warning in that place. *)
 let foreseen src (verdict : Check.verdict) r =

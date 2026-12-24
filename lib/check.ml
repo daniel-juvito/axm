@@ -139,6 +139,7 @@ type state_ = {
   mutable fns : closure list;  (* created, to be checked for any argument *)
   mutable thunks : thunk list;  (* created, perhaps never forced *)
   suspended : (Ast.pos, int) Hashtbl.t;
+  mutable members : (v * v) list;  (* structures that are proven, see restrict *)
   generic : (Ast.pos, unit) Hashtbl.t;  (* bodies checked for any argument *)
   effects_may_err : bool;  (* a failing effect is not a failing program *)
 }
@@ -241,7 +242,7 @@ let plain s =
 
 let builtin_name name show = function
   | None -> name
-  | Some (Tuple _ as ts) when name = "product" || name = "functions" -> name ^ show ts
+  | Some (Tuple _ as ts) when List.mem name [ "product"; "functions"; "on" ] -> name ^ show ts
   | Some a -> name ^ "(" ^ show a ^ ")"
 
 (* [see] is what to show of map values: all of them, the evaluated ones, or
@@ -1124,6 +1125,19 @@ let rec parts_of (e : Ast.t) =
   | Get (a, b) -> many [ a; b ]
   | _ -> ([], [])
 
+let keys_of m = List.filter_map (function Num (Range.Is q), _ -> Some q | _ -> None) m.entries
+
+(* The numbers written in a function, and in the types that it combines. *)
+let rec numbers_of depth c =
+  if depth = 0 then []
+  else
+    let inner = function
+      | x, Fn d when Subtype.mentions x c.body -> numbers_of (depth - 1) d
+      | x, Map m when Subtype.mentions x c.body -> keys_of m
+      | _ -> []
+    in
+    snd (parts_of c.body) @ List.concat_map inner c.env.vars
+
 (* ---- the sizes of arguments ---- *)
 
 (* Is this call part of the body itself, and not of a function inside it? *)
@@ -1312,11 +1326,17 @@ and call st env (e : Ast.t) f args =
       st.pos <- pos;
       match f, arg with
       | (Deferred _ | Io _ | Seq _), Sym "deferred" -> f
-      | _ -> (
-        match pure st f with
-        | Fn c when es <> [] && List.length c.params = List.length es ->
-          enter_fn ~site:(e, env, es) st c (if many then unpack st (fun () -> "") (List.length es) arg else [ arg ])
-        | f -> apply st f arg)))
+      | _ ->
+        let rec go f arg =
+          match pure st f with
+          | Fn c when es <> [] && List.length c.params = List.length es -> (
+            match if many then pure st arg else Tuple [ arg ] with
+            | Tuple args when List.compare_lengths args es = 0 -> enter_fn ~site:(e, env, es) st c args
+            | _ -> apply st f arg)
+          | Builtin { name = "on"; arg = Some (Tuple [ a; f ]) } -> go f (restrict st a arg)
+          | f -> apply st f arg
+        in
+        go f arg))
 
 and by_name st env f args =
   match f, args with
@@ -1399,7 +1419,8 @@ and narrow ?(points = []) st env (e : Ast.t) test =
   let points =
     let of_value = function
       | Num (Is q) -> [ q ]
-      | Map m -> List.filter_map (function Num (Is q), _ -> Some q | _ -> None) m.entries
+      | Map m -> keys_of m
+      | Fn c -> numbers_of 3 c
       | _ -> []
     in
     let qs = points @ numbers @ List.concat_map (fun t -> of_value (value env t)) named in
@@ -2118,6 +2139,7 @@ and apply_builtin st name partial arg =
         | Some None -> Bool None
         | None -> Bool (Some false))
   | "functions", Some (Tuple [ a; b ]) -> is_function_of st a b arg
+  | "on", Some (Tuple [ a; f ]) -> apply st f (restrict st a arg)
   | _ -> (
     let b =
       match Hashtbl.find_opt Eval.builtins name with
@@ -2140,6 +2162,64 @@ and apply_builtin st name partial arg =
           if b.strict then
             spread st (List.map (strict st) args) (run_builtin st name)
           else run_builtin st name args))
+
+(* The argument of on(a, f), as in Builtins, with what is known about it because
+   it is in a. *)
+and restrict st a v =
+  let pos = st.pos and why = ref "" and open_ = ref "" in
+  let undecided () = unsure st; Bool None in
+  let is_in () =
+    match a with
+    | Builtin { name; arg = None } when List.mem_assoc name Structure.all ->
+      each st (pure st v) (fun v ->
+          let args = unpack st (fun () -> "`" ^ name ^ "`") (Structure.arity name) v in
+          named st name (List.map (strict st) args) (fun parts ->
+              match structure st name parts with
+              | `Proven -> Bool (Some true)
+              | `Broken text -> why := ": " ^ text; Bool (Some false)
+              | `Open laws -> open_ := ": " ^ laws; undecided ()))
+    | _ -> (
+      match as_type st "on" a with
+      | Some a -> Bool (boolean st "on" (strict st (apply st a v)))
+      | None -> undecided ())
+  in
+  if List.exists (fun (b, w) -> same a b && same v w) st.members then v
+  else
+    let answer =
+      match is_in () with
+      | r -> r
+      | exception Fail i when Value.is_undecided i.text -> undecided ()
+    in
+    st.pos <- pos;
+    match answer with
+    | Bool (Some true) ->
+      (match a with
+       | Builtin { arg = None; _ } ->
+         st.members <- (a, v) :: List.filteri (fun i _ -> i < 30) st.members
+       | _ -> ());
+      v
+    | Bool (Some false) ->
+      fail st "%s is not in the domain %s%s" (describe v) (show `Done a) (hole !why)
+    | _ -> (
+      if !Value.asking then (give_up st; raise Diverges);
+      unsure st;
+      if not st.assumed then
+        warn st
+          (issue st pos
+             (Printf.sprintf "%s is not proven to be in the domain %s%s" (describe v) (show `Done a)
+                !open_));
+      match a with
+      | Builtin { name; arg = None } when List.mem_assoc name Structure.all -> v
+      | _ -> (
+        (* In f it is. Its parts are looked at one by one. *)
+        let e node = { Ast.pos; node } in
+        let vs = match v with Tuple (_ :: _ as vs) -> vs | v -> [ v ] in
+        let xs = List.mapi (fun i _ -> Subtype.part (i + 1)) vs in
+        let env = { modul = no_module; vars = ("on", a) :: List.combine xs vs; known = [] } in
+        let call = e (Ast.Call (e (Ast.Name "on"), List.map (fun x -> e (Ast.Name x)) xs)) in
+        match narrow st env call (function Bool (Some b) -> b | Bool None | Any -> true | _ -> false) with
+        | None -> v
+        | Some env -> pack (List.map (fun x -> List.assoc x env.vars) xs)))
 
 (* A builtin on exact numbers: ask the real one. *)
 and really st name args =
@@ -2428,7 +2508,7 @@ and attempt : 'a. state_ -> (unit -> 'a) -> 'a option = fun st f ->
 
 (* Types compared by Subtype, seen through descriptions. *)
 and predicates st : v Subtype.world =
-  let quietly f = attempt st f in
+  let quietly f = attempt st (fun () -> Subtype.ask f) in
   let char = Builtin { name = "Char"; arg = None } in
   let opened = function
     | Deferred _ as v -> Option.value (quietly (fun () -> pure st v)) ~default:v
@@ -2443,7 +2523,8 @@ and predicates st : v Subtype.world =
     | ( Builtin { name = "product"; arg = Some (Tuple a) },
         Builtin { name = "product"; arg = Some (Tuple b) } )
     | ( Builtin { name = "functions"; arg = Some (Tuple a) },
-        Builtin { name = "functions"; arg = Some (Tuple b) } ) ->
+        Builtin { name = "functions"; arg = Some (Tuple b) } )
+    | Builtin { name = "on"; arg = Some (Tuple a) }, Builtin { name = "on"; arg = Some (Tuple b) } ->
       n > 0 && List.compare_lengths a b = 0 && List.for_all2 (same (n - 1)) a b
     | Fn x, Fn y ->
       x == y
@@ -2714,6 +2795,15 @@ and run_builtin st name args =
         match List.map part ts with
         | [ Some a; Some b ] -> Builtin { name; arg = Some (Tuple [ a; b ]) }
         | _ -> Kind "function")
+  | "on", [ a; f ] -> (
+    let known = as_type st "on" a in
+    match f with
+    | Any -> unsure st; Any
+    | f when is_function f || (match f with Map _ | Kind ("Map" | "function") -> true | _ -> false) -> (
+      match known with
+      | Some _ -> Builtin { name; arg = Some (Tuple [ a; f ]) }
+      | None -> Kind "function")
+    | f -> fail st "`on` expects a function, got %s" (describe f))
   | "same", [ t ] -> each st t (same_in st)
   | "Number", [ v ] -> has_kind st (function Num _ -> true | _ -> false) v
   | "Integer", [ v ] ->
@@ -2739,6 +2829,15 @@ and run_builtin st name args =
   | "List", [ a ] -> Builtin { name; arg = Some a }
   | ("ok" | "err" | "just" | "left" | "right"), [ v ] -> tagged name v
   | _ -> unsure st; Any
+
+(* As in Builtins. *)
+and is_elements st = function
+  | "S", t -> (
+    match Option.map (predicates st).view (as_type st "has" t) with
+    | Some (Elem _) -> true
+    | _ -> false)
+  | "op", Op "cat" | "e", List ([], End) -> true
+  | _ -> false
 
 (* As in Builtins, but the parts have their names already: see [named]. *)
 and structure st name parts =
@@ -2783,11 +2882,13 @@ and structure st name parts =
           if aside st (fun () -> Symbolic.proven (predicates st) sets test) then `Proven
           else
             let fails v =
-              attempt st (fun () -> apply st test (describe_value v)) = Some (Bool (Some false))
+              attempt st (fun () -> Subtype.ask (fun () -> apply st test (describe_value v)))
+              = Some (Bool (Some false))
             in
             Structure.try_types law ~fails
               ~inside:(fun e v ->
                 Option.value (attempt st (fun () -> inside e v)) ~default:`Undecided)
+        else if Structure.is_free law ~elements:(is_elements st) parts then `Proven
         else aside st (fun () -> Subtype.decide (predicates st) t test)
       | _ -> assert false
   and inside e v =
@@ -3007,7 +3108,7 @@ let create ~effects_may_err =
   { ctx = Interp.create nothing; modules = Hashtbl.create 8; pos = Ast.no_pos;
     steps = 0; spare = max_spare; level = 0; lowest = max_int; stack = []; active = []; edges = []; finished = [];
     finished_size = 0; may_fail = false; may_escape = false; quiet = 0; asking = false; assumed = false;
-    warnings = []; folded = []; fns = []; thunks = []; generic = Hashtbl.create 64; suspended = Hashtbl.create 64;
+    warnings = []; folded = []; fns = []; thunks = []; members = []; generic = Hashtbl.create 64; suspended = Hashtbl.create 64;
     effects_may_err }
 
 (* Start on new work with a clean slate, whatever interrupted the last. *)

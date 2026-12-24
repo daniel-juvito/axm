@@ -38,7 +38,10 @@ let force ctx t =
       v
     | exception e ->
       ctx.stack <- saved;
-      t.state <- Failed e;
+      t.state <-
+        (match e with
+         | Ast.Error (_, text) when !asking && is_undecided text -> Pending f
+         | _ -> Failed e);
       raise e)
 
 (* ---- tags ---- *)

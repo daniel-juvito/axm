@@ -89,10 +89,21 @@ let rec equal (a : Value.t) (b : Value.t) =
          x.entries
   | _ -> false
 
-(* Run f without disturbing the interpreter if it fails. *)
-let attempt (ctx : Value.ctx) f =
+(* As part of a question. *)
+let ask f =
+  let before = !Value.asking in
+  Value.asking := true;
+  Fun.protect f ~finally:(fun () -> Value.asking := before)
+
+(* Run f without disturbing the interpreter if it fails. [real]: the program
+   itself would do the same here. *)
+let attempt ?(real = false) (ctx : Value.ctx) f =
   let pos = ctx.pos and depth = ctx.depth and stack = ctx.stack in
-  let r = match f () with v -> Ok v | exception Ast.Error (_, text) -> Error text in
+  let r =
+    match if real then f () else ask f with
+    | v -> Ok v
+    | exception Ast.Error (_, text) -> Error text
+  in
   ctx.pos <- pos;
   ctx.depth <- depth;
   ctx.stack <- stack;
@@ -120,7 +131,7 @@ let about v f =
 (* An error is no answer, unless it says that nothing is known. What fails for
    an open function may not fail for a map with the same results. *)
 let failure text =
-  if !opened || String.starts_with ~prefix:"cannot decide" text then `Unknown else `Fails
+  if !opened || Value.is_undecided text then `Unknown else `Fails
 
 let rec strip (e : Ast.t) = match e.node with Paren e -> strip e | _ -> e
 

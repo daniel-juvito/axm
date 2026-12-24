@@ -91,7 +91,7 @@ let join a b =
   let x = range a and y = range b in
   let edge = function Some (q, true) -> [ q ] | _ -> [] in
   let out =
-    x.except @ y.except @ edge x.lo @ edge x.hi @ edge y.lo @ edge y.hi
+    (Q.zero :: x.except) @ y.except @ edge x.lo @ edge x.hi @ edge y.lo @ edge y.hi
     |> List.filter (fun q -> not (mem q a || mem q b))
   in
   make_exn
