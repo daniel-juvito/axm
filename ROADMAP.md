@@ -76,8 +76,7 @@ What is not proven is a warning (section 8 of the spec). Limits so far:
 - [x] Module and VectorSpace
 - [x] `op()` is the identity that a claim gives, and `sum` accepts every function that is claimed to be a monoid
 - [ ] Generic algorithms over algebraic structures
-- [x] Category, proven if there are finitely many objects
-- [ ] Functor and NatTrans
+- [x] Category, Functor and NatTrans, proven if there are finitely many objects
 - [ ] The type of functions from `A` to `B`, and axm itself as a category
 - [ ] `List` and `Maybe` as functors, `head` as a natural transformation
 

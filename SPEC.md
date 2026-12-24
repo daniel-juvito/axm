@@ -1798,7 +1798,7 @@ This is not something a program can claim yet. `=` on two different functions is
 
 ### Functors
 
-A functor from a category `C` to a category `D` is a pair `(F, fmap)`. `F` takes objects to objects, and `fmap` takes morphisms to morphisms, so that:
+`Functor(C, D, F, fmap)` says that the pair `(F, fmap)` is a functor from the category `C` to the category `D`. `F` takes objects to objects, and `fmap` takes morphisms to morphisms, so that:
 
 ```
 fmap(f)           -- is a morphism from F(a) to F(b), if f is one from a to b
@@ -1806,9 +1806,30 @@ fmap(id(a))       =  id(F(a))
 fmap(comp(f, g))  =  comp(fmap(f), fmap(g))
 ```
 
-On the left `id` and `comp` are those of `C`, and on the right those of `D`. A functor between two monoids is a homomorphism.
+On the left `id` and `comp` are those of `C`, and on the right those of `D`. `Functor` is built in, and means the same as this definition:
 
-`List` and `Maybe` are functors from axm to itself. `fmap(f)` is a function again, so these take one argument at a time:
+```
+Functor     =  fn((C, D, F, fmap), and(Category(C), Category(D), functorial(C)(D)(F, fmap)))
+functorial  =  fn((Obj, Hom, comp, id), fn((Obj2, Hom2, comp2, id2), fn((F, fmap), and(
+  sub(Obj, fn(a, has(Obj2, F(a)))),
+  sub(×(Obj, Obj), fn((a, b), sub(Hom(a, b), fn(f, has(Hom2(F(a), F(b)), fmap(f)))))),
+  sub(Obj, fn(a, =(fmap(id(a)), id2(F(a))))),
+  sub(×(Obj, Obj, Obj), fn((a, b, c),
+    sub(×(Hom(b, c), Hom(a, b)), fn((f, g), =(fmap(comp(f, g)), comp2(fmap(f), fmap(g)))))))))))
+```
+
+A functor between two orders is a function that keeps the order. A functor between two monoids is a homomorphism:
+
+```
+Add  =  one_object(Number, +, 0)
+Mul  =  one_object(Number, *, 1)
+
+Functor(Add, Add, fn(a, a), fn(x, x(*)(3)))  =  true     -- 3(x + y) = 3x + 3y
+Functor(Add, Add, fn(a, a), fn(x, x(+)(3)))  =  true     -- rejected: fmap does not keep the identity of tuple ()
+Functor(Mul, Mul, fn(a, a), fn(x, x(*)(x)))  =  true     -- (xy)² = x²y²
+```
+
+`List` and `Maybe` are functors from axm to itself, which cannot be claimed yet. `fmap(f)` is a function again, so these take one argument at a time:
 
 ```
 -- List functor
@@ -1839,7 +1860,27 @@ A natural transformation from a functor `(F, fmap)` to a functor `(G, gmap)`, bo
 comp(η(b), fmap(f))  =  comp(gmap(f), η(a))
 ```
 
-Example — `head` is a natural transformation from `List` to `Maybe`:
+`NatTrans` is built in, and takes the two functors as pairs:
+
+```
+NatTrans  =  fn((C, D, F, G, η), and(
+  Functor(C, D, fst(F), snd(F)), Functor(C, D, fst(G), snd(G)), natural(C)(D)(F)(G)(η)))
+natural   =  fn((Obj, Hom, comp, id), fn((Obj2, Hom2, comp2, id2), fn((F, fmap), fn((G, gmap), fn(η, and(
+  sub(Obj, fn(a, has(Hom2(F(a), G(a)), η(a)))),
+  sub(×(Obj, Obj), fn((a, b), sub(Hom(a, b), fn(f,
+    =(comp2(η(b), fmap(f)), comp2(gmap(f), η(a)))))))))))))
+```
+
+```
+same   =  (fn(a, a), fn(f, f))
+top    =  (fn(a, 3), fn(f, f))
+Order  =  ({1, 2, 3}, under, only, fn(a, ()))
+
+NatTrans(Order, Order, same, top, fn(a, ()))  =  true     -- every object is under 3
+NatTrans(Order, Order, top, same, fn(a, ()))  =  true     -- rejected: η does not give a morphism for Number 1
+```
+
+Another example — `head` is a natural transformation from `List` to `Maybe`:
 
 ```
 η  =  fn(A, fn(xs, get(map(
@@ -1848,7 +1889,7 @@ Example — `head` is a natural transformation from `List` to `Maybe`:
       ), xs)))
 ```
 
-`Functor` and `NatTrans` are not built in yet. They are the next parts of Stage 4.
+This is between functors from axm to itself, so it cannot be claimed yet either.
 
 ### Full Structure Hierarchy
 
@@ -1962,7 +2003,8 @@ id      =  .()               -- fn(x, x), and nothing else
 | ring | `(S, add, zero, mul, one) : Ring` |
 | vector space | `(G, R, scale) : VectorSpace`, where `R : Field` |
 | category | `(Obj, Hom, comp, id) : Category` |
-| functor | `(F, fmap)`, which keeps `id` and `comp` |
+| functor | `(C, D, F, fmap) : Functor` |
+| natural transformation | `(C, D, (F, fmap), (G, gmap), η) : NatTrans` |
 | `proof of P for all of T` | `sub(T, P)` proven |
 | `program` | `proof of its specification` |
 
