@@ -14,7 +14,7 @@ fact  =  fn(n, get(map(
          ), n))
 ```
 
-This repository holds the spec, an interpreter and a type checker in OCaml. Stages 1 to 3 are done. Stage 4, the proof checker, has started: `proof(T, law)` proves laws about finite types.
+This repository holds the spec, an interpreter and a type checker in OCaml. Stages 1 to 3 are done. Stage 4, the proof checker, has started: `proof(T, law)` proves laws about finite types and about polynomials.
 
 ## Build and run
 
@@ -54,6 +54,7 @@ Running a file evaluates its bindings, checks its claims, prints its bare expres
 | `lib/builtins.ml` | Operators and functions |
 | `lib/interp.ml` | Modules, static checks, files, REPL sessions |
 | `lib/subtype.ml` | Proofs and witnesses for `sub` and `<` between types |
+| `lib/poly.ml` | Polynomials, for laws about numbers |
 | `lib/structure.ml` | The laws of Semigroup, Group and the like, and claims about them |
 | `lib/check.ml` | The checker: rejected, warned or passed |
 | `lib/range.ml` | What the checker knows about a number |

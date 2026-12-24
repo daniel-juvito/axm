@@ -561,6 +561,11 @@ let () =
     [ "Pairs(Number)((1, 2), 3)            =  true"; "sub(Pairs(Char), Pairs(Number))     =  true" ];
   holds ~defs:bool "proof(Bool, fn(x, =(or(x, false), x)))";
   rejects ~defs:bool "proof(Bool, fn(x, =(or(x, true), x)))" "the law does not hold for Boolean false";
+  let square = "square  =  fn(x, x(*)(x))" in
+  holds "proof(×(Number, Number, Number), fn((x,y,z), =(x(*)(y(+)(z)), x(*)(y)(+)(x(*)(z)))))";
+  rejects ~defs:square "proof(×(Number, Number), fn((x,y), =(square(x(+)(y)), square(x)(+)(square(y)))))"
+    "the law does not hold for tuple (1, 2)";
+  holds "Monoid(Number, *, 1)       =  true";
   holds ~defs:(integer ^ "\n" ^ law) "proof(×(Integer, Integer), law)";
   rejects ~defs:(integer ^ "\n" ^ law) "proof(×(Number, Number), law)" "the law does not hold for tuple (0, 1/2)";
   derived ~defs:(integer ^ "\n" ^ law) "[Integer(1(/)(2)), law(0, 1), law(0, 1(/)(2))] = [false, true, false]";

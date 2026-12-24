@@ -102,21 +102,31 @@ let predicates ctx : t Subtype.world =
     | Map x, Map y -> x == y
     | _ -> false
   in
+  let inside env e = Option.map opened (Subtype.quietly ctx (fun () -> eval ctx env e)) in
   { assumed = []; pending = [];
     same = same 4;
     name = (function
         | Operator o -> Some o.op
         | Builtin { made = Itself; name; _ } -> Some name
         | _ -> None);
-    constant = (function Num q -> Some (`Num q) | Nil -> Some `Empty | _ -> None);
+    constant = (function
+        | Num q -> Some (`Num q)
+        | Bool b -> Some (`Bool b)
+        | Tuple vs -> Some (`Tuple vs)
+        | Seed (x, op) -> Some (`Start (x, op))
+        | Composite fs -> Some (`Chain fs)
+        | Nil -> Some `Empty
+        | _ -> None);
+    code = (function
+        | Closure { params; body; env; _ } -> Some (params, body, inside env)
+        | _ -> None);
     view = (function
         | Builtin { name = "String"; _ } -> Elem (builtin "Char")
         | Builtin { made = List_of a; _ } -> Elem (opened a)
         | Builtin { made = Product_of ts; _ } -> Product (List.map opened ts)
         | Builtin { name = ("Number" | "Char" | "Tagged") as n; _ } -> Prim n
         | Closure { params = [ x ]; body; env; _ } ->
-          Rule (x, body, fun e ->
-              Option.map opened (Subtype.quietly ctx (fun () -> eval ctx env e)))
+          Rule (x, body, inside env)
         | Map { entries; default = Some d; _ } -> (
           let answer t =
             match Subtype.quietly ctx (fun () -> strict ctx (force ctx t)) with

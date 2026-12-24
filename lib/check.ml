@@ -2361,20 +2361,27 @@ and predicates st : v Subtype.world =
     | Map x, Map y -> x == y
     | _ -> false
   in
+  let inside env e = Option.map opened (quietly (fun () -> eval st env e)) in
   { assumed = []; pending = [];
     same = same 4;
     name = (function Op o -> Some o | Builtin { name; arg = None } -> Some name | _ -> None);
     constant = (function
         | Num (Is q) -> Some (`Num q)
+        | Bool (Some b) -> Some (`Bool b)
+        | Tuple vs -> Some (`Tuple vs)
+        | Seed (x, op) -> Some (`Start (x, op))
+        | Composite fs -> Some (`Chain fs)
         | List ([], End) -> Some `Empty
+        | _ -> None);
+    code = (function
+        | Fn { params; body; env; _ } -> Some (params, body, inside env)
         | _ -> None);
     view = (function
         | Builtin { name = "String"; arg = None } -> Elem char
         | Builtin { name = "List"; arg = Some a } -> Elem (opened a)
         | Builtin { name = "product"; arg = Some (Tuple ts) } -> Product (List.map opened ts)
         | Builtin { name = ("Number" | "Char" | "Tagged") as n; _ } -> Prim n
-        | Fn { params = [ x ]; body; env; _ } ->
-          Rule (x, body, fun e -> Option.map opened (quietly (fun () -> eval st env e)))
+        | Fn { params = [ x ]; body; env; _ } -> Rule (x, body, inside env)
         | Map { entries; default = Some d; _ } -> (
           let answer t =
             match quietly (fun () -> strict st (force st t)) with
