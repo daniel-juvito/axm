@@ -727,6 +727,44 @@ let () =
          Category(one_object(Number, *, 1)), Category(one_object(Number, -, 0)), Category(one_object(Number, *, 0))] \
          = [true, false, false, true, true, false, false]")
     [ []; [ category ] ];
+  let functor_ = {|Functor     =  fn((C, D, F, fmap), and(Category(C), Category(D), functorial(C)(D)(F, fmap)))
+functorial  =  fn((Obj, Hom, comp, id), fn((Obj2, Hom2, comp2, id2), fn((F, fmap), and(
+  sub(Obj, fn(a, has(Obj2, F(a)))),
+  sub(×(Obj, Obj), fn((a, b), sub(Hom(a, b), fn(f, has(Hom2(F(a), F(b)), fmap(f)))))),
+  sub(Obj, fn(a, =(fmap(id(a)), id2(F(a))))),
+  sub(×(Obj, Obj, Obj), fn((a, b, c),
+    sub(×(Hom(b, c), Hom(a, b)), fn((f, g), =(fmap(comp(f, g)), comp2(fmap(f), fmap(g)))))))))))|}
+  and natural = {|NatTrans  =  fn((C, D, F, G, η), and(
+  Functor(C, D, fst(F), snd(F)), Functor(C, D, fst(G), snd(G)), natural(C)(D)(F)(G)(η)))
+natural   =  fn((Obj, Hom, comp, id), fn((Obj2, Hom2, comp2, id2), fn((F, fmap), fn((G, gmap), fn(η, and(
+  sub(Obj, fn(a, has(Hom2(F(a), G(a)), η(a)))),
+  sub(×(Obj, Obj), fn((a, b), sub(Hom(a, b), fn(f,
+    =(comp2(η(b), fmap(f)), comp2(gmap(f), η(a)))))))))))))|}
+  and monoids = "Add  =  one_object(Number, +, 0)\nMul  =  one_object(Number, *, 1)"
+  and functors =
+    from
+      [ "same   =  (fn(a, a), fn(f, f))"; "top    =  (fn(a, 3), fn(f, f))";
+        "Order  =  ({1, 2, 3}, under, only, fn(a, ()))" ]
+  in
+  List.iter quoted [ functor_; natural; monoids; functors ];
+  let defs = from [ orders; one; monoids; functors ] in
+  holds ~defs "Functor(Add, Add, fn(a, a), fn(x, x(*)(3)))  =  true";
+  holds ~defs "Functor(Mul, Mul, fn(a, a), fn(x, x(*)(x)))  =  true";
+  rejects ~defs "Functor(Add, Add, fn(a, a), fn(x, x(+)(3)))  =  true"
+    "fmap does not keep the identity of tuple ()";
+  holds ~defs "NatTrans(Order, Order, same, top, fn(a, ()))  =  true";
+  rejects ~defs "NatTrans(Order, Order, top, same, fn(a, ()))  =  true"
+    "η does not give a morphism for Number 1";
+  List.iter
+    (fun more ->
+      derived ~defs:(from (more @ [ defs ]))
+        "Down = (Order, Order, fn(a, 4(-)(a)), fn(f, f))\nI = (Add, Add, same, same)\n\
+         [Functor(Add, Add, fn(a, a), fn(x, x(*)(3))), Functor(Add, Add, fn(a, a), fn(x, x(+)(3))), \
+         Functor(Mul, Mul, fn(a, a), fn(x, x(*)(x))), Functor(Add, Add, fn(a, a), fn(x, x(*)(x))), Functor(Down), \
+         NatTrans(Order, Order, same, top, fn(a, ())), NatTrans(Order, Order, top, same, fn(a, ())), \
+         NatTrans(Add, Add, same, same, fn(a, 7)), NatTrans(Add, Add, same, (fn(a, a), fn(x, x(*)(2))), fn(a, 7))] \
+         = [true, false, true, false, false, true, false, true, false]")
+    [ []; [ category; functor_; natural ] ];
   let list = "fmap_List   =  fn(f, fn(xs, lmap(f, xs)))" in
   quoted list;
   derived ~defs:list "fmap_List(succ)([1, 2]) = [2, 3]";

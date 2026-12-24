@@ -1301,6 +1301,56 @@ let categories () =
   rejected (defs ^ "Category(3, under, only, top) = true") "`Category` expects a type or a set, got Number 3";
   rejected (defs ^ "Category({1}, under, only) = true") "`Category` takes 4 argument(s), got 3";
   rejected (defs ^ "Category({1}, under, plus, top) = true\nplus = fn((x, y), ())\nplus(1, 2, 3)") "takes 2 argument(s), got 3";
+  (* Functors and natural transformations between them *)
+  let defs =
+    defs
+    ^ "Order = ({1, 2, 3}, under, only, top)\nNear = ({1, 2, 3}, near, only, top)\nBefore = ({1, 2, 3}, before, only, top)\n\
+       Add = one(Number, +, 0)\nMul = one(Number, *, 1)\nMat = ({2}, fn((a, b), M2), mm, fn(a, (1, 0, 0, 1)))\n\
+       det = fn(m, d(m))\nd = fn((a, b, c, d), a(*)(d)(-)(b(*)(c)))\ni = fn(a, a)\nturn = fn((a, b, c, d), (a, c, b, d))\nflip = fn((a, b, c, d), (d, c, b, a))\nI = (i, i)\n\
+       Pairs = ({1, 2, 3}, fn((a, b), if(>(a, b), {}, {(a, b)})), fn((f, g), (fst(g), snd(f))), fn(a, (a, a)))\n"
+  in
+  let is claim =
+    passed (defs ^ claim) "true";
+    passed (defs ^ claim ^ " = true") ""
+  in
+  let wrong claim why =
+    passed (defs ^ claim) "false";
+    let src = prelude ^ "\n" ^ defs ^ claim ^ " = true" in
+    let v, r, _ = both src in
+    let ok = match v, r with Rejected i, Error m -> contains i.text why && m = Check.message i | _ -> false in
+    check ("wrong claim: " ^ src) ok (fun () -> shown v ^ "\n     interpreter: " ^ show r)
+  in
+  is "Functor(Mat, Mul, fn(a, ()), det)";
+  is "Functor(Mul, Mat, fn(a, 2), fn(x, (x, 0, 0, 1)))";
+  is "Functor(Order, Order, fn(a, 3), i)";
+  is "Functor(Pairs, Order, i, top)";
+  is "Functor(Order, Add, top, fn(f, 0))";
+  is "NatTrans(Mat, Mat, I, I, fn(a, (3, 0, 0, 3)))";
+  is "NatTrans(Order, Order, I, (fn(a, 3), i), top)";
+  is "NatTrans(Mat, Mul, (top, det), (top, det), fn(a, 5))";
+  is "NatTrans(Mat, Mat, I, (i, fn(m, flip(m))), fn(a, (0, 1, 1, 0)))";
+  wrong "NatTrans(Mat, Mat, I, (i, fn(m, flip(m))), fn(a, (1, 0, 0, 1)))" "η is not natural for tuple";
+  wrong "NatTrans(Add, Add, (i, fn(x, x(*)(2))), (i, fn(x, x(*)(3))), fn(a, 7))" "η is not natural for Number 1";
+  wrong "Functor(Before, Order, i, i)" "the identity in the first category is not a morphism from Number 1 to itself";
+  wrong "Functor(Order, Before, i, i)" "the identity in the second category is not a morphism from Number 1 to itself";
+  wrong "Functor(Order, Near, i, i)" "the composition in the second category is not a morphism for tuple ((), ()), with the objects tuple (1, 2, 3)";
+  wrong "Functor(one(Number, first, 0), Add, i, i)" "the identity in the first category is not neutral for";
+  wrong "Functor(Add, one(Number, mid, 0), i, i)" "the composition in the second category is not associative for";
+  wrong "Functor(Order, Order, fn(a, a(+)(1)), i)" "F does not give an object for Number 3";
+  wrong "Functor(Order, Order, fn(a, 4(-)(a)), i)" "fmap does not give a morphism for tuple (), with the objects tuple (1, 2)";
+  wrong "Functor(Add, Add, i, fn(x, x(+)(3)))" "fmap does not keep the identity of tuple ()";
+  wrong "Functor(Add, Add, i, fn(x, x(*)(x)))" "fmap does not keep the composition for tuple (1, 2)";
+  wrong "Functor(Mat, Mat, i, fn(m, turn(m)))" "fmap does not keep the composition for tuple";
+  wrong "NatTrans(Order, Order, (fn(a, 3), i), I, top)" "η does not give a morphism for Number 1";
+  wrong "NatTrans(Mat, Mat, I, I, fn(a, (3, 0, 0, 4)))" "η is not natural for tuple";
+  wrong "NatTrans(Order, Order, I, (fn(a, 4(-)(a)), i), top)" "gmap does not give a morphism for";
+  wrong "NatTrans(Add, Add, (i, fn(x, x(+)(1))), I, fn(a, 0))" "fmap does not keep the identity of tuple ()";
+  rejected (defs ^ "Functor((1, 2), Add, i, i) = true") "the first category of `Functor` takes 4 argument(s), got 2";
+  rejected (defs ^ "Functor(Add, Mul, i) = true") "`Functor` takes 4 argument(s), got 3";
+  rejected (defs ^ "Functor(Add, Mul, 1, i) = true") "`Functor` expects a function, got Number 1";
+  rejected (defs ^ "NatTrans(Add, Add, i, i, i) = true") "the first functor of `NatTrans` takes 2 argument(s), got 1";
+  warned (defs ^ "Functor(Add, ({1}, fn((a, b), {neg}), ., fn(a, id)), fn(a, 1), fn(x, neg)) = true")
+    "the claim Functor is not proven: the identities in the second category are morphisms" "";
   (* A set that depends on something unknown is one of several sets. *)
   passed "f = fn(a, sub({1, 2}, fn(b, has(if(>(a, b), {}, {3}), 3))))\nsub({0, 1}, f)" "true";
   passed "f = fn(a, sub({1, 2}, fn(b, sub(if(>(a, b), {}, {3}), Number))))\nsub({0, 1, 2}, f)" "true"

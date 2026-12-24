@@ -113,26 +113,58 @@ let scaling =
     law "scaling by one" [ "S" ] "fn(v, =(scale(one, v), v))"
       (( ^ ) "scaling by one changes ") ]
 
-(* For all objects, all morphisms of [homs] pass [test]. *)
-let arrows about objects homs test broken =
+(* For all objects of the first category, all morphisms of [homs] pass
+   [test]. *)
+let arrows ?(set = "Obj") about objects homs test broken =
   let over = Printf.sprintf "fn((%s), %s)" (String.concat ", " objects) in
-  { about; sets = List.map (fun _ -> "Obj") objects;
+  { about; sets = List.map (fun _ -> set) objects;
     test = parse (over (Printf.sprintf "sub(%s, %s)" homs test));
     detail = Some (parse (over (Printf.sprintf "(%s, %s)" homs test))); broken }
 
-(* comp(f, g) is g first, and then f. *)
-let category =
-  [ law "the identities are morphisms" [ "Obj" ] "fn(a, has(Hom(a, a), id(a)))"
-      (fun v -> "the identity is not a morphism from " ^ v ^ " to itself");
+(* comp(f, g) is g first, and then f. The parts of the category end with [n],
+   which is where the $ is, and [which] says which category it is. *)
+let category ?(n = "") ?(which = "") () =
+  let set = "Obj" ^ n and at s = String.concat n (String.split_on_char '$' s) in
+  let arrows about objects homs test = arrows ~set (about ^ which) objects (at homs) (at test) in
+  [ law ("the identities" ^ which ^ " are morphisms") [ set ]
+      (at "fn(a, has(Hom$(a, a), id$(a)))")
+      (fun v -> "the identity" ^ which ^ " is not a morphism from " ^ v ^ " to itself");
     arrows "the composition of two morphisms is a morphism" [ "a"; "b"; "c" ]
-      "×(Hom(b, c), Hom(a, b))" "fn((f, g), has(Hom(a, c), comp(f, g)))"
-      (( ^ ) "the composition is not a morphism for ");
-    arrows "the identities are neutral" [ "a"; "b" ] "Hom(a, b)"
-      "fn(f, and(=(comp(id(b), f), f), =(comp(f, id(a)), f)))"
-      (( ^ ) "the identity is not neutral for ");
-    arrows "associativity" [ "a"; "b"; "c"; "d" ] "×(Hom(c, d), Hom(b, c), Hom(a, b))"
-      "fn((f, g, h), =(comp(comp(f, g), h), comp(f, comp(g, h))))"
-      (( ^ ) "the composition is not associative for ") ]
+      "×(Hom$(b, c), Hom$(a, b))" "fn((f, g), has(Hom$(a, c), comp$(f, g)))"
+      (( ^ ) ("the composition" ^ which ^ " is not a morphism for "));
+    arrows "neutral identities" [ "a"; "b" ] "Hom$(a, b)"
+      "fn(f, and(=(comp$(id$(b), f), f), =(comp$(f, id$(a)), f)))"
+      (( ^ ) ("the identity" ^ which ^ " is not neutral for "));
+    arrows "associativity" [ "a"; "b"; "c"; "d" ] "×(Hom$(c, d), Hom$(b, c), Hom$(a, b))"
+      "fn((f, g, h), =(comp$(comp$(f, g), h), comp$(f, comp$(g, h))))"
+      (( ^ ) ("the composition" ^ which ^ " is not associative for ")) ]
+
+let categories =
+  category ~which:" in the first category" ()
+  @ category ~n:"2" ~which:" in the second category" ()
+
+(* From the first category to the second. @ is the map of the objects, and $
+   that of the morphisms. *)
+let functor_ f fmap =
+  let fill s =
+    String.concat f (String.split_on_char '@' (String.concat fmap (String.split_on_char '$' s)))
+  in
+  [ law (f ^ " gives objects") [ "Obj" ] (fill "fn(a, has(Obj2, @(a)))")
+      (( ^ ) (f ^ " does not give an object for "));
+    arrows (fmap ^ " gives morphisms") [ "a"; "b" ] "Hom(a, b)"
+      (fill "fn(f, has(Hom2(@(a), @(b)), $(f)))")
+      (( ^ ) (fmap ^ " does not give a morphism for "));
+    law (fmap ^ " keeps the identities") [ "Obj" ] (fill "fn(a, =($(id(a)), id2(@(a))))")
+      (( ^ ) (fmap ^ " does not keep the identity of "));
+    arrows (fmap ^ " keeps the composition") [ "a"; "b"; "c" ] "×(Hom(b, c), Hom(a, b))"
+      (fill "fn((f, g), =($(comp(f, g)), comp2($(f), $(g))))")
+      (( ^ ) (fmap ^ " does not keep the composition for ")) ]
+
+let natural =
+  [ law "η gives morphisms" [ "Obj" ] "fn(a, has(Hom2(F(a), G(a)), η(a)))"
+      (( ^ ) "η does not give a morphism for ");
+    arrows "naturality" [ "a"; "b" ] "Hom(a, b)"
+      "fn(f, =(comp2(η(b), fmap(f)), comp2(gmap(f), η(a))))" (( ^ ) "η is not natural for ") ]
 
 (* ---- the structures ---- *)
 
@@ -150,6 +182,10 @@ let all =
   let over =
     [ Several ("group of vectors", [ "S"; "op"; "e" ]); Several ("ring of scalars", "R" :: ring_parts); One "scale" ]
   in
+  let between =
+    [ Several ("first category", [ "Obj"; "Hom"; "comp"; "id" ]);
+      Several ("second category", [ "Obj2"; "Hom2"; "comp2"; "id2" ]) ]
+  in
   [ ("Magma", (ones [ "S"; "op" ], [ closed one ]));
     ("Semigroup", (ones [ "S"; "op" ], semigroup one));
     ("Monoid", (ones [ "S"; "op"; "e" ], monoid one));
@@ -160,12 +196,18 @@ let all =
     ("Field", (ones ("S" :: ring_parts), field add mul));
     ("Module", (over, abelian vectors @ ring plus times @ scaling));
     ("VectorSpace", (over, abelian vectors @ field plus times @ scaling));
-    ("Category", (ones [ "Obj"; "Hom"; "comp"; "id" ], category)) ]
+    ("Category", (ones [ "Obj"; "Hom"; "comp"; "id" ], category ()));
+    ("Functor", (between @ ones [ "F"; "fmap" ], categories @ functor_ "F" "fmap"));
+    ( "NatTrans",
+      ( between
+        @ [ Several ("first functor", [ "F"; "fmap" ]); Several ("second functor", [ "G"; "gmap" ]);
+            One "η" ],
+        categories @ functor_ "F" "fmap" @ functor_ "G" "gmap" @ natural ) ) ]
 
 let parts name = fst (List.assoc name all)
 let arity name = List.length (parts name)
-let is_set x = List.mem x [ "S"; "R"; "Obj" ]
-let is_function_part x = List.mem x [ "op"; "add"; "mul"; "scale"; "Hom"; "comp"; "id" ]
+let is_set x = List.mem x [ "S"; "R"; "Obj"; "Obj2" ]
+let is_function_part x = not (is_set x || List.mem x [ "e"; "zero"; "one" ])
 
 (* Give every part its name. [split what n v] takes v apart into n values. *)
 let named name ~split args =
