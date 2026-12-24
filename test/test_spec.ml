@@ -332,6 +332,8 @@ let () =
   holds ~defs:"OneOrTwo  =  map(1, true, 2, true, _, false)" "inter(Number, OneOrTwo)(3)  =  false";
   List.iter holds
     [ "inter(Number, {1, 2})(3)  =  false"; "comp({1, 2})(3)  =  true";
+      "union(map(1, false, _, true), {1})(1)  =  true";
+      "union({1}, map(1, false, _, true))(1)  =  true";
       "has({1, 2}, 5)   =  false"; "has(Number, 5)   =  true";
       "List({1, 2})([1, 2, 1])  =  true"; "<({1}, {1, 2})       =  true";
       "<({1, 2}, Number)    =  true"; "<(Number, {1, 2})    =  false";

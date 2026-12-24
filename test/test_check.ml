@@ -387,6 +387,20 @@ OneOrTwo = map(1, true, 2, true, _, false)|} in
   types "<(List({1, 2}), List(Number))" "true";
   types "inter({1}, OneOrTwo)(1)" "true";
   types "inter(OneOrTwo, map(2, true, _, false))(1)" "false";
+  types "union(map(1, false, _, true), {1})(1)" "true";
+  types "union({1}, map(1, false, _, true))(1)" "true";
+  types "union(map(1, false, _, true), {1})(2)" "true";
+  types "sub(Any, union(map(1, false, _, true), {1}))" "true";
+  types "sub(Any, union({1}, map(1, false, _, true)))" "true";
+  types "union(OneOrTwo, map(3, false, _, true))(1)" "true";
+  types "union(OneOrTwo, map(3, false, _, true))(3)" "false";
+  types "union(map(1, false), {1}, OneOrTwo)(1)" "true";
+  types "union(map(1, false), {1})(1)" "false";
+  types {|union(map(1, "a", _, "z"), map(1, "b", 2, "c"))|} {|map(1, "a", 2, "c", _, "z")|};
+  types "get(union(map(ok, false), map(ok, true, _, true)), ok)" "false";
+  types "sub(union(OneOrTwo, {({1})}), union({({1})}, OneOrTwo))" "true";
+  types "sub(comp(union(Even, String)), inter(comp(Even), comp(String)))" "true";
+  types "sub(inter(comp(Even), comp(String)), comp(union(Even, String)))" "true";
   types "has({1, 2}, 2)" "true";
   types "has({1, 2}, 5)" "false";
   types "has({1, 2}, Number)" "false";
@@ -426,8 +440,7 @@ OneOrTwo = map(1, true, 2, true, _, false)|} in
     (fun () -> show r)
 
 (* Random types, compared by `sub` and by trying values. *)
-let random_subtypes () =
-  Random.init 5;
+let random_types () =
   let pick a = a.(Random.int (Array.length a)) in
   let p = Printf.sprintf in
   let n () = pick [| "0"; "1"; "2"; "3"; "-1"; "5" |] in
@@ -457,14 +470,10 @@ let random_subtypes () =
   let parse src =
     match Parser.program "" src with [ Expr e ] -> Eval.eval ctx env e | _ -> assert false
   in
-  (* `union` of two maps keeps the left value, also when they have a `_`. *)
-  let as_type t =
-    match parse t with Value.Map { default = Some _; _ } -> p "inter(Any, %s)" t | _ -> t
-  in
   let rec type_ d =
     match Random.int 11 with
     | 6 when d > 0 ->
-      p "%s(%s, %s)" (pick [| "union"; "inter" |]) (as_type (type_ (d - 1))) (type_ (d - 1))
+      p "%s(%s, %s)" (pick [| "union"; "inter" |]) (type_ (d - 1)) (type_ (d - 1))
     | 7 when d > 0 -> p "diff(%s, %s)" (type_ (d - 1)) (type_ (d - 1))
     | 8 when d > 0 -> p "comp(%s)" (type_ (d - 1))
     | 9 | 10 ->
@@ -494,19 +503,24 @@ let random_subtypes () =
     in
     Array.of_list (nums @ lists @ Subtype.candidates)
   in
+  let type_of src = Builtins.as_type ctx "sub" (parse src) in
+  (type_, parse, type_of, w, values, Eval.show_value ctx)
+
+let random_subtypes () =
+  Random.init 5;
+  let p = Printf.sprintf in
+  let type_, parse, type_of, w, values, show = random_types () in
   let yes = ref 0 and no = ref 0 and unknown = ref 0 in
   for _ = 1 to 4_000 do
     let a = type_ 2 in
     let b = type_ 2 in
-    let ta = Builtins.as_type ctx "sub" (parse a) in
-    let tb = Builtins.as_type ctx "sub" (parse b) in
+    let ta = type_of a and tb = type_of b in
     (* The algebra agrees with asking each part. *)
     List.iter
       (fun v ->
         let at t = w.holds (parse (p "fn(x, has(%s, x))" t)) v in
         let both f = match at a, at b with Some x, Some y -> Some (f x y) | _ -> None in
-        let same t want = if at t <> want then check (p "%s at %s" t (Eval.show_value ctx v)) false (fun () -> "") in
-        let a = as_type a in
+        let same t want = if at t <> want then check (p "%s at %s" t (show v)) false (fun () -> "") in
         same (p "inter(%s, %s)" a b) (both ( && ));
         same (p "union(%s, %s)" a b) (both ( || ));
         same (p "diff(%s, %s)" a b) (both (fun x y -> x && not y));
@@ -515,13 +529,68 @@ let random_subtypes () =
     let outside = List.find_opt (fun v -> w.holds ta v = Some true && w.holds tb v <> Some true) (Array.to_list values) in
     match Subtype.sub w ta tb, outside with
     | Some true, Some v ->
-      check (p "sub(%s, %s)" a b) false (fun () -> "proven, but not for " ^ Eval.show_value ctx v)
+      check (p "sub(%s, %s)" a b) false (fun () -> "proven, but not for " ^ show v)
     | Some true, None -> incr yes
     | Some false, _ -> incr no
     | None, _ -> incr unknown
   done;
   check "random subtypes of every kind" (!yes > 200 && !no > 200 && !unknown < 400) (fun () ->
       p "%d true, %d false, %d undecided" !yes !no !unknown)
+
+(* Types and sets are a Boolean algebra, ordered by `sub`. Equality of types
+   cannot be decided, so both sides are asked about many values. *)
+let laws () =
+  Random.init 6;
+  let p = Printf.sprintf in
+  let type_, _, type_of, w, values, show = random_types () in
+  let union = p "union(%s, %s)" and inter = p "inter(%s, %s)" in
+  let comp = p "comp(%s)" and diff = p "diff(%s, %s)" in
+  let proven = ref 0 and open_ = ref 0 in
+  for _ = 1 to 1_000 do
+    let a = type_ 1 in
+    let b = type_ 1 in
+    let c = type_ 1 in
+    let equal law x y =
+      let tx = type_of x and ty = type_of y in
+      match List.find_opt (fun v -> w.holds tx v <> w.holds ty v) (Array.to_list values) with
+      | Some v -> check (p "%s: %s = %s" law x y) false (fun () -> "not for " ^ show v)
+      | None -> ()
+    in
+    List.iter
+      (fun (name, op, other, neutral, absorbing) ->
+        equal (name ^ " is commutative") (op a b) (op b a);
+        equal (name ^ " is associative") (op (op a b) c) (op a (op b c));
+        equal (name ^ " is idempotent") (op a a) a;
+        equal (name ^ " distributes") (op a (other b c)) (other (op a b) (op a c));
+        equal (name ^ " absorbs") (op a (other a b)) a;
+        equal (name ^ " has an identity") (op neutral a) a;
+        equal (name ^ " has an identity on the right") (op a neutral) a;
+        equal (name ^ " has a zero") (op a absorbing) absorbing;
+        equal (name ^ " of a complement") (op a (comp a)) absorbing;
+        equal ("De Morgan for " ^ name) (comp (op a b)) (other (comp a) (comp b)))
+      [ ("union", union, inter, "{}", "Any"); ("inter", inter, union, "Any", "{}") ];
+    equal "comp twice" (comp (comp a)) a;
+    equal "diff" (diff a b) (inter a (comp b));
+    (* The order. An undecided answer breaks no law. *)
+    let sub x y = Subtype.sub w (type_of x) (type_of y) in
+    let below x y =
+      match sub x y with
+      | Some true -> incr proven
+      | None -> incr open_
+      | Some false -> check (p "sub(%s, %s)" x y) false (fun () -> "false")
+    in
+    let t = type_of a in
+    check (p "sub(A, A) for %s" a) (Subtype.sub w t t = Some true) (fun () -> "not true");
+    below (inter a b) a;
+    below a (union a b);
+    below (inter (inter a b) c) a;
+    if sub a b = Some true then begin
+      if sub b a = Some true then equal "sub both ways" a b;
+      if sub b c = Some true then below a c
+    end
+  done;
+  check "laws of the order" (!proven > 10 * !open_) (fun () ->
+      p "%d proven, %d undecided" !proven !open_)
 
 (* Mostly well-typed random programs, with functions, recursion and a file
    whose content the checker does not know. *)
@@ -563,6 +632,14 @@ let random () =
     else
       let n () = num (d - 1) vars and b () = bool (d - 1) vars in
       match Random.int 9 with
+      | 7 when Random.bool () ->
+        let v () = pick [| "true"; "false"; b (); b (); n () |] in
+        let m () = p "map(%s, %s, _, %s)" (pick [| "0"; "1"; "n"; "(n)"; "ok" |]) (v ()) (v ()) in
+        (* With a key that the checker does not know, it says nothing about the map. *)
+        let s () = p "map((%s), %s)" (pick [| "0"; "1"; "2"; "n"; "n(+)(1)" |]) (v ()) in
+        let x = m () and y = if Random.bool () then m () else s () in
+        let x, y = if Random.bool () then (x, y) else (y, x) in
+        p "union(%s, %s)(%s)" x y (n ())
       | 7 -> p "has(map(1, %s, %s, true), %s)" (b ()) (pick [| "0"; "n"; "[]"; "(n)" |]) (n ())
       | 8 ->
         let set () = p "map((%s), %s)" (n ()) (b ()) in
@@ -643,6 +720,6 @@ let sessions () =
   step {|async(read("in"), fn(s, s(+)(1)))|} "warned"
 
 let () =
-  fixtures (); ranges (); proofs (); subtypes (); random_subtypes (); sessions (); random ();
+  fixtures (); ranges (); proofs (); subtypes (); random_subtypes (); laws (); sessions (); random ();
   Sys.remove temp;
   finish "check"
