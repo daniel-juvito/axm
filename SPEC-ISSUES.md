@@ -41,6 +41,7 @@ Places where the spec disagrees with itself. `SPEC-v0.md` is the original text; 
 | 21 | `(Bool, or, and)` was marked as a Ring, but `or` has no inverse for `true` | `(Bool, xor, and)` is the example of a Ring, and `(Bool, or, and)` of a Semiring, which is new (section 15) |
 | 34 | "No proofs, no operator" did not say what a function without proofs can do, and chains already worked for any function | An operator is an ordinary function. A plain call and a chain need no proof. `op(x, y, z)` is a fold only if the module that defines `op` claims `Semigroup(T, op) = true`; without the claim it stays an error, and with a claim that is not proven it is a warning. `op()` is `op` applied to `()` (section 3) |
 | 35 | `max() = -∞`, but `-∞` is not a Number, so `max` broke the law it was the example for | `(Number, max)` is a semigroup and `max()` is an error. A separate type can add `-∞`; `Number` stays as it is (section 3) |
+| 36 | `x(op)(y)` meant `op(x, y)`, but also a call of `x` if `x` is a function. So `A(×)(B)` was not a product, and `{1}(union)({2})` depended on whether the set has the key `union` | A call always wins. If `x` is a function or a map, `x(op)` is `get(x, op)`. `op(x, y)` is written in front for functions, types, sets, maps and effects (section 1) |
 | 22 | `filter` was eager beside a lazy `lmap` | `filter` defers its tail (section 12) |
 
 All Stage 1 contradictions found so far are decided. The rest belong to later stages.

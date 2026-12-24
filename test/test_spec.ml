@@ -538,6 +538,10 @@ let () =
   let integer = "Integer  =  fn(x, and(Number(x), =(mod(x,1), 0)))" in
   let law = "law  =  fn((x,y), or(not(x(<)(y)), not(y(<)(x(+)(1)))))" in
   List.iter quoted [ integer; law ];
+  List.iter holds
+    [ "[1](cat)([2])  =  [1, 2]"; "Number(×)    =  false"; "fn(x, 7)(+)  =  7";
+      ".(neg, abs)(3)     =  -3"; "union({1}, {2})    =  {1, 2}"; "<(Char, Number)    =  true" ];
+  rejects "{1}(union)({2})" "key union is not in the domain of the map";
   holds "=(×, product)  =  true";
   List.iter (holds ~defs:bool) [ "×(Number, Bool)(1, true)  =  true"; "×(Number, Bool)(1, 2)     =  false" ];
   List.iter holds
