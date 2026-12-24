@@ -41,8 +41,12 @@ and closure = {
   params : string list;
   body : Ast.t;
   env : env;
-  mutable folds : bool;  (* f(x, y, z) is f(f(x, y), z); see Interp.claim *)
+  mutable folds : claim list;
+      (* that it is associative, so f(x, y, z) is f(f(x, y), z); see Interp.declare *)
 }
+
+(* Semigroup(T, f) = true, or Monoid(T, f, e) = true with an identity. *)
+and claim = { operation : string; neutral : thunk option }
 
 and builtin = {
   name : string;
@@ -84,8 +88,8 @@ and modul = {
   dir : string;
   binds : (string, thunk) Hashtbl.t;
   mutable names : string list;  (* in declaration order *)
-  mutable operations : string list;  (* functions of two arguments, written out *)
-  mutable folding : string list;  (* those claimed to be associative *)
+  mutable operations : string list;  (* see Structure.is_operation *)
+  mutable claims : claim list;
 }
 
 (* The effects a program can ask for. The only door to the world. *)
@@ -122,7 +126,7 @@ let is_function = function
   | _ -> false
 
 let new_module dir =
-  { dir; binds = Hashtbl.create 16; names = []; operations = []; folding = [] }
+  { dir; binds = Hashtbl.create 16; names = []; operations = []; claims = [] }
 
 let int n = Num (Q.of_int n)
 let unit = Tuple []

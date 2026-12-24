@@ -1,97 +1,158 @@
-(* Algebraic structures (section 15): a set with an operation, and the laws it
+(* Algebraic structures (section 15): sets with operations, and the laws they
    must follow. A law is a type and a predicate, as in proof(T, law), so
    Subtype decides about it. The predicates are written in axm, and the
    interpreter and the checker run the same code. *)
 
 type law = {
   about : string;
-  parts : int;  (* it is about this many values of S *)
+  sets : string list;  (* it is about one value of each of these *)
   test : Ast.t;  (* a function of these values; S, op and e are around it *)
   broken : string -> string;  (* what to say, given a counterexample *)
 }
 
-let law about parts source broken =
+let law about sets source broken =
   let test =
     match Parser.program "" source with [ Expr e ] -> e | _ -> assert false
   in
-  { about; parts; test; broken }
+  { about; sets; test; broken }
 
-(* The laws of one operation. [the] says which one it is, if there are two. *)
-type operation = { op : string; e : string; the : string }
+(* The laws of one operation on [set]. [the] says which one it is, if there
+   are more. *)
+type operation = { set : string; op : string; e : string; the : string }
 
 let of_ o = if o.the = "" then "" else " of the " ^ o.the
 let it o = if o.the = "" then "it" else "the " ^ o.the
 
-(* $ is the operation, and # its identity. *)
+(* @ is the set, $ the operation, and # its identity. *)
 let fill o source =
   let put c x s = String.concat x (String.split_on_char c s) in
-  put '$' o.op (put '#' o.e source)
+  put '@' o.set (put '$' o.op (put '#' o.e source))
 
 let closed o =
   let it = if o.the = "" then "the operation" else it o in
-  law (it ^ " stays in the set") 2 (fill o "fn((x, y), has(S, $(x, y)))")
+  law (it ^ " stays in the set") [ o.set; o.set ] (fill o "fn((x, y), has(@, $(x, y)))")
     (( ^ ) (it ^ " leaves the set for "))
 
 let associative o =
-  law ("associativity" ^ of_ o) 3 (fill o "fn((x, y, z), =($($(x, y), z), $(x, $(y, z))))")
+  law ("associativity" ^ of_ o) [ o.set; o.set; o.set ]
+    (fill o "fn((x, y, z), =($($(x, y), z), $(x, $(y, z))))")
     (( ^ ) (it o ^ " is not associative for "))
 
 let member o =
-  law ("the identity" ^ of_ o ^ " is in the set") 0 (fill o "fn(_, has(S, #))")
+  law ("the identity" ^ of_ o ^ " is in the set") [] (fill o "fn(_, has(@, #))")
     (fun _ -> "the identity" ^ of_ o ^ " is not in the set")
 
 let neutral o =
-  law ("the identity" ^ of_ o ^ " is neutral") 1 (fill o "fn(x, and(=($(#, x), x), =($(x, #), x)))")
+  law ("the identity" ^ of_ o ^ " is neutral") [ o.set ]
+    (fill o "fn(x, and(=($(#, x), x), =($(x, #), x)))")
     (( ^ ) ("the identity" ^ of_ o ^ " is not neutral for "))
 
 let inverses o =
-  law ("inverses" ^ of_ o) 1 (fill o "fn(x, not(sub(inter(S, fn(y, =($(x, y), #))), {})))")
+  law ("inverses" ^ of_ o) [ o.set ]
+    (fill o "fn(x, not(sub(inter(@, fn(y, =($(x, y), #))), {})))")
     (( ^ ) ("there is no inverse" ^ of_ o ^ " for "))
 
 let commutative o =
-  law ("commutativity" ^ of_ o) 2 (fill o "fn((x, y), =($(x, y), $(y, x)))")
+  law ("commutativity" ^ of_ o) [ o.set; o.set ] (fill o "fn((x, y), =($(x, y), $(y, x)))")
     (( ^ ) (it o ^ " is not commutative for "))
 
 let semigroup o = [ closed o; associative o ]
 let monoid o = semigroup o @ [ member o; neutral o ]
 
-let distributive =
-  law "distributivity" 3
+(* The two operations of a ring on [set]. What it holds is called [of_what], if
+   there are other operations. *)
+let additions set of_what = { set; op = "add"; e = "zero"; the = "addition" ^ of_what }
+let multiplications set of_what = { set; op = "mul"; e = "one"; the = "multiplication" ^ of_what }
+
+let distributive mul =
+  law ("distributivity" ^ of_ mul) [ mul.set; mul.set; mul.set ]
     "fn((x, y, z), and(=(mul(x, add(y, z)), add(mul(x, y), mul(x, z))), \
      =(mul(add(x, y), z), add(mul(x, z), mul(y, z)))))"
-    (( ^ ) "it is not distributive for ")
+    (( ^ ) (it mul ^ " is not distributive for "))
 
-let absorbing =
-  law "zero times anything is zero" 1 "fn(x, and(=(mul(zero, x), zero), =(mul(x, zero), zero)))"
+let absorbing mul =
+  law "zero times anything is zero" [ mul.set ]
+    "fn(x, and(=(mul(zero, x), zero), =(mul(x, zero), zero)))"
     (( ^ ) "zero times it is not zero for ")
 
 let different =
-  law "zero is not one" 0 "fn(_, ≠(zero, one))" (fun _ -> "zero and one are the same")
+  law "zero is not one" [] "fn(_, ≠(zero, one))" (fun _ -> "zero and one are the same")
 
 (* With the laws of a ring, the rest of what makes the multiplication a group
    without zero follows: if x and y have inverses, x * y is not zero. *)
-let divisible =
-  law "inverses of the multiplication" 1
-    "fn(x, or(=(x, zero), not(sub(inter(S, fn(y, =(mul(x, y), one))), {}))))"
-    (( ^ ) "there is no inverse of the multiplication for ")
+let divisible mul =
+  law ("inverses" ^ of_ mul) [ mul.set ]
+    (fill mul "fn(x, or(=(x, zero), not(sub(inter(@, fn(y, =(mul(x, y), one))), {}))))")
+    (( ^ ) ("there is no inverse" ^ of_ mul ^ " for "))
 
-(* What comes after S, and the laws. *)
+let group o = monoid o @ [ inverses o ]
+let abelian o = group o @ [ commutative o ]
+
+let semiring add mul =
+  monoid add @ [ commutative add ] @ monoid mul @ [ distributive mul; absorbing mul ]
+
+let ring add mul = semiring add mul @ [ inverses add ]
+let field add mul = ring add mul @ [ commutative mul; different; divisible mul ]
+
+(* The elements of S are the vectors, and those of R the scalars. *)
+let scaling =
+  [ law "scaling stays in the set" [ "R"; "S" ] "fn((r, v), has(S, scale(r, v)))"
+      (( ^ ) "scaling leaves the set for ");
+    law "scaling a sum of vectors" [ "R"; "S"; "S" ]
+      "fn((r, v, w), =(scale(r, op(v, w)), op(scale(r, v), scale(r, w))))"
+      (( ^ ) "scaling a sum of vectors is not the sum of the scaled vectors for ");
+    law "scaling by a sum" [ "R"; "R"; "S" ]
+      "fn((r, s, v), =(scale(add(r, s), v), op(scale(r, v), scale(s, v))))"
+      (( ^ ) "scaling by a sum is not the sum of the scaled vectors for ");
+    law "scaling by a product" [ "R"; "R"; "S" ]
+      "fn((r, s, v), =(scale(mul(r, s), v), scale(r, scale(s, v))))"
+      (( ^ ) "scaling by a product is not scaling twice for ");
+    law "scaling by one" [ "S" ] "fn(v, =(scale(one, v), v))"
+      (( ^ ) "scaling by one changes ") ]
+
+(* ---- the structures ---- *)
+
+(* What a structure is made of. A module has an Abelian group and a ring. *)
+type part = One of string | Several of string * string list
+
+(* The parts, and the laws. *)
 let all =
-  let one = { op = "op"; e = "e"; the = "" } in
-  let add = { op = "add"; e = "zero"; the = "addition" } in
-  let mul = { op = "mul"; e = "one"; the = "multiplication" } in
-  let group = monoid one @ [ inverses one ] in
-  let semiring = monoid add @ [ commutative add ] @ monoid mul @ [ distributive; absorbing ] in
-  let ring = semiring @ [ inverses add ] in
-  let field = ring @ [ commutative mul; different; divisible ] in
-  let two = [ "add"; "zero"; "mul"; "one" ] in
-  [ ("Magma", ([ "op" ], [ closed one ])); ("Semigroup", ([ "op" ], semigroup one));
-    ("Monoid", ([ "op"; "e" ], monoid one)); ("Group", ([ "op"; "e" ], group));
-    ("Abelian", ([ "op"; "e" ], group @ [ commutative one ]));
-    ("Semiring", (two, semiring)); ("Ring", (two, ring)); ("Field", (two, field)) ]
+  let one = { set = "S"; op = "op"; e = "e"; the = "" } in
+  let add = additions "S" "" and mul = multiplications "S" "" in
+  let ones = List.map (fun x -> One x) in
+  let ring_parts = [ "add"; "zero"; "mul"; "one" ] in
+  let vectors = { one with the = "addition of vectors" } in
+  let plus = additions "R" " of scalars" and times = multiplications "R" " of scalars" in
+  let over =
+    [ Several ("group of vectors", [ "S"; "op"; "e" ]); Several ("ring of scalars", "R" :: ring_parts); One "scale" ]
+  in
+  [ ("Magma", (ones [ "S"; "op" ], [ closed one ]));
+    ("Semigroup", (ones [ "S"; "op" ], semigroup one));
+    ("Monoid", (ones [ "S"; "op"; "e" ], monoid one));
+    ("Group", (ones [ "S"; "op"; "e" ], group one));
+    ("Abelian", (ones [ "S"; "op"; "e" ], abelian one));
+    ("Semiring", (ones ("S" :: ring_parts), semiring add mul));
+    ("Ring", (ones ("S" :: ring_parts), ring add mul));
+    ("Field", (ones ("S" :: ring_parts), field add mul));
+    ("Module", (over, abelian vectors @ ring plus times @ scaling));
+    ("VectorSpace", (over, abelian vectors @ field plus times @ scaling)) ]
 
-let arity name = 1 + List.length (fst (List.assoc name all))
-let is_function_part x = List.mem x [ "op"; "add"; "mul" ]
+let parts name = fst (List.assoc name all)
+let arity name = List.length (parts name)
+let is_set x = x = "S" || x = "R"
+let is_function_part x = List.mem x [ "op"; "add"; "mul"; "scale" ]
+
+(* Give every part its name. [split what n v] takes v apart into n values. *)
+let named name ~split args =
+  List.concat
+    (List.map2
+       (fun part v ->
+         match part with
+         | One x -> [ (x, v) ]
+         | Several (what, xs) ->
+           List.combine xs
+             (split (Printf.sprintf "the %s of `%s`" what name) (List.length xs) v))
+       (parts name) args)
 
 (* One broken law is enough. Otherwise all must be proven, and `Open has the
    ones that are not. *)
@@ -116,24 +177,41 @@ let claimed ~bound (l : Ast.t) (r : Ast.t) =
     Some (s, args)
   | _ -> None
 
-(* The functions that a claim allows to fold. *)
+(* A function that a claim allows to fold: on which set of the structure, and
+   what its identity is. *)
+type fold = { operation : string; on : string; identity : Ast.t option }
+
 let folds ~bound l r =
   match claimed ~bound l r with
   | None | Some ("Magma", _) -> []
   | Some (name, args) -> (
-    match (match args with [ { node = Tuple es; _ } ] -> es | es -> es) with
-    | _ :: rest ->
-      let names = fst (List.assoc name all) in
-      List.concat
-        (List.mapi
-           (fun i (e : Ast.t) ->
-             match List.nth_opt names i, e.node with
-             | Some x, Name f when is_function_part x -> [ f ]
-             | _ -> [])
-           rest)
-    | [] -> [])
+    let split _ n (e : Ast.t) =
+      match (Subtype.strip e).node with
+      | Tuple es when List.length es = n -> es
+      | _ -> raise Exit
+    in
+    match
+      named name ~split (match args with [ { node = Tuple es; _ } ] -> es | es -> es)
+    with
+    | exception (Exit | Invalid_argument _) -> []
+    | named ->
+      let ring = if List.mem_assoc "R" named then "R" else "S" in
+      List.filter_map
+        (fun (x, (e : Ast.t)) ->
+          let fold on e =
+            match e with
+            | { Ast.node = Name operation; _ } ->
+              fun id -> Some { operation; on; identity = List.assoc_opt id named }
+            | _ -> fun _ -> None
+          in
+          match x with
+          | "op" -> fold "S" e "e"
+          | "add" -> fold ring e "zero"
+          | "mul" -> fold ring e "one"
+          | _ -> None)
+        named)
 
-(* A function of two arguments, written out. Only its own module can say that
-   it folds. *)
+(* A function of two arguments, or of one tuple, written out. Only its own
+   module can say that it folds. *)
 let is_operation e =
-  match (Subtype.strip e).node with Fn ([ _; _ ], _) -> true | _ -> false
+  match (Subtype.strip e).node with Fn (([ _ ] | [ _; _ ]), _) -> true | _ -> false

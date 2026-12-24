@@ -50,11 +50,18 @@ and closure = {
   params : string list;
   body : Ast.t;
   env : env;
-  mutable folds : claim list;  (* why f(x, y, z) is f(f(x, y), z) *)
+  mutable folds : claim list;  (* as in Value *)
 }
 
-(* Semigroup(T, f) = true. [proven_for] is T, once this is proven. *)
-and claim = { at : Ast.pos; operation : string; mutable proven_for : v option }
+(* Semigroup(T, f) = true. [on] says which part of the structure T is, and
+   [proven_for] is T, once this is proven. *)
+and claim = {
+  at : Ast.pos;
+  operation : string;
+  on : string;
+  neutral : thunk option;
+  mutable proven_for : v option;
+}
 and thunk = {
   mutable state : state;
   label : string;
@@ -126,8 +133,9 @@ type state_ = {
   mutable asking : bool;  (* whether a map is a set, see is_set *)
   mutable assumed : bool;  (* looking at code the run did not reach *)
   mutable warnings : issue list;
-  mutable folded : (Ast.pos * claim list * v list) list;
-      (* f(x, y, z) for a user's f, to be judged when all claims are checked *)
+  mutable folded : (Ast.pos * [ `Call | `Sum ] * claim list * v list) list;
+      (* f(x, y, z) and sum(f, [x, ...]) for a user's f, to be judged when all
+         claims are checked *)
   mutable fns : closure list;  (* created, to be checked for any argument *)
   mutable thunks : thunk list;  (* created, perhaps never forced *)
   suspended : (Ast.pos, int) Hashtbl.t;
@@ -1585,9 +1593,9 @@ and apply st f arg =
       if List.length c.params = 1 then enter_fn st c [ arg ]
       else
         each st (pure st arg) (function
+          | Tuple [] when has_identity c -> claimed_identity st c
           | Tuple (x :: (_ :: _ :: _ as rest) as args) when c.folds <> [] ->
-            if st.quiet = 0 && not st.assumed then
-              st.folded <- (st.pos, c.folds, args) :: st.folded;
+            judge_later st `Call c.folds args;
             List.fold_left (fun acc a -> enter_fn st c [ acc; a ]) x rest
           | arg ->
             enter_fn st c
@@ -1620,6 +1628,27 @@ and apply st f arg =
         | arg when is_function arg -> Seed (v, arg)
         | Any -> unsure st; Any
         | _ -> not_callable ()))
+
+(* A fold is only as good as the claims about its operation. *)
+and judge_later st how claims args =
+  if st.quiet = 0 && not st.assumed then
+    st.folded <- (st.pos, how, claims, args) :: st.folded
+
+and has_identity c = List.exists (fun a -> a.neutral <> None) c.folds
+
+(* As in Eval. *)
+and claimed_identity st c =
+  let pos = st.pos in
+  let e = List.map (force st) (List.filter_map (fun a -> a.neutral) c.folds) in
+  st.pos <- pos;
+  match e with
+  | [] -> assert false
+  | e :: rest ->
+    let same = List.map (equal st e) rest in
+    if List.mem (Some false) same then
+      fail st "%s has more than one identity" (describe (Fn c));
+    if List.mem None same then unproven st "a function with more than one identity";
+    e
 
 (* An operator applied to an argument list of unknown length. *)
 and unknown_args st o _ =
@@ -2223,15 +2252,17 @@ and filter st f l =
   in
   go 0 l
 
-and fold st op acc xs =
+(* [see] gets every element, or what is known about several of them. *)
+and fold ?(see = ignore) st op acc xs =
   let rec go n acc l =
     tick st;
     if n > max_walk then (lost st; Any)
     else
       match uncons st "fold" l with
       | `Nil -> acc
-      | `Cell ((h, _), rest) -> go (n + 1) (apply st op (Tuple [ acc; h ])) rest
+      | `Cell ((h, _), rest) -> see h; go (n + 1) (apply st op (Tuple [ acc; h ])) rest
       | `Maybe ((e, _), _) ->
+        see e;
         let rec settle n acc =
           let next =
             branches st [ (fun () -> acc); (fun () -> apply st op (Tuple [ acc; e ])) ]
@@ -2492,6 +2523,15 @@ and run_builtin st name args =
     match op with
     | Op o when o <> "=" -> fold st op (apply_operator st o []) xs
     | Any -> give_up st; Any
+    | Fn c when has_identity c ->
+      let e = claimed_identity st c and seen = ref [] in
+      let pos = st.pos in
+      let r = fold ~see:(fun v -> seen := v :: !seen) st op e xs in
+      let after = st.pos in
+      st.pos <- pos;
+      judge_later st `Sum (List.filter (fun a -> a.neutral <> None) c.folds) (e :: List.rev !seen);
+      st.pos <- after;
+      r
     | _ -> fail st "`sum` needs a monoid, and %s is not one" (describe op))
   | "domain", [ v ] -> (
     match v with
@@ -2570,7 +2610,8 @@ and run_builtin st name args =
        | `Undecided -> open_ ())
      | _ -> open_ ())
   | _ when List.mem_assoc name Structure.all -> (
-    match structure st name args with
+    named st name args @@ fun parts ->
+    match structure st name parts with
     | `Proven -> Bool (Some true)
     | `Broken _ -> Bool (Some false)
     | `Open _ -> unsure st; Bool None)
@@ -2613,10 +2654,13 @@ and run_builtin st name args =
   | ("ok" | "err" | "just" | "left" | "right"), [ v ] -> tagged name v
   | _ -> unsure st; Any
 
-(* As in Builtins. *)
-and structure st name args =
-  let s = as_type st name (List.hd args) in
-  let parts = List.combine (fst (List.assoc name Structure.all)) (List.tl args) in
+(* As in Builtins, but the parts have their names already: see [named]. *)
+and structure st name parts =
+  let types =
+    List.filter_map
+      (fun (x, v) -> if Structure.is_set x then Some (x, as_type st name v) else None)
+      parts
+  in
   List.iter
     (function
       | _, (Map _ | Any | Kind "Map") -> ()
@@ -2625,14 +2669,15 @@ and structure st name args =
       | _ -> ())
     parts;
   let decide =
-    match s with
-    | None -> fun _ -> `Undecided
-    | Some s ->
-      let env = { modul = new_module ""; vars = ("S", s) :: parts; known = [] } in
+    if List.exists (fun (_, t) -> t = None) types then fun _ -> `Undecided
+    else
+      let types = List.map (fun (x, t) -> (x, Option.get t)) types in
+      let env = { modul = new_module ""; vars = types @ parts; known = [] } in
       fun (law : Structure.law) ->
         let t =
-          if law.parts = 1 then s
-          else Builtin { name = "product"; arg = Some (Tuple (List.init law.parts (fun _ -> s))) }
+          match List.map (fun x -> List.assoc x types) law.sets with
+          | [ t ] -> t
+          | ts -> Builtin { name = "product"; arg = Some (Tuple ts) }
         in
         match law.test.node with
         | Fn (params, body) ->
@@ -2641,6 +2686,15 @@ and structure st name args =
         | _ -> assert false
   in
   Structure.check name decide
+
+(* Take the arguments of a structure apart, and go on with each case. *)
+and named st name args f =
+  let case args =
+    let split what n v = List.map (strict st) (unpack st (fun () -> what) n v) in
+    let parts = Structure.named name ~split args in
+    spread st (List.map snd parts) (fun vs -> f (List.map2 (fun (x, _) v -> (x, v)) parts vs))
+  in
+  spread st args case
 
 and has_kind st test v =
   each st (pure st v) (function Any -> Bool None | v -> Bool (Some (test v)))
@@ -2690,11 +2744,20 @@ let mark m x =
   | _ -> ()
 
 let declare st m stmts =
-  let operations, folding =
+  let operations, claims =
     Interp.read_claims ~bound:(Hashtbl.mem m.binds) ~operations:m.operations stmts
   in
   m.operations <- operations;
-  m.claims <- List.map (fun (at, operation) -> { at; operation; proven_for = None }) folding @ m.claims;
+  let suspended (e : Ast.t) =
+    suspend_code st e.pos (fun () -> eval st { modul = m; vars = []; known = [] } e)
+  in
+  let claims =
+    List.map
+      (fun (at, { Structure.operation; on; identity }) ->
+        { at; operation; on; neutral = Option.map suspended identity; proven_for = None })
+      claims
+  in
+  m.claims <- claims @ m.claims;
   let add acc (s : Ast.stmt) =
     match s with
     | Expr e -> { acc with exprs = e :: acc.exprs }
@@ -2714,7 +2777,7 @@ let declare st m stmts =
       acc
   in
   let todo = List.fold_left add { claims = []; exprs = [] } stmts in
-  List.iter (fun (_, x) -> mark m x) folding;
+  List.iter (fun a -> mark m a.operation) claims;
   Interp.resolve_stmts stmts ~bound:(Hashtbl.mem m.binds)
     ~import:(fun pos path ->
       st.pos <- pos;
@@ -2726,23 +2789,21 @@ let check_claim st env pos name args =
   let arg = pack (eval_all st env args) in
   st.pos <- pos;
   let args = List.map (strict st) (unpack st (fun () -> "`" ^ name ^ "`") arity arg) in
-  let judge args =
-    (match structure st name args with
+  let mine f = List.iter (fun a -> if a.at = pos then f a) env.modul.claims in
+  let cases = ref 0 in
+  let judge parts =
+    incr cases;
+    (match structure st name parts with
      | `Broken why -> fail_at st pos "the claim %s is false: %s" name (hole why)
      | `Open laws ->
        unsure st;
        warn st (issue st pos (Printf.sprintf "the claim %s is not proven: %s" name laws))
-     | `Proven ->
-       List.iter
-         (fun a -> if a.at = pos then a.proven_for <- as_type st name (List.hd args))
-         env.modul.claims);
+     | `Proven -> mine (fun a -> a.proven_for <- as_type st name (List.assoc a.on parts)));
     unit
   in
-  let known = List.for_all (function Union _ -> false | _ -> true) args in
-  ignore (spread st args judge);
+  ignore (named st name args judge);
   (* What is proven for each of several types may not be about the real one. *)
-  if not known then
-    List.iter (fun a -> if a.at = pos then a.proven_for <- None) env.modul.claims
+  if !cases > 1 then mine (fun a -> a.proven_for <- None)
 
 (* A fold gives the same result in any order if the function is associative on
    a type that has all the arguments. *)
@@ -2753,7 +2814,7 @@ let check_folds st =
     | _ | (exception (Fail _ | Diverges)) -> false
   in
   List.iter
-    (fun (pos, claims, args) ->
+    (fun (pos, how, claims, args) ->
       let proven = List.filter_map (fun a -> a.proven_for) claims in
       st.quiet <- 1;
       let ok = List.exists (fun t -> List.for_all (has t) args) proven in
@@ -2761,10 +2822,19 @@ let check_folds st =
       if not ok then
         warn st
           (issue st pos
-             (Printf.sprintf "%d arguments are folded, but %s" (List.length args)
-                (if proven = [] then
-                   "`" ^ (List.hd claims).operation ^ "` is not proven to be associative"
-                 else "they are not proven to be in the type of the claim"))))
+             (match how, proven with
+              | `Call, [] ->
+                Printf.sprintf "%d arguments are folded, but `%s` is not proven to be associative"
+                  (List.length args) (List.hd claims).operation
+              | `Call, _ ->
+                Printf.sprintf
+                  "%d arguments are folded, but they are not proven to be in the type of the claim"
+                  (List.length args)
+              | `Sum, [] ->
+                Printf.sprintf "`sum` needs a monoid, but `%s` is not proven to be one"
+                  (List.hd claims).operation
+              | `Sum, _ ->
+                "`sum` needs a monoid, but the elements are not proven to be in the type of the claim")))
     (List.rev st.folded)
 
 let evaluate st m todo =

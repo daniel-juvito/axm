@@ -73,8 +73,9 @@ What is not proven is a warning (section 8 of the spec). Limits so far:
 - [x] Structures with one operation — Magma, Semigroup, Monoid, Group, Abelian
 - [x] Inverses: an equation is solved, such as `x + y = 0`
 - [x] Structures with two operations — Semiring, Ring, Field
+- [x] Module and VectorSpace
+- [x] `op()` is the identity that a claim gives, and `sum` accepts every function that is claimed to be a monoid
 - [ ] Generic algorithms over algebraic structures
-- [ ] Module and VectorSpace
 - [ ] Category, Functor, NatTrans
 
 ## Stage 5 — Production Runtime

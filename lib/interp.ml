@@ -45,11 +45,11 @@ let resolve_stmts ~bound ~import stmts =
       | Claim (_, l, r) -> go l; go r)
     stmts
 
-(* May the function bound to x fold more than two arguments? The mark is on
-   the function, so it stays when the function is passed on. *)
-let mark m x folds =
+(* The function bound to x folds if it is claimed to be associative. The mark
+   is on the function, so it stays when the function is passed on. *)
+let mark m x =
   match (Hashtbl.find m.binds x).state with
-  | Done (Closure c) -> c.folds <- folds
+  | Done (Closure c) -> c.folds <- List.filter (fun (a : claim) -> a.operation = x) m.claims
   | _ -> ()
 
 (* The names that these statements bind to an operation, and the claims that
@@ -68,8 +68,9 @@ let read_claims ~bound ~operations stmts =
     match s with
     | Claim (_, l, r) ->
       List.filter_map
-        (fun f -> if List.mem f operations then Some (l.pos, f) else None)
-        (List.sort_uniq compare (Structure.folds ~bound l r))
+        (fun (f : Structure.fold) ->
+          if List.mem f.operation operations then Some (l.pos, f) else None)
+        (Structure.folds ~bound l r)
     | _ -> []
   in
   (operations, List.concat_map claim stmts)
@@ -77,12 +78,17 @@ let read_claims ~bound ~operations stmts =
 (* Declare statements without evaluating them, so bindings may refer to each
    other in any order, across files too. *)
 let declare ctx m stmts =
-  let operations, folding =
+  let operations, claims =
     read_claims ~bound:(Hashtbl.mem m.binds) ~operations:m.operations stmts
   in
-  let folding = List.map snd folding in
+  let claims =
+    List.map
+      (fun (_, { Structure.operation; identity; _ }) ->
+        { operation; neutral = Option.map (suspend_expr ctx (env_of m)) identity })
+      claims
+  in
   m.operations <- operations;
-  m.folding <- folding @ m.folding;
+  m.claims <- claims @ m.claims;
   let add acc (s : Ast.stmt) =
     match s with
     | Expr e -> { acc with exprs = e :: acc.exprs }
@@ -92,16 +98,17 @@ let declare ctx m stmts =
       { acc with claims = (p, l, r, "`" ^ x ^ "` is bound twice: ") :: acc.claims }
     | Bind (_, x, r) ->
       let value () =
-        match eval ctx (env_of m) r with
-        | Closure c as f when List.mem x m.folding -> c.folds <- true; f
-        | v -> v
+        let v = eval ctx (env_of m) r in
+        match v, List.filter (fun (a : claim) -> a.operation = x) m.claims with
+        | Closure c, (_ :: _ as claims) -> c.folds <- claims; v
+        | _ -> v
       in
       Hashtbl.replace m.binds x (suspend ~label:x value);
       m.names <- m.names @ [ x ];
       acc
   in
   let checks = List.fold_left add { claims = []; exprs = [] } stmts in
-  List.iter (fun x -> mark m x true) folding;
+  List.iter (fun (a : claim) -> mark m a.operation) claims;
   resolve_stmts stmts ~bound:(Hashtbl.mem m.binds)
     ~import:(fun pos path ->
       ctx.pos <- pos;
@@ -254,7 +261,7 @@ let session ctx =
 (* Returns the printed form of each bare expression; effects are run. On
    failure the new bindings are dropped so they can be corrected. *)
 let eval_source { ctx; m } src =
-  let before = m.names and operations = m.operations and folding = m.folding in
+  let before = m.names and operations = m.operations and claims = m.claims in
   let r =
     guard ctx (fun () ->
         let checks = declare ctx m (Parser.program "<repl>" src) in
@@ -272,7 +279,7 @@ let eval_source { ctx; m } src =
       m.names;
     m.names <- before;
     m.operations <- operations;
-    m.folding <- folding;
-    List.iter (fun x -> mark m x (List.mem x folding)) operations
+    m.claims <- claims;
+    List.iter (mark m) operations
   end;
   r

@@ -272,11 +272,11 @@ What `op(x, y, z)` does depends on the claim:
 
 The other forms need no claim. `op(x, y)` is a plain call, and `x(op)(y)(op)(z)` and `x(op)(y, z)` say themselves that they are read from the left. They are for values that are not functions or maps (section 1).
 
-**`op()`** is `op` applied to `()` (section 1), so the identity is whatever the function gives for `()`. That is a plain call as well. A function that does not accept `()` has no identity. That `op()` is neutral is the claim `Monoid(T, op, op()) = true`, which gives a warning as long as it is not proven.
+**`op()`** is the identity `e` that a claim such as `Monoid(T, op, e) = true` gives, just as `+()` is 0. Without such a claim it is an error, because `op` takes two arguments. An operation can be a monoid on several types. If the claims then give different identities, `op()` is an error, because it does not say which type is meant. A function of one parameter takes `()` like any other value, so there `op()` stays a plain call.
 
-**How a run knows the claim.** A claim is a statement at the top level of a module, next to the definition of `op`. The interpreter reads the claims of a module before it evaluates anything else in it, and marks the function. The checker does the same, so both reject the same calls with the same error. `Monoid`, `Group` and `Abelian` include the claim of a semigroup, so they do the same. Three rules keep this predictable:
+**How a run knows the claim.** A claim is a statement at the top level of a module, next to the definition of `op`. The interpreter reads the claims of a module before it evaluates anything else in it, and marks the function. The checker does the same, so both reject the same calls with the same error. `Monoid`, `Group` and `Abelian` include the claim of a semigroup, so they do the same, and so do the structures with more operations, for each operation that they name. Three rules keep this predictable:
 
-- The claim must be in the module that defines `op`, and name it. There `op` must be a function of two arguments that is written out, `op = fn((x, y), ...)`. Another module cannot change what a call to `op` does. A claim about any other function is checked, but does not make it fold.
+- The claim must be in the module that defines `op`, and name it. There `op` must be a function that is written out, `op = fn((x, y), ...)`. Another module cannot change what a call to `op` does. A claim about any other function is checked, but does not make it fold.
 - The mark belongs to the function and not to its name. `op` can be passed on or imported, and still folds.
 - A claim only turns an error into a result. It never changes a result, because calls that work without it do not look at it.
 
@@ -305,6 +305,8 @@ Monoid(Extended, emax, NegInf)  =  true
 ```
 
 `emax` takes all its arguments as one tuple `p` and passes them on. So `emax(1, 3, 2)` is `join(1, 3, 2)`, and it is `join` that needs the claim.
+
+The claim can also be about `join` itself. After `Monoid(Extended, join, NegInf) = true`, `join()` is `NegInf`, and `emax` is not needed.
 
 ---
 
@@ -1551,7 +1553,7 @@ ModuleB  =  map(g, fn(x, ModuleA(f)(x)))
 
 ## 15. Algebraic Structures
 
-A structure is a tuple: a type, its operations and their identities. `(Number, +, 0)` is a monoid, and `Monoid` is the type of all monoids. The structures up to Field are there; Module and VectorSpace are the next part of Stage 4.
+A structure is a tuple: a type, its operations and their identities. `(Number, +, 0)` is a monoid, and `Monoid` is the type of all monoids. A module is made of two of them and a function: `((M, +, 0), (R, +, 0, *, 1), scale)`.
 
 ### The Hierarchy
 
@@ -1561,7 +1563,7 @@ Structures of the same shape are ordered by `<`:
 (S, op)            Semigroup < Magma
 (S, op, e)         Abelian < Group < Monoid
 (S, +, 0, *, 1)    Field < Ring < Semiring
-(M, R, scale)      VectorSpace < Module
+(G, R, scale)      VectorSpace < Module
 ```
 
 Tuples of different length have no members in common, so a Ring is not an Abelian group: it contains one. A function that leaves out a part goes from one shape to another:
@@ -1587,10 +1589,10 @@ sub(Ring, .(Abelian, additive))         -- every ring contains an abelian group
 | Semiring | `+` is a commutative Monoid, `*` is a Monoid, left and right distributivity, and `0` times anything is `0` |
 | Ring | Semiring, and `+` is Abelian |
 | Field | Ring, and `*` is Abelian on `S` without `0` |
-| Module | `M` is Abelian, `R` is a Ring, and the four laws of scaling |
+| Module | `G = (M, +, 0)` is Abelian, `R` is a Ring, `scale` stays inside `M`, and the four laws of scaling |
 | VectorSpace | Module, and `R` is a Field |
 
-The four laws of scaling, for `r` and `s` in `R` and `v` and `w` in `M`:
+The four laws of scaling, for scalars `r` and `s` and for `v` and `w` in `M`:
 
 ```
 scale(r, v + w)  =  scale(r, v) + scale(r, w)
@@ -1616,9 +1618,11 @@ Ring       =  fn((S, add, zero, mul, one), and(
                 Semiring(S, add, zero, mul, one), Abelian(S, add, zero)))
 Field      =  fn((S, add, zero, mul, one), and(
                 Ring(S, add, zero, mul, one), Abelian(diff(S, {(zero)}), mul, one)))
+Module       =  fn((G, R, scale), and(Abelian(G), Ring(R), scaling(G)(R)(scale)))
+VectorSpace  =  fn((G, R, scale), and(Module(G, R, scale), Field(R)))
 ```
 
-These eight are built in, and mean the same as these definitions. The answer is a Boolean, or an error if it cannot be decided. As a claim at the top level of a module, they have the three answers of `proof` (section 10):
+These ten are built in, and mean the same as these definitions. The answer is a Boolean, or an error if it cannot be decided. As a claim at the top level of a module, they have the three answers of `proof` (section 10):
 
 ```
 Abelian(Bool, xor, false)  =  true     -- passed
@@ -1629,7 +1633,7 @@ Field(Number, +, 0, *, 1)  =  true     -- passed
 Field(Integer, +, 0, *, 1) =  true     -- rejected: there is no inverse of the multiplication for Number 2
 ```
 
-A claim with two operations is about both, so after `Ring(S, add, zero, mul, one) = true` both `add(x, y, z)` and `mul(x, y, z)` are folds.
+A claim with two operations is about both, so after `Ring(S, add, zero, mul, one) = true` both `add(x, y, z)` and `mul(x, y, z)` are folds, `add()` is `zero` and `mul()` is `one`. The same holds for a module whose two tuples are written out in the claim. `scale` is not a fold: its two arguments are of different types.
 
 A module can still define a name such as `Group` itself. A claim with its own definition is an ordinary claim, and does not make a function fold.
 
@@ -1644,6 +1648,17 @@ distributes  =  fn((S, add, mul), sub(×(S, S, S), fn((x,y,z), and(
                   =(mul(x, add(y,z)), add(mul(x,y), mul(x,z))),
                   =(mul(add(x,y), z), add(mul(x,z), mul(y,z)))))))
 absorbs      =  fn((S, zero, mul), sub(S, fn(x, and(=(mul(zero,x), zero), =(mul(x,zero), zero)))))
+```
+
+The laws of scaling take the group and the ring apart first:
+
+```
+scaling  =  fn((M, plus, origin), fn((S, add, zero, mul, one), fn(scale, and(
+              sub(×(S, M),    fn((r,v),   has(M, scale(r,v)))),
+              sub(×(S, M, M), fn((r,v,w), =(scale(r, plus(v,w)), plus(scale(r,v), scale(r,w))))),
+              sub(×(S, S, M), fn((r,s,v), =(scale(add(r,s), v), plus(scale(r,v), scale(s,v))))),
+              sub(×(S, S, M), fn((r,s,v), =(scale(mul(r,s), v), scale(r, scale(s,v))))),
+              sub(M, fn(v, =(scale(one,v), v)))))))
 ```
 
 An inverse is a value that exists, and not one that is given. For numbers the checker solves the equation: `x + y = 0` gives `y = -x`, and `x * y = 1` gives `y = 1/x` if `x` is not 0. Then it proves that this `y` is in `S`.
@@ -1662,7 +1677,21 @@ With `xor = fn((x, y), ≠(x, y))`:
 (Number, +, 0, *, 1)            : Field
 ```
 
-Pairs of numbers, added and scaled part by part, are a vector space over `(Number, +, 0, *, 1)`.
+Pairs of numbers, added and scaled part by part, are a vector space over the numbers:
+
+```
+V      =  ×(Number, Number)
+plus   =  fn((p, q), (fst(p)(+)(fst(q)), snd(p)(+)(snd(q))))
+scale  =  fn((r, p), (r(*)(fst(p)), r(*)(snd(p))))
+
+VectorSpace((V, plus, (0, 0)), (Number, +, 0, *, 1), scale)   =  true
+Module((V, plus, (0, 0)), (Integer, +, 0, *, 1), scale)       =  true
+VectorSpace((V, plus, (0, 0)), (Integer, +, 0, *, 1), scale)  =  true     -- rejected: Integer is not a Field
+
+plus()                        =  (0, 0)
+plus((1, 2), (3, 4), (5, 6))  =  (9, 12)
+sum(plus, [(1, 2), (3, 4)])   =  (4, 6)
+```
 
 ### Generic Algorithms
 
@@ -1677,12 +1706,22 @@ sum(cat, [[1], [2]])     =  [1, 2]
 sum(=, [2, 2, 2])        -- ERROR: = is a relation, not a monoid
 sum(-, [3, 2])           -- ERROR: - has no identity element
 
+max  =  fn((x, y), if(x(>)(y), x, y))
+Nat  =  fn(x, and(Integer(x), not(<(x, 0))))
+
+Monoid(Nat, max, 0)  =  true
+
+sum(max, [1, 3, 2])      =  3
+sum(max, [])             =  0
+
 -- works over any Field (needs multiplicative inverse)
 solve =  fn((a, b), a(/)(b))
 
 -- works over any type supporting <
 sort  =  fn((T, xs), ...)
 ```
+
+The built-in `sum` rejects an operation that is not a monoid. An ordinary function is one if it is claimed to be (section 3), and the sum starts from the identity of the claim. If the claim is not proven, or the elements are not proven to be in its type, there is a warning.
 
 ---
 
@@ -1958,9 +1997,9 @@ id      =  .()               -- fn(x, x), and nothing else
 **Scope:**
 - `proof(T, law)` — finite types, polynomials, and linear arithmetic
 - `op(x, y, z)` for ordinary functions that are claimed to be a semigroup
-- Algebraic structures as tuples — Semigroup, Group, Semiring, Ring, Field
+- Algebraic structures as tuples — Semigroup, Group, Semiring, Ring, Field, Module, VectorSpace
+- `op()` and `sum` for ordinary functions that are claimed to be a monoid
 - Generic algorithms over algebraic structures
-- Module and VectorSpace
 - Category, Functor, NatTrans
 
 **Deliverable:** axm becomes a full proof assistant. Programs are provably correct by construction. Equivalent to a cleaner, more unified Lean.
