@@ -184,7 +184,7 @@ and eval_tail ctx env (e : Ast.t) =
   | Paren e -> eval_tail ctx env e
   | Tuple es -> Value.Tuple (eval_all ctx env es)
   | List es -> of_list (eval_all ctx env es)
-  | Fn (params, body) -> Closure { params; body; env; folds = false }
+  | Fn (params, body) -> Closure { params; body; env; folds = [] }
   | Defer e -> Deferred (suspend_expr ctx env e)
   | Map m -> build_map ctx env m
   | Import path -> !static_import ctx env.modul path
@@ -224,6 +224,7 @@ and eval_tail ctx env (e : Ast.t) =
       | _ -> (
         match pure ctx f with
         | Closure c when is_fold ctx c arg -> fold_closure ctx c arg
+        | Closure c when is_identity ctx c arg -> claimed_identity ctx c
         | Closure c -> eval_tail ctx (bind ctx c arg) c.body
         | f -> apply ctx f arg)))
 
@@ -317,6 +318,7 @@ and apply ctx f arg =
   | _ -> (
     match pure ctx f with
     | Closure c when is_fold ctx c arg -> fold_closure ctx c arg
+    | Closure c when is_identity ctx c arg -> claimed_identity ctx c
     | Closure c -> eval ctx (bind ctx c arg) c.body
     | Builtin b -> apply_builtin ctx b arg
     | Operator o ->
@@ -369,7 +371,27 @@ and apply_operator ctx o args =
 
 (* f(x, y, z) = f(f(x, y), z), if f is claimed to be associative. *)
 and is_fold ctx c arg =
-  c.folds && match pure ctx arg with Tuple (_ :: _ :: _ :: _) -> true | _ -> false
+  c.folds <> [] && List.length c.params = 2
+  && match pure ctx arg with Tuple (_ :: _ :: _ :: _) -> true | _ -> false
+
+(* f() = e, if f is claimed to be a monoid with this identity. *)
+and is_identity ctx c arg =
+  has_identity c && List.length c.params = 2
+  && match pure ctx arg with Tuple [] -> true | _ -> false
+
+and has_identity c = List.exists (fun (a : claim) -> a.neutral <> None) c.folds
+
+(* The same function may be a monoid on several types. *)
+and claimed_identity ctx c =
+  let pos = ctx.pos in
+  let e = List.map (force ctx) (List.filter_map (fun (a : claim) -> a.neutral) c.folds) in
+  ctx.pos <- pos;
+  match e with
+  | [] -> assert false
+  | e :: rest ->
+    if not (List.for_all (equal ctx e) rest) then
+      fail ctx "%s has more than one identity" (describe (Closure c));
+    e
 
 and fold_closure ctx c arg =
   match items (pure ctx arg) with

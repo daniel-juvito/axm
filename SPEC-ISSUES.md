@@ -44,6 +44,7 @@ Places where the spec disagrees with itself. `SPEC-v0.md` is the original text; 
 | 36 | `x(op)(y)` meant `op(x, y)`, but also a call of `x` if `x` is a function. So `A(×)(B)` was not a product, and `{1}(union)({2})` depended on whether the set has the key `union` | A call always wins. If `x` is a function or a map, `x(op)` is `get(x, op)`. `op(x, y)` is written in front for functions, types, sets, maps and effects (section 1) |
 | 37 | `{1, 2}(5)` was an error (issues 27 and 32), so a set was not the predicate that it stands for | A map in which every value is `true` is a set, and answers `false` for what is not in it. Other maps, and maps with a bare name as a key, still need the key (section 8) |
 | 38 | `Integer` was used in laws but was not a type of the language, so every program had to define it | `Integer` is built in, and means `fn(x, and(Number(x), =(mod(x,1), 0)))` (section 8) |
+| 39 | `op()` was a plain call, so it was an error for every `op = fn((x, y), ...)`, and `sum` could not use a monoid that a program defines | A claim such as `Monoid(T, op, e) = true` makes `op()` give `e` (section 3), and `sum` accepts `op` (section 15) |
 | 22 | `filter` was eager beside a lazy `lmap` | `filter` defers its tail (section 12) |
 
 All Stage 1 contradictions found so far are decided. The rest belong to later stages.

@@ -1305,6 +1305,21 @@ let claims () =
   ok (types ^ "Field(Z, add, 0, mul, 1) = true\n[add(3, 3, 3), mul(3, 3, 3)]") "[4, 2]";
   ok (types ^ "Field((Z, add, 0, mul, 1)) = true\nmul(2, 2, 2)") "3";
   ok "plus = fn((p, q), (fst(p)(+)(fst(q)), snd(p)(+)(snd(q))))\nAbelian(×(Number, Integer), plus, (0, 0)) = true\nplus((1, 2), (3, 4), (5, 6))" "(9, 12)";
+  let vectors =
+    "V = ×(Number, Number)\nplus = fn((p, q), (fst(p)(+)(fst(q)), snd(p)(+)(snd(q))))\n\
+     scale = fn((r, p), (r(*)(fst(p)), r(*)(snd(p))))\nG = (V, plus, (0, 0))\nR = (Number, +, 0, *, 1)\n\
+     I = (Integer, +, 0, *, 1)\nF5 = (Z, add, 0, mul, 1)\nF2 = (Bool, xor, false, and, true)\n\
+     half = fn((r, p), (r(*)(fst(p)), snd(p)))\ntwist = fn((r, p), (r(*)(snd(p)), r(*)(fst(p))))\n"
+  in
+  List.iter (fun one -> structures (types ^ vectors) [ one ])
+    [ ("Module(G, R, scale)", true); ("VectorSpace(G, R, scale)", true); ("Module(G, I, scale)", true);
+      ("VectorSpace(G, I, scale)", false); ("VectorSpace((Number, +, 0), R, *)", true);
+      ("Module((Integer, +, 0), I, *)", true); ("Module((Integer, +, 0), R, *)", false);
+      ("VectorSpace((Number, +, 0), (Bool, xor, false, and, true), fn((b, v), if(b, v, 0)))", false);
+      ("VectorSpace((Z, add, 0), F5, mul)", true); ("VectorSpace((Bool, xor, false), F2, and)", true);
+      ("Module(G, R, half)", false); ("Module(G, R, twist)", false); ("Module(G, R, fn((r, p), p))", false);
+      ("Module(G, R, fn((r, p), (0, 0)))", false); ("Module((Z, max, 0), F5, mul)", false);
+      ("Module((V, fst, (0, 0)), R, scale)", false); ("Module(G, (Number, +, 0, -, 0), scale)", false) ];
   open_ (complex ^ "plus = fn((p, q), (fst(p)(+)(fst(q)), snd(p)(+)(snd(q))))\nField(C, plus, (0, 0), m, (1, 0)) = true")
     "the claim Field is not proven: inverses of the multiplication" "";
   (* Broken: the error says which law, and for what. *)
@@ -1322,14 +1337,52 @@ let claims () =
   wrong "Monoid({1, 2}, fst, 1) = true" "the identity is not neutral for Number 2";
   wrong "Field(Integer, +, 0, *, 1) = true" "there is no inverse of the multiplication for Number 2";
   wrong "Ring(Bool, or, false, and, true) = true" "there is no inverse of the addition for Boolean true";
-  wrong "Semiring(Z, max, 0, add, 0) = true" "it is not distributive for tuple";
+  wrong "Semiring(Z, max, 0, add, 0) = true" "the multiplication is not distributive for tuple";
   wrong "Semiring(Number, +, 0, -, 0) = true" "the multiplication is not associative for tuple";
   wrong "Semiring({0, 1}, max, 0, max, 0) = true" "zero times it is not zero for Number 1";
   (* Only from one side *)
   let near = "near = fn((x, y), if(or(=(x, 0), =(y, 0)), 0, if(=(x, 1), y, x)))\nraen = fn((x, y), near(y, x))\n" in
-  wrong (near ^ "Semiring({0, 1, 2, 3}, max, 0, near, 1) = true") "it is not distributive for tuple";
-  wrong (near ^ "Semiring({0, 1, 2, 3}, max, 0, raen, 1) = true") "it is not distributive for tuple";
+  wrong (near ^ "Semiring({0, 1, 2, 3}, max, 0, near, 1) = true") "the multiplication is not distributive for tuple";
+  wrong (near ^ "Semiring({0, 1, 2, 3}, max, 0, raen, 1) = true") "the multiplication is not distributive for tuple";
   wrong "Field({0}, +, 0, *, 0) = true" "zero and one are the same";
+  let v = types ^ vectors in
+  wrong (v ^ "Module((V, plus, (0, 1)), R, scale) = true") "the identity of the addition of vectors is not neutral for";
+  wrong (v ^ "VectorSpace(G, I, scale) = true") "there is no inverse of the multiplication of scalars for Number 2";
+  wrong (v ^ "Module(G, R, half) = true") "scaling by a sum is not the sum of the scaled vectors for";
+  wrong (v ^ "Module(G, R, twist) = true") "scaling by a product is not scaling twice for";
+  wrong (v ^ "Module(G, R, fn((r, p), (0, 0))) = true") "scaling by one changes tuple";
+  wrong (v ^ "Module((Integer, +, 0), R, *) = true") "scaling leaves the set for tuple";
+  wrong "Module((Number, +, 0), (Number, +, 0, *, 1), fn((r, v), *(r, v, v))) = true" "scaling a sum of vectors is not";
+  no "Module((Number, +), (Number, +, 0, *, 1), *) = true" "the group of vectors of `Module` takes 3 argument(s), got 2";
+  no "Module((Number, +, 0), Number, *) = true" "the ring of scalars of `Module` takes 5 argument(s), got 1";
+  no "Module((Number, +, 0), (Number, +, 0, *, 1), 2) = true" "`Module` expects a function, got Number 2";
+  no "VectorSpace(Number, *) = true" "`VectorSpace` takes 3 argument(s), got 2";
+  (* The identity: op() and sum *)
+  ok "Monoid(Z, max, 0) = true\n[max(), sum(max, []), sum(max, [1, 3, 2])]" "[0, 0, 3]";
+  ok "Monoid((Z, max, 0)) = true\nf = max\nf()" "0";
+  ok "Abelian(Bool, xor, false) = true\nsum(xor, [true, true, true])" "true";
+  ok "Monoid(Z, max, low) = true\nlow = 0\nmax()" "0";
+  ok "Monoid(Z, max, 0) = true\nMonoid({0, 1}, max, 0) = true\nmax()" "0";
+  ok (types ^ "Field(Z, add, 0, mul, 1) = true\n[add(), mul(), sum(add, [3, 3]), sum(mul, [3, 3])]") "[0, 1, 1, 4]";
+  ok (types ^ vectors ^ "s = fn((x, y), x(+)(y))\nVectorSpace((V, plus, (0, 0)), (Number, s, 0, *, 1), scale) = true\n\
+      [plus(), plus((1, 1), (2, 2), (3, 3)), sum(plus, [(1, 2), (3, 4)]), (s(), s(1, 2, 3))]")
+    "[(0, 0), (6, 6), (4, 6), (0, 6)]";
+  ok "e = fn(p, if(=(p, ()), 0, max(p)))\nMonoid(Z, e, 0) = true\n[e(), e(1, 2), sum(e, [1, 3, 2])]" "[0, 2, 3]";
+  ok "Monoid(Z, max, 0) = true\nf = fn(x, max(x, max()))\nsub(Z, fn(x, =(f(x), x)))" "true";
+  no "Semigroup(Z, max) = true\nmax()" "takes 2 argument(s), got 0";
+  no "Semigroup(Z, max) = true\nsum(max, [1])" "`sum` needs a monoid";
+  no "sum(max, [1])" "`sum` needs a monoid, and function fn((x, y), ...) is not one";
+  no "Monoid(Z, max, 0) = true\nMonoid({1, 2}, max, 1) = true\nmax()" "has more than one identity";
+  no "Monoid(Z, max, max()) = true" "circular dependency without a base case";
+  no "Monoid(Z, max, 0) = true\nsum(max, 3)" "expects a List, got Number 3";
+  open_ "Monoid(Z, max, 0) = true\nsum(max, [1, 9])"
+    "`sum` needs a monoid, but the elements are not proven to be in the type of the claim" "9";
+  (* The type of the claim is not known here, so it is proven for no type. *)
+  open_ "steps = fn(n, if(=(n, 0), 0, steps(n(-)(1))(+)(1)))\nT = if(steps(300)(=)(300), {0, 1}, {0, 1, 9})\n\
+         Semigroup(T, max) = true\nmax(1, 9, 0)"
+    "3 arguments are folded, but `max` is not proven to be associative" "9";
+  open_ "Monoid({0, 1}, max, 0) = true\nSemigroup(Number, max) = true\nsum(max, [1, 9])"
+    "`sum` needs a monoid, but the elements are not proven to be in the type of the claim" "9";
   no "Ring(Number, 1, 0, *, 1) = true" "`Ring` expects a function, got Number 1";
   no "Ring(Number, +, 0) = true" "`Ring` takes 5 argument(s), got 3";
   let words = "S = {(0, 1), (1, 0), (0, 0), (1, 1)}\nf = fn((p, q), p)\n" in
@@ -1342,6 +1395,8 @@ let claims () =
   ok "Semigroup(Number, max) = true\nmax(1, 3, 2)" "3";
   ok "P = fn(x, x(>)(0))\n[Magma(P, +), Monoid(P, +, 0), Magma(P, -)]" "[true, false, false]";
   let g = "g = fn((x, y), if(x(*)(x)(<)(neg(1)), 0, if(x(>)(y), x, y)))\nSemigroup(Number, g) = true\n" in
+  open_ "g = fn((x, y), if(x(*)(x)(<)(neg(1)), 0, if(x(>)(y), x, y)))\nMonoid(fn(x, and(Number(x), not(<(x, 0)))), g, 0) = true\nsum(g, [1, 5])"
+    "`sum` needs a monoid, but `g` is not proven to be one" "5";
   open_ (g ^ "g(1, 3, 2)") "the claim Semigroup is not proven: associativity" "3";
   open_ (g ^ "g(1, 3, 2)") "3 arguments are folded, but `g` is not proven to be associative" "3";
   open_ "Semigroup(Z, max) = true\nmax(1, 9, 2)" "they are not proven to be in the type of the claim" "9";

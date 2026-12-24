@@ -254,7 +254,7 @@ let algebra ctx who args =
   let vars = List.mapi (fun i v -> (Subtype.part (i + 1), v)) args @ logic in
   Closure
     { params = [ "x" ]; body = Subtype.algebra who ctx.pos (List.length args);
-      env = { modul = new_module ""; vars }; folds = false }
+      env = { modul = new_module ""; vars }; folds = [] }
 
 (* What two maps say about a key: `or` or `and` if both answers are Boolean,
    else the first. [open_] is the answer that leaves it to the other map. A
@@ -388,10 +388,12 @@ let fold ctx op acc xs =
   in
   go acc xs
 
-(* sum = fn((op, xs), fold(op, op(), xs)), for a monoid op. *)
+(* sum = fn((op, xs), fold(op, op(), xs)), for a monoid op. A function is one
+   if it is claimed to be. *)
 let sum ctx op xs =
   match op with
   | Operator { monoid = true; identity; _ } -> fold ctx op (identity ()) xs
+  | Closure c when has_identity c -> fold ctx op (claimed_identity ctx c) xs
   | _ -> fail ctx "`sum` needs a monoid, and %s is not one" (describe op)
 
 (* match = fn((m, r), m(tag(r))(r(tag(r)))) *)
@@ -481,11 +483,15 @@ let types =
 
 (* ---- structures ---- *)
 
-(* Does (S, op) or (S, op, e) follow the laws of this structure? *)
+(* Do these parts follow the laws of this structure? *)
 let structure ctx name args =
   let pos = ctx.pos in
-  let s = as_type ctx name (List.hd args) in
-  let parts = List.combine (fst (List.assoc name Structure.all)) (List.tl args) in
+  let split what n v = List.map (strict ctx) (unpack ctx (fun () -> what) n v) in
+  let parts =
+    List.map
+      (fun (x, v) -> (x, if Structure.is_set x then as_type ctx name v else v))
+      (Structure.named name ~split args)
+  in
   List.iter
     (function
       | _, Map _ -> ()
@@ -493,11 +499,11 @@ let structure ctx name args =
         fail ctx "`%s` expects a function, got %s" name (describe op)
       | _ -> ())
     parts;
-  let env = { modul = new_module ""; vars = ("S", s) :: parts } in
+  let env = { modul = new_module ""; vars = parts } in
   let answer =
     Structure.check name (fun law ->
         Subtype.decide (predicates ctx)
-          (product (List.init law.parts (fun _ -> s)))
+          (product (List.map (fun x -> List.assoc x parts) law.sets))
           (eval ctx env law.test))
   in
   ctx.pos <- pos;

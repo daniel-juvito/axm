@@ -631,7 +631,21 @@ let () =
       "additive        =  fn((S, add, zero, mul, one), (S, add, zero))";
       "multiplicative  =  fn((S, add, zero, mul, one), (S, mul, one))" ]
   in
-  List.iter quoted copied;
+  let modules =
+    [ "Module       =  fn((G, R, scale), and(Abelian(G), Ring(R), scaling(G)(R)(scale)))";
+      "VectorSpace  =  fn((G, R, scale), and(Module(G, R, scale), Field(R)))";
+      "scaling  =  fn((M, plus, origin), fn((S, add, zero, mul, one), fn(scale, and(\n\
+      \              sub(×(S, M),    fn((r,v),   has(M, scale(r,v)))),\n\
+      \              sub(×(S, M, M), fn((r,v,w), =(scale(r, plus(v,w)), plus(scale(r,v), scale(r,w))))),\n\
+      \              sub(×(S, S, M), fn((r,s,v), =(scale(add(r,s), v), plus(scale(r,v), scale(s,v))))),\n\
+      \              sub(×(S, S, M), fn((r,s,v), =(scale(mul(r,s), v), scale(r, scale(s,v))))),\n\
+      \              sub(M, fn(v, =(scale(one,v), v)))))))" ]
+  and pairs =
+    [ "V      =  ×(Number, Number)";
+      "plus   =  fn((p, q), (fst(p)(+)(fst(q)), snd(p)(+)(snd(q))))";
+      "scale  =  fn((r, p), (r(*)(fst(p)), r(*)(snd(p))))" ]
+  in
+  List.iter quoted (copied @ modules @ pairs);
   let defs =
     String.concat "\n" (bool :: copied)
   in
@@ -653,4 +667,29 @@ let () =
       "add = fn((x,y), mod(x(+)(y), 4))\nmul = fn((x,y), mod(x(*)(y), 4))\nZ = {0, 1, 2, 3}\n\
        [Ring(Z, add, 0, mul, 1), Field(Z, add, 0, mul, 1)] = [true, false]" ];
 
+  let pairs = String.concat "\n" pairs in
+  let spaces =
+    "zero2 = (0, 0)\nN = (Number, +, 0, *, 1)\nI = (Integer, +, 0, *, 1)\nhalf = fn((r, p), (r(*)(fst(p)), snd(p)))\n\
+     [VectorSpace((V, plus, zero2), N, scale), Module((V, plus, zero2), I, scale), \
+     VectorSpace((V, plus, zero2), I, scale), Module((V, plus, zero2), N, half)] = [true, true, false, false]"
+  in
+  derived ~defs:(String.concat "\n" (defs :: modules @ [ pairs ])) spaces;
+  derived ~defs:pairs spaces;
+  let space = "VectorSpace((V, plus, (0, 0)), (Number, +, 0, *, 1), scale)   =  true" in
+  holds ~defs:pairs space;
+  holds ~defs:pairs "Module((V, plus, (0, 0)), (Integer, +, 0, *, 1), scale)       =  true";
+  rejects ~defs:pairs "VectorSpace((V, plus, (0, 0)), (Integer, +, 0, *, 1), scale)  =  true"
+    "there is no inverse of the multiplication of scalars for Number 2";
+  List.iter (holds ~defs:(pairs ^ "\n" ^ space))
+    [ "plus()                        =  (0, 0)"; "plus((1, 2), (3, 4), (5, 6))  =  (9, 12)";
+      "sum(plus, [(1, 2), (3, 4)])   =  (4, 6)" ];
+  let nat = "max  =  fn((x, y), if(x(>)(y), x, y))\nNat  =  fn(x, and(Integer(x), not(<(x, 0))))" in
+  let monoid = "Monoid(Nat, max, 0)  =  true" in
+  quoted nat;
+  holds ~defs:nat monoid;
+  List.iter (holds ~defs:(nat ^ "\n" ^ monoid))
+    [ "sum(max, [1, 3, 2])      =  3"; "sum(max, [])             =  0" ];
+  let join = String.concat "\n" (max :: extended @ [ "Monoid(Extended, join, NegInf) = true" ]) in
+  quoted "Monoid(Extended, join, NegInf) = true";
+  derived ~defs:join "[join(), sum(join, []), sum(join, [2, NegInf, 3])] = [NegInf, NegInf, 3]";
   finish "spec"
