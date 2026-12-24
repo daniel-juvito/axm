@@ -1775,6 +1775,79 @@ let claims () =
   check "random structures of every kind" (Hashtbl.length seen >= 9) (fun () ->
       string_of_int (Hashtbl.length seen))
 
+let restrictions () =
+  let defs =
+    "Positive = fn(x, and(Number(x), x(>)(0)))\nnonzero = fn((a, b), ≠(b, 0))\nNat = fn(x, and(Integer(x), not(<(x, 0))))\n\
+     total = on(Monoid, fn((S, op, e), fn(xs, fold(op, e, xs))))\ninv = on(Positive, fn(x, 1(/)(x)))\n\
+     duo = fn((p, q), (cat(fst(p), fst(q)), cat(snd(p), snd(q))))\nD = (×(String, String), duo, ([], []))\n"
+  in
+  let ok src want = passed (defs ^ src) want in
+  let no src why = rejected (defs ^ src) why in
+  let open_ src what want = warned (defs ^ src) what want in
+  let later body = Printf.sprintf "main = async(read(\"in\"), fn(s, log(%s)))" body in
+  ok "inv(4)" "1/4";
+  no "inv(0)" "Number 0 is not in the domain fn(x, ...)";
+  no "inv(true)" "Boolean true is not in the domain";
+  no "f = fn(x, inv(x(-)(1)))\nf(1)" "Number 0 is not in the domain";
+  ok "on({1, 2}, neg)(2)" "-2";
+  no "on({1, 2}, neg)(3)" "Number 3 is not in the domain map(1, true, 2, true)";
+  ok "on({1, 2}, neg)" "on(map(1, true, 2, true), neg)";
+  ok "on({1}, on({1, 2}, neg))(1)" "-1";
+  no "on({1, 2}, on({1}, neg))(2)" "Number 2 is not in the domain map(1, true)";
+  ok "on({1}, map(1, 5))(1)" "5";
+  ok "[.(inv, succ)(1), lmap(inv, [1, 2]), 1(on(×(Number, Number), +))(2)]" "[1/2, [1, 1/2], 3]";
+  no ".(inv, pred)(1)" "Number 0 is not in the domain";
+  no "on(3, neg)" "`on` expects a type or a set, got Number 3";
+  no "on(Number, 3)" "`on` expects a function, got Number 3";
+  no "on(Number)" "`on` takes 2 argument(s), got 1";
+  no "on(neg, neg)(1)" "`on` expects Boolean, got Number -1";
+  no "on(fn(x, 1(/)(x)), neg)(0)" "division by zero";
+  ok "[→({1}, Number)(on({1}, neg)), →({1, 2}, Number)(on({1}, neg))]" "[true, false]";
+  (* What is in the domain is known inside *)
+  ok (later "on(Nat, fn(n, 1(/)(n(+)(1))))(len(s))") "";
+  let one src what =
+    let v = verdict_of (prelude ^ "\n" ^ defs ^ src) in
+    check ("one warning: " ^ src)
+      (match v with Warned [ i ] -> contains i.text what | _ -> false) (fun () -> shown v)
+  in
+  List.iter
+    (fun f -> one (later (f ^ "(len(s)(-)(3))")) "Number is not proven to be in the domain")
+    [ "inv"; "on(diff(Number, {0}), fn(x, 1(/)(x)))"; "on(inter(Integer, Positive), fn(x, 1(/)(x)))";
+      "on(fn(x, ≠(x, 0)), fn(x, 1(/)(x)))" ];
+  one (later "on(nonzero, /)(1, len(s)(-)(3))") "tuple (1, Number) is not proven to be in the domain fn((a, b), ...)";
+  one (later "on(diff(List(Any), {([])}), head)(s)") "is not proven to be in the domain";
+  open_ (later "if(≠(len(s), 4), inv(len(s)), inv(len(s)(-)(3)))") "Number is not proven to be in the domain" "";
+  (* Recursion *)
+  ok "loop = on(Number, fn(n, if(=(n, 0), 0, loop(n(-)(1)))))\nloop(100)" "0";
+  let r, _ = run "loop = on(Number, fn(n, if(=(n, 0), 0, loop(n(-)(1)))))\nloop(30000)" in
+  check "a tail call through on" (r = Ok "0") (fun () -> show r);
+  ok ("fac = on(Nat, fn(n, if(=(n, 0), 1, n(*)(fac(n(-)(1))))))\n" ^ later "fac(len(s))") "";
+  no ("fac = on(Nat, fn(n, if(=(n, 0), 1, n(*)(fac(n(-)(1))))))\n" ^ later "(fac(len(s)), 1(+)(true))") "`+` expects Number";
+  (* Structures *)
+  ok "total(Number, +, 0)([1, 2, 3])" "6";
+  ok "total(String, cat, \"\")([\"a\", \"b\"])" "\"ab\"";
+  ok "[Semigroup(List(Number), cat), Monoid(List(List(Number)), cat, []), Magma(String, cat)]" "[true, true, true]";
+  ok "Monoid(List(Number), cat, [1])" "false";
+  no "total(Number, -, 0)([1])" "tuple (Number, -, 0) is not in the domain Monoid: it is not associative for tuple";
+  no "total(Number, +, 1)([1])" "is not in the domain Monoid: the identity is not neutral for";
+  no "total(Number, +)([1])" "`Monoid` takes 3 argument(s), got 2";
+  no "total(3, +, 0)([1])" "`Monoid` expects a type or a set, got Number 3";
+  let undecided = "is not proven to be in the domain Monoid: the operation stays in the set, associativity" in
+  open_ "total(D)([(\"a\", \"b\"), (\"c\", \"d\")])" undecided "(\"ac\", \"bd\")";
+  (* The question is asked again when the value is needed. *)
+  open_ "u = total(D)([])\nproof({1, 2}, fn(x, =(u, u)))\nu" undecided "();([], [])";
+  open_ "MM = map(1, on(Monoid, fn((S, op, e), true))(D))\n[MM(2), MM(1)]" undecided "[false, true]";
+  (* Nothing is proven from a structure that cannot be decided. *)
+  let open_domain = "strange = on(fn(x, Monoid(D)), id)\n" in
+  open_ (open_domain ^ "strange(1)") "Number 1 is not proven to be in the domain fn(x, ...)" "1";
+  open_ "on(fn(x, =(neg, abs)), id)(1)" "Number 1 is not proven to be in the domain fn(x, ...)" "1";
+  let r, _ = run (defs ^ open_domain ^ "sub({1, 2}, fn(x, snd(strange(x), true)))") in
+  check "undecided inside a question" (match r with Error m -> contains m "cannot decide" | _ -> false) (fun () -> show r);
+  open_ (open_domain ^ "proof({1, 2}, fn(x, snd(strange(x), true)))") "this law is not proven" "()";
+  open_ "p = proof({1, 2}, fn(x, snd(u, true)))\nu = total(D)([])\nu" undecided "([], [])";
+  ok "G = on(Monoid, fn((S, op, e), fn(x, op(x, e))))\nproof(Number, fn(x, =(G(Number, +, 0)(x), x)))" "()";
+  open_ "proof({1, 2}, fn(x, =(on({1}, id)(x), x)))" "this law is not proven" "()"
+
 let random_subtypes () =
   Random.init 5;
   let p = Printf.sprintf in
@@ -1793,7 +1866,9 @@ let random_subtypes () =
         same (p "inter(%s, %s)" a b) (both ( && ));
         same (p "union(%s, %s)" a b) (both ( || ));
         same (p "diff(%s, %s)" a b) (both (fun x y -> x && not y));
-        same (p "comp(%s)" a) (Option.map not (at a)))
+        same (p "comp(%s)" a) (Option.map not (at a));
+        let inside = at (p "fn(x, snd(on(%s, id)(x), true))" a) in
+        check (p "on(%s, id) at %s" a (show v)) (inside = if at a = Some true then Some true else None) (fun () -> ""))
       [ values.(Random.int (Array.length values)) ];
     let outside = List.find_opt (fun v -> Subtype.holds w ta v = Some true && Subtype.holds w tb v <> Some true) (Array.to_list values) in
     match Subtype.sub w ta tb, outside with
@@ -2122,6 +2197,6 @@ let sessions () =
   step {|async(read("in"), fn(s, s(+)(1)))|} "warned"
 
 let () =
-  fixtures (); ranges (); proofs (); subtypes (); laws_of_types (); membership (); polynomials (); comparisons (); integers (); solutions (); claims (); categories (); functions (); axm (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); random ();
+  fixtures (); ranges (); proofs (); subtypes (); laws_of_types (); membership (); polynomials (); comparisons (); integers (); solutions (); claims (); categories (); functions (); axm (); restrictions (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); random ();
   Sys.remove temp;
   finish "check"

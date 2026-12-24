@@ -62,6 +62,18 @@ let commutative o =
 let semigroup o = [ closed o; associative o ]
 let monoid o = semigroup o @ [ member o; neutral o ]
 
+(* The lists over a type are the free monoid on it: joining lists is
+   associative, and [] is neutral. That takes induction, so it is known here.
+   [elements] tells whether a part is what it is in that monoid. *)
+let is_free law ~elements parts =
+  let known = [ (closed, [ "S"; "op" ]); (associative, [ "S"; "op" ]); (member, [ "S"; "e" ]); (neutral, [ "S"; "op"; "e" ]) ] in
+  let o = { set = "S"; op = "op"; e = "e"; the = "" } in
+  List.exists
+    (fun (l, needs) ->
+      (l o).about = law.about
+      && List.for_all (fun x -> match List.assoc_opt x parts with Some v -> elements (x, v) | None -> false) needs)
+    known
+
 (* The two operations of a ring on [set]. What it holds is called [of_what], if
    there are other operations. *)
 let additions set of_what = { set; op = "add"; e = "zero"; the = "addition" ^ of_what }

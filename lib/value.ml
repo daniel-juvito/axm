@@ -56,8 +56,14 @@ and builtin = {
   run : ctx -> t list -> t;
 }
 
-(* What a builtin gave when it was called to make this type. *)
-and made = Itself | List_of of t | Product_of of t list | Arrow_of of t * t
+(* What a builtin gave when it was called to make this type, or on(A, f). *)
+and made =
+  | Itself
+  | List_of of t
+  | Product_of of t list
+  | Arrow_of of t * t
+  | Restricted of { domain : t; inside : t; check : ctx -> t -> unit }
+      (* [check] fails for an argument that is not in the domain *)
 
 (* An operator is a monoid: it folds over any number of arguments. `=` also
    takes any number but is a relation, not a monoid. The symbols - / < > ≠ are ordinary builtins of two arguments. *)
@@ -161,6 +167,11 @@ let codepoint = function
     let c = Z.to_int (Q.num q) in
     if Uchar.is_valid c then Some c else None
   | _ -> None
+
+(* Is this run part of a question, as in Subtype.attempt? Then what cannot be
+   decided must stay unknown, and is not remembered. *)
+let asking = ref false
+let is_undecided text = String.starts_with ~prefix:"cannot decide" text
 
 (* ---- maps ---- *)
 

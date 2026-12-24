@@ -702,6 +702,29 @@ let () =
   let join = String.concat "\n" (max :: extended @ [ "Monoid(Extended, join, NegInf) = true" ]) in
   quoted "Monoid(Extended, join, NegInf) = true";
   derived ~defs:join "[join(), sum(join, []), sum(join, [2, NegInf, 3])] = [NegInf, NegInf, 3]";
+  (* Generic algorithms *)
+  let positive = "Positive  =  fn(x, and(Number(x), x(>)(0)))\ninverted  =  on(Positive, fn(x, 1(/)(x)))" in
+  quoted positive;
+  derived ~defs:positive "inverted(4) = 1(/)(4)";
+  rejects ~defs:positive "inverted(0)" "Number 0 is not in the domain";
+  let total = "total  =  on(Monoid, fn((S, op, e), fn(xs, fold(op, e, xs))))\n\
+power  =  on(Monoid, fn((S, op, e), fn((x, n), get(map(\n\
+\            0,  e,\n\
+\            _,  op(x, power(S, op, e)(x, n(-)(1)))\n\
+\          ), n))))" in
+  quoted total;
+  List.iter (holds ~defs:total)
+    [ "total(Number, +, 0)([1, 2, 3])         =  6"; "power(Number, *, 1)(2, 10)             =  1024";
+      "power(List(Number), cat, [])([1], 3)   =  [1, 1, 1]" ];
+  rejects ~defs:total "total(Number, -, 0)([1, 2, 3])"
+    "tuple (Number, -, 0) is not in the domain Monoid: it is not associative";
+  let parts = "additive        =  fn((S, add, zero, mul, one), (S, add, zero))\n\
+               multiplicative  =  fn((S, add, zero, mul, one), (S, mul, one))" in
+  quoted parts;
+  List.iter (holds ~defs:(total ^ "\n" ^ parts))
+    [ "total(additive(Number, +, 0, *, 1))([1, 2, 3])        =  6";
+      "total(multiplicative(Number, +, 0, *, 1))([2, 3, 4])  =  24" ];
+  derived "[Monoid(List(Number), cat, []), Monoid(String, cat, \"\")] = [true, true]";
   (* 16. Category theory *)
   let from s = String.concat "\n" s in
   let category = {|Category  =  fn((Obj, Hom, comp, id), and(

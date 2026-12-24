@@ -440,6 +440,24 @@ snd(x, y)  =  y
 get(M, k)  =  value at key k in map M  (needs k ∈ domain(M))
 ```
 
+### Arity (A, A → B) → (A → B)
+
+```
+on(A, f)  =  f, but only for members of A     -- in mathematics f|A, the restriction of f to A
+```
+
+`on(A, f)(x)` is `f(x)` if `x` is in `A`, and an error if it is not. `A` is a type or a set. This is how a function says what it needs from its argument:
+
+```
+Positive  =  fn(x, and(Number(x), x(>)(0)))
+inverted  =  on(Positive, fn(x, 1(/)(x)))
+
+inverted(4)     =  1/4
+inverted(0)     -- ERROR: Number 0 is not in the domain
+```
+
+If it cannot be decided whether `x` is in `A`, the checker gives a warning and the program goes on with `f(x)`.
+
 ### Arity 2 → 2
 
 ```
@@ -846,6 +864,7 @@ Some functions are only defined for part of their type:
 | `x(/)(y)`, `div(x, y)`, `mod(x, y)`, `divmod(x, y)` | `y` is not zero |
 | `head(xs)`, `tail(xs)` | `xs` is not empty |
 | `get(M, k)` | `k ∈ domain(M)`, unless `M` is a set |
+| `on(A, f)(x)` | `x` is in `A` |
 
 The checker proves this from the code around the call: from conditions, from the branches of a `get`, and from what functions such as `len` and `mod` return. With `s` the content of a file:
 
@@ -858,6 +877,8 @@ get(map([], 0, _, head(s)), s)       -- passed: s is not [] in this branch
 ```
 
 What is not proven is a warning, not a rejection, because the program may work. The proof is asked for where a call is reached, with the values it gets there. `fn((x, y), x(/)(y))` alone gives no warning; a call that may pass zero does.
+
+Inside `f`, the checker uses that the argument of `on(A, f)` is in `A`. So `on(Positive, fn(x, 1(/)(x)))` never divides by zero, and a call that may pass 0 gets one warning, at the call.
 
 If a program passes, none of these operations fails when it runs. This does not cover modules read by a dynamic `import` and values that depend on them, because the checker cannot see those files. It is not a proof that the program is free of other errors. Where the checker knows nothing about a value, it stays silent about wrong types. When a program is too long to follow, a warning says that the rest is not checked.
 
@@ -1735,7 +1756,33 @@ sum(plus, [(1, 2), (3, 4)])   =  (4, 6)
 
 ### Generic Algorithms
 
-Functions declare which structure they require — and work over any type satisfying it:
+A generic algorithm is a function from a structure to a function. With `on` (section 6) it declares which structures it works over:
+
+```
+total  =  on(Monoid, fn((S, op, e), fn(xs, fold(op, e, xs))))
+power  =  on(Monoid, fn((S, op, e), fn((x, n), get(map(
+            0,  e,
+            _,  op(x, power(S, op, e)(x, n(-)(1)))
+          ), n))))
+
+total(Number, +, 0)([1, 2, 3])         =  6
+power(Number, *, 1)(2, 10)             =  1024
+power(List(Number), cat, [])([1], 3)   =  [1, 1, 1]
+total(Number, -, 0)([1, 2, 3])         -- ERROR: tuple (Number, -, 0) is not in the domain Monoid: it is not associative
+```
+
+Every Group is a Monoid, so these work over a Group too. A Ring has another shape, but contains two monoids:
+
+```
+total(additive(Number, +, 0, *, 1))([1, 2, 3])        =  6
+total(multiplicative(Number, +, 0, *, 1))([2, 3, 4])  =  24
+```
+
+The structure is checked where the algorithm is applied to it, with the three answers of a claim. If its laws are proven, the call passes. If there is a counterexample, it is rejected. Otherwise there is a warning, and the program runs.
+
+The lists over a type, with `cat` and `[]`, are a monoid. That needs a proof by induction, which the checker does not do, so this one is known to it: `Monoid(List(T), cat, [])` is `true` for every type `T`.
+
+The built-in `sum` takes only an operation, and no structure:
 
 ```
 -- works over any Monoid

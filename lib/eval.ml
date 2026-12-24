@@ -224,12 +224,16 @@ and eval_tail ctx env (e : Ast.t) =
       ctx.pos <- e.pos;
       match f, arg with
       | (Deferred _ | Io _ | Seq _), Sym "deferred" -> f
-      | _ -> (
-        match pure ctx f with
-        | Closure c when is_fold ctx c arg -> fold_closure ctx c arg
-        | Closure c when is_identity ctx c arg -> claimed_identity ctx c
-        | Closure c -> eval_tail ctx (bind ctx c arg) c.body
-        | f -> apply ctx f arg)))
+      | _ ->
+        let rec call f =
+          match pure ctx f with
+          | Closure c when is_fold ctx c arg -> fold_closure ctx c arg
+          | Closure c when is_identity ctx c arg -> claimed_identity ctx c
+          | Closure c -> eval_tail ctx (bind ctx c arg) c.body
+          | Builtin { made = Restricted r; _ } -> r.check ctx arg; call r.inside
+          | f -> apply ctx f arg
+        in
+        call f))
 
 and truth ctx o v =
   match strict ctx v with
@@ -308,8 +312,8 @@ and select ctx env pos m (k : Ast.t) =
    as ok(true). A value that fails is not true. *)
 and is_set ctx entries =
   let is_true t =
-    match Subtype.quietly ctx (fun () -> strict ctx (force ctx t)) with
-    | Some (Value.Bool b) -> b
+    match Subtype.attempt ~real:true ctx (fun () -> strict ctx (force ctx t)) with
+    | Ok (Value.Bool b) -> b
     | _ -> false
   in
   List.for_all (function Sym _, _ -> false | _ -> true) entries
