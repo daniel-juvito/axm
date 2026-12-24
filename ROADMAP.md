@@ -98,3 +98,8 @@ Three pieces written in axm itself, in this order. They do not belong to one sta
 - [ ] A standard library in axm, `prelude.axm`, with `lmap`, `fold` and other helpers, and later `sort` (Stage 5). The checker proves its laws, such as that `List` is a functor. This starts once algorithms can ask for a structure, as in `on(Monoid, f)`, and laws about all monoids can be proven.
 - [ ] Small programs with effects, such as Collatz with its results written to a file, or a summary of the output of `dune test`. They try out effects and strings.
 - [ ] A small evaluator for arithmetic expressions. A full interpreter in axm that replaces the one in OCaml is not planned.
+
+The programs live in `examples/`, and CI runs them, so that they keep working. The repository has no CI yet, so that comes first.
+
+- [ ] CI that runs `dune test` and every program in `examples/`
+- [ ] Once the pieces above exist, `examples/` becomes material for the documentation: small programs, one for each feature, still run by CI
