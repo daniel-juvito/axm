@@ -326,6 +326,11 @@ let () =
   holds ~defs:any_even "<(String, List(Any)) =  true";
   quoted {|map(1, "one", 2, 1(+)(true))(1)|};
   quoted {|map(1, "one", 2, 1(+)(true))(2)|};
+  (* Type algebra *)
+  derived ~defs:any_even "sub(Even, union(Even, String)) = true";
+  holds "diff({1, 2, 3}, {2})  =  {1, 3}";
+  holds ~defs:"OneOrTwo  =  map(1, true, 2, true, _, false)" "inter(Number, OneOrTwo)(3)  =  false";
+  rejects "inter(Number, {1, 2})" "expects a type here";
   (* Operations that need a proof: checked in test_check.ml *)
   List.iter quoted
     [ "if(=(len(s), 0), 0, 1(/)(len(s)))"; "get(map([], 0, _, head(s)), s)";
@@ -346,6 +351,13 @@ let () =
   derived ~defs:range "Range(1, 5)(9(/)(2)) = true";
   derived ~defs:range "Range(1, 5)(neg) = false";
   derived ~defs:range "Range(5, 1)(3) = false";
+  let empty = "Empty        =  fn(xs, not(≠(xs, [])))" in
+  let non_empty = "diff(T, Empty)" in
+  List.iter quoted [ empty; "NonEmpty(T)  =  " ^ non_empty ];
+  let defs = empty ^ "\nNonEmpty = fn(T, " ^ non_empty ^ ")" in
+  derived ~defs {|NonEmpty(String)("a") = true|};
+  derived ~defs {|NonEmpty(String)("") = false|};
+  derived ~defs "NonEmpty(List(Number))([1]) = true";
   let matrix = "fn(xs, and(List(Vec(m))(xs), =(len(xs), n)))" in
   quoted ("Matrix(n,m)  =  " ^ matrix);
   let all = vec ^ "\n" ^ range ^ "\nMatrix = fn((n, m), " ^ matrix ^ ")" in

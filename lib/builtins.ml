@@ -75,7 +75,7 @@ let predicates ctx : t Subtype.world =
         | Operator o -> Some o.op
         | Builtin { elem = None; name; _ } -> Some name
         | _ -> None);
-    number = (function Num q -> Some q | _ -> None);
+    constant = (function Num q -> Some (`Num q) | Nil -> Some `Empty | _ -> None);
     view = (function
         | Builtin { name = "String"; _ } -> Elem (builtin "Char")
         | Builtin { elem = Some a; _ } -> Elem a
@@ -135,10 +135,34 @@ let cat =
       | last :: before ->
         list ctx "cat" (List.fold_left (fun rest l -> append ctx l rest) last before))
 
+(* Types are functions. A map with a `_` answers for everything, so it can be
+   one too; a finite set is data. *)
+let is_type = function Map m -> m.default <> None | v -> is_function v
+
+let sets_or_types ctx who v =
+  if not (is_type v) then ignore (finite_map ctx who v)
+
+(* Combine types into a new one. *)
+let algebra ctx who args =
+  List.iter
+    (fun v ->
+      if not (is_type v) then
+        fail ctx "`%s` expects a type here, got %s; a set is a type once it ends in `_, false`" who
+          (describe v))
+    args;
+  let logic = List.map (fun n -> (n, Hashtbl.find Eval.builtins n)) [ "and"; "or"; "not" ] in
+  let vars = List.mapi (fun i v -> (Subtype.part (i + 1), v)) args @ logic in
+  let modul = { dir = ""; binds = Hashtbl.create 1; names = [] } in
+  Closure
+    { params = [ "x" ]; body = Subtype.algebra who ctx.pos (List.length args);
+      env = { modul; vars } }
+
 let union =
   operator "union" ~identity:(fun () -> Map empty_map)
-    ~check:(fun ctx v -> ignore (finite_map ctx "union" v))
+    ~check:(fun ctx v -> sets_or_types ctx "union" v)
     (fun ctx args ->
+      if List.exists is_function args then algebra ctx "union" args
+      else
       let join a b =
         if a.universe then a else if b.universe then b
         else
@@ -152,8 +176,10 @@ let union =
 let inter =
   let universe = { empty_map with default = Some (ready (Bool true)); universe = true } in
   operator "inter" ~identity:(fun () -> Map universe)
-    ~check:(fun ctx v -> ignore (finite_map ctx "inter" v))
+    ~check:(fun ctx v -> sets_or_types ctx "inter" v)
     (fun ctx args ->
+      if List.exists is_function args then algebra ctx "inter" args
+      else
       let meet a b =
         if a.universe then b else if b.universe then a
         else if a.default <> None || b.default <> None then
@@ -358,6 +384,13 @@ let functions =
         | Map ({ default = None; _ } as m) ->
           Map (make_map (List.map (fun (k, _) -> (k, ready (Bool true))) m.entries))
         | _ -> fail ctx "`domain` expects a finite Map, got %s" (describe v));
+    fn1 "comp" (fun ctx a -> algebra ctx "comp" [ a ]);
+    fn2 "diff" (fun ctx a b ->
+        if is_function a || is_function b then algebra ctx "diff" [ a; b ]
+        else
+          let a = finite_map ctx "diff" a and b = finite_map ctx "diff" b in
+          if a.default <> None || b.default <> None then algebra ctx "diff" [ Map a; Map b ]
+          else Map (make_map (List.filter (fun (k, _) -> find ctx b k = None) a.entries)));
     fn2 "sub" (fun ctx a b ->
         if is_function a && is_function b then Bool (subtype ctx a b)
         else Bool (subset ctx (finite_map ctx "sub" a) (finite_map ctx "sub" b)));
