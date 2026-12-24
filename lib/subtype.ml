@@ -15,6 +15,7 @@ type 'f shape =
   | Prim of string  (* Number, Integer, Char or Tagged *)
   | Elem of 'f  (* List(a), and String = List(Char) *)
   | Product of 'f list  (* product(a, b, ...): tuples, not of one part *)
+  | Arrow of 'f * 'f  (* functions(a, b) *)
   | Rule of string * Ast.t * (Ast.t -> 'f option)
       (* fn(x, body), and how to evaluate a part of body without x *)
   | Table of (Value.t * bool) list * bool
@@ -72,13 +73,37 @@ let rec equal (a : Value.t) (b : Value.t) =
   | _ -> false
 
 (* Run f without disturbing the interpreter if it fails. *)
-let quietly (ctx : Value.ctx) f =
+let attempt (ctx : Value.ctx) f =
   let pos = ctx.pos and depth = ctx.depth and stack = ctx.stack in
-  let r = match f () with v -> Some v | exception Ast.Error _ -> None in
+  let r = match f () with v -> Ok v | exception Ast.Error (_, text) -> Error text in
   ctx.pos <- pos;
   ctx.depth <- depth;
   ctx.stack <- stack;
   r
+
+let quietly ctx f = Result.to_option (attempt ctx f)
+
+(* Is a function in play that stands for many others, see Value.is_open? *)
+let opened = ref false
+
+let rec mentions_open = function
+  | Value.Tuple vs -> List.exists mentions_open vs
+  | Map m ->
+    List.exists
+      (fun (_, (t : Value.thunk)) -> match t.state with Done v -> mentions_open v | _ -> false)
+      m.entries
+  | v -> Value.is_open v
+
+(* Ask something about v. *)
+let about v f =
+  let before = !opened in
+  if mentions_open v then opened := true;
+  Fun.protect f ~finally:(fun () -> opened := before)
+
+(* An error is no answer, unless it says that nothing is known. What fails for
+   an open function may not fail for a map with the same results. *)
+let failure text =
+  if !opened || String.starts_with ~prefix:"cannot decide" text then `Unknown else `Fails
 
 let rec strip (e : Ast.t) = match e.node with Paren e -> strip e | _ -> e
 
@@ -299,7 +324,7 @@ let rec cases w fuel ps =
             else [ { nothing with size = Some (List.length ts) } ]
           | Rule (x, body, eval) -> cases w (fuel - 1) (parts w x body eval)
           | Table (entries, default) -> table entries default true
-          | Other -> [ nothing ]
+          | Arrow _ | Other -> [ nothing ]
         in
         List.map (both own) inner
       | Not t ->
@@ -343,6 +368,11 @@ let rec has w fuel f b =
              match w.view a, w.view b with
              | Prim x, Prim y -> x = y || List.mem (x, y) [ ("Char", "Integer"); ("Char", "Number"); ("Integer", "Number") ]
              | Elem x, Elem y -> proves (inside w) (fuel - 1) x y
+             | Arrow (x, y), Arrow (x', y') ->
+               (* A function is not larger than its results, so what is being
+                  proven may not be used. *)
+               let w = { w with assumed = []; pending = [] } in
+               proves w (fuel - 1) x' x && proves w (fuel - 1) y y'
              | _ -> false)
            f.is
       ||
@@ -504,6 +534,29 @@ let tuples parts =
     let extend rest vs = List.concat_map (fun v -> List.map (fun t -> v :: t) rest) vs in
     Some (List.map (fun vs -> Value.Tuple vs) (List.fold_left extend [ [] ] (List.rev parts)))
 
+let no_module = Value.new_module ""
+
+let closure x body c v =
+  Value.Closure
+    { params = [ x ]; body; env = { modul = no_module; vars = [ (c, v) ] }; folds = [] }
+
+let constant v = closure "_" Value.constant_body "c" v
+
+(* The function with these results. Nothing is known about other values. *)
+let table_function entries =
+  let m = Value.make_map (List.map (fun (k, v) -> (k, Value.ready v)) entries) in
+  let unknown = Ast.Error (Ast.no_pos, "cannot decide what the function gives") in
+  let default = Some { (Value.ready Value.unit) with state = Failed unknown } in
+  closure "x" Value.table_body "m" (Map { m with default })
+
+(* Every way to give each of [xs] one of [ys], unless there are too many. *)
+let functions xs ys =
+  if List.for_all comparable xs then
+    Option.map
+      (List.map (function Value.Tuple vs -> List.combine xs vs | _ -> assert false))
+      (tuples (List.map (fun _ -> ys) xs))
+  else None
+
 (* Values that are likely to tell this type from others. *)
 let rec samples w fuel t =
   (match w.view t with
@@ -511,6 +564,10 @@ let rec samples w fuel t =
      (* The entries, and numbers that are none of them. *)
      let next = function Value.Num q -> [ Value.Num (Q.add q Q.one) ] | _ -> [] in
      List.concat_map (fun (v, _) -> v :: next v) entries
+   | Arrow (_, b) when fuel > 0 ->
+     let has_type v = holds w b v = Some true in
+     let results = distinct (List.filter has_type (samples w (fuel - 1) b @ candidates)) in
+     List.map constant (first 4 results)
    | _ -> [])
   @ List.concat_map (samples_of w fuel t) (first 4 (cases w depth [ Type t ]))
 
@@ -574,15 +631,20 @@ let limited ?(more = 0) f =
 let nesting = 5  (* how deep the lists to try go *)
 
 (* A value of type a that is not of type b. *)
-let witness w a b =
+let rec witness ?(fuel = nesting) w a b =
   let tells v = holds w a v = Some true && holds w b v = Some false in
+  let first_of values = List.find_opt tells (values ()) in
+  (* A result that the other type does not allow. *)
+  let results () =
+    match w.view a, w.view b with
+    | Arrow (_, y), Arrow (_, y') when fuel > 0 ->
+      List.map constant (Option.to_list (witness ~fuel:(fuel - 1) w y y'))
+    | _ -> []
+  in
   limited (fun () ->
-      match List.find_opt tells candidates with
-      | Some v -> Some v
-      | None -> (
-        match List.find_opt tells (samples w nesting a) with
-        | Some v -> Some v
-        | None -> List.find_opt tells (samples w nesting b)))
+      List.find_map first_of
+        [ (fun () -> candidates); (fun () -> samples w nesting a); (fun () -> samples w nesting b);
+          results ])
 
 let proven w a b = limited (fun () -> proves w depth a b)
 
@@ -601,16 +663,38 @@ let rec members w fuel t =
       if List.exists (function Some [] -> true | _ -> false) parts then Some []
       else if List.exists Option.is_none parts then None
       else tuples (List.map Option.get parts)
+    | Arrow (a, b) -> (
+      match members w (fuel - 1) a, members w (fuel - 1) b with
+      | Some xs, Some ys ->
+        (* The open function is for the proof. A map can be used in more ways,
+           so it can be a counterexample where nothing is known about the other. *)
+        let map f = Value.Map (Value.make_map (List.map (fun (k, v) -> (k, Value.ready v)) f)) in
+        Option.map (List.concat_map (fun f -> [ table_function f; map f ])) (functions xs ys)
+      | _ -> None)
     | Elem e -> (
       match members w (fuel - 1) e with Some [] -> Some [ Value.Nil ] | _ -> None)
     | Rule (x, body, eval) -> (
-      match any_finite w (fuel - 1) (parts w x body eval) with
+      let one =
+        match any_finite w (fuel - 1) (parts w x body eval) with
+        | None -> between w (fuel - 1) t
+        | r -> r
+      in
+      match one with
       | None -> None
       | Some vs ->
         let answers = List.map (fun v -> (v, holds w t v)) vs in
         if List.exists (fun (_, yes) -> yes = None) answers then None
         else Some (List.filter_map (fun (v, yes) -> if yes = Some true then Some v else None) answers))
     | _ -> None
+
+(* The whole numbers between two bounds. *)
+and between w fuel t =
+  let numbers f =
+    if f.impossible then Some [] else if f.is_number then Range.few f.range else None
+  in
+  let each = List.map numbers (cases w fuel [ Type t ]) in
+  if List.mem None each then None
+  else Some (distinct (List.map (fun q -> Value.Num q) (List.concat_map Option.get each)))
 
 (* A value with all these parts is in this list. *)
 and any_finite w fuel ps =
@@ -1271,6 +1355,20 @@ let decide w a b =
   | `Undecided -> (
     if proven w a b then `Proven
     else match witness w a b with Some v -> `Not v | None -> numeric_law w a b)
+
+(* Does f give a member of b for every member of a? [gives] asks this about one
+   member, and [defined] is true if f gives anything. *)
+let maps_into w a ~gives ~defined =
+  match decide w a gives with
+  | `Undecided ->
+    let fails v = holds w a v = Some true && w.answer defined v = `Fails in
+    let values =
+      limited (fun () ->
+          match members w depth a with Some vs -> vs | None -> samples w nesting a @ candidates)
+    in
+    if List.exists fails values then Some false else None
+  | `Proven -> Some true
+  | `Not _ -> Some false
 
 let sub w a b =
   match decide w a b with `Proven -> Some true | `Not _ -> Some false | `Undecided -> None

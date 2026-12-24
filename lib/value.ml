@@ -57,7 +57,7 @@ and builtin = {
 }
 
 (* What a builtin gave when it was called to make this type. *)
-and made = Itself | List_of of t | Product_of of t list
+and made = Itself | List_of of t | Product_of of t list | Arrow_of of t * t
 
 (* An operator is a monoid: it folds over any number of arguments. `=` also
    takes any number but is a relation, not a monoid. The symbols - / < > ≠ are ordinary builtins of two arguments. *)
@@ -106,6 +106,17 @@ and ctx = {
   mutable depth : int;
   mutable stack : thunk list;
 }
+
+(* The functions that Subtype tries: fn(x, m(x)), where the default of m is an
+   error, and fn(_, c). *)
+let table_body, constant_body =
+  let e node = { Ast.pos = Ast.no_pos; node } in
+  let call f x = e (Ast.Call (e (Ast.Name f), [ x ])) in
+  (call "m" (e (Ast.Name "x")), e (Ast.Name "c"))
+
+(* Such a function stands for all functions with these results, and for all maps
+   with them. *)
+let is_open = function Closure { body; _ } -> body == table_body | _ -> false
 
 let kind = function
   | Num _ -> "Number"
@@ -230,6 +241,10 @@ let rec show force v =
     let default = Option.map (fun t -> (Wild, t)) m.default in
     let all = m.entries @ Option.to_list default in
     "map(" ^ String.concat ", " (List.map entry all) ^ ")"
+  | Closure { body; env = { vars = [ (_, v) ]; _ }; _ } when body == constant_body ->
+    "fn(_, " ^ show force v ^ ")"
+  | Closure { body; env = { vars = [ (_, Map m) ]; _ }; _ } when body == table_body ->
+    "fn(x, " ^ show force (Map { m with default = None }) ^ "(x))"
   | Closure { params = [ x ]; _ } -> "fn(" ^ x ^ ", ...)"
   | Closure c -> "fn((" ^ String.concat ", " c.params ^ "), ...)"
   | Builtin b -> b.name

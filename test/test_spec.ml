@@ -550,6 +550,15 @@ let () =
       ".(neg, abs)(3)     =  -3"; "union({1}, {2})    =  {1, 2}"; "<(Char, Number)    =  true" ];
   holds "{1}(union)     =  false";
   holds "=(×, product)  =  true";
+  holds "=(→, functions)  =  true";
+  List.iter (holds ~defs:"Bool = {true, false}")
+    [ "→(Number, Number)(neg)                             =  true"; "→(Number, Bool)(neg)                               =  false";
+      "→(Number, Number)(fn(x, 1(/)(x)))                  =  false";
+      "→(diff(Number, {0}), Number)(fn(x, 1(/)(x)))       =  true";
+      "→(×(Number, Number), Number)(+)                    =  true"; "→({1, 3}, Number)(map(1, 2, 3, 4))  =  true";
+      "sub(→(Number, Integer), →(Integer, Number))  =  true"; "sub(→(Number, Number), →(Number, Integer))   =  false";
+      "proof(×(→(Bool, Bool), Bool), fn((f, x), =(f(f(f(x))), f(x))))" ];
+  rejects ~defs:"Bool = {true, false}" "proof(×(→(Bool, Bool), Bool), fn((f, x), =(f(f(x)), x)))" "the law does not hold for";
   List.iter (holds ~defs:bool) [ "×(Number, Bool)(1, true)  =  true"; "×(Number, Bool)(1, 2)     =  false" ];
   List.iter holds
     [ "×(Number, Number, Number)(1, 2, 3)       =  true";
@@ -718,6 +727,15 @@ let () =
   holds ~defs:one "Category(one_object(Number, *, 1))  =  true";
   rejects ~defs:one "Category(one_object(Number, -, 0))  =  true"
     "the identity is not neutral for Number 1";
+  let sets =
+    from
+      [ "below    =  fn(n, fn(x, and(Integer(x), not(<(x, 0)), <(x, n))))";
+        "FinSet   =  ({1, 2}, fn((a, b), →(below(a), below(b))), ., fn(a, id))"; "Same     =  (fn(a, a), fn(f, f))" ]
+  in
+  quoted sets;
+  holds ~defs:sets "Category(FinSet)                                       =  true";
+  holds ~defs:sets "NatTrans(FinSet, FinSet, Same, Same, fn(a, id))        =  true";
+  rejects ~defs:sets "NatTrans(FinSet, FinSet, Same, Same, fn(a, fn(x, 0)))  =  true" "η is not natural for";
   let near = "near = fn((a, b), if(<(abs(-(a, b)), 2), {()}, {}))" in
   List.iter
     (fun defs ->

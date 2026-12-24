@@ -102,12 +102,15 @@ let rec equal ctx a b =
     | `Not_types | `Undecided -> fail ctx "cannot decide whether two functions are equal")
   | (Io _ | Seq _), (Io _ | Seq _) ->
     a == b || fail ctx "cannot decide whether two effects are equal"
+  | f, Map _ | Map _, f when is_open f -> fail ctx "cannot decide whether two maps are equal"
   | _ -> false
 
 (* Look a key up without falling back to `_`. *)
 and find ctx m k =
   match scalar k with
   | Some s -> SMap.find_opt s m.index
+  | None when is_open k && List.exists (fun (k', _) -> kind k' = "Map") m.entries ->
+    fail ctx "cannot decide whether two maps are equal"
   | None when is_function k -> None
   | None ->
     List.find_opt (fun (k', _) -> kind k' = kind k && equal ctx k' k) m.entries

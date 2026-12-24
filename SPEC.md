@@ -1011,7 +1011,7 @@ proof(Bool, fn(x, =(or(x, true), x)))     -- rejected: the law does not hold for
 There are four ways to prove a law:
 
 - **It follows from the definitions**, as for `sub` in section 8.
-- **`T` is finite.** Every member is checked. These types are finite: a set, a map with `_` mapped to `false`, a product of finite types, an `or` or `union` of them, and an `and` or `inter` with a finite part. `x` equal to one of a few numbers is such a part. Up to 10,000 members are checked; a larger type counts as infinite.
+- **`T` is finite.** Every member is checked. These types are finite: a set, a map with `_` mapped to `false`, a product of finite types, the functions from one finite type to another, an `or` or `union` of them, and an `and` or `inter` with a finite part. `x` equal to one of a few numbers is such a part, and so is a whole number `x` between two bounds that are at most 8 apart. Up to 10,000 members are checked; a larger type counts as infinite.
 - **It is about polynomials.** The next part explains this.
 - **It is linear arithmetic:** `+`, `-`, multiplication by a constant, comparisons, `div` and `mod` by a constant, and `and`, `or`, `not` and `if`.
 
@@ -1107,6 +1107,46 @@ Pairs  =  fn(a, fn(x, or(a(x), ×(defer(Pairs(a)), defer(Pairs(a)))(x))))
 Pairs(Number)((1, 2), 3)            =  true
 sub(Pairs(Char), Pairs(Number))     =  true
 ```
+
+### The Type of Functions
+
+`functions(A, B)` is the type of the functions that give a member of `B` for every member of `A`. `→` is another name for it. Like `×`, it is written in front of its arguments:
+
+```
+=(→, functions)  =  true
+
+→(Number, Number)(neg)                             =  true
+→(Number, Bool)(neg)                               =  false
+→(Number, Number)(fn(x, 1(/)(x)))                  =  false    -- there is no 1/0
+→(diff(Number, {0}), Number)(fn(x, 1(/)(x)))       =  true
+→(×(Number, Number), Number)(+)                    =  true
+```
+
+What the function does with other values does not matter. So a function can have many of these types, and a map is a function here too:
+
+```
+→({1, 3}, Number)(map(1, 2, 3, 4))  =  true
+```
+
+The answer is a claim about every member of `A`, so it is found in the same way as the answer of `sub`: `→(A, B)(f)` asks whether `sub(A, fn(x, B(f(x))))`. If that cannot be decided, it is an error, as for `sub`. `f` has to give a result for every member of `A`, so a function that never ends for some of them is not a member. Whether it ends is not always known.
+
+`sub` turns the first type around. A function that accepts more and gives less can take the place of another:
+
+```
+sub(→(Number, Integer), →(Integer, Number))  =  true
+sub(→(Number, Number), →(Number, Integer))   =  false
+```
+
+If `A` and `B` are finite, there are finitely many ways to give every member of `A` a member of `B`, and a law about functions is checked for all of them:
+
+```
+Bool  =  {true, false}
+
+proof(×(→(Bool, Bool), Bool), fn((f, x), =(f(f(f(x))), f(x))))    -- passed
+proof(×(→(Bool, Bool), Bool), fn((f, x), =(f(f(x)), x)))          -- rejected
+```
+
+A function that is in the type may do anything with values that are not in `A`. A law that depends on that is never passed.
 
 ---
 
@@ -1794,7 +1834,21 @@ id         =  .() (already defined)
 
 A morphism from `a` to `b` is a function that gives a member of `b` for every member of `a`. Two of them are the same if they give the same result for every member of `a`. With that, all three category laws follow from what `.` means.
 
-This is not something a program can claim yet. `=` on two different functions is an error (section 5), so a category whose morphisms are functions is not proven. A type of functions and a name for this category are later parts of Stage 4.
+The type of these morphisms is `→(a, b)` (section 10). `=` on two different functions is an error (section 5), so the laws of this section compare them in their own way: if `Hom(a, b)` is of the form `→(A, B)`, two morphisms from `a` to `b` are equal if they give equal results for every member of `A`. If `B` is of that form as well, its members are compared in the same way. For every other `Hom(a, b)`, and everywhere outside the claims `Category`, `Functor` and `NatTrans`, `=` keeps its meaning.
+
+With finitely many objects that are finite types, this is proven by checking all functions. Here the object `n` stands for the numbers from 0 up to `n`:
+
+```
+below    =  fn(n, fn(x, and(Integer(x), not(<(x, 0)), <(x, n))))
+FinSet   =  ({1, 2}, fn((a, b), →(below(a), below(b))), ., fn(a, id))
+Same     =  (fn(a, a), fn(f, f))
+
+Category(FinSet)                                       =  true
+NatTrans(FinSet, FinSet, Same, Same, fn(a, id))        =  true
+NatTrans(FinSet, FinSet, Same, Same, fn(a, fn(x, 0)))  =  true    -- rejected: η is not natural
+```
+
+For infinite types, a claim about `→(A, B)` is rejected if a counterexample is found, and is a warning otherwise. That all types and functions together are a category is not something a program can claim yet. A name for this category is a later part of Stage 4.
 
 ### Functors
 

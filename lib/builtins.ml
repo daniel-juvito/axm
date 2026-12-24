@@ -87,6 +87,7 @@ let predicates ctx : t Subtype.world =
          | List_of a, List_of b -> same (n - 1) a b
          | Product_of a, Product_of b ->
            List.compare_lengths a b = 0 && List.for_all2 (same (n - 1)) a b
+         | Arrow_of (a, b), Arrow_of (c, d) -> same (n - 1) a c && same (n - 1) b d
          | _ -> false)
     | Closure x, Closure y ->
       x == y
@@ -124,6 +125,7 @@ let predicates ctx : t Subtype.world =
         | Builtin { name = "String"; _ } -> Elem (builtin "Char")
         | Builtin { made = List_of a; _ } -> Elem (opened a)
         | Builtin { made = Product_of ts; _ } -> Product (List.map opened ts)
+        | Builtin { made = Arrow_of (a, b); _ } -> Arrow (opened a, opened b)
         | Builtin { name = ("Number" | "Integer" | "Char" | "Tagged") as n; _ } -> Prim n
         | Closure { params = [ x ]; body; env; _ } ->
           Rule (x, body, inside env)
@@ -145,10 +147,11 @@ let predicates ctx : t Subtype.world =
           | exception Exit -> Other)
         | _ -> Other);
     answer = (fun f v ->
-        match Subtype.quietly ctx (fun () -> strict ctx (apply ctx f v)) with
-        | Some (Bool b) -> `Bool b
-        | Some _ -> `Other
-        | None -> `Fails) }
+        Subtype.about v (fun () ->
+            match Subtype.attempt ctx (fun () -> strict ctx (apply ctx f v)) with
+            | Ok (Bool b) -> `Bool b
+            | Ok _ -> `Other
+            | Error text -> Subtype.failure text)) }
 
 let undecided ctx a b =
   fail ctx "cannot decide whether %s is a subtype of %s" (describe a) (describe b)
@@ -182,6 +185,39 @@ let product = function
     Builtin { name; arity = 1; strict = false; made = Product_of ts; run = (fun ctx -> function
       | [ v ] -> is_tuple_of ts ctx v
       | _ -> assert false) }
+
+(* ---- functions from a to b ---- *)
+
+let is_function_of ctx name a b v =
+  let pos = ctx.pos in
+  match pure ctx v with
+  | f when is_function f || match f with Map _ -> true | _ -> false -> (
+    let env = { modul = Subtype.no_module; vars = [ ("f", f); ("b", b) ] } in
+    let ask e = eval ctx env e in
+    let gives = ask Structure.gives and defined = ask Structure.defined in
+    match Subtype.maps_into (predicates ctx) a ~gives ~defined with
+    | Some r -> ctx.pos <- pos; Bool r
+    | None ->
+      ctx.pos <- pos;
+      fail ctx "cannot decide whether %s is in %s" (describe f) name)
+  | _ -> Bool false
+
+let functions_type a b =
+  let show = show (fun _ -> None) in
+  let name = "functions(" ^ show a ^ ", " ^ show b ^ ")" in
+  Builtin
+    { name; arity = 1; strict = false;
+      made = Arrow_of (a, b);
+      run = (fun ctx -> function [ v ] -> is_function_of ctx name a b v | _ -> assert false) }
+
+(* When two morphisms of this type are the same. For functions from a to b it
+   is enough that they give the same for every member of a. *)
+let rec same_in ctx t =
+  match (match t with Deferred _ -> pure ctx t | t -> t) with
+  | Builtin { made = Arrow_of (a, b); _ } ->
+    let env = { modul = Subtype.no_module; vars = [ ("a", a); ("same", same_in ctx b) ] } in
+    eval ctx env Structure.pointwise
+  | _ -> Hashtbl.find symbols "="
 
 (* ---- operators ---- *)
 
@@ -469,7 +505,9 @@ let types =
         Bool (match pure ctx v with Num _ -> true | _ -> false));
     fn1 "Integer" ~strict:false (fun ctx v ->
         Bool (match pure ctx v with Num q -> Range.is_whole q | _ -> false));
-    fn1 "Tagged" ~strict:false (fun _ v -> Bool (has_tag v));
+    fn1 "Tagged" ~strict:false (fun ctx v ->
+        if is_open v then fail ctx "cannot decide whether a function is Tagged";
+        Bool (has_tag v));
     fn1 "List" ~strict:false (fun ctx a ->
         let a = match a with Map { default = None; _ } -> as_type ctx "List" a | a -> a in
         let b =
@@ -479,9 +517,15 @@ let types =
         Builtin { b with made = List_of a });
     fn1 "product" ~strict:false (fun ctx arg ->
         let part = function Deferred _ as t -> t | t -> as_type ctx "product" t in
-        product (List.map part (items (pure ctx arg)))) ]
+        product (List.map part (items (pure ctx arg))));
+    fn2 "functions" ~strict:false (fun ctx a b ->
+        let part = function Deferred _ as t -> t | t -> as_type ctx "functions" t in
+        let a = part a in
+        functions_type a (part b)) ]
 
 (* ---- structures ---- *)
+
+let same = ("same", Builtin (fn1 "same" same_in))
 
 (* Do these parts follow the laws of this structure? *)
 let structure ctx name args =
@@ -499,7 +543,7 @@ let structure ctx name args =
         fail ctx "`%s` expects a function, got %s" name (describe op)
       | _ -> ())
     parts;
-  let env = { modul = new_module ""; vars = parts } in
+  let env = { modul = new_module ""; vars = same :: parts } in
   let answer =
     let inside e v =
       match apply ctx (eval ctx env e) v with
@@ -626,6 +670,9 @@ let register () =
       [ logic "and" true; logic "or" false; cat; union; inter; effect_op ];
     List.iter (fun b -> Hashtbl.replace builtins b.name (Builtin b)) (types @ functions @ structures);
     Hashtbl.replace symbols "×" (Hashtbl.find builtins "product");
+    Hashtbl.replace symbols "→" (Hashtbl.find builtins "functions");
+    (* Only the laws use this one. A program cannot write it. *)
+    Hashtbl.replace symbols (fst same) (snd same);
     List.iter
       (fun t ->
         Hashtbl.replace builtins t

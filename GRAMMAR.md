@@ -15,7 +15,7 @@ char     = "'" ( character | escape ) "'" ;
 escape   = "\" ( "n" | "t" | "\" | '"' | "'" ) ;                  (* [D2] *)
 name     = letter { letter | digit | "_" { "_" } ( letter | digit ) } ;                            (* [D3] *)
 symbol   = "+" | "-" | "*" | "/" | "." | ".." | "<" | ">" | "="
-         | "≠" | "×" ;                                           (* [D4] *)
+         | "≠" | "×" | "→" ;                                     (* [D4] *)
 comment  = "--" { any character except newline } ;
 newline  = end of line, outside all brackets ;                    (* [D5] *)
 blank    = an empty line, outside all brackets ;
@@ -23,7 +23,7 @@ blank    = an empty line, outside all brackets ;
 
 Spaces, tabs, comments, and newlines inside brackets separate tokens and are otherwise ignored.
 
-A `symbol` is a value like any other. `+ * . ..` are operators, `=` is a relation, `- / < > ≠` are functions of two arguments, and `×` is another name for `product`. `and`, `or`, `cat`, `union`, `inter` and `effect` are operators written as ordinary names.
+A `symbol` is a value like any other. `+ * . ..` are operators, `=` is a relation, `- / < > ≠` are functions of two arguments, `×` is another name for `product`, and `→` for `functions`. `and`, `or`, `cat`, `union`, `inter` and `effect` are operators written as ordinary names.
 
 ## Programs
 
