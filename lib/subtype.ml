@@ -558,9 +558,9 @@ and elem w fuel t =
     | _ -> None
 
 (* Every search has its own limit, also when a type it asks calls `sub`. *)
-let limited f =
+let limited ?(more = 0) f =
   let before = !work in
-  work := 0;
+  work := -more;
   Fun.protect f ~finally:(fun () -> work := before)
 
 let nesting = 5  (* how deep the lists to try go *)
@@ -636,7 +636,7 @@ let ask_all w a b =
     in
     go true vs
 
-(* ---- polynomial laws ---- *)
+(* ---- laws about numbers ---- *)
 
 (* A law such as fn((x, y), =(x(+)(y), y(+)(x))) is run once, with variables in
    place of the numbers. Then every number is a polynomial, and two of them are
@@ -671,9 +671,10 @@ let rec general w number t =
       Parts (List.map (general w number) (Option.get (product f)))
     | _ -> Thing t
 
-(* [type_of i] is the type of variable i. [differ] is told which polynomials
-   the law compares that are not the same. *)
-let run_law w type_of differ law arg =
+(* [type_of i] is the type of variable i. [ask] is about a polynomial that is
+   not a constant: is it zero, or is it negative? It may say that this depends
+   on the values. *)
+let run_law w type_of (ask : [ `Zero | `Negative ] -> Poly.t -> bool option) law arg =
   let rec known f =
     match w.constant f with
     | Some (`Num q) -> Poly (Poly.constant q)
@@ -698,15 +699,19 @@ let run_law w type_of differ law arg =
       let d = Poly.sub p q in
       if Poly.is_zero d then Some true
       else if Poly.to_constant d <> None then Some false
-      else (differ d; None)
+      else ask `Zero d
     | Truth (Some a), Truth (Some b) -> Some (a = b)
     | Truth _, Truth _ -> None
-    | Parts a, Parts b when List.compare_lengths a b = 0 -> all (List.map2 equal a b)
+    | Parts a, Parts b when List.compare_lengths a b = 0 -> all (List.map2 (fun a b () -> equal a b) a b)
     | _ -> raise No_answer
-  and all answers =
-    if List.mem (Some false) answers then Some false
-    else if List.mem None answers then None
-    else Some true
+  (* No question is asked after the first that is false. *)
+  and all = function
+    | [] -> Some true
+    | answer :: rest -> (
+      match answer () with
+      | Some false -> Some false
+      | Some true -> all rest
+      | None -> if all rest = Some false then Some false else None)
   in
   let rec eval scope (e : Ast.t) =
     if not (spend ()) then raise No_answer;
@@ -778,7 +783,7 @@ let run_law w type_of differ law arg =
     | Product ts, Parts args ->
       if List.compare_lengths ts args <> 0 then Some false
       else
-        let one t arg = match apply (Known t) arg with Truth b -> b | _ -> raise No_answer in
+        let one t arg () = match apply (Known t) arg with Truth b -> b | _ -> raise No_answer in
         all (List.map2 one ts args)
     | _, Poly p -> (
       match Poly.to_variable p, Poly.to_constant p with
@@ -788,10 +793,8 @@ let run_law w type_of differ law arg =
     | _, Thing u when proves w depth u t -> Some true
     | _ -> None
   and builtin name args =
-    let compare_with ok a b =
-      match Poly.to_constant (Poly.sub (poly a) (poly b)) with
-      | Some q -> Truth (Some (ok (Q.sign q)))
-      | None -> Truth None
+    let negative p =
+      match Poly.to_constant p with Some q -> Some (Q.sign q < 0) | None -> ask `Negative p
     in
     match name, args with
     | "+", _ -> Poly (List.fold_left (fun a t -> Poly.add a (poly t)) Poly.zero args)
@@ -802,12 +805,16 @@ let run_law w type_of differ law arg =
       | Some q when Q.sign q <> 0 -> Poly (Poly.scale (Q.inv q) (poly a))
       | _ -> raise No_answer)
     | "neg", [ a ] -> Poly (Poly.neg (poly a))
+    | "abs", [ a ] -> (
+      match negative (poly a) with
+      | Some b -> if b then Poly (Poly.neg (poly a)) else a
+      | None -> raise No_answer)
     | "succ", [ a ] -> Poly (Poly.add (poly a) (Poly.constant Q.one))
     | "pred", [ a ] -> Poly (Poly.sub (poly a) (Poly.constant Q.one))
-    | "=", a :: (_ :: _ as rest) -> Truth (all (List.map (equal a) rest))
+    | "=", a :: (_ :: _ as rest) -> Truth (all (List.map (fun b () -> equal a b) rest))
     | "≠", [ a; b ] -> Truth (Option.map not (equal a b))
-    | "<", [ a; b ] -> compare_with (fun s -> s < 0) a b
-    | ">", [ a; b ] -> compare_with (fun s -> s > 0) a b
+    | "<", [ a; b ] -> Truth (negative (Poly.sub (poly a) (poly b)))
+    | ">", [ a; b ] -> Truth (negative (Poly.sub (poly b) (poly a)))
     | "and", _ -> logic true (List.map (fun t () -> t) args)
     | "or", _ -> logic false (List.map (fun t () -> t) args)
     | "not", [ a ] -> Truth (Option.map not (truth a))
@@ -825,19 +832,132 @@ let run_law w type_of differ law arg =
 
 let whole_numbers = 0 :: List.concat_map (fun n -> [ n; -n ]) (List.init Poly.max_degree succ)
 
-(* Is b true for every a, seen as a law about polynomials? If two of them are
-   not the same, there are numbers for which they differ. *)
-let polynomial_law w a b =
+(* The law is run for every order that its comparisons can find the numbers
+   in. A run that asks something new goes on with the first answer that is
+   possible; the others are left for later runs, which start with the same
+   answers. [start] has the ranges each variable can be in, and [pick] is as in
+   Linear.solve. If the law can be false, [found] is told for which numbers,
+   and it says whether that is enough. The result is whether the law is true in
+   all runs. *)
+exception Answered_all
+
+let max_runs = 500
+
+let by_cases w type_of start pick found law arg =
+  let spend () = if not (spend ()) then raise Poly.Too_large in
+  let count = List.length start in
+  let solve conditions = Linear.solve ~spend count pick conditions in
+  let possible conditions =
+    match solve conditions with r -> r <> None | exception Poly.Too_large -> true
+  in
+  (* The answers to come back to: each is a list of choices, the last first. *)
+  let left = ref [ [] ] and runs = ref 0 and proven = ref true and stop = ref false in
+  let run choices =
+    let given = ref (List.rev choices) and made = ref [] and known = ref [] in
+    let choose options =
+      let take n =
+        made := n :: !made;
+        let conditions, answer = List.nth options n in
+        known := conditions @ !known;
+        answer
+      in
+      match !given with
+      | n :: rest -> given := rest; take n
+      | [] -> (
+        let fits n = possible (fst (List.nth options n) @ !known) in
+        match List.filter fits (List.init (List.length options) Fun.id) with
+        | [] -> raise Answered_all
+        | n :: others ->
+          left := List.map (fun n -> n :: !made) others @ !left;
+          take n)
+    in
+    let ask question p =
+      let q = Poly.neg p in
+      Some
+        (choose
+           (match question with
+            | `Zero -> Linear.[ ([ (Zero, p) ], true); ([ (Negative, p) ], false); ([ (Negative, q) ], false) ]
+            | `Negative -> Linear.[ ([ (Negative, p) ], true); ([ (Not_positive, q) ], false) ]))
+    in
+    match
+      List.iter choose start;
+      run_law w type_of ask law arg
+    with
+    | Some true -> ()
+    | None -> proven := false
+    | Some false -> (
+      proven := false;
+      match solve !known with
+      | Some numbers -> stop := found numbers
+      | None | (exception Poly.Too_large) -> ())
+    | exception Answered_all -> ()
+  in
+  let rec go () =
+    match !left with
+    | [] -> !proven
+    | choices :: rest ->
+      incr runs;
+      if !stop || !runs > max_runs || !work > max_work then false
+      else begin
+        left := rest;
+        run choices;
+        go ()
+      end
+  in
+  go ()
+
+(* What a range says about variable i: all conditions of one of these. *)
+let conditions i r =
+  let r = Range.range r and x = Poly.variable i in
+  let bound sign = function
+    | None -> []
+    | Some (q, strict) ->
+      let p = Poly.sub x (Poly.constant q) in
+      [ ((if strict then Linear.Negative else Not_positive), if sign > 0 then Poly.neg p else p) ]
+  in
+  let bounds =
+    match r.lo, r.hi with
+    | Some (l, _), Some (h, _) when Q.equal l h -> [ (Linear.Zero, Poly.sub x (Poly.constant l)) ]
+    | _ -> bound 1 r.lo @ bound (-1) r.hi
+  in
+  let split all q =
+    let out = Some (q, true) in
+    List.concat_map (fun cs -> [ bound 1 out @ cs; bound (-1) out @ cs ]) all
+  in
+  List.fold_left split [ bounds ] r.except
+
+(* The number between two bounds that is easiest to read. *)
+let simplest lo hi =
+  let fits q = Range.above lo q && Range.below hi q in
+  let near = function
+    | Some (q, _) -> Range.[ floor q; ceil q; Q.add (floor q) Q.one; Q.sub (ceil q) Q.one ]
+    | None -> []
+  in
+  match List.find_opt fits ((Q.zero :: near lo) @ near hi) with
+  | Some q -> q
+  | None -> (
+    match lo, hi with
+    | Some (l, _), Some (h, _) -> Q.div (Q.add l h) (Q.of_int 2)
+    | _ -> Q.zero)
+
+(* Is b true for every a, seen as a law about numbers? First with polynomials
+   only. If two of them are not the same, there are numbers for which they
+   differ. Then with the comparisons, case by case. *)
+let numeric_law w a b =
   let types = ref [] and differences = ref [] in
   let number t =
     types := !types @ [ t ];
     Poly.variable (List.length !types - 1)
   in
-  let differ p = if List.length !differences < max_cases then differences := p :: !differences in
+  let type_of i = List.nth !types i in
+  let differ question p =
+    if question = `Zero && List.length !differences < max_cases then differences := p :: !differences;
+    None
+  in
   let arg, answer =
     limited (fun () ->
         let arg = general w number a in
-        (arg, run_law w (List.nth !types) differ b arg))
+        (arg, run_law w type_of differ b arg))
   in
   if answer = Some true then `Proven
   else
@@ -846,29 +966,48 @@ let polynomial_law w a b =
       let sampled = limited (fun () -> samples w nesting t) in
       List.filter has_type (List.map Value.int whole_numbers @ sampled @ candidates)
     in
+    let count = List.length !types in
     let pools =
       List.map
         (fun t ->
           lazy (List.filter_map (function Value.Num q -> Some q | _ -> None) (members t)))
         !types
     in
+    let pool i = Lazy.force (List.nth pools i) in
     let rec value numbers = function
       | Poly p -> Value.Num (List.nth numbers (Option.get (Poly.to_variable p)))
       | Parts ts -> Value.Tuple (List.map (value numbers) ts)
       | Thing t -> (match members t with v :: _ -> v | [] -> raise Not_found)
       | _ -> raise Not_found
     in
-    let shown p =
-      match Poly.apart p (List.length pools) (fun i -> Lazy.force (List.nth pools i)) with
-      | None -> None
-      | Some numbers -> (
-        match value numbers arg with
-        | v when holds w a v = Some true && holds w b v = Some false -> Some v
-        | _ | (exception Not_found) -> None)
+    let shows numbers =
+      match value numbers arg with
+      | v when holds w a v = Some true && holds w b v = Some false -> Some v
+      | _ | (exception Not_found) -> None
     in
-    match List.find_map shown (List.rev !differences) with
+    let apart p = Option.bind (Poly.apart p count pool) shows in
+    match List.find_map apart (List.rev !differences) with
     | Some v -> `Not v
-    | None -> `Undecided
+    | None ->
+      let shown = ref None in
+      let found numbers = shown := shows numbers; !shown <> None in
+      let pick i lo hi =
+        match List.find_opt (fun q -> Range.above lo q && Range.below hi q) (pool i) with
+        | Some q -> q
+        | None -> simplest lo hi
+      in
+      let start =
+        let ranges i t =
+          List.concat_map (fun f -> conditions i f.range) (cases w depth [ Type t ])
+          |> List.map (fun cs -> (cs, ()))
+        in
+        List.mapi ranges !types
+      in
+      let proven =
+        limited ~more:(9 * max_work) (fun () -> by_cases w type_of start pick found b arg)
+      in
+      if proven then `Proven
+      else match !shown with Some v -> `Not v | None -> `Undecided
 
 (* ---- answers ---- *)
 
@@ -878,7 +1017,7 @@ let decide w a b =
   | (`Proven | `Not _) as r -> r
   | `Undecided -> (
     if proven w a b then `Proven
-    else match witness w a b with Some v -> `Not v | None -> polynomial_law w a b)
+    else match witness w a b with Some v -> `Not v | None -> numeric_law w a b)
 
 let sub w a b =
   match decide w a b with `Proven -> Some true | `Not _ -> Some false | `Undecided -> None
