@@ -939,7 +939,7 @@ sub(Vec(3), Vec(2))            =  false
 sub(Matrix(2, 3), Vec(2))      =  true     -- a matrix is a list of rows
 ```
 
-What counts is a comparison of `x` or `len(x)` with a number that does not depend on `x`, or of `x` with `[]`, written with `<`, `>`, `=` or `≠`, and combined with `and`, `or` and `not`. Equations between polynomials count too (section 10). Any other condition is not looked into, so a question that depends on it may end in "cannot decide".
+What counts is a comparison of `x` or `len(x)` with a number that does not depend on `x`, or of `x` with `[]`, written with `<`, `>`, `=` or `≠`, and combined with `and`, `or` and `not`. Laws about numbers count too: equations between polynomials, and linear arithmetic (section 10). Any other condition is not looked into, so a question that depends on it may end in "cannot decide".
 
 `Range(a, b)` leaves out both ends:
 
@@ -1001,18 +1001,18 @@ There are four ways to prove a law:
 - **It follows from the definitions**, as for `sub` in section 8.
 - **`T` is finite.** Every member is checked. These types are finite: a set, a map with `_` mapped to `false`, a product of finite types, an `or` or `union` of them, and an `and` or `inter` with a finite part. `x` equal to one of a few numbers is such a part. Up to 10,000 members are checked; a larger type counts as infinite.
 - **It is about polynomials.** The next part explains this.
-- **It is linear arithmetic.** This is the next part of Stage 4: `+`, `-`, multiplication by a constant, comparisons, and `and`, `or`, `not` and `if`.
+- **It is linear arithmetic:** `+`, `-`, multiplication by a constant, comparisons, and `and`, `or`, `not` and `if`.
 
 Trying some values and finding no counterexample is not a proof. It gives a warning, no matter how many were tried.
 
-A `Number` can be a fraction, so linear arithmetic needs two procedures: one for whole numbers and one for all of `Number`. The answers can differ:
+A `Number` can be a fraction, and a law can hold for whole numbers only. What is proven for all of `Number` holds for whole numbers too. A law that needs them to be whole is the next part of Stage 4:
 
 ```
 Integer  =  fn(x, and(Number(x), =(mod(x,1), 0)))
 
 law  =  fn((x,y), or(not(x(<)(y)), not(y(<)(x(+)(1)))))    -- nothing between x and x + 1
 
-proof(×(Integer, Integer), law)    -- a warning for now, passed once this fragment is added
+proof(×(Integer, Integer), law)    -- a warning for now
 proof(×(Number, Number), law)      -- rejected: (0, 1/2)
 ```
 
@@ -1029,7 +1029,22 @@ proof(×(Number, Number), fn((x,y), =(square(x(+)(y)), square(x)(+)(square(y))))
 
 The functions that the law calls are followed, so a law about `square` is one about `x(*)(x)`. Equations can be joined with `and`, `or` and `not`. A type with only numbers in it works like `Number`: what holds for all numbers holds for these too. A counterexample has to be in the type.
 
-This does not prove a law that needs a condition on the numbers, such as `or(x(<)(1), x(>)(0))`, or one that divides by a variable. Very large polynomials are not followed: those of a degree above 32 or with more than 500 terms. All of these give a warning, unless a counterexample is found.
+A law that divides by a variable is not proven this way. Very large polynomials are not followed: those of a degree above 32 or with more than 500 terms. Both give a warning, unless a counterexample is found.
+
+### Laws with Comparisons
+
+Where a law compares two numbers, or has an `if` on them, it is followed for each answer that the comparison can have. In each case the earlier answers are known, so a case that contradicts itself is left out. For linear arithmetic on `Number` this always decides:
+
+```
+max  =  fn((x,y), if(x(>)(y), x, y))
+
+proof(×(Number, Number, Number), fn((x,y,z), =(max(max(x,y),z), max(x,max(y,z)))))    -- passed
+proof(×(Number, Number), fn((x,y), or(x(<)(y), y(<)(x))))                             -- rejected: not for (0, 0)
+```
+
+What a type says about its numbers counts too: `x(+)(y)` is positive if `x` and `y` are.
+
+A product of two variables is taken as a number about which nothing is known. So `x(*)(y)(<)(x(*)(y)(+)(1))` is proven, but that `x(*)(x)` is never negative is not. A law with too many cases is not proven either. These give a warning.
 
 ### Laws with Several Variables
 
@@ -1578,7 +1593,7 @@ These five are built in, and mean the same as these definitions. The answer is a
 Abelian(Bool, xor, false)  =  true     -- passed
 Group(Bool, or, false)     =  true     -- rejected: there is no inverse for Boolean true
 Monoid(Number, *, 1)       =  true     -- passed: polynomials
-Semigroup(Number, max)     =  true     -- warning for now: linear arithmetic will prove it
+Semigroup(Number, max)     =  true     -- passed: linear arithmetic
 ```
 
 A module can still define a name such as `Group` itself. A claim with its own definition is an ordinary claim, and does not make a function fold.

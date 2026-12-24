@@ -566,6 +566,9 @@ let () =
   rejects ~defs:square "proof(×(Number, Number), fn((x,y), =(square(x(+)(y)), square(x)(+)(square(y)))))"
     "the law does not hold for tuple (1, 2)";
   holds "Monoid(Number, *, 1)       =  true";
+  let max_ = "max  =  fn((x,y), if(x(>)(y), x, y))" in
+  holds ~defs:max_ "proof(×(Number, Number, Number), fn((x,y,z), =(max(max(x,y),z), max(x,max(y,z)))))";
+  rejects "proof(×(Number, Number), fn((x,y), or(x(<)(y), y(<)(x))))" "the law does not hold for tuple (0, 0)";
   holds ~defs:(integer ^ "\n" ^ law) "proof(×(Integer, Integer), law)";
   rejects ~defs:(integer ^ "\n" ^ law) "proof(×(Number, Number), law)" "the law does not hold for tuple (0, 1/2)";
   derived ~defs:(integer ^ "\n" ^ law) "[Integer(1(/)(2)), law(0, 1), law(0, 1(/)(2))] = [false, true, false]";

@@ -63,13 +63,19 @@ let mul (a : t) (b : t) =
         b acc)
     a zero
 
-(* The value of the polynomial with q for variable i. *)
-let put i q (p : t) =
-  let rec power n = if n = 0 then Q.one else Q.mul q (power (n - 1)) in
+let terms (p : t) = M.bindings p
+let coefficient m (p : t) = Option.value (M.find_opt m p) ~default:Q.zero
+
+(* A term with variables. There must be one. *)
+let leading (p : t) = M.max_binding p
+
+(* The polynomial with e in place of variable i. *)
+let substitute i e (p : t) =
+  let rec power n = if n = 0 then constant Q.one else mul e (power (n - 1)) in
   M.fold
     (fun m x acc ->
       let n = Option.value (List.assoc_opt i m) ~default:0 in
-      add acc (term (List.remove_assoc i m) (Q.mul x (power n))))
+      add acc (mul (term (List.remove_assoc i m) x) (power n)))
     p zero
 
 (* Values for the variables 0 to n - 1 for which p is not 0. [pool i] has the
@@ -81,7 +87,7 @@ let apart p n pool =
     else
       List.find_map
         (fun q ->
-          let p = put i q p in
+          let p = substitute i (constant q) p in
           if is_zero p then None else Option.map (fun qs -> q :: qs) (go p (i + 1)))
         (pool i)
   in

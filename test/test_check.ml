@@ -723,8 +723,24 @@ let laws_of_types () =
   bool "proof(×(×(Number, Number), Number), fn((p, z), =(+(p)(+)(z), z(+)(+(p)))))" "()";
   fails "=(sq(x(+)(y)), sq(x)(+)(sq(y)))" "tuple (1, 2)";
   fails "=(x(id)(y, 1), x)" "tuple (1, 2)";
-  unknown "or(x(<)(y), =(x, y), y(<)(x))";
-  unknown "=(if(x(<)(y), x, x), x)";
+  unknown "not(sq(x)(<)(0))";
+  (* Linear arithmetic *)
+  holds "or(x(<)(y), =(x, y), y(<)(x))";
+  holds "=(if(x(<)(y), x, x), x)";
+  holds "not(abs(x(+)(y))(>)(abs(x)(+)(abs(y))))";
+  holds "or(not(x(<)(y)), x(<)(x(+)(y)(/)(2)))";
+  holds "or(not(x(<)(y)), x(*)(y)(<)(x(*)(y)(+)(1)))";
+  fails "or(not(x(>)(1000)), x(<)(y), y(<)(998), y(>)(999))" "tuple (55296, 998)";
+  fails "or(not(x(>)(1000)), not(x(<)(1001)))" "tuple (2001/2, 0)";
+  bool "proof(diff(Number, {0}), fn(x, or(x(>)(0), x(<)(0))))" "()";
+  bool "proof(Number, fn(x, or(x(<)(1), x(>)(0))))" "()";
+  wrong "k = 2001(/)(2)\nproof(diff(Number, {(k)}), fn(x, or(x(<)(k), not(x(<)(1001)))))" "Number 4003/4";
+  wrong "k = 2001(/)(2)\nproof(diff(Number, {(k)}), fn(x, or(x(>)(k), not(x(>)(1000)))))" "Number 4001/4";
+  bool "k = 2001(/)(2)\nproof(diff(Number, {(k)}), fn(x, or(x(>)(k), x(<)(k))))" "()";
+  bool "proof(×({0, 1}, Number), fn((x, y), =(*(x, x, y), x(*)(y))))" "()";
+  wrong "proof(×({0, 1, 2}, Number), fn((x, y), =(*(x, x, y), x(*)(y))))" "tuple (2, 1)";
+  bool "proof(×(fn(x, >(x, 10)), fn(x, >(x, 10))), fn((x, y), x(+)(y)(>)(20)))" "()";
+  wrong "proof(×(Even, Number), fn((x, y), or(not(x(>)(10)), not(x(<)(14)), y(<)(x))))" "tuple (12, 12)";
   unknown "or(=(x, 0), =(x(/)(x), 1))";
   (* The zeros are the values that are always tried. Others are found. *)
   wrong "proof(Number, fn(x, =(*(x, x(-)(1), x(+)(1), x(-)(2), x(+)(2), x(-)(3), x(-)(1(/)(2)), x(-)(97), x(-)(55296), x(-)(1114112), x(-)(4)), 0)))"
@@ -954,6 +970,86 @@ let polynomials () =
   done;
   check "equations of both kinds" (!same > 300 && !different > 300) (fun () -> p "%d %d" !same !different)
 
+(* Random laws with comparisons, and + and -. Each must be decided. What is
+   proven is tried on a grid, and what is rejected fails in the interpreter. *)
+let comparisons () =
+  Random.init 15;
+  let p = Printf.sprintf in
+  let pick a = a.(Random.int (Array.length a)) in
+  let half = Q.of_ints 1 2 in
+  let grid = List.init 13 (fun n -> Q.mul half (Q.of_int (n - 6))) in
+  let points =
+    List.concat_map (fun x -> List.concat_map (fun y -> List.map (fun z -> (x, y, z)) grid) grid) grid
+  in
+  let rec term d =
+    match if d = 0 then Random.int 4 else Random.int 10 with
+    | 0 -> ("u", fun (x, _, _) -> x)
+    | 1 -> ("v", fun (_, y, _) -> y)
+    | 2 -> ("w", fun (_, _, z) -> z)
+    | 3 -> let n = Random.int 3 in (string_of_int n, fun _ -> Q.of_int n)
+    | k ->
+      let a, f = term (d - 1) and b, g = term (d - 1) in
+      let two op = fun v -> op (f v) (g v) in
+      (match k with
+       | 4 -> (p "max(%s, %s)" a b, two Q.max)
+       | 5 -> (p "min(%s, %s)" a b, two Q.min)
+       | 6 -> (p "+(%s, %s)" a b, two Q.add)
+       | 7 -> (p "-(%s, %s)" a b, two Q.sub)
+       | 8 -> (p "abs(%s)" a, fun v -> Q.abs (f v))
+       | _ -> (p "%s(/)(2)" a, fun v -> Q.mul half (f v)))
+  in
+  let compare_ (a, f) (b, g) =
+    let op, test =
+      pick [| ("<", Q.lt); (">", Q.gt); ("=", Q.equal); ("≠", fun a b -> not (Q.equal a b)) |]
+    in
+    (p "%s(%s, %s)" op a b, fun v -> test (f v) (g v))
+  in
+  let not_ (a, f) = (p "not(%s)" a, fun v -> not (f v)) in
+  let or_ l =
+    (p "or(%s)" (String.concat ", " (List.map fst l)), fun v -> List.exists (fun (_, f) -> f v) l)
+  in
+  let two name op (a, f) (b, g) = (p "%s(%s, %s)" name a b, fun v -> op (f v) (g v)) in
+  let max_ = two "max" Q.max and min_ = two "min" Q.min and plus = two "+" Q.add in
+  let equal = two "=" Q.equal and less = two "<" Q.lt in
+  (* Laws that are true, some with a mistake. *)
+  let law () =
+    let a = term 1 and b = term 1 and c = term 0 in
+    let d = if Random.int 3 = 0 then term 1 else a in
+    match Random.int 9 with
+    | 0 -> equal (max_ a (max_ b c)) (max_ (max_ d b) c)
+    | 1 -> equal (min_ a (max_ b c)) (max_ (min_ d b) (min_ a c))
+    | 2 -> equal (plus (max_ a b) (min_ a b)) (plus d b)
+    | 3 -> or_ [ less a b; equal d b; less b a ]
+    | 4 -> or_ [ not_ (less a b); not_ (less b c); less d c ]
+    | 5 -> or_ [ not_ (less a b); less (plus d c) (plus c b) ]
+    | 6 ->
+      let t = compare_ a b in
+      let x, f = t and y, g = equal d a and z, h = less a b in
+      (p "if(%s, %s, or(%s, true))" x y z, fun v -> if f v then g v else h v || true)
+    | 7 -> or_ [ compare_ a b; not_ (compare_ d b) ]
+    | _ -> or_ [ compare_ (term 2) (term 1); compare_ (term 1) (term 1) ]
+  in
+  let yes = ref 0 and no = ref 0 in
+  for _ = 1 to 1_200 do
+    let a, f = law () in
+    (* Most values that are always tried are far from what matters here. *)
+    let at = if Random.bool () then "0" else "1000(/)(7)" in
+    let src =
+      p "max = fn((x, y), if(x(>)(y), x, y))\nmin = fn((x, y), if(x(<)(y), x, y))\n\
+         law = fn((u, v, w), %s)\nk = %s\n\
+         proof(×(Number, Number, Number), fn((x, y, z), law(x(-)(k), y(-)(k), z(-)(k))))" a at
+    in
+    let v, r, _ = both src in
+    let ok =
+      match v, r with
+      | Passed, Ok _ -> incr yes; List.for_all f points
+      | Rejected i, Error m -> incr no; m = Check.message i
+      | _ -> false
+    in
+    check src ok (fun () -> shown v ^ "\n     interpreter: " ^ show r)
+  done;
+  check "comparisons of both kinds" (!yes > 300 && !no > 200) (fun () -> p "%d %d" !yes !no)
+
 (* Claims about structures, and what they allow. *)
 let claims () =
   let defs =
@@ -1006,12 +1102,15 @@ let claims () =
   no "Semigroup(Z) = true" "`Semigroup` takes 2 argument(s), got 1";
   no "Semigroup(Z, max) = false" "unification of true and false fails";
   (* Open: the program runs, with a warning at the claim and at the fold. *)
-  open_ "Semigroup(Number, max) = true\nmax(1, 3, 2)" "the claim Semigroup is not proven: the operation stays in the set, associativity" "3";
-  open_ "Semigroup(Number, max) = true\nmax(1, 3, 2)" "3 arguments are folded, but `max` is not proven to be associative" "3";
+  ok "Semigroup(Number, max) = true\nmax(1, 3, 2)" "3";
+  ok "P = fn(x, x(>)(0))\n[Magma(P, +), Monoid(P, +, 0), Magma(P, -)]" "[true, false, false]";
+  let g = "g = fn((x, y), if(x(>)(y), x(*)(1(/)(1)), mod(y, 1)(+)(div(y, 1))))\nSemigroup(Number, g) = true\n" in
+  open_ (g ^ "g(1, 3, 2)") "the claim Semigroup is not proven: the operation stays in the set, associativity" "3";
+  open_ (g ^ "g(1, 3, 2)") "3 arguments are folded, but `g` is not proven to be associative" "3";
   open_ "Semigroup(Z, max) = true\nmax(1, 9, 2)" "they are not proven to be in the type of the claim" "9";
   open_ "Semigroup(Z, max) = true\nmain = async(read(\"in\"), fn(s, log(max(len(s), 1, 2))))" "they are not proven to be in the type" "";
   ok "Semigroup(Z, max) = true\nmain = async(read(\"in\"), fn(s, log(max(mod(len(s), 2), 1, 2))))" "";
-  let r, _ = run (defs ^ "Semigroup(Number, max)") in
+  let r, _ = run (defs ^ "Semigroup(Number, fn((x, y), mod(x(+)(y), 5)))") in
   check "an undecided question is an error" (match r with Error m -> contains m "<repl>:6:1: cannot decide whether this is a Semigroup" | _ -> false) (fun () -> show r);
   (* Imported functions keep the mark, and another module cannot add it. *)
   let lib = Filename.temp_file "axm" ".axm" in
@@ -1443,6 +1542,6 @@ let sessions () =
   step {|async(read("in"), fn(s, s(+)(1)))|} "warned"
 
 let () =
-  fixtures (); ranges (); proofs (); subtypes (); laws_of_types (); membership (); polynomials (); claims (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); random ();
+  fixtures (); ranges (); proofs (); subtypes (); laws_of_types (); membership (); polynomials (); comparisons (); claims (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); random ();
   Sys.remove temp;
   finish "check"
