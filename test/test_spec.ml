@@ -551,6 +551,9 @@ let () =
   List.iter (holds ~defs:(String.concat "\n" (max :: extended)))
     [ "emax()      =  NegInf"; "emax(1, 3)  =  3" ];
   derived ~defs:max "1(max)(3, 2) = 3";
+  derived "[10(-)(3)(-)(2), 10(-)(3(-)(2))] = [5, 9]";
+  (* Without a claim that it is associative, a function does not fold. *)
+  fails ~defs:max "max(1, 3, 2)" "takes 2 argument(s), got 3";
   derived ~defs:(String.concat "\n" (max :: extended))
     "[Extended(NegInf), Extended(3), Extended([]), Number(NegInf)] = [true, true, false, false]\n\
      [emax(NegInf, 3), emax(3, NegInf), emax(1, 3)] = [3, 3, 3]\n\

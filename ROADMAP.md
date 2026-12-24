@@ -66,7 +66,7 @@ What is not proven is a warning (section 8 of the spec). Limits so far:
 - [ ] `proof(T, law)` — rejected with a counterexample, passed when proven, otherwise a warning (issue 19 in `SPEC-ISSUES.md`)
 - [ ] Proof by checking every member of a finite type
 - [ ] Proof by linear arithmetic, on whole numbers and on all of `Number`
-- [ ] User-defined operators are ordinary functions: `op(x, y, z)` is a fold, and `op()` and `op(x, y, z)` give a warning without a proof of `Monoid(T, op, e)` or `Semigroup(T, op)`
+- [ ] User-defined operators are ordinary functions: `op(x, y, z)` is a fold if the module claims `Semigroup(T, op) = true`, and an error without the claim
 - [ ] Algebraic structures as tuples — Semigroup, Monoid, Group, Semiring, Ring, Field
 - [ ] Generic algorithms over algebraic structures
 - [ ] Module and VectorSpace

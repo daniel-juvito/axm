@@ -231,25 +231,31 @@ max(1, 3)          =  3
 1(max)(3)(max)(2)  =  3
 ```
 
-An operator is an ordinary function too. Nothing declares it. The two other forms of call are also ordinary calls:
-
-- **`op(x, y, z)`** on a function of two arguments is a fold from the left, the same as `x(op)(y, z)` (section 1).
-- **`op()`** is `op` applied to `()` (section 1). So the identity is whatever the function gives for `()`. A function that does not accept `()` has no identity.
-
-What a proof adds is that these forms mean what they do in algebra: that the grouping does not matter, and that `op()` is neutral. The proof is a claim in the program that `op` belongs to a structure (section 15). The claim also says for which type `T` it holds:
+An operator is an ordinary function too. What makes `op(x, y, z)` meaningful is that `op` is associative: only then do `op(op(x,y),z)` and `op(x,op(y,z))` agree. For `-` they do not: `(10 - 3) - 2` is 5 and `10 - (3 - 2)` is 9. So a function of two arguments accepts more than two only if the program claims that it is associative. The claim says for which type `T`, and names a structure (section 15):
 
 ```
 Semigroup(T, op)  =  true      -- op stays inside T and is associative
 Monoid(T, op, e)  =  true      -- and e is neutral
 ```
 
-| Call | Needs a proof that |
-|------|--------------------|
-| `op(x, y)`, `x(op)(y)`, `x(op)(y)(op)(z)`, `x(op)(y, z)` | nothing: these are read from the left |
-| `op(x, y, z)` | `(T, op)` is a Semigroup, for a `T` that has `x`, `y` and `z` |
-| `op()` | `(T, op, op())` is a Monoid, for some `T` |
+What `op(x, y, z)` does depends on the claim. This is part of Stage 4:
 
-Such a claim gets the answers of `proof` (section 10): rejected if a law has a counterexample, passed if it is proven, and a warning otherwise. A call without the proof it needs gives a warning and runs. This is part of Stage 4. Until then, `op(x, y, z)` on a function of two arguments is an error.
+| Claim | `op(x, y, z)` |
+|-------|---------------|
+| none | rejected: `op` takes two arguments |
+| has a counterexample | the claim itself is rejected |
+| not proven | the fold `op(op(x, y), z)`, with a warning |
+| proven | the fold `op(op(x, y), z)`, passed if `x`, `y` and `z` are proven to be in `T`, and otherwise a warning |
+
+The other forms need no claim. `op(x, y)` is a plain call, and `x(op)(y)(op)(z)` and `x(op)(y, z)` say themselves that they are read from the left.
+
+**`op()`** is `op` applied to `()` (section 1), so the identity is whatever the function gives for `()`. That is a plain call as well. A function that does not accept `()` has no identity. That `op()` is neutral is the claim `Monoid(T, op, op()) = true`, which gives a warning as long as it is not proven.
+
+**How a run knows the claim.** A claim is a statement at the top level of a module, next to the definition of `op`. The interpreter reads the claims of a module before it evaluates anything else in it, and marks the function. The checker does the same, so both reject the same calls with the same error. Three rules keep this predictable:
+
+- The claim must be in the module that defines `op`. Another module cannot change what a call to `op` does.
+- The mark belongs to the function and not to its name. `op` can be passed on or imported, and still folds.
+- A claim only turns an error into a result. It never changes a result, because calls that work without it do not look at it.
 
 **Example — `max`** has no identity on `Number`, because no number is less than all others. So `(Number, max)` is a semigroup and not a monoid:
 
@@ -271,10 +277,11 @@ emax      =  fn(p, if(=(p, ()), NegInf, join(p)))
 emax()      =  NegInf
 emax(1, 3)  =  3
 
+Semigroup(Extended, join)       =  true
 Monoid(Extended, emax, NegInf)  =  true
 ```
 
-`emax` takes all its arguments as one tuple `p` and passes them on, so `emax(1, 3, 2)` is `join(1, 3, 2)`.
+`emax` takes all its arguments as one tuple `p` and passes them on. So `emax(1, 3, 2)` is `join(1, 3, 2)`, and it is `join` that needs the claim.
 
 ---
 
@@ -1791,7 +1798,7 @@ id      =  .()               -- fn(x, x), and nothing else
 
 **Scope:**
 - `proof(T, law)` — finite types, and linear arithmetic
-- Calls `op()` and `op(x, y, z)` of ordinary functions, with a proof that they are a monoid or a semigroup
+- `op(x, y, z)` for ordinary functions that are claimed to be a semigroup
 - Algebraic structures as tuples — Semigroup, Group, Semiring, Ring, Field
 - Generic algorithms over algebraic structures
 - Module and VectorSpace
