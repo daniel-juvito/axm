@@ -1384,6 +1384,12 @@ let axm () =
     "fmap does not keep the identity of";
   open_ (functor_ "Effect, fn(f, fn(e, match(map(ok, .(ok, f), err, err, deferred, fn(d, map(deferred, d))), e)))")
     "fmap gives morphisms, fmap keeps the identities, fmap keeps the composition";
+  (* A function from {} says nothing about the other part. *)
+  (let k part =
+     "NatTrans(Axm, Axm, II, (fn(a, ×(→({}, Number), Number)), fn(f, id)), fn(a, fn(x, (fn(y, if(=(y, 1), 1, 1)), " ^ part ^ "))))"
+   in
+   is (k "0");
+   wrong (k "true") "η does not give a morphism for Map map(0, true, 1, true)");
   (* Not understood *)
   open_ (functor_ "Effect, eff") "fmap gives morphisms, fmap keeps the identities, fmap keeps the composition";
   open_ (functor_ "List, fn(f, fn(xs, lmap(f, xs)))") "F gives objects";

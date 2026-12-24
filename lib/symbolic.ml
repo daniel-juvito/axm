@@ -288,8 +288,7 @@ let run w ~choose sets law =
       let l, r = match items 2 arg with [ l; r ] -> (l, r) | _ -> raise No_answer in
       match resolve t with
       | Arrow (a, b) ->
-        let x = generic a in
-        apply (Same b) (Tuple [ apply l x; apply r x ])
+        every a (fun x -> apply (Same b) (Tuple [ apply l x; apply r x ]))
       | _ -> if agree l r then Truth true else raise No_answer)
     | (Var (_, t) | Result (_, _, t)) as f -> (
       match resolve t with
@@ -304,6 +303,11 @@ let run w ~choose sets law =
       | _, None, Some name -> builtin name arg
       | _ -> raise No_answer)
     | _ -> raise No_answer
+  (* Is this true for every value of type a? If there are none, it is, but that
+     says nothing about the rest of the law. *)
+  and every a test =
+    (try require (test (generic a)) with No_value -> ());
+    Truth true
   and require t = match look t with Truth true -> () | _ -> raise No_answer
   (* Is it a value of this type? No answer if that is not clear. *)
   and member t arg =
@@ -313,9 +317,7 @@ let run w ~choose sets law =
     | _ -> (
       match resolve t, arg with
       | Arrow (a, b), _ ->
-        let x = generic a in
-        require (is_in b (apply arg x));
-        Truth true
+        every a (fun x -> is_in b (apply arg x))
       | Product ts, _ ->
         List.iter2 (fun t x -> require (is_in t x)) ts (items (List.length ts) arg);
         Truth true
@@ -364,8 +366,7 @@ let run w ~choose sets law =
     | "product" -> Product (all ())
     | "sub" ->
       let a, b = two () in
-      require (is_in b (generic a));
-      Truth true
+      every a (is_in b)
     | _ when name = objects -> (
       (* As wherever a type is needed: a function or a set. *)
       match resolve arg with
