@@ -222,46 +222,59 @@ Overloading is a map of domain pairs to implementations. Calling `op(x,y)` uses 
 
 ### User-Defined Operators
 
-Any user can define a new operator — but must prove it satisfies the three monoid laws.
-
-**The Three Laws** (written in axm):
-
-```
--- Law 1: left identity
-fn(x, =(op(op(), x), x))
-
--- Law 2: right identity
-fn(x, =(op(x, op()), x))
-
--- Law 3: associativity
-fn((x,y,z), =(op(op(x,y),z), op(x,op(y,z))))
-```
-
-**Five requirements:**
-
-```
-1.  binary definition     -- fn((x,y), ...)
-2.  identity declaration  -- e = op()
-3.  proof(left identity)
-4.  proof(right identity)
-5.  proof(associativity)
-```
-
-No proofs — no operator. Once proven, variadics and chaining come for free.
-
-**Example — `max`:**
+An ordinary function needs no proof. It can be called, and used in a chain, because a chain is a series of calls from the left:
 
 ```
 max  =  fn((x,y), get(map(true, x, false, y), x(>)(y)))
 
-proof(P1)  =  fn(x,     =(max(max(), x), x))
-proof(P2)  =  fn(x,     =(max(x, max()), x))
-proof(P3)  =  fn((x,y,z), =(max(max(x,y),z), max(x,max(y,z))))
-
--- now free:
-max()              =  -∞
-max(1, 3, 2)       =  3
+max(1, 3)          =  3
 1(max)(3)(max)(2)  =  3
+```
+
+`operator` turns a function of two arguments into an operator. This is part of Stage 4:
+
+```
+operator(T, f)       -- a semigroup: f on T, associative
+operator(T, f, e)    -- a monoid: e is its identity as well
+```
+
+**The laws**, each a claim that has to be proven (section 10):
+
+```
+proof(product(T, T), fn((x,y), has(T, f(x,y))))                      -- stays inside T
+proof(product(T, T, T), fn((x,y,z), =(f(f(x,y),z), f(x,f(y,z)))))    -- associativity
+proof(T, fn(x, =(f(e, x), x)))                                       -- left identity
+proof(T, fn(x, =(f(x, e), x)))                                       -- right identity
+```
+
+Each form of call rests on its own law:
+
+| Call | Needs | Because |
+|------|-------|---------|
+| `op(x, y)`, `x(op)(y)` | nothing | it is a plain call |
+| `x(op)(y)(op)(z)` | nothing | it is read from the left |
+| `op(x, y, z)` | stays inside `T`, associativity | the grouping must not matter |
+| `op()` | an identity | it is the identity |
+
+A law with a counterexample is rejected, and one that cannot be proven gives a warning. An operator without an identity is a semigroup, and calling it with no arguments is an error.
+
+**Example — `max`** has no identity on `Number`, because no number is less than all others. So `(Number, max)` is a semigroup:
+
+```
+Max  =  operator(Number, max)
+
+Max(1, 3, 2)  =  3
+Max()         -- ERROR: a semigroup has no identity
+```
+
+`-∞` is not a Number. Where an identity is needed, make a type that has one:
+
+```
+NegInf    =  map(neginf, ())
+Extended  =  union(Number, {(NegInf)})
+emax      =  fn((x,y), if(=(x, NegInf), y, if(=(y, NegInf), x, max(x, y))))
+
+operator(Extended, emax, NegInf)()  =  NegInf
 ```
 
 ---
@@ -893,50 +906,70 @@ Range(1, 5)("a")  =  false
 
 ## 10. Proofs
 
-A proposition is a type. A proof is a value that inhabits that type. Proof checking is type checking is map lookup.
+A law is a type: a predicate that says something about its argument. That it holds for every `x` in `T` is `sub(T, law)`. There is no separate logic:
 
 ```
--- Proposition: 1 + 1 = 2
-P  =  =(1(+)(1), 2)
+Two  =  fn(x, =(x, 2))
+Two(1(+)(1))  =  true        -- 1 + 1 is a member of Two
 
--- Proof: evaluate it
-proof(P)  =  1(+)(1)
-
--- Check
-get(P, proof(P))  =  =(2, 2)  =  true   ✓
+sub(Bool, fn(x, =(or(x, false), x)))  =  true
+sub(Bool, fn(x, =(or(x, true), x)))   =  false    -- not for false
 ```
 
-The computation **is** the proof.
+A claim without a variable, such as `=(1(+)(1), 2)`, is a Boolean, and evaluating it decides it.
 
-### Quantifiers
+### Logic is Type Algebra
+
+| Logic | axm | Meaning |
+|-------|-----|---------|
+| `P(x) ∧ Q(x)` | `inter(P, Q)` | both hold |
+| `P(x) ∨ Q(x)` | `union(P, Q)` | at least one holds |
+| `¬P(x)` | `comp(P)` | P does not hold |
+| `∀x ∈ T. P(x)` | `sub(T, P)` | P holds for all of T |
+| `∀x. P(x) ⟹ Q(x)` | `sub(P, Q)` | Q holds wherever P does |
+| `∃x ∈ T. P(x)` | a value of `inter(T, P)` | the witness is the proof |
+
+That a type has a member does not make it true: `{2}` has one, and so does `comp({2})`.
+
+### `proof`
+
+`proof(T, law)` asks the checker to prove `sub(T, law)`. This is part of Stage 4. The three answers are as strict as in section 8:
+
+| Answer | When |
+|--------|------|
+| rejected | there is a counterexample: a value of `T` for which `law` is `false`. The error shows it |
+| passed | the law is proven |
+| warning | neither. The program runs |
+
+There are two ways to prove a law:
+
+- **`T` is finite.** Every member is checked.
+- **The law is in a decidable fragment.** The first one is linear arithmetic: `+`, `-`, multiplication by a constant, comparisons, and `and`, `or`, `not` and `if`.
+
+Laws that multiply two variables, such as distributivity on `Number`, are outside this fragment. They give a warning until a procedure for them is added.
+
+Trying some values and finding no counterexample is not a proof. It gives a warning, no matter how many were tried.
+
+A `Number` can be a fraction, so linear arithmetic needs two procedures: one for whole numbers and one for all of `Number`. The answers can differ:
 
 ```
--- For all: a map from any x to a proof of P(x)
-fn(x, proof(P(x)))
+Integer  =  fn(x, and(Number(x), =(mod(x,1), 0)))
 
--- There exists: a witness x and a proof of P(x)
-(x, proof(P(x)))
+law  =  fn((x,y), or(not(x(<)(y)), not(y(<)(x(+)(1)))))    -- nothing between x and x + 1
+
+proof(product(Integer, Integer), law)    -- passed
+proof(product(Number, Number), law)      -- rejected: (0, 1/2)
 ```
 
-Neither requires new syntax — `∀` is a function, `∃` is a pair.
+### Laws with Several Variables
 
-### Infinity
+A law about several values is a law about tuples. `product(A, B, ...)` is the type of the tuples with a first part in `A`, a second in `B`, and so on. It is part of Stage 4 too:
 
 ```
--∞  =  max()    -- identity of max
-+∞  =  min()    -- identity of min
+assoc  =  fn((T, op), sub(product(T, T, T), fn((x,y,z), =(op(op(x,y),z), op(x,op(y,z))))))
 ```
 
-### Logical Connectives
-
-| Logic      | axm                    | Meaning                        |
-|------------|------------------------|--------------------------------|
-| `P ∧ Q`    | `inter(P, Q)`          | both must hold                 |
-| `P ∨ Q`    | `union(P, Q)`          | at least one holds             |
-| `¬P`       | `comp(P)`              | P does not hold                |
-| `P ⟹ Q`  | `sub(P, Q)`            | map from proof of P to proof of Q |
-| `∀x. P(x)` | `fn(x, proof(P(x)))`  | for every x, produce a proof   |
-| `∃x. P(x)` | `(x, proof(P(x)))`     | a witness and its proof        |
+If `T` is finite, so is `product(T, T, T)`.
 
 ---
 
@@ -1376,68 +1409,89 @@ ModuleB  =  map(g, fn(x, ModuleA(f)(x)))
 
 ## 15. Algebraic Structures
 
-axm already has monoids — the rest of abstract algebra builds naturally on top. Each level adds one proof requirement to the previous.
+A structure is a tuple: a type, its operations and their identities. `(Number, +, 0)` is a monoid, and `Monoid` is the type of all monoids. This is part of Stage 4.
 
 ### The Hierarchy
 
+Structures of the same shape are ordered by `<`:
+
 ```
-Magma
-└── Semigroup        -- + associativity
-    └── Monoid       -- + identity
-        └── Group    -- + inverses
-            └── Abelian Group  -- + commutativity
-                └── Ring       -- two operations + distributivity
-                    └── Field  -- + multiplicative inverses
-                        └── Module     -- + scalar multiplication by a Ring
-                            └── VectorSpace  -- Module scaled by a Field
+(S, op)            Semigroup < Magma
+(S, op, e)         Abelian < Group < Monoid
+(S, +, 0, *, 1)    Field < Ring < Semiring
+(M, R, scale)      VectorSpace < Module
+```
+
+Tuples of different length have no members in common, so a Ring is not an Abelian group: it contains one. A function that leaves out a part goes from one shape to another:
+
+```
+semigroup       =  fn((S, op, e), (S, op))
+additive        =  fn((S, add, zero, mul, one), (S, add, zero))
+multiplicative  =  fn((S, add, zero, mul, one), (S, mul, one))
+
+sub(Monoid, .(Semigroup, semigroup))    -- every monoid contains a semigroup
+sub(Ring, .(Abelian, additive))         -- every ring contains an abelian group
 ```
 
 ### Proof Requirements
 
-| Structure | Additional proof over previous |
-|-----------|-------------------------------|
-| Magma | binary definition only |
-| Semigroup | associativity |
-| Monoid | left and right identity |
-| Group | inverse function, left and right inverse |
-| Abelian | commutativity |
-| Ring | second operation (Monoid), left and right distributivity |
-| Field | second operation is Abelian (excluding zero) |
-| Module | scalar multiplication, four scalar proofs |
-| VectorSpace | Module where scalars form a Field |
+| Structure | Proofs |
+|-----------|--------|
+| Magma | the operation stays inside `S` |
+| Semigroup | Magma, and associativity |
+| Monoid | Semigroup, `e` is in `S`, left and right identity |
+| Group | Monoid, and every element has an inverse |
+| Abelian | Group, and commutativity |
+| Semiring | `+` is a commutative Monoid, `*` is a Monoid, left and right distributivity, and `0` times anything is `0` |
+| Ring | Semiring, and `+` is Abelian |
+| Field | Ring, and `*` is Abelian on `S` without `0` |
+| Module | `M` is Abelian, `R` is a Ring, and the four laws of scaling |
+| VectorSpace | Module, and `R` is a Field |
+
+The four laws of scaling, for `r` and `s` in `R` and `v` and `w` in `M`:
+
+```
+scale(r, v + w)  =  scale(r, v) + scale(r, w)
+scale(r + s, v)  =  scale(r, v) + scale(s, v)
+scale(r * s, v)  =  scale(r, scale(s, v))
+scale(1, v)      =  v
+```
+
+Being a Field is a condition on the scalars of a vector space. A vector space itself is not a field: it has no multiplication of two vectors.
 
 ### All Structures are Types
 
 ```
-Magma(T,op)     =  inter(T, hasBinaryOp(op))
-Semigroup(T,op) =  inter(Magma(T,op),     hasAssoc(op))
-Monoid(T,op)    =  inter(Semigroup(T,op), hasIdentity(op))
-Group(T,op)     =  inter(Monoid(T,op),    hasInverse(op))
-Abelian(T,op)   =  inter(Group(T,op),     hasCommutativity(op))
-Ring(T,+,*)     =  inter(Abelian(T,+),    Monoid(T,*), hasDistributivity(+,*))
-Field(T,+,*)    =  inter(Ring(T,+,*),     Abelian(T\{+()},*))
-Module(M,R,+,*) =  inter(Abelian(M,+),   Ring(R,+,*), hasScaling(*))
-VectorSpace     =  inter(Module,          Field(R,+,*))
+Magma      =  fn((S, op), sub(product(S, S), fn((x,y), has(S, op(x,y)))))
+Semigroup  =  fn((S, op), and(Magma(S, op), assoc(S, op)))
+Monoid     =  fn((S, op, e), and(Semigroup(S, op), has(S, e), neutral(S, op, e)))
+Group      =  fn((S, op, e), and(Monoid(S, op, e), inverses(S, op, e)))
+Abelian    =  fn((S, op, e), and(Group(S, op, e), commutes(S, op)))
 ```
 
-Subtyping follows automatically:
+`assoc` is defined in section 10. The other laws are written the same way:
 
 ```
-VectorSpace < Module < Field < Ring < Abelian < Group < Monoid < Semigroup < Magma
+neutral   =  fn((S, op, e), sub(S, fn(x, and(=(op(e,x), x), =(op(x,e), x)))))
+commutes  =  fn((S, op), sub(product(S, S), fn((x,y), =(op(x,y), op(y,x)))))
+inverses  =  fn((S, op, e), sub(S, fn(x, not(sub(inter(S, fn(y, =(op(x,y), e))), {})))))
 ```
 
 ### Examples
 
+With `xor = fn((x, y), ≠(x, y))`:
+
 ```
--- (Number, +) is a Group:    inv(x) = neg(x)   ✓
--- (Number, *) is NOT a Group: inv(0) undefined  ✗
--- (Number, +) is Abelian:    +(x,y) = +(y,x)   ✓
--- (Number, +, *) is a Field  ✓
--- (Integer, +, *) is a Ring but NOT a Field (1/2 ∉ Integer)  ✗
--- (Bool, or, and) is a Ring  ✓
--- (Complex, +, *) is a Field ✓
--- (Vec2, +) over Number is a VectorSpace ✓
+(Number, max)                   : Semigroup    -- no identity, section 3
+(Number, +, 0)                  : Abelian      -- the inverse of x is neg(x)
+(Number, *, 1)                  : Monoid       -- not a Group: 0 has no inverse
+(Bool, or, false, and, true)    : Semiring     -- not a Ring: or has no inverse for true
+(Bool, xor, false, and, true)   : Field        -- so it is a Ring too
+(Integer, +, 0, *, 1)           : Ring         -- not a Field: 1/2 is not an Integer
+(Number, +, 0, *, 1)            : Field
 ```
+
+Pairs of numbers, added and scaled part by part, are a vector space over `(Number, +, 0, *, 1)`.
 
 ### Generic Algorithms
 
@@ -1471,9 +1525,9 @@ Category(Obj, Mor, .)  :
   Mor  -- morphisms with domain and codomain
   .    -- composition: Mor(B,C) × Mor(A,B) -> Mor(A,C)
   id   -- identity morphism per object
-  proof(associativity)   -- fn((f,g,h), =(.(.(f,g),h), .(f,.(g,h))))
-  proof(left identity)   -- fn(f, =(.(id,f), f))
-  proof(right identity)  -- fn(f, =(.(f,id), f))
+  associativity    -- fn((f,g,h), =(.(.(f,g),h), .(f,.(g,h))))
+  left identity    -- fn(f, =(.(id,f), f))
+  right identity   -- fn(f, =(.(f,id), f))
 ```
 
 ### axm IS a Category
@@ -1485,7 +1539,7 @@ Morphisms  =  Functions (a -> b)
 id         =  .() (already defined)
 ```
 
-All three category laws are already proven. axm is not just a language that uses category theory — it is a category.
+All three category laws follow from what `.` means. axm is not just a language that uses category theory — it is a category.
 
 ### A Monoid is a Category with One Object
 
@@ -1505,8 +1559,8 @@ Everything in algebra is a special case of a Category.
 Functor(F, C, D)  :
   F     :  Obj(C) -> Obj(D)
   fmap  :  Mor(C,a,b) -> Mor(D,F(a),F(b))
-  proof(identity)    -- =(fmap(id), id)
-  proof(composition) -- fn((f,g), =(fmap(.(f,g)), .(fmap(f),fmap(g))))
+  identity     -- =(fmap(id), id)
+  composition  -- fn((f,g), =(fmap(.(f,g)), .(fmap(f),fmap(g))))
 ```
 
 `List`, `Maybe`, `Effect` are all Functors in axm:
@@ -1534,7 +1588,7 @@ fmap_Effect  =  fn((f,e), match(map(
 ```
 NatTrans(η, F, G)  :
   η  :  fn(A, F(A) -> G(A))
-  proof(naturality)  -- fn((f,A,B), =(.(η(B),fmap_F(f)), .(fmap_G(f),η(A))))
+  naturality  -- fn((f,A,B), =(.(η(B),fmap_F(f)), .(fmap_G(f),η(A))))
 ```
 
 Example — `head` is a natural transformation from `List` to `Maybe`:
@@ -1558,10 +1612,13 @@ Magma
     └── Monoid  ≡  Category with one object
         └── Group
             └── Abelian Group
-                └── Ring
-                    └── Field
-                        └── Module
-                            └── VectorSpace
+
+Semiring
+└── Ring
+    └── Field
+
+Module
+└── VectorSpace
 ```
 
 ---
@@ -1577,11 +1634,12 @@ type             ≡  total predicate, a map to Boolean for every value
 dependent type   ≡  map to type
 function         ≡  map from domain to range
 operator         ≡  map from tuples to values
-monoid           ≡  operator + identity + three proofs
+monoid           ≡  type + associative operation + identity
 program          ≡  map from input to output
-proof            ≡  value inhabiting a type
+law              ≡  type
+proof of a law   ≡  sub(T, law) shown to be true
 constant         ≡  operator applied to nothing
-new operator     ≡  proven monoid
+new operator     ≡  proven semigroup or monoid
 tagged value     ≡  map with one key, its tag
 Maybe/Either     ≡  predicate on tagged values
 Effect/IO        ≡  tagged value + monoid sequencing
@@ -1593,7 +1651,7 @@ runtime          ≡  map from operations to implementations
 module           ≡  map of names to values
 interface        ≡  set of names
 import           ≡  get on filesystem map
-algebraic struct ≡  inter over proof requirements
+algebraic struct ≡  tuple of a type, its operations and identities
 Category         ≡  the most general algebraic structure
 axm itself       ≡  a Category
 evaluation       ≡  eager by default; map values lazy and cached; and/or stop early; defer for suspension
@@ -1610,8 +1668,6 @@ false   =  or()
 ""      =  []                -- String = List(Char)
 ∅       =  union()
 _       =  =()               -- matches anything
--∞      =  max()
-+∞      =  min()
 id      =  .()               -- fn(x, x), and nothing else
 ```
 
@@ -1630,8 +1686,6 @@ id      =  .()               -- fn(x, x), and nothing else
 | `"abc"` | `[97,98,99]` |
 | `∅` | `union()` |
 | `_` | `=()` — matches anything |
-| `-∞` | `max()` |
-| `+∞` | `min()` |
 | `{1,2,3}` | `map(1,true, 2,true, 3,true)` |
 | `String` | `List(Char)` |
 | `Char` | whole number in 0..1114111, except surrogates 55296..57343 |
@@ -1639,8 +1693,8 @@ id      =  .()               -- fn(x, x), and nothing else
 | `Vec(n)` | `fn(xs, and(List(Any)(xs), =(len(xs),n)))` |
 | `if` | `get(map(true,x, false,y), cond)` |
 | `fix(f)` | `f(defer(fix(f)))` |
-| `∀x.P(x)` | `fn(x, proof(P(x)))` |
-| `∃x.P(x)` | `(x, proof(P(x)))` |
+| `∀x ∈ T. P(x)` | `sub(T, P)` |
+| `∃x ∈ T. P(x)` | a value of `inter(T, P)` |
 | `P ∧ Q` | `inter(P,Q)` |
 | `x : T` | `T(x) = true` |
 | `Maybe(a)` | predicate with constructors `map(nothing,(), just,a)` |
@@ -1655,13 +1709,11 @@ id      =  .()               -- fn(x, x), and nothing else
 | `runtime` | `map(read,..., write,..., scheduler,...)` |
 | `module` | `map(name,value,...)` |
 | `import(path)` | `get(fs, path)` |
-| `Monoid(T,op)` | `inter(Semigroup(T,op), hasIdentity(op))` |
-| `Group(T,op)` | `inter(Monoid(T,op), hasInverse(op))` |
-| `Ring(T,+,*)` | `inter(Abelian(T,+), Monoid(T,*), hasDistributivity(+,*))` |
-| `Field(T,+,*)` | `inter(Ring(T,+,*), Abelian(T\{+()},*))` |
-| `VectorSpace` | `inter(Module, Field(R,+,*))` |
+| monoid | `(S, op, e) : Monoid` |
+| ring | `(S, add, zero, mul, one) : Ring` |
+| vector space | `(M, R, scale) : VectorSpace`, where `R : Field` |
 | `Functor(F)` | `inter(Category(C), Category(D), hasFmap)` |
-| `proof of P` | `value of type P` |
+| `proof of P for all of T` | `sub(T, P)` proven |
 | `program` | `proof of its specification` |
 
 ---
@@ -1732,9 +1784,9 @@ id      =  .()               -- fn(x, x), and nothing else
 *~2-5 years. Delivers a proof assistant.*
 
 **Scope:**
-- Monoid law verification — compiler checks user proofs
-- User-defined operators with full certification
-- Algebraic structure hierarchy — Semigroup, Group, Ring, Field
+- `proof(T, law)` — finite types, and linear arithmetic
+- User-defined operators — semigroups and monoids
+- Algebraic structures as tuples — Semigroup, Group, Semiring, Ring, Field
 - Generic algorithms over algebraic structures
 - Module and VectorSpace
 - Category, Functor, NatTrans
