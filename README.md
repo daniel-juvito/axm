@@ -14,7 +14,7 @@ fact  =  fn(n, get(map(
          ), n))
 ```
 
-This repository holds the spec, an interpreter and a type checker (Stage 2) in OCaml. There is no proof checker yet.
+This repository holds the spec, an interpreter and a type checker in OCaml. Stage 2 is done and Stage 3 has started. There is no proof checker yet.
 
 ## Build and run
 
@@ -30,7 +30,7 @@ dune exec bin/main.exe examples/tour.axm     # check and run a file
 dune exec bin/main.exe check examples/tour.axm    # only check it
 ```
 
-A file is checked before it runs. A program that certainly fails is rejected; code that may fail gives a warning and the program still runs.
+A file is checked before it runs. A program that certainly fails is rejected; code that may fail gives a warning and the program still runs. A division, `head` or `get` that is not proven safe is such a warning.
 
 Running a file evaluates its bindings, checks its claims, prints its bare expressions, and then runs `main` if there is one. `examples/hello.axm` ends in an error on purpose, to show `err` stopping a sequence.
 
@@ -55,6 +55,7 @@ Running a file evaluates its bindings, checks its claims, prints its bare expres
 | `lib/interp.ml` | Modules, static checks, files, REPL sessions |
 | `lib/subtype.ml` | Proofs and witnesses for `sub` and `<` between types |
 | `lib/check.ml` | The checker: rejected, warned or passed |
+| `lib/range.ml` | What the checker knows about a number |
 | `test/test_check.ml` | The checker's answers, compared with real runs |
 | `test/test_spec.ml` | The examples in `SPEC.md`, as tests |
 | `test/test_interp.ml` | Everything else |

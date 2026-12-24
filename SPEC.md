@@ -384,7 +384,7 @@ div(x, y)  =  quotient of x / y
 mod(x, y)  =  remainder of x / y
 fst(x, y)  =  x
 snd(x, y)  =  y
-get(M, k)  =  value at key k in map M  (requires proof k ∈ domain(M))
+get(M, k)  =  value at key k in map M  (needs k ∈ domain(M))
 ```
 
 ### Arity 2 → 2
@@ -444,7 +444,7 @@ get(map(1,2), 1)   =  2    -- 1 ∈ domain  ✓
 get(map(1,2), 3)   =  ✗    -- TYPE ERROR: 3 ∉ domain
 ```
 
-This eliminates missing key errors entirely — at compile time, not runtime.
+The checker looks for the proof in the code around the call, and gives a warning when it finds none (section 8).
 
 ---
 
@@ -631,7 +631,31 @@ map(1, "one", 2, 1(+)(true))(1)    -- warning: key 2 cannot be evaluated, but no
 map(1, "one", 2, 1(+)(true))(2)    -- rejected
 ```
 
-Passing is not a proof. Where nothing is known about a value, the checker stays silent and the error, if any, appears when the program runs. There is no syntax for type annotations.
+There is no syntax for type annotations.
+
+### Operations that Need a Proof
+
+Some functions are only defined for part of their type:
+
+| Operation | Needs |
+|-----------|-------|
+| `x(/)(y)`, `div(x, y)`, `mod(x, y)`, `divmod(x, y)` | `y` is not zero |
+| `head(xs)`, `tail(xs)` | `xs` is not empty |
+| `get(M, k)` | `k ∈ domain(M)` |
+
+The checker proves this from the code around the call: from conditions, from the branches of a `get`, and from what functions such as `len` and `mod` return. With `s` the content of a file:
+
+```
+if(=(len(s), 0), 0, 1(/)(len(s)))    -- passed: the divisor is not 0 in this branch
+get(map([], 0, _, head(s)), s)       -- passed: s is not [] in this branch
+1(/)(len(s)(+)(1))                   -- passed: len(s) is never negative
+1(/)(len(s))                         -- warning: division by zero is possible
+1(/)(0)                              -- rejected
+```
+
+What is not proven is a warning, not a rejection, because the program may work. The proof is asked for where a call is reached, with the values it gets there. `fn((x, y), x(/)(y))` alone gives no warning; a call that may pass zero does.
+
+If a program passes, none of these operations fails when it runs. This does not cover modules read by a dynamic `import` and values that depend on them, because the checker cannot see those files. It is not a proof that the program is free of other errors. Where the checker knows nothing about a value, it stays silent about wrong types. When a program is too long to follow, a warning says that the rest is not checked.
 
 ### Type Checking is Map Lookup
 
@@ -1098,12 +1122,20 @@ main  =  effect(
 ### Safe Division
 
 ```
-safe_div  =  fn((x,y),
-             map(proof(y(≠)(0)),
-             x(/)(y)))
+safe_div  =  fn((x, y), if(=(y, 0),
+               err("division by zero"),
+               ok(x(/)(y))
+             ))
 ```
 
-Requires a compile-time proof that the divisor is non-zero. Division by zero cannot occur at runtime.
+`safe_div` is for a divisor that may be zero: the result is an `Effect`, and `err` says what went wrong.
+
+```
+safe_div(10, 0)  =  err("division by zero")
+safe_div(10, 5)  =  ok(2)
+```
+
+Where the divisor cannot be zero, use `/`. The proof is asked for there (section 8).
 
 ---
 
@@ -1517,7 +1549,7 @@ id      =  .()               -- fn(x, x), and nothing else
 **Scope:**
 - Types that depend on values — `Vec(n)`, `Matrix(n,m)`
 - `get` requires compile-time domain proof
-- `safe_div` — proof that divisor ≠ 0
+- `/`, `div`, `mod`, `head`, `tail` — proof that the divisor is not zero, that the list is not empty
 - Type-level computation
 - Termination checking for `fix` — structural recursion
 - Refinement types — `inter(Number, Positive)`

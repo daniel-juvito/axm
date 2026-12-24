@@ -326,6 +326,10 @@ let () =
   holds ~defs:any_even "<(String, List(Any)) =  true";
   quoted {|map(1, "one", 2, 1(+)(true))(1)|};
   quoted {|map(1, "one", 2, 1(+)(true))(2)|};
+  (* Operations that need a proof: checked in test_check.ml *)
+  List.iter quoted
+    [ "if(=(len(s), 0), 0, 1(/)(len(s)))"; "get(map([], 0, _, head(s)), s)";
+      "1(/)(len(s)(+)(1))"; "1(/)(len(s))" ];
 
   (* 9. Dependent types, as functions returning predicates *)
   let vec = any ^ "\nVec = fn(n, fn(xs, and(List(Any)(xs), =(len(xs), n))))" in
@@ -427,6 +431,15 @@ let () =
   let r, trace = run (countdown ^ "\ncountdown(3)") in
   check "countdown(3)" (r = Ok "map(ok, ())" && trace = "log 3;log 2;log 1") (fun () ->
       show r ^ " [" ^ trace ^ "]");
+
+  (* 13. Safe division *)
+  let safe_div = {|safe_div  =  fn((x, y), if(=(y, 0),
+               err("division by zero"),
+               ok(x(/)(y))
+             ))|} in
+  quoted safe_div;
+  holds ~defs:safe_div {|safe_div(10, 0)  =  err("division by zero")|};
+  holds ~defs:safe_div "safe_div(10, 5)  =  ok(2)";
 
   (* 13. match, and the functors of section 16 built on it *)
   let m = "match  =  fn((m, r), m(tag(r))(r(tag(r))))" in

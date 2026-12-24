@@ -31,13 +31,12 @@ Places where the spec disagrees with itself. `SPEC-v0.md` is the original text; 
 | 27 | A finite set was called a type, but `{1, 2}(5)` is an error | A set is data. As a type it is written `map(1, true, 2, true, _, false)` (section 8). A module interface is a set, not a type (section 14) |
 | 16 | `Char` was defined with `Range`, which leaves out both ends; and `Range` used `>(a)`, although `>` takes exactly two arguments | `Range` still leaves out both ends, now written `fn(x, and(Number(x), <(a, x), <(x, b)))` (section 9). `Char` is a total predicate of its own, without surrogates (section 8) |
 | 28 | The spec did not say how strict type checking is. `get` "requires a proof", but a proof of everything needs annotations, which the grammar does not have | Only a program that certainly fails is rejected. What may fail is a warning and still runs. No annotation syntax in Stage 2 (section 8) |
+| 15 | `safe_div(10, 0)` was matched on `err`, but its definition demanded a proof that the divisor is not zero, so the call could never compile | `safe_div` returns `err` for a zero divisor. The proof is asked for by the operations themselves: `/`, `div`, `mod`, `divmod`, `head`, `tail` and `get`. Without a proof there is a warning (sections 8 and 13) |
 | 22 | `filter` was eager beside a lazy `lmap` | `filter` defers its tail (section 12) |
 
 All Stage 1 contradictions found so far are decided. The rest belong to later stages.
 
 ## Later stages
-
-**15. `safe_div` (section 13).** One example calls `safe_div(10, 0)` and matches on `err`. The definition below it demands a compile-time proof that the divisor is not zero, so that call could never compile. Its inner `map(proof(...), ...)` was left as it was: `proof(...)` is not a name, so `fn` cannot express it. *(Stage 3)*
 
 **19. Propositions (section 10).** `P = =(1(+)(1), 2)` evaluates to `true`, so `get(P, proof(P))` is a lookup in a Boolean, not in a type. *(Stage 4)*
 

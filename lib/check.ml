@@ -1,10 +1,11 @@
-(* The Stage 2 checker. It runs before the program and has three answers:
+(* The checker. It runs before the program and has three answers:
 
    - Rejected: running the program certainly fails.
    - Warned: some code would fail if it were reached, or fails for some of the
      values it may get. The program still runs.
-   - Passed: nothing to report. This is not a proof that the program is free
-     of errors.
+   - Passed: nothing to report. Division, head, tail and get are then proven
+     safe wherever the run reaches them, dynamic imports aside. Other errors
+     are still possible.
 
    It works by evaluating the program on descriptions of values instead of
    values. A description may be exact (the number 3) or not (some Number).
@@ -17,7 +18,7 @@ open Value
 type v =
   | Any  (* nothing is known *)
   | Kind of string  (* some value of this Value.kind *)
-  | Num of Q.t option
+  | Num of Range.t
   | Bool of bool option
   | Wild
   | Sym of string
@@ -54,7 +55,11 @@ and state =
   | Done of v
   | Failed of exn
 
-and env = { modul : modul; vars : (string * v) list }
+and env = {
+  modul : modul;
+  vars : (string * v) list;
+  known : (Ast.t * v) list;  (* what conditions say about a call, as len(xs) *)
+}
 
 and modul = {
   dir : string;
@@ -96,6 +101,7 @@ type state_ = {
   mutable may_fail : bool;  (* an earlier error is possible *)
   mutable may_escape : bool;  (* the program may run forever, or end early *)
   mutable quiet : int;
+  mutable assumed : bool;  (* looking at code the run did not reach *)
   mutable warnings : issue list;
   mutable fns : closure list;  (* created, to be checked for any argument *)
   mutable thunks : thunk list;  (* created, perhaps never forced *)
@@ -121,13 +127,18 @@ let give_up st = st.may_fail <- true; st.may_escape <- true
 
 let nil = List ([], End)
 let some_list ?(ends = false) elt = List ([], More { elt; ends })
-let string_ = some_list ~ends:true (Num None)
+let number_ = Num Range.any
+
+(* Text from outside: code points. *)
+let string_ =
+  let q n = Some (Q.of_int n, false) in
+  some_list ~ends:true (Num (Range.between ~whole:true (q 0) (q 0x10ffff)))
 let ready v = { state = Done v; label = "" }
 let unit = Tuple []
 
 let of_string s =
   let cs = Option.value (Lexer.decode s) ~default:[] in
-  List (List.map (fun c -> (Num (Some (Q.of_int c)), true)) cs, End)
+  List (List.map (fun c -> (Num (Is (Q.of_int c)), true)) cs, End)
 
 let tagged t v =
   Map { entries = [ (Sym t, ready v) ]; default = None; universe = false }
@@ -189,9 +200,9 @@ let rec show see v =
   match v with
   | Any -> hole "unknown"
   | Kind k -> hole k
-  | Num None -> hole "Number"
+  | Num (In _) -> hole "Number"
   | Bool None -> hole "Boolean"
-  | Num (Some q) -> Q.to_string q
+  | Num (Is q) -> Q.to_string q
   | Bool (Some b) -> string_of_bool b
   | Wild -> "_"
   | Sym s -> s
@@ -210,9 +221,9 @@ let rec show see v =
     | _, `Unknown elt ->
       hole ("List(" ^ plain (show elt) ^ ")")
     | cells, `Whole when List.for_all snd cells
-        && List.for_all (function Num (Some _), _ -> true | _ -> false) cells ->
+        && List.for_all (function Num (Is _), _ -> true | _ -> false) cells ->
       let char = function
-        | Num (Some q), _ -> { head = Value.Num q; rest = Nil; char = true }
+        | Num (Is q), _ -> { head = Value.Num q; rest = Nil; char = true }
         | _ -> assert false
       in
       "\"" ^ String.concat "" (List.map (fun c -> show_char (char c)) cells) ^ "\""
@@ -249,7 +260,7 @@ let cut s =
 let describe v =
   match v with
   | Any | Union _ -> hole (plain (show `Done v))
-  | Num None | Bool None -> kind v ^ hole ""
+  | Num (In _) | Bool None -> kind v ^ hole ""
   | Kind k -> k ^ hole ""
   | _ -> kind v ^ " " ^ cut (show `Done v)
 
@@ -264,6 +275,24 @@ let warn st (i : issue) =
   if st.quiet = 0 && not (List.exists (fun (w : issue) -> w.pos = i.pos && w.text = i.text) st.warnings)
   then st.warnings <- i :: st.warnings
 
+(* This operation is only safe if something holds that does not follow from
+   what is known here. Said only about code that the run reaches: a function
+   on its own may count on its callers. *)
+let unproven st fmt =
+  Printf.ksprintf
+    (fun s ->
+      unsure st;
+      if not st.assumed then warn st (issue st st.pos ("not proven safe: " ^ s ^ " is possible")))
+    fmt
+
+let too_long = "the program is too long to follow; the rest of it is not checked"
+
+(* A limit is reached, so some code that runs is not looked at. *)
+let lost st =
+  give_up st;
+  if not (st.assumed || List.exists (fun (w : issue) -> w.text = too_long) st.warnings) then
+    warn st (issue st st.pos too_long)
+
 (* ---- comparing and joining descriptions ---- *)
 
 let rec same a b =
@@ -272,7 +301,7 @@ let rec same a b =
   match a, b with
   | Any, Any | Wild, Wild -> true
   | Kind x, Kind y | Sym x, Sym y | Op x, Op y -> x = y
-  | Num x, Num y -> Option.equal Q.equal x y
+  | Num x, Num y -> Range.equal x y
   | Bool x, Bool y -> x = y
   | Tuple x, Tuple y | Composite x, Composite y -> same_all x y
   | List (x, t), List (y, u) ->
@@ -304,6 +333,7 @@ and same_thunk t u =
 and same_fn x y =
   x == y
   || x.body == y.body && x.env.modul == y.env.modul && same_vars x.env.vars y.env.vars
+     && List.equal (fun (e, v) (f, w) -> e == f && same v w) x.env.known y.env.known
 
 and same_vars x y =
   x == y
@@ -316,7 +346,7 @@ let rec widen depth v =
   else
     let go = widen (depth - 1) in
     match v with
-    | Num _ -> Num None
+    | Num n -> Num (Range.widen n)
     | List ([], End) -> v
     | List (cells, tail) ->
       let elts = List.map (fun (v, _) -> go v) cells in
@@ -326,7 +356,9 @@ let rec widen depth v =
         | More m -> (go m.elt :: elts, m.ends)
         | Later _ -> (Any :: elts, false)
       in
-      some_list ~ends (join_all elts)
+      let elt = join_all elts in
+      (* Whether it is empty matters more than how long it is. *)
+      List ((if cells = [] then [] else [ (elt, false) ]), More { elt; ends })
     | Tuple vs -> Tuple (List.map go vs)
     | Map { entries = [ ((Sym _ as k), { state = Done p; _ }) ]; default = None; universe } ->
       Map { entries = [ (k, ready (go p)) ]; default = None; universe }
@@ -338,6 +370,19 @@ and join_all ?(soft = false) vs =
   let soft = soft || List.exists (function Union { soft; _ } -> soft | _ -> false) vs in
   let add acc v = if List.exists (same v) acc then acc else acc @ [ v ] in
   let vs = List.fold_left add [] (List.concat_map flat vs) in
+  (* One range for all inexact numbers, and for the exact ones inside it. *)
+  let vs =
+    match List.filter_map (function Num (In _ as n) -> Some n | _ -> None) vs with
+    | [] -> vs
+    | n :: ns ->
+      let all = List.fold_left Range.join n ns in
+      let inside = function
+        | Num (Is q) -> Range.mem q all
+        | Num (In _) -> true
+        | _ -> false
+      in
+      Num all :: List.filter (fun v -> not (inside v)) vs
+  in
   if List.mem Any (List.filter (function Any -> true | _ -> false) vs) then Any
   else
     (* Keep a few exact alternatives; merge the rest by shape. *)
@@ -362,7 +407,10 @@ and join_all ?(soft = false) vs =
             let ps = List.map part lists in
             [ some_list ~ends:(List.for_all snd ps) (join_all (List.concat_map fst ps)) ]
         in
-        (match nums with [] | [ _ ] -> nums | _ -> [ Num None ]) @ list @ rest
+        (match List.filter_map (function Num n -> Some n | _ -> None) nums with
+         | [] -> []
+         | n :: ns -> [ Num (List.fold_left Range.join n ns) ])
+        @ list @ rest
     in
     match vs with
     | [] -> Any
@@ -375,7 +423,7 @@ and join_all ?(soft = false) vs =
 let rec split_up v =
   match v with
   | Any ->
-    [ Num None; Bool (Some true); Bool (Some false); Wild; Kind "name"; unit;
+    [ number_; Bool (Some true); Bool (Some false); Wild; Kind "name"; unit;
       Kind "tuple"; nil; List ([ (Any, false) ], More { elt = Any; ends = false });
       Kind "Map"; Kind "function"; Kind "deferred" ]
   | Bool None -> [ Bool (Some true); Bool (Some false) ]
@@ -384,11 +432,19 @@ let rec split_up v =
   | v -> [ v ]
 
 (* The same, without taking apart what is entirely unknown. *)
-let alternatives = function
+let alternatives v =
+  let one = function
+    | Bool None as b -> split_up b
+    | Num (In _ as n) as v -> (
+      match Range.few n with
+      | Some qs -> List.map (fun q -> Num (Is q)) qs
+      | None -> [ v ])
+    | v -> [ v ]
+  in
+  match v with
   | Union u ->
-    List.concat_map (function Bool None as b -> split_up b | v -> [ v ]) u.members
-  | Bool None as b -> split_up b
-  | v -> [ v ]
+    List.concat_map one u.members
+  | v -> one v
 
 let is_soft = function Any | Union { soft = true; _ } -> true | _ -> false
 
@@ -530,7 +586,7 @@ let open_literal st v =
 let rec go st ~io n v frames =
   tick st;
   let go = go st ~io (n + 1) in
-  if n > max_effects then (give_up st; Any)
+  if n > max_effects then (lost st; Any)
   else
     match v with
     | Any | Kind ("deferred" | "Map") -> give_up st; Any
@@ -652,32 +708,40 @@ let rec uncons st who v =
   | Any | Kind "List" -> unsure st; `Maybe ((Any, false), some_list Any)
   | Union _ as v -> (
     (* Merge the alternatives; the ones that are no lists are errors. *)
-    match each st v (fun m ->
-              ignore (uncons st who m);
-              match m with
-              | List (_, (Later _)) | Any | Kind _ -> some_list Any
-              | m -> widen 4 m)
-    with
-    | List ([], End) -> `Nil
-    | v -> (
+    let empty = ref false and only_empty = ref true and ends = ref true in
+    let look m =
+      (match uncons st who m with
+       | `Nil -> empty := true
+       | `Cell _ -> only_empty := false
+       | `Maybe _ -> empty := true; only_empty := false);
+      match m with
+      | List (_, Later _) | Any | Kind _ | Deferred _ -> ends := false; some_list Any
+      | List (_, More { ends = false; _ }) -> ends := false; widen 4 m
+      | m -> widen 4 m
+    in
+    let merged = each st v look in
+    if !only_empty then `Nil
+    else
       let rec elts = function
         | List (c, t) ->
           List.map fst c @ (match t with More m -> [ m.elt ] | Later _ -> [ Any ] | End -> [])
         | Union u -> List.concat_map elts u.members
         | _ -> [ Any ]
       in
-      let e = join_all (elts v) in
+      let e = join_all (elts merged) in
+      let l = some_list ~ends:!ends e in
       unsure st;
-      `Maybe ((e, false), some_list ~ends:true e)))
+      if not !ends then st.may_escape <- true;
+      if !empty then `Maybe ((e, false), l) else `Cell ((e, false), l))
   | v -> not_list st who v
 
 let check_list st who v = ignore (uncons st who v)
 
 (* All elements in order, and what is left if the end is not known. *)
-let elements st who v =
+let elements ?(limit = max_walk) st who v =
   let rec go n acc v =
     tick st;
-    if n > max_walk then (give_up st; (List.rev acc, Some Any))
+    if n > limit then (give_up st; (List.rev acc, Some Any))
     else
       match uncons st who v with
       | `Nil -> (List.rev acc, None)
@@ -700,7 +764,7 @@ let rec append st l stop =
     match l with
     | Deferred { state = Pending _ | Running _; _ } when acc <> [] ->
       List (List.rev acc, Later (suspend (fun () -> append st l stop)))
-    | _ when n > max_walk -> give_up st; some_list Any
+    | _ when n > max_walk -> lost st; some_list Any
     | _ -> (
       match uncons st "cat" l with
       | `Nil -> attach acc
@@ -712,13 +776,16 @@ let rec append st l stop =
           | List (c, More m) -> (join_all (e :: m.elt :: List.map fst c), m.ends)
           | _ -> (Any, false)
         in
-        List (List.rev acc, More { elt = e; ends }))
+        let last = match stop with List (_ :: _, _) -> [ (e, false) ] | _ -> [] in
+        List (List.rev_append acc last, More { elt = e; ends }))
   in
   go 0 [] l
 
 let codepoint = function
-  | Num (Some q) -> Some (Value.codepoint (Value.Num q) <> None)
-  | Num None | Any | Union _ -> None
+  | Num (Is q) -> Some (Value.codepoint (Value.Num q) <> None)
+  | Num n when Range.(meet n (between (Some (Q.zero, false)) (Some (Q.of_int 0x10ffff, false)))) = None ->
+    Some false
+  | Num (In _) | Any | Union _ -> None
   | _ -> Some false
 
 (* Is it a String? None when it is not known. *)
@@ -770,9 +837,10 @@ let rec equal st a b =
     if same a b then (unsure st; None)
     else fail st "cannot decide whether two effects are equal"
   | Kind k, v | v, Kind k -> if possible_kinds k v then (unsure st; None) else Some false
-  | Num (Some x), Num (Some y) -> Some (Q.equal x y)
+  | Num (Is x), Num (Is y) -> Some (Q.equal x y)
   | Bool (Some x), Bool (Some y) -> Some (x = y)
-  | Num _, Num _ | Bool _, Bool _ -> None
+  | Num x, Num y -> Range.same x y
+  | Bool _, Bool _ -> None
   | Sym x, Sym y -> Some (x = y)
   | Wild, Wild -> Some true
   | Tuple x, Tuple y ->
@@ -805,7 +873,7 @@ let rec equal st a b =
 and equal_lists st n a b =
   tick st;
   let known = function `Maybe _ -> false | _ -> true in
-  if n > max_walk then (give_up st; None)
+  if n > max_walk then (lost st; None)
   else
     match uncons st "=" a, uncons st "=" b with
     | `Nil, `Nil -> Some true
@@ -828,7 +896,7 @@ and equal_lists st n a b =
 (* The entries a key may lead to, without falling back to `_`. *)
 and find st m k =
   match k with
-  | Union _ | Bool None ->
+  | Union _ | Bool None | Num (In _) when (match alternatives k with [ _ ] -> false | _ -> true) ->
     let found = List.concat_map (find st m) (alternatives k) in
     List.fold_left
       (fun acc r ->
@@ -854,6 +922,13 @@ and find st m k =
     go [] m.entries
 
 let missing st pos k = fail_at st pos "key %s is not in the domain of the map" (show `None k)
+
+(* An unknown value that may be a key or not. Nothing is said about a missing
+   Boolean if both are there: that is an `if`. *)
+let unproven_key st keys =
+  let has b = List.exists (function Bool (Some c) -> b = c | _ -> false) keys in
+  if has true && has false then unsure st
+  else unproven st "a key that is not in the domain of the map"
 
 (* ---- environments ---- *)
 
@@ -904,11 +979,40 @@ let rec free (e : Ast.t) =
     List.concat_map (fun (k, v) -> free k @ free v) pairs
     @ (match default with Some e -> free e | None -> [])
 
+(* The same code, wherever it stands. *)
+let rec same_ast (a : Ast.t) (b : Ast.t) =
+  let all = List.equal same_ast in
+  match a.node, b.node with
+  | Paren a, _ -> same_ast a b
+  | _, Paren b -> same_ast a b
+  | Num x, Num y -> Q.equal x y
+  | Str x, Str y | Op x, Op y | Name x, Name y -> x = y
+  | Bool x, Bool y -> x = y
+  | Wild, Wild -> true
+  | Call (f, xs), Call (g, ys) -> same_ast f g && all xs ys
+  | Tuple xs, Tuple ys | List xs, List ys -> all xs ys
+  | Get (a, b), Get (c, d) -> same_ast a c && same_ast b d
+  | _ -> false
+
+(* The calls in e, and the numbers written in it. *)
+let rec parts_of (e : Ast.t) =
+  let many es =
+    let ps = List.map parts_of es in
+    (List.concat_map fst ps, List.concat_map snd ps)
+  in
+  match e.node with
+  | Num q -> ([], [ q ])
+  | Paren e -> parts_of e
+  | Call (f, es) -> let calls, qs = many (f :: es) in (e :: calls, qs)
+  | Tuple es | List es -> many es
+  | Get (a, b) -> many [ a; b ]
+  | _ -> ([], [])
+
 let rec eval st env (e : Ast.t) =
   tick st;
   st.pos <- e.pos;
   match e.node with
-  | Num q -> Num (Some q)
+  | Num q -> Num (Is q)
   | Str s -> of_string s
   | Bool b -> Bool (Some b)
   | Wild -> Wild
@@ -943,7 +1047,15 @@ let rec eval st env (e : Ast.t) =
           let k = eval st env k in
           st.pos <- e.pos;
           apply st m k)
-  | Call (f, args) -> each st (eval st env f) (fun f -> call st env e.pos f args)
+  | Call (f, args) -> (
+    let v = each st (eval st env f) (fun f -> call st env e.pos f args) in
+    match List.find_opt (fun (t, _) -> same_ast t e) env.known with
+    | None -> v
+    | Some (_, w) -> (
+      match v, w with
+      | Num a, Num b -> (match Range.meet a b with Some n -> Num n | None -> v)
+      | List (a, More _), List (b, _) when List.compare_lengths a b < 0 -> w
+      | _ -> v))
 
 and eval_all st env es = List.map (eval st env) es
 
@@ -1027,38 +1139,104 @@ and decide_exprs st env o es =
         branches st
           [ (fun () -> Bool (Some stop)); (fun () -> decide_exprs st env o es) ]))
 
-(* What is known about the variables of e once its value passes [test]. None
-   when it never does. *)
-and narrow st env e test =
+(* What is known about the variables of e, and about the calls in it, once its
+   value passes [test]. None when it never does. Each unknown value is taken
+   apart, numbers at [points] and at the numbers e compares with, and the
+   parts for which e cannot pass are dropped. *)
+and narrow ?(points = []) st env (e : Ast.t) test =
   let quietly f =
     st.quiet <- st.quiet + 1;
     Fun.protect ~finally:(fun () -> st.quiet <- st.quiet - 1) f
   in
+  let try_ env e =
+    match quietly (fun () -> eval st env e) with
+    | v -> Some v
+    | exception (Fail _ | Diverges) -> None
+  in
+  let names = List.sort_uniq compare (free e) in
+  let calls, numbers = parts_of e in
+  let value env (t : Ast.t) =
+    match t.node with
+    | Name x -> (match lookup env x with Some { state = Done v; _ } -> v | _ -> Wild)
+    | _ -> Option.value (try_ env t) ~default:Wild
+  in
+  let set env (t : Ast.t) v =
+    match t.node with
+    | Name x -> { env with vars = (x, v) :: env.vars }
+    | _ -> { env with known = (t, v) :: env.known }
+  in
+  let named = List.map (fun x -> { e with node = Ast.Name x }) names in
+  let points =
+    let of_value = function
+      | Num (Is q) -> [ q ]
+      | Map m -> List.filter_map (function Num (Is q), _ -> Some q | _ -> None) m.entries
+      | _ -> []
+    in
+    let qs = points @ numbers @ List.concat_map (fun t -> of_value (value env t)) named in
+    List.filteri (fun i _ -> i < 12) (List.concat_map (fun q -> [ q; Q.neg q ]) qs)
+  in
+  let longest =
+    let small q = if Q.leq q (Q.of_int 6) && Q.geq q Q.zero then 1 + Q.to_int q else 1 in
+    List.fold_left (fun n q -> max n (small q)) 1 points
+  in
+  let passes env t alt =
+    match try_ (set env t alt) e with
+    | Some v -> List.exists test (match v with Union u -> u.members | v -> split_up v)
+    | None -> false
+  in
+  (* What is left of one alternative. *)
+  let reduce env t = function
+    | Num (In _ as n) ->
+      let pieces = Range.cut points n in
+      let kept = List.filter (fun p -> passes env t (Num p)) pieces in
+      if List.compare_lengths kept pieces = 0 then [ Num n ]
+      else List.map (fun n -> Num n) (Range.glue pieces kept)
+    | List (cells, More m) as l -> (
+      (* By length: each short one, and all that are longer. *)
+      let more n = cells @ List.init n (fun _ -> (m.elt, false)) in
+      let pieces =
+        List.init longest (fun n -> List (more n, End)) @ [ List (more longest, More m) ]
+      in
+      let kept = List.filter (passes env t) pieces in
+      let dropped = List.length pieces - List.length kept in
+      let suffix = List.filteri (fun i _ -> i >= dropped) pieces in
+      if dropped = 0 then [ l ]
+      else if kept <> [] && List.for_all2 ( == ) kept suffix then [ List (more dropped, More m) ]
+      else kept)
+    | v -> List.filter (passes env t) (split_up v)
+  in
   let rec refine env = function
     | [] -> Some env
-    | x :: xs -> (
-      let value = match lookup env x with Some { state = Done v; _ } -> v | _ -> Wild in
-      match value with
-      | Any | Bool None | Union _ | List ([], More _) -> (
-        let passes alt =
-          match quietly (fun () -> eval st { env with vars = (x, alt) :: env.vars } e) with
-          | v -> List.exists test (match v with Union u -> u.members | v -> split_up v)
-          | exception (Fail _ | Diverges) -> false
-        in
-        match List.filter passes (split_up value) with
+    | t :: ts -> (
+      let old = value env t in
+      match old with
+      | Any | Bool None | Num (In _) | Union _ | List (_, More _) -> (
+        let whole = match old with Union u -> u.members | v -> [ v ] in
+        match List.concat_map (reduce env t) whole with
         | [] -> None
         | kept ->
           let v =
-            match kept with
-            | [ v ] -> v
-            | members when List.compare_lengths members (split_up value) = 0 -> value
-            | members -> Union { soft = is_soft value; members }
+            match old, kept with
+            | (Any | Bool None), _ when List.compare_lengths kept (split_up old) = 0 -> old
+            | _, [ v ] -> v
+            | _, members -> join_all ~soft:(is_soft old) members
           in
-          refine { env with vars = (x, v) :: env.vars } xs)
-      | _ -> refine env xs)
+          refine (if same v old then env else set env t v) ts)
+      | _ -> refine env ts)
   in
+  let first n l = List.filteri (fun i _ -> i < n) l in
   let pos = st.pos in
-  let r = refine env (List.filteri (fun i _ -> i < 3) (List.sort_uniq compare (free e))) in
+  let r =
+    match refine env (first 4 named) with
+    | None -> None
+    | Some env' ->
+      (* Once more for what turned out to be a number or a list. *)
+      let env' =
+        if env'.vars == env.vars then Some env' else refine env' (first 4 named)
+      in
+      let inner = List.filter (fun c -> c != e) calls in
+      Option.bind env' (fun env -> refine env (first 4 inner))
+  in
   st.pos <- pos;
   r
 
@@ -1123,6 +1301,7 @@ and select st env pos m (k : Ast.t) =
       in
       go [] pairs
     in
+    let points = List.filter_map (function Num (Is q), _ -> Some q | _ -> None) pairs in
     let alts = alternatives kv in
     let same_choice a b =
       match a, b with
@@ -1146,13 +1325,14 @@ and select st env pos m (k : Ast.t) =
           match c, k.node with
           | `Pair (k', _), Name x when kind k' <> "Map" && kind k' <> "tuple" ->
             Some { env with vars = (x, k') :: env.vars }
-          | _ -> narrow st env k test
+          | _ -> narrow ~points st env k test
         in
         match env, c with
         | None, _ -> None
         | Some env, (`Pair (_, v) | `Default v) -> Some (fun () -> eval st env v)
         | Some _, `Missing k ->
-          if soft then (unsure st; None) else Some (fun () -> missing st pos k)
+          if not soft then Some (fun () -> missing st pos k)
+          else (st.pos <- pos; unproven_key st (List.map fst pairs); None)
       in
       match List.filter_map run all with
       | [] -> raise Diverges
@@ -1201,7 +1381,7 @@ and apply st f arg =
 and unknown_args st o _ =
   unsure st;
   match o with
-  | "+" | "*" -> Num None
+  | "+" | "*" -> number_
   | "and" | "or" -> Bool None
   | "cat" -> give_up st; some_list Any
   | "." | ".." -> Kind "function"
@@ -1221,8 +1401,8 @@ and apply_map st m arg =
         else
           match k with
           | Union u when List.exists is_function u.members -> unsure st; Some (fun () -> Any)
-          | Any -> unsure st; Some (fun () -> Any)
-          | _ when soft -> unsure st; None
+          | Any -> unproven_key st (List.map fst m.entries); Some (fun () -> Any)
+          | _ when soft -> unproven_key st (List.map fst m.entries); None
           | k -> Some (fun () -> missing st st.pos k))
   in
   match List.filter_map hit (find st m k) with
@@ -1235,7 +1415,7 @@ and apply_map st m arg =
 and enter_fn st c args =
   tick st;
   let nested = List.length (List.filter (fun a -> a.fn.body == c.body) st.active) in
-  if nested > max_unroll + 20 then (give_up st; Any)
+  if nested > max_unroll + 20 then (lost st; Any)
   else
     let args = if nested >= max_unroll then List.map (widen 4) args else args in
     let vars = List.combine c.params args in
@@ -1250,7 +1430,12 @@ and enter_fn st c args =
       match List.find_opt (fun (fn, arg, _, _) -> matches fn arg) st.finished with
       | Some (_, _, r, pos) -> st.pos <- pos; get r
       | None ->
-        let env = { c.env with vars = List.rev_append vars c.env.vars } in
+        let shadowed (e, _) = List.exists (fun x -> Subtype.mentions x e) c.params in
+        let env =
+          { c.env with
+            vars = List.rev_append vars c.env.vars;
+            known = List.filter (fun k -> not (shadowed k)) c.env.known }
+        in
         let active = st.active in
         let r, keep =
           scoped st (fun level ->
@@ -1266,14 +1451,14 @@ and enter_fn st c args =
                     | None -> widen 4 r
                     | Some g -> widen 4 (join_all [ g; r ])
                   in
-                  if n > 6 then Any
+                  if n > 6 then (lost st; Any)
                   else if a.guess <> None && same next (Option.get a.guess) then next
                   else (a.guess <- Some next; settle (n + 1))
               in
               settle 0)
         in
         st.active <- active;
-        if keep && st.quiet = 0 then begin
+        if keep && st.quiet = 0 && not st.assumed then begin
           st.finished_size <- st.finished_size + 1;
           if st.finished_size > 60 then begin
             st.finished <- List.filteri (fun i _ -> i < 30) st.finished;
@@ -1294,8 +1479,8 @@ and spread st vs f =
   go [] vs
 
 and number st who = function
-  | Num q -> q
-  | Any -> unsure st; None
+  | Num n -> n
+  | Any -> unsure st; Range.any
   | v -> fail st "`%s` expects Number, got %s" who (describe v)
 
 and finite_map st who = function
@@ -1309,11 +1494,8 @@ and apply_operator st o args =
   | "+" | "*" ->
     spread st (List.map (strict st) args) (fun args ->
         let ns = List.map (number st o) args in
-        let unit, f = if o = "+" then (Q.zero, Q.add) else (Q.one, Q.mul) in
-        Num
-          (List.fold_left
-             (fun acc n -> match acc, n with Some a, Some b -> Some (f a b) | _ -> None)
-             (Some unit) ns))
+        let unit, f = if o = "+" then (Q.zero, Range.add) else (Q.one, Range.mul) in
+        Num (List.fold_left f (Is unit) ns))
   | "=" -> (
     if args = [] then Wild
     else if List.length args = 1 then List.hd args
@@ -1321,7 +1503,9 @@ and apply_operator st o args =
       match List.filter (function Wild -> false | _ -> true) (List.map (pure st) args) with
       | [] -> Wild
       | [ x ] -> x
-      | vs when List.exists (function Any -> true | Union u -> List.mem true (List.map (function Wild -> true | _ -> false) u.members) | _ -> false) vs ->
+      | vs when List.exists (function Union u -> List.exists (function Wild -> true | _ -> false) u.members | _ -> false) vs ->
+        spread st vs (apply_operator st "=")
+      | vs when List.exists (function Any -> true | _ -> false) vs ->
         unsure st;
         (* `_` is possible, and gives the other argument back. *)
         if List.exists (function Any -> true | _ -> false) vs && List.length vs = 2 then
@@ -1480,7 +1664,7 @@ and really st name args =
   in
   st.ctx.pos <- st.pos;
   let rec back = function
-    | Value.Num q -> Num (Some q)
+    | Value.Num q -> Num (Is q)
     | Value.Bool b -> Bool (Some b)
     | Value.Tuple vs -> Tuple (List.map back vs)
     | _ -> Any
@@ -1490,24 +1674,33 @@ and really st name args =
   | exception Ast.Error (pos, text) ->
     raise (Fail { pos; text; stem = text; exact = not st.may_fail })
 
-and arithmetic st name args result =
+and arithmetic st name args =
   (* The interpreter looks at the right side of - and / first. *)
   let turn = if name = "-" || name = "/" then List.rev else Fun.id in
   let ns = turn (List.map (number st name) (turn args)) in
-  if List.mem true (List.map Option.is_none ns) then begin
-    (match name, List.rev ns with
-     | ("/" | "div" | "mod" | "divmod"), Some q :: _ when Q.sign q = 0 ->
-       fail st "division by zero"
-     | ("/" | "div" | "mod" | "divmod"), None :: _ -> unsure st
-     | _ -> ());
-    result
-  end
-  else really st name (List.map Option.get ns)
+  let exact = List.filter_map (function Range.Is q -> Some q | In _ -> None) ns in
+  if List.compare_lengths exact ns = 0 then really st name exact
+  else
+    match name, ns with
+    | "neg", [ a ] -> Num (Range.neg a)
+    | "abs", [ a ] -> Num (Range.abs a)
+    | "succ", [ a ] -> Num (Range.add a (Is Q.one))
+    | "pred", [ a ] -> Num (Range.sub a (Is Q.one))
+    | "-", [ a; b ] -> Num (Range.sub a b)
+    | ("/" | "div" | "mod" | "divmod"), [ a; b ] -> (
+      if Range.equal b (Is Q.zero) then fail st "division by zero";
+      if Range.mem Q.zero b then unproven st "division by zero";
+      match name with
+      | "/" -> Num (Range.div a b)
+      | "div" -> Num (Range.quotient a b)
+      | "mod" -> Num (Range.modulo a b)
+      | _ -> Tuple [ Num (Range.quotient a b); Num (Range.modulo a b) ])
+    | _ -> assert false
 
 and count st who v =
   match number st who v with
-  | None -> unsure st; None
-  | Some q ->
+  | In _ -> unsure st; None
+  | Is q ->
     if Z.equal (Q.den q) Z.one && Q.sign q >= 0 && Q.leq q (Q.of_int 0x3fffffff) then
       Some (Z.to_int (Q.num q))
     else fail st "`%s` expects a whole number of elements, got %s" who (Q.to_string q)
@@ -1523,7 +1716,7 @@ and boolean st who v =
 and is_list_of st a v =
   let rec go n l =
     tick st;
-    if n > max_walk then (give_up st; None)
+    if n > max_walk then (lost st; None)
     else
       match pure st l with
       | List ([], End) -> Some true
@@ -1553,7 +1746,7 @@ and take st n l =
   let rec go acc n l =
     tick st;
     if n = 0 then (List (List.rev acc, End), l)
-    else if List.length acc > max_walk then (give_up st; (some_list Any, Any))
+    else if List.length acc > max_walk then (lost st; (some_list Any, Any))
     else
       match uncons st "take" l with
       | `Cell (c, rest) -> go (c :: acc) (n - 1) rest
@@ -1570,12 +1763,16 @@ and lmap st f l =
     List ([ (head, false) ], Later (suspend (fun () -> lmap st f rest)))
   | `Maybe ((e, _), l) ->
     let ends = match l with List (_, More m) -> m.ends | _ -> false in
-    branches st [ (fun () -> nil); (fun () -> some_list ~ends (apply st f e)) ]
+    let some () =
+      let elt = apply st f e in
+      List ([ (elt, false) ], More { elt; ends })
+    in
+    branches st [ (fun () -> nil); some ]
 
 and filter st f l =
   let rec go n l =
     tick st;
-    if n > max_walk then (give_up st; some_list Any)
+    if n > max_walk then (lost st; some_list Any)
     else
       match uncons st "filter" l with
       | `Nil -> nil
@@ -1583,7 +1780,17 @@ and filter st f l =
         match boolean st "filter" (strict st (apply st f h)) with
         | Some true -> List ([ (h, c) ], Later (suspend (fun () -> filter st f rest)))
         | Some false -> go (n + 1) rest
-        | None -> give_up st; some_list Any)
+        | None ->
+          (* Which elements stay is not known, but f gets all of them. *)
+          let cells, more = elements ~limit:100 st "filter" rest in
+          let test (v, _) =
+            let f () = ignore (boolean st "filter" (strict st (apply st f v))); nil in
+            ignore (branches st [ (fun () -> nil); f ])
+          in
+          let others = cells @ List.map (fun e -> (e, false)) (Option.to_list more) in
+          List.iter test others;
+          give_up st;
+          some_list (join_all (h :: List.map fst others)))
       | `Maybe ((e, _), l) ->
         let ends = match l with List (_, More m) -> m.ends | _ -> false in
         branches st
@@ -1595,7 +1802,7 @@ and filter st f l =
 and fold st op acc xs =
   let rec go n acc l =
     tick st;
-    if n > max_walk then (give_up st; Any)
+    if n > max_walk then (lost st; Any)
     else
       match uncons st "fold" l with
       | `Nil -> acc
@@ -1606,7 +1813,7 @@ and fold st op acc xs =
             branches st [ (fun () -> acc); (fun () -> apply st op (Tuple [ acc; e ])) ]
           in
           let next = widen 4 (join_all [ acc; next ]) in
-          if same next acc then acc else if n > 6 then Any else settle (n + 1) next
+          if same next acc then acc else if n > 6 then (lost st; Any) else settle (n + 1) next
         in
         settle 0 (widen 4 acc)
   in
@@ -1667,7 +1874,7 @@ and predicates st : v Subtype.world =
   in
   let char = Builtin { name = "Char"; arg = None } in
   let rec describe_value = function
-    | Value.Num q -> Num (Some q)
+    | Value.Num q -> Num (Is q)
     | Bool b -> Bool (Some b)
     | Sym s -> Sym s
     | Tuple vs -> Tuple (List.map describe_value vs)
@@ -1708,9 +1915,9 @@ and compare_types st decide a b =
 
 and comparison st name a b =
   match a, b with
-  | Num (Some x), Num (Some y) -> really st name [ x; y ]
+  | Num x, Num y -> Bool (if name = "<" then Range.less x y else Range.less y x)
   | (Num _ | Any), (Num _ | Any) ->
-    if a = Any || b = Any then unsure st;
+    unsure st;
     Bool None
   | Map x, Map y -> Bool (if name = "<" then strict_subset st x y else strict_subset st y x)
   | _ when is_function a && is_function b ->
@@ -1725,9 +1932,9 @@ and comparison st name a b =
 and run_builtin st name args =
   match name, args with
   | "id", [ v ] -> v
-  | ("neg" | "abs" | "succ" | "pred"), _ -> arithmetic st name args (Num None)
-  | ("-" | "/" | "div" | "mod"), _ -> arithmetic st name args (Num None)
-  | "divmod", _ -> arithmetic st name args (Tuple [ Num None; Num None ])
+  | ("neg" | "abs" | "succ" | "pred"), _ -> arithmetic st name args
+  | ("-" | "/" | "div" | "mod"), _ -> arithmetic st name args
+  | "divmod", _ -> arithmetic st name args
   | ("<" | ">"), [ a; b ] -> comparison st name a b
   | "≠", [ a; b ] -> Bool (not3 (equal st a b))
   | "not", [ v ] -> Bool (not3 (boolean st "not" v))
@@ -1750,11 +1957,13 @@ and run_builtin st name args =
     match uncons st who l with
     | `Nil -> fail st "`%s` of an empty list" who
     | `Cell ((h, _), rest) -> pick h rest
-    | `Maybe ((h, _), rest) -> unsure st; pick h rest)
+    | `Maybe ((h, _), rest) ->
+      unproven st "`%s` of an empty list" who;
+      pick h rest)
   | "len", [ l ] -> (
     match elements st "len" l with
-    | cells, None -> Num (Some (Q.of_int (List.length cells)))
-    | _, Some _ -> Num None)
+    | cells, None -> Num (Is (Q.of_int (List.length cells)))
+    | cells, Some _ -> Num (Range.at_least (List.length cells)))
   | "take", [ n; l ] -> (
     check_list st "take" l;
     let n = count st "take" n in
@@ -1885,7 +2094,7 @@ let declare st m stmts =
       let l = { Ast.pos = p; node = Name x } in
       { acc with claims = (p, l, r, "`" ^ x ^ "` is bound twice: ") :: acc.claims }
     | Bind (_, x, r) ->
-      let f () = eval st { modul = m; vars = [] } r in
+      let f () = eval st { modul = m; vars = []; known = [] } r in
       Hashtbl.replace m.binds x { state = Pending f; label = x };
       m.names <- m.names @ [ x ];
       acc
@@ -1899,7 +2108,7 @@ let declare st m stmts =
 
 let evaluate st m todo =
   List.iter (fun n -> ignore (force st (Hashtbl.find m.binds n))) m.names;
-  let env = { modul = m; vars = [] } in
+  let env = { modul = m; vars = []; known = [] } in
   List.iter
     (fun (pos, l, r, what) ->
       let l = strict st (eval st env l) in
@@ -1949,7 +2158,7 @@ let nothing : Value.runtime =
 let create ~effects_may_err =
   { ctx = Interp.create nothing; modules = Hashtbl.create 8; pos = Ast.no_pos;
     steps = 0; level = 0; lowest = max_int; stack = []; active = []; finished = [];
-    finished_size = 0; may_fail = false; may_escape = false; quiet = 0;
+    finished_size = 0; may_fail = false; may_escape = false; quiet = 0; assumed = false;
     warnings = []; fns = []; thunks = []; generic = Hashtbl.create 64; suspended = Hashtbl.create 64;
     effects_may_err }
 
@@ -1960,7 +2169,8 @@ let reset st =
   st.lowest <- max_int;
   st.stack <- [];
   st.active <- [];
-  st.quiet <- 0
+  st.quiet <- 0;
+  st.assumed <- false
 
 (* Code that the run did not reach: map values and deferred values that are
    never needed, and functions, once more, for an argument nothing is known
@@ -2002,7 +2212,12 @@ let check st f =
   match
     match f () with
     | () -> None
-    | exception (Diverges | Tired) -> None
+    | exception Diverges -> None
+    | exception (Tired | Stack_overflow) ->
+      let pos = st.pos in
+      reset st;
+      warn st (issue st pos too_long);
+      None
     | exception Fail i ->
       if st.may_escape then (reset st; warn st i; None) else Some i
     | exception Ast.Error (pos, text) ->
@@ -2010,9 +2225,9 @@ let check st f =
       if st.may_escape then (reset st; warn st i; None) else Some i
   with
   | Some i -> Rejected i
-  | exception Stack_overflow -> reset st; Passed
   | None -> (
     reset st;
+    st.assumed <- true;
     (match unreached st with
      | () -> ()
      | exception (Tired | Stack_overflow) -> reset st);
@@ -2026,7 +2241,7 @@ let file path =
   check st (fun () ->
       let run m todo =
         List.iter
-          (fun e -> force_all st (eval st { modul = m; vars = [] } e))
+          (fun e -> force_all st (eval st { modul = m; vars = []; known = [] } e))
           todo.exprs;
         match Hashtbl.find_opt m.binds "main" with
         | None -> ()
@@ -2076,7 +2291,7 @@ let source ({ st; m } as s) src =
         evaluate st m todo;
         List.iter
           (fun e ->
-            match eval st { modul = m; vars = [] } e with
+            match eval st { modul = m; vars = []; known = [] } e with
             | (Io _ | Seq _) as v -> (
               let v = go st ~io:true 0 v [] in
               match tag v with `None -> not_effect st v | _ -> force_all st v)
