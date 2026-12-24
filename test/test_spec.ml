@@ -396,6 +396,11 @@ let () =
   (* 12. Recursion *)
   derived ~defs:fact "fact(0) = 1";
   derived ~defs:fact_fix "fact(3) = 6";
+  let gcd = "gcd  =  fn((a, b), if(=(b, 0), a, gcd(b, mod(a, b))))" in
+  quoted gcd;
+  derived ~defs:gcd "gcd(48, 18) = 6";
+  quoted "count  =  fn(n, if(=(n, 0), \"done\", count(pred(n))))";
+  quoted "[count(200000), 1(+)(true)]    -- rejected";
   derived ~defs:lmap "lmap(succ, [1,2,3]) = [2,3,4]";
   derived ~defs:filter "filter(fn(x, x(>)(1)), [1,2,3]) = [2,3]";
   holds ~defs:(names ^ "\n" ^ filter ^ "\n" ^ naturals)

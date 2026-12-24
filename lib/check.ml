@@ -82,10 +82,15 @@ exception Tired
 type call = {
   fn : closure;
   arg : (string * v) list;
+  frame : (string * v) list;  (* the variables its body starts with *)
   level : int;
   mutable guess : v option;
   mutable used : bool;
+  mutable looped : bool;  (* its result was needed for its result *)
 }
+
+(* [relation] says how the arguments compare to those of the caller. *)
+type edge = { caller : Ast.t; callee : Ast.t; relation : Descent.arc list Lazy.t }
 
 type state_ = {
   ctx : Value.ctx;  (* for running builtins on exact numbers *)
@@ -96,6 +101,7 @@ type state_ = {
   mutable lowest : int;  (* the outermost unfinished work consulted *)
   mutable stack : thunk list;
   mutable active : call list;
+  mutable edges : edge list;  (* calls from one function to another, newest first *)
   mutable finished : (closure * (string * v) list * (v, exn) result * Ast.pos) list;
   mutable finished_size : int;
   mutable may_fail : bool;  (* an earlier error is possible *)
@@ -113,6 +119,7 @@ type state_ = {
 let max_steps = 300_000
 let max_unroll = 40  (* nested calls of one function followed exactly *)
 let max_walk = 2_000  (* cells of one list *)
+let max_edges = 5_000  (* calls looked at to see that recursion ends *)
 let max_effects = 300  (* steps of one effect *)
 
 let tick st =
@@ -1008,6 +1015,114 @@ let rec parts_of (e : Ast.t) =
   | Get (a, b) -> many [ a; b ]
   | _ -> ([], [])
 
+(* ---- the sizes of arguments ---- *)
+
+(* Is this call part of the body itself, and not of a function inside it? *)
+let rec calls_in (body : Ast.t) e =
+  body == e
+  ||
+  let any = List.exists (fun b -> calls_in b e) in
+  match body.node with
+  | Paren b | Defer b | Import_dyn b -> calls_in b e
+  | Call (f, es) -> any (f :: es)
+  | Tuple es | List es -> any es
+  | Get (a, b) -> any [ a; b ]
+  | Map { pairs; default } ->
+    any (List.concat_map (fun (k, v) -> [ k; v ]) pairs @ Option.to_list default)
+  | _ -> false
+
+(* How the arguments [es] of the call e compare to the parameters of the
+   function that makes it. Nothing is evaluated: only names and numbers
+   count, and the operations below. *)
+let compare_sizes (caller : call) e env es : Descent.arc list =
+  let known (e : Ast.t) =
+    match (Subtype.strip e).node with
+    | Name x -> (match lookup env x with Some { state = Done v; _ } -> Some v | _ -> None)
+    | Num q -> Some (Num (Is q))
+    | _ -> None
+  in
+  let number e = match known e with Some (Num n) -> Some n | _ -> None in
+  let op (f : Ast.t) =
+    match (Subtype.strip f).node with
+    | Op o -> Some o
+    | _ -> (
+      match known f with
+      | Some (Op o | Builtin { name = o; arg = None }) -> Some o
+      | _ -> None)
+  in
+  (* f(a), f(a, b) and a(f)(b) *)
+  let operation (e : Ast.t) =
+    match (Subtype.strip e).node with
+    | Call ({ node = Call (a, [ f ]); _ }, [ b ]) when op f <> None -> Some (Option.get (op f), [ a; b ])
+    | Call (f, ([ { node = Tuple args; _ } ] | args)) -> Option.map (fun f -> (f, args)) (op f)
+    | _ -> None
+  in
+  let is x (a : Ast.t) = match (Subtype.strip a).node with Name y -> x = y | _ -> false in
+  let low n = (Range.range n).lo and high n = (Range.range n).hi in
+  let at_least q n = match low n with Some (l, _) -> Q.geq l q | None -> false in
+  (* e - x, when x is the number n *)
+  let rec offset x n e =
+    let plus a b = match a, b with Some a, Some b -> Some (Range.add a b) | _ -> None in
+    let below q = Some (Range.between None (Some (q, false))) in
+    if is x e then Some (Range.Is Q.zero)
+    else
+      match operation e with
+      | Some ("+", [ a; b ]) -> (
+        match plus (offset x n a) (number b) with
+        | None -> plus (offset x n b) (number a)
+        | r -> r)
+      | Some ("-", [ a; b ]) -> plus (offset x n a) (Option.map Range.neg (number b))
+      | Some ("pred", [ a ]) -> plus (offset x n a) (Some (Range.Is Q.minus_one))
+      | Some ("succ", [ a ]) -> plus (offset x n a) (Some (Range.Is Q.one))
+      | Some (("/" | "div"), [ a; b ]) when is x a && at_least Q.zero n -> (
+        (* At least a share of the lowest x is lost. *)
+        match Option.map low (number b), low n with
+        | Some (Some (k, _)), Some (l, _) when Q.geq k Q.one ->
+          below (Q.sub (Q.div l k) l)
+        | _ -> None)
+      | Some ("mod", [ a; b ]) when is x b && Range.whole n && at_least Q.one n -> (
+        match number a with Some a when Range.whole a -> below Q.minus_one | _ -> None)
+      | _ -> None
+  in
+  let rec dropped x e =
+    if is x e then Some 0
+    else
+      match operation e with
+      | Some ("tail", [ a ]) -> Option.map succ (dropped x a)
+      | _ -> None
+  in
+  let arcs j e (i, x) =
+    let arc kind strict = { Descent.from = (kind, i); into = (kind, j); strict } in
+    match lookup env x with
+    | Some { state = Done (Num n); _ } -> (
+      match offset x n e with
+      | None -> []
+      | Some d ->
+        let down =
+          match high d with
+          | Some (h, _) when Q.sign h < 0 -> [ arc Descent.Down (low n <> None) ]
+          | Some (h, _) when Q.sign h = 0 -> [ arc Down false ]
+          | _ -> []
+        and up =
+          match low d with
+          | Some (l, _) when Q.sign l > 0 -> [ arc Descent.Up (high n <> None) ]
+          | Some (l, _) when Q.sign l = 0 -> [ arc Up false ]
+          | _ -> []
+        in
+        down @ up)
+    | Some { state = Done (List (_, (End | More { ends = true; _ }))); _ } -> (
+      match dropped x e with
+      | Some n -> [ arc Length (n > 0) ]
+      | None -> [])
+    | _ -> []
+  in
+  let rec own vars = vars == caller.frame || match vars with [] -> false | _ :: vars -> own vars in
+  if own env.vars && calls_in caller.fn.body e then
+    let once (_, x) = List.length (List.filter (( = ) x) caller.fn.params) = 1 in
+    let params = List.filter once (List.mapi (fun i x -> (i, x)) caller.fn.params) in
+    List.concat (List.mapi (fun j e -> List.concat_map (arcs j e) params) es)
+  else []
+
 let rec eval st env (e : Ast.t) =
   tick st;
   st.pos <- e.pos;
@@ -1048,7 +1163,7 @@ let rec eval st env (e : Ast.t) =
           st.pos <- e.pos;
           apply st m k)
   | Call (f, args) -> (
-    let v = each st (eval st env f) (fun f -> call st env e.pos f args) in
+    let v = each st (eval st env f) (fun f -> call st env e f args) in
     match List.find_opt (fun (t, _) -> same_ast t e) env.known with
     | None -> v
     | Some (_, w) -> (
@@ -1059,7 +1174,8 @@ let rec eval st env (e : Ast.t) =
 
 and eval_all st env es = List.map (eval st env) es
 
-and call st env pos f args =
+and call st env (e : Ast.t) f args =
+  let pos = e.pos in
   let es = match args with [ { Ast.node = Tuple es; _ } ] -> es | es -> es in
   let many = List.length es > 1 in
   match f, args with
@@ -1086,7 +1202,11 @@ and call st env pos f args =
       st.pos <- pos;
       match f, arg with
       | (Deferred _ | Io _ | Seq _), Sym "deferred" -> f
-      | _ -> apply st (pure st f) arg))
+      | _ -> (
+        match pure st f with
+        | Fn c when es <> [] && List.length c.params = List.length es ->
+          enter_fn ~site:(e, env, es) st c (if many then unpack st (fun () -> "") (List.length es) arg else [ arg ])
+        | f -> apply st f arg)))
 
 and by_name st env f args =
   match f, args with
@@ -1413,8 +1533,17 @@ and apply_map st m arg =
 (* Call a function. Its body is evaluated for each argument it gets; deep
    recursion is followed exactly for a while, and then with less and less
    detail until the result no longer changes. *)
-and enter_fn st c args =
+and enter_fn ?site st c args =
   tick st;
+  (match st.active with
+   | [] -> st.edges <- []
+   | caller :: _ ->
+     let relation =
+       match site with
+       | Some (e, env, es) -> lazy (compare_sizes caller e env es)
+       | None -> lazy []
+     in
+     st.edges <- { caller = caller.fn.body; callee = c.body; relation } :: st.edges);
   let nested = List.length (List.filter (fun a -> a.fn.body == c.body) st.active) in
   if nested > max_unroll + 20 then (lost st; Any)
   else
@@ -1424,8 +1553,9 @@ and enter_fn st c args =
     match List.find_opt (fun a -> matches a.fn a.arg) st.active with
     | Some a -> (
       a.used <- true;
+      a.looped <- true;
       st.lowest <- min st.lowest a.level;
-      give_up st;
+      unsure st;
       match a.guess with None -> raise Diverges | Some v -> v)
     | None -> (
       match List.find_opt (fun (fn, arg, _, _) -> matches fn arg) st.finished with
@@ -1437,10 +1567,14 @@ and enter_fn st c args =
             vars = List.rev_append vars c.env.vars;
             known = List.filter (fun k -> not (shadowed k)) c.env.known }
         in
-        let active = st.active in
+        let active = st.active and edges = st.edges in
+        let looped = ref false in
         let r, keep =
           scoped st (fun level ->
-              let a = { fn = c; arg = vars; level; guess = None; used = false } in
+              let a =
+                { fn = c; arg = vars; frame = env.vars; level; guess = None; used = false;
+                  looped = false }
+              in
               st.active <- a :: active;
               let rec settle n =
                 a.used <- false;
@@ -1456,9 +1590,10 @@ and enter_fn st c args =
                   else if a.guess <> None && same next (Option.get a.guess) then next
                   else (a.guess <- Some next; settle (n + 1))
               in
-              settle 0)
+              Fun.protect ~finally:(fun () -> looped := a.looped) (fun () -> settle 0))
         in
         st.active <- active;
+        if !looped && not (ends st c ~since:edges) then give_up st;
         if keep && st.quiet = 0 && not st.assumed then begin
           st.finished_size <- st.finished_size + 1;
           if st.finished_size > 60 then begin
@@ -1468,6 +1603,32 @@ and enter_fn st c args =
           st.finished <- (c, vars, r, st.pos) :: st.finished
         end;
         get r)
+
+(* Does the recursion through c end? [since] is what was called before it. *)
+and ends st c ~since =
+  let rec recent n acc = function
+    | l when l == since -> Some acc
+    | [] -> None
+    | e :: l -> if n = 0 then None else recent (n - 1) (e :: acc) l
+  in
+  match recent max_edges [] st.edges with
+  | None -> false
+  | Some edges ->
+    let bodies = ref [] in
+    let number (b : Ast.t) =
+      match List.assq_opt b !bodies with
+      | Some n -> n
+      | None ->
+        let n = List.length !bodies in
+        bodies := (b, n) :: !bodies;
+        n
+    in
+    Descent.ends
+      (List.map
+         (fun e ->
+           { Descent.caller = number e.caller; callee = number e.callee; arcs = Lazy.force e.relation })
+         edges)
+      (number c.body)
 
 (* Each argument may have alternatives; try the combinations. *)
 and spread st vs f =
@@ -2342,7 +2503,7 @@ let nothing : Value.runtime =
 
 let create ~effects_may_err =
   { ctx = Interp.create nothing; modules = Hashtbl.create 8; pos = Ast.no_pos;
-    steps = 0; level = 0; lowest = max_int; stack = []; active = []; finished = [];
+    steps = 0; level = 0; lowest = max_int; stack = []; active = []; edges = []; finished = [];
     finished_size = 0; may_fail = false; may_escape = false; quiet = 0; assumed = false;
     warnings = []; fns = []; thunks = []; generic = Hashtbl.create 64; suspended = Hashtbl.create 64;
     effects_may_err }
@@ -2354,6 +2515,7 @@ let reset st =
   st.lowest <- max_int;
   st.stack <- [];
   st.active <- [];
+  st.edges <- [];
   st.quiet <- 0;
   st.assumed <- false
 
