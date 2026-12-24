@@ -176,7 +176,12 @@ op(x, y, z) -- fold: op(op(x,y), z)
 union(map(1, "a"), map(1, "b"))(1)  =  "a"
 ```
 
-A map with `_` can be a type (section 8), so there a `false` on one side does not hide a `true` on the other.
+A key mapped to `false` is not a member (section 8). So when both values are Boolean, `union` answers with `or` and `inter` with `and`. Under a bare name, as in a record, the left value is always kept:
+
+```
+union(map(1, false), map(1, true))(1)  =  true
+get(union(map(debug, false), map(debug, true)), debug)  =  false
+```
 
 ### Binary Functions
 
@@ -628,14 +633,21 @@ inter(Number, {1, 2})(3)  =  false
 comp({1, 2})(3)  =  true
 ```
 
-If one of the maps given to `union` has a `_`, the result is a map with `_`, and it answers `true` where any of them does:
+`union` of maps is a map. If one of them has a `_`, so has the result, and it answers `true` where any of them does:
 
 ```
 union(map(1, false, _, true), {1})(1)  =  true
 union({1}, map(1, false, _, true))(1)  =  true
 ```
 
-This holds for answers that are `true` or `false`. For other values, for bare names, and for maps without `_`, the left value is kept (section 3).
+A member mapped to `false` is the same as no member, with or without `_`:
+
+```
+inter({1}, map(1, false))(1)  =  false
+diff({1}, map(1, false))  =  {1}
+```
+
+This holds for answers that are `true` or `false`. For other values and for bare names, `union` and `inter` keep the left value (section 3), and `diff` removes the key.
 
 Types and sets obey the laws of a Boolean algebra. `Any` is the type of everything and `{}` the empty type, and each line says that both sides answer the same for every value:
 
@@ -652,8 +664,6 @@ inter(A, comp(A))      ≡  {}
 ```
 
 `≡` is not part of the language, because equality of functions cannot be decided. `sub` in both directions says the same, when it can be decided: `sub` is a partial order.
-
-One kind of map is outside these laws: one without `_` that maps a member to `false`, such as `map(1, false)`. `union`, `inter` and `diff` of two maps without `_` look only at keys and keep the left value (section 3).
 
 ### Subtyping is Subset
 

@@ -194,13 +194,18 @@ let algebra ctx who args =
     { params = [ "x" ]; body = Subtype.algebra who ctx.pos (List.length args);
       env = { modul; vars } }
 
-(* What two maps say about a key: `or` if both answers are Boolean, else the
-   first. Nothing is evaluated before the key is looked up. *)
-let either ctx t u =
-  suspend (fun () ->
-      match force ctx t with
-      | Bool false -> (match force ctx u with Bool b -> Bool b | _ -> Bool false)
-      | v -> v)
+(* What two maps say about a key: `or` or `and` if both answers are Boolean,
+   else the first. [open_] is the answer that leaves it to the other map. A
+   bare name is a key of a record, where the first is kept. Nothing is
+   evaluated before the key is looked up. *)
+let joined ctx open_ k t u =
+  match k with
+  | Sym _ -> t
+  | _ ->
+    suspend (fun () ->
+        match force ctx t with
+        | Bool b when b = open_ -> (match force ctx u with Bool b -> Bool b | _ -> Bool open_)
+        | v -> v)
 
 let union =
   operator "union" ~identity:(fun () -> Map empty_map)
@@ -209,25 +214,19 @@ let union =
       if List.exists is_function args then algebra ctx "union" args
       else
       let ms = List.map (finite_map ctx "union") args in
-      (* With a `_` a map can be a type, and then no answer may be lost. A bare
-         name is a key of a record: there the left value is kept. *)
-      let types = List.exists (fun m -> m.default <> None) ms in
       let join a b =
         if a.universe then a else if b.universe then b
         else
           let also other (k, t) =
-            match k, other with
-            | Sym _, _ | _, None -> (k, t)
-            | _, Some u -> (k, either ctx t u)
+            (k, match other with Some u -> joined ctx false k t u | None -> t)
           in
           let left (k, t) =
-            if not types then (k, t)
-            else also (match find ctx b k with None -> b.default | u -> u) (k, t)
+            also (match find ctx b k with None -> b.default | u -> u) (k, t)
           in
           let fresh = List.filter (fun (k, _) -> find ctx a k = None) b.entries in
           let default =
             match a.default, b.default with
-            | Some t, Some u -> Some (either ctx t u)
+            | Some t, Some u -> Some (joined ctx false Wild t u)
             | None, d | d, None -> d
           in
           make_map ?default (List.map left a.entries @ List.map (also a.default) fresh)
@@ -245,7 +244,12 @@ let inter =
       | [ v ] -> v
       | args when List.exists is_type args -> algebra ctx "inter" args
       | first :: rest ->
-        let meet a b = make_map (List.filter (fun (k, _) -> find ctx b k <> None) a.entries) in
+        let meet a b =
+          let shared (k, t) =
+            Option.map (fun u -> (k, joined ctx true k t u)) (find ctx b k)
+          in
+          make_map (List.filter_map shared a.entries)
+        in
         let map = finite_map ctx "inter" in
         Map (List.fold_left meet (map first) (List.map map rest)))
 
@@ -454,7 +458,13 @@ let functions =
         else
           let a = finite_map ctx "diff" a in
           let b = finite_map ctx "diff" b in
-          Map (make_map (List.filter (fun (k, _) -> find ctx b k = None) a.entries)));
+          let stays (k, _) =
+            match k, find ctx b k with
+            | _, None -> true
+            | Sym _, Some _ -> false
+            | _, Some u -> (match force ctx u with Bool b -> not b | _ -> false)
+          in
+          Map (make_map (List.filter stays a.entries)));
     fn2 "sub" (fun ctx a b ->
         if is_type a || is_type b then
           let a = as_type ctx "sub" a in

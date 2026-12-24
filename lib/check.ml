@@ -1391,6 +1391,7 @@ and unknown_args st o _ =
 and apply_map st m arg =
   let k = pure st arg in
   let soft = is_soft k in
+  let pos = st.pos in
   let hit = function
     | `Hit t -> Some (fun () -> force st t)
     | `Miss -> (
@@ -1403,7 +1404,7 @@ and apply_map st m arg =
           | Union u when List.exists is_function u.members -> unsure st; Some (fun () -> Any)
           | Any -> unproven_key st (List.map fst m.entries); Some (fun () -> Any)
           | _ when soft -> unproven_key st (List.map fst m.entries); None
-          | k -> Some (fun () -> missing st st.pos k))
+          | k -> Some (fun () -> missing st pos k))
   in
   match List.filter_map hit (find st m k) with
   | [] -> unsure st; Any
@@ -1662,66 +1663,68 @@ and algebra st who args =
 
 and combine st o ms =
   let exception Unknown in
-  let has m k =
-    match find st m k with
-    | [ `Hit _ ] -> true
-    | [ `Miss ] -> false
-    | _ -> raise Unknown
-  in
   (* As in Builtins. *)
-  let either t u =
+  let joined open_ k t u =
     let other () =
       each st (force st u) (function
         | Bool b -> Bool b
         | Any -> unsure st; Bool None
-        | _ -> Bool (Some false))
+        | _ -> Bool (Some open_))
     in
-    let yes () = Bool (Some true) in
-    suspend (fun () ->
-        each st (force st t) (function
-          | Bool (Some false) -> other ()
-          | Bool None -> branches st [ yes; other ]
-          | Any -> unsure st; branches ~soft:true st [ (fun () -> Any); other ]
-          | v -> v))
+    let closed () = Bool (Some (not open_)) in
+    match k with
+    | Sym _ -> t
+    | Any | Union _ -> raise Unknown
+    | _ ->
+      suspend (fun () ->
+          each st (force st t) (function
+            | Bool (Some b) when b = open_ -> other ()
+            | Bool None -> branches st [ closed; other ]
+            | Any -> unsure st; branches ~soft:true st [ (fun () -> Any); other ]
+            | v -> v))
   in
-  let types = List.exists (fun m -> m.default <> None) ms in
+  let lookup m k =
+    match find st m k with
+    | [ `Hit u ] -> Some u
+    | [ `Miss ] -> None
+    | _ -> raise Unknown
+  in
   let union a b =
     if a.universe then a
     else if b.universe then b
     else
       let also other (k, t) =
-        match k, other with
-        | Sym _, _ | _, None -> (k, t)
-        | (Any | Union _), _ -> raise Unknown
-        | _, Some u -> (k, either t u)
+        (k, match other with Some u -> joined false k t u | None -> t)
       in
-      let left (k, t) =
-        if not types then (k, t)
-        else
-          let other =
-            match find st b k with
-            | [ `Hit u ] -> Some u
-            | [ `Miss ] -> b.default
-            | _ -> raise Unknown
-          in
-          also other (k, t)
-      in
-      let fresh = List.filter (fun (k, _) -> not (has a k)) b.entries in
+      let left (k, t) = also (match lookup b k with None -> b.default | u -> u) (k, t) in
+      let fresh = List.filter (fun (k, _) -> lookup a k = None) b.entries in
       { entries = List.map left a.entries @ List.map (also a.default) fresh;
         default =
           (match a.default, b.default with
-           | Some t, Some u -> Some (either t u)
+           | Some t, Some u -> Some (joined false Wild t u)
            | None, d | d, None -> d);
         universe = false }
   in
   let inter a b =
-    { empty_map with entries = List.filter (fun (k, _) -> has b k) a.entries }
+    let shared (k, t) = Option.map (fun u -> (k, joined true k t u)) (lookup b k) in
+    { empty_map with entries = List.filter_map shared a.entries }
   in
   match ms with
   | [] -> Kind "Map"
   | m :: ms -> (
     let diff a b =
-      { empty_map with entries = List.filter (fun (k, _) -> not (has b k)) a.entries }
+      let stays (k, _) =
+        match k, lookup b k with
+        | _, None -> true
+        | Sym _, Some _ -> false
+        | (Any | Union _), _ -> raise Unknown
+        | _, Some u -> (
+          match force st u with
+          | Bool (Some b) -> not b
+          | Bool None | Any | Union _ -> raise Unknown
+          | _ -> false)
+      in
+      { empty_map with entries = List.filter stays a.entries }
     in
     let op = match o with "union" -> union | "inter" -> inter | _ -> diff in
     match List.fold_left op m ms with

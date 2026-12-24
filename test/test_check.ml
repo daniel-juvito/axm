@@ -395,7 +395,15 @@ OneOrTwo = map(1, true, 2, true, _, false)|} in
   types "union(OneOrTwo, map(3, false, _, true))(1)" "true";
   types "union(OneOrTwo, map(3, false, _, true))(3)" "false";
   types "union(map(1, false), {1}, OneOrTwo)(1)" "true";
-  types "union(map(1, false), {1})(1)" "false";
+  types "union(map(1, false), {1})(1)" "true";
+  types "union({1}, map(1, false))(1)" "true";
+  types "sub(inter({1}, map(1, false)), {})" "true";
+  types "sub(inter(map(1, false), {1}), {})" "true";
+  types "diff({1, 2}, map(1, false, 2, true))" "map(1, true)";
+  types "diff(map(1, false), {2})(1)" "false";
+  types {|inter(map(1, "a"), map(1, "b"))|} {|map(1, "a")|};
+  types {|diff(map(1, "a", 2, "b"), map(1, "c"))|} {|map(2, "b")|};
+  types "get(inter(map(ok, true), map(ok, false)), ok)" "true";
   types {|union(map(1, "a", _, "z"), map(1, "b", 2, "c"))|} {|map(1, "a", 2, "c", _, "z")|};
   types "get(union(map(ok, false), map(ok, true, _, true)), ok)" "false";
   types "sub(union(OneOrTwo, {({1})}), union({({1})}, OneOrTwo))" "true";
@@ -478,7 +486,11 @@ let random_types () =
     | 8 when d > 0 -> p "comp(%s)" (type_ (d - 1))
     | 9 | 10 ->
       let members = [ "0"; "1"; "2"; "[]"; "\"a\""; "[1, 2]"; "true"; "(1, 2)"; "({1})" ] in
-      p "{%s}" (String.concat ", " (List.filter (fun _ -> Random.int 4 = 0) members))
+      let members = List.filter (fun _ -> Random.int 4 = 0) members in
+      if Random.bool () then p "{%s}" (String.concat ", " members)
+      else
+        let answer k = p "%s, %s" k (pick [| "true"; "true"; "false" |]) in
+        p "map(%s)" (String.concat ", " (List.map answer members))
     | 4 ->
       let v () = pick [| n (); n (); "[]"; "\"a\""; "[1, 2]"; "true" |] in
       let a = v () and b = v () and yes = pick [| "true"; "true"; "false" |] in
@@ -637,9 +649,10 @@ let random () =
         let m () = p "map(%s, %s, _, %s)" (pick [| "0"; "1"; "n"; "(n)"; "ok" |]) (v ()) (v ()) in
         (* With a key that the checker does not know, it says nothing about the map. *)
         let s () = p "map((%s), %s)" (pick [| "0"; "1"; "2"; "n"; "n(+)(1)" |]) (v ()) in
-        let x = m () and y = if Random.bool () then m () else s () in
+        let set () = if Random.bool () then m () else s () in
+        let x = set () and y = set () in
         let x, y = if Random.bool () then (x, y) else (y, x) in
-        p "union(%s, %s)(%s)" x y (n ())
+        p "%s(%s, %s)(%s)" (pick [| "union"; "inter"; "diff" |]) x y (n ())
       | 7 -> p "has(map(1, %s, %s, true), %s)" (b ()) (pick [| "0"; "n"; "[]"; "(n)" |]) (n ())
       | 8 ->
         let set () = p "map((%s), %s)" (n ()) (b ()) in
