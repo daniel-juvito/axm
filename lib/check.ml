@@ -1039,6 +1039,24 @@ let unpack st who want arg =
     | Any | Kind "tuple" -> unsure st; List.init want (fun _ -> Any)
     | _ -> arity_error st (who ()) want 1
 
+(* A value, as the checker describes it. *)
+let rec describe_value = function
+  | Value.Num q -> Num (Is q)
+  | Bool b -> Bool (Some b)
+  | Sym s -> Sym s
+  | Tuple vs -> Tuple (List.map describe_value vs)
+  | Nil -> nil
+  | Cons c -> (
+    match describe_value c.rest with
+    | List (cells, t) -> List ((describe_value c.head, c.char) :: cells, t)
+    | _ -> Any)
+  | Map m ->
+    let entry (k, (t : Value.thunk)) =
+      (describe_value k, ready (match t.state with Done v -> describe_value v | _ -> Any))
+    in
+    Map { empty_map with entries = List.map entry m.entries }
+  | _ -> Any
+
 let rec free (e : Ast.t) =
   match e.node with
   | Name x -> [ x ]
@@ -2350,23 +2368,6 @@ and predicates st : v Subtype.world =
     r
   in
   let char = Builtin { name = "Char"; arg = None } in
-  let rec describe_value = function
-    | Value.Num q -> Num (Is q)
-    | Bool b -> Bool (Some b)
-    | Sym s -> Sym s
-    | Tuple vs -> Tuple (List.map describe_value vs)
-    | Nil -> nil
-    | Cons c -> (
-      match describe_value c.rest with
-      | List (cells, t) -> List ((describe_value c.head, c.char) :: cells, t)
-      | _ -> Any)
-    | Map m ->
-      let entry (k, (t : Value.thunk)) =
-        (describe_value k, ready (match t.state with Done v -> describe_value v | _ -> Any))
-      in
-      Map { empty_map with entries = List.map entry m.entries }
-    | _ -> Any
-  in
   let opened = function
     | Deferred _ as v -> Option.value (quietly (fun () -> pure st v)) ~default:v
     | v -> v
@@ -2540,7 +2541,8 @@ and run_builtin st name args =
     | Any | Kind "Map" -> unsure st; Kind "Map"
     | v -> fail st "`domain` expects a finite Map, got %s" (describe v))
   | "has", [ s; x ] -> (
-    match as_type st "has" (strict st s) with
+    each st (strict st s) @@ fun s ->
+    match as_type st "has" s with
     | Some t -> Bool (boolean st "has" (strict st (apply st t x)))
     | None -> unsure st; Bool None)
   | "comp", [ a ] -> algebra st "comp" [ a ]
@@ -2668,24 +2670,33 @@ and structure st name parts =
         fail st "`%s` expects a function, got %s" name (describe op)
       | _ -> ())
     parts;
-  let decide =
-    if List.exists (fun (_, t) -> t = None) types then fun _ -> `Undecided
-    else
-      let types = List.map (fun (x, t) -> (x, Option.get t)) types in
-      let env = { modul = new_module ""; vars = types @ parts; known = [] } in
-      fun (law : Structure.law) ->
-        let t =
-          match List.map (fun x -> List.assoc x types) law.sets with
-          | [ t ] -> t
-          | ts -> Builtin { name = "product"; arg = Some (Tuple ts) }
-        in
-        match law.test.node with
-        | Fn (params, body) ->
-          aside st (fun () ->
-              Subtype.decide (predicates st) t (Fn { params; body; env; folds = [] }))
-        | _ -> assert false
+  let env =
+    let known (x, t) = Option.map (fun t -> (x, t)) t in
+    { modul = new_module ""; vars = List.filter_map known types @ parts; known = [] }
   in
-  Structure.check name decide
+  let decide (law : Structure.law) =
+    if List.exists (fun (_, t) -> t = None) types then `Undecided
+    else
+      let t =
+        match List.map (fun x -> List.assoc x env.vars) law.sets with
+        | [ t ] -> t
+        | ts -> Builtin { name = "product"; arg = Some (Tuple ts) }
+      in
+      match law.test.node with
+      | Fn (params, body) ->
+        aside st (fun () ->
+            Subtype.decide (predicates st) t (Fn { params; body; env; folds = [] }))
+      | _ -> assert false
+  and inside e v =
+    aside st (fun () ->
+        match apply st (eval st env e) (describe_value v) with
+        | Tuple [ homs; test ] -> (
+          match as_type st name homs with
+          | Some homs -> Subtype.decide (predicates st) homs test
+          | None -> `Undecided)
+        | _ -> `Undecided)
+  in
+  Structure.check name ~inside decide
 
 (* Take the arguments of a structure apart, and go on with each case. *)
 and named st name args f =

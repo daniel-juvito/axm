@@ -505,15 +505,15 @@ let () =
 
   (* 13. match, and the functors of section 16 built on it *)
   let m = "match  =  fn((m, r), m(tag(r))(r(tag(r))))" in
-  let maybe = {|fmap_Maybe  =  fn((f,m), match(map(
+  let maybe = {|fmap_Maybe  =  fn(f, fn(m, match(map(
                  just,    .(just,f),
                  nothing, fn((), nothing)
-               ), m))|} in
-  let eff = {|fmap_Effect  =  fn((f,e), match(map(
+               ), m)))|} in
+  let eff = {|fmap_Effect  =  fn(f, fn(e, match(map(
                   ok,       .(ok,f),
                   err,      err,
                   deferred, fn(d, async(d, .(ok,f)))
-                ), e))|} in
+                ), e)))|} in
   List.iter quoted [ m; maybe; eff ];
   let handlers = {|h = map(ok, fn(v, v(+)(1)), err, fn(m, m), deferred, fn(f, force(f)))|} in
   (* Once with the built-in and once with the definition in the spec. *)
@@ -525,12 +525,12 @@ let () =
       derived ~defs "match(h, defer(5)) = 5";
       derived ~defs "d = defer(5)\nt = tag(d)\nh(t)(d(t)) = 5";
       derived ~defs "match(map(ok, neg, _, fn(x, 0)), left(3)) = 0";
-      derived ~defs "fmap_Maybe(succ, just(1)) = just(2)";
-      derived ~defs "fmap_Maybe(succ, nothing) = nothing";
-      derived ~defs "fmap_Effect(succ, ok(1)) = ok(2)";
-      derived ~defs {|fmap_Effect(succ, err("no")) = err("no")|};
-      prints ~defs "fmap_Effect(succ, defer(1))" "map(ok, 2)";
-      prints ~defs {|fmap_Effect(len, read("in"))|} "map(ok, 4)";
+      derived ~defs "fmap_Maybe(succ)(just(1)) = just(2)";
+      derived ~defs "fmap_Maybe(succ)(nothing) = nothing";
+      derived ~defs "fmap_Effect(succ)(ok(1)) = ok(2)";
+      derived ~defs {|fmap_Effect(succ)(err("no")) = err("no")|};
+      prints ~defs "fmap_Effect(succ)(defer(1))" "map(ok, 2)";
+      prints ~defs {|fmap_Effect(len)(read("in"))|} "map(ok, 4)";
       fails ~defs "match(map(ok, neg), nothing)" "key nothing is not in the domain";
       fails ~defs "match(h, 1)" "expected a tagged value")
     [ ""; m ];
@@ -692,4 +692,47 @@ let () =
   let join = String.concat "\n" (max :: extended @ [ "Monoid(Extended, join, NegInf) = true" ]) in
   quoted "Monoid(Extended, join, NegInf) = true";
   derived ~defs:join "[join(), sum(join, []), sum(join, [2, NegInf, 3])] = [NegInf, NegInf, 3]";
+  (* 16. Category theory *)
+  let from s = String.concat "\n" s in
+  let category = {|Category  =  fn((Obj, Hom, comp, id), and(
+  sub(Obj, fn(a, has(Hom(a, a), id(a)))),
+  sub(×(Obj, Obj, Obj), fn((a, b, c),
+    sub(×(Hom(b, c), Hom(a, b)), fn((f, g), has(Hom(a, c), comp(f, g)))))),
+  sub(×(Obj, Obj), fn((a, b),
+    sub(Hom(a, b), fn(f, and(=(comp(id(b), f), f), =(comp(f, id(a)), f)))))),
+  sub(×(Obj, Obj, Obj, Obj), fn((a, b, c, d),
+    sub(×(Hom(c, d), Hom(b, c), Hom(a, b)), fn((f, g, h),
+      =(comp(comp(f, g), h), comp(f, comp(g, h)))))))))|} in
+  quoted category;
+  let orders =
+    from
+      [ "under   =  fn((a, b), if(>(a, b), {}, {()}))"; "before  =  fn((a, b), if(<(a, b), {()}, {}))";
+        "only    =  fn((f, g), ())" ]
+  and one = "one_object  =  fn((T, op, e), ({()}, fn((a, b), T), op, fn(a, e)))" in
+  quoted orders;
+  quoted one;
+  holds ~defs:orders "Category({1, 2, 3}, under, only, fn(a, ()))   =  true";
+  rejects ~defs:orders "Category({1, 2, 3}, before, only, fn(a, ()))  =  true"
+    "the identity is not a morphism from Number 1 to itself";
+  holds ~defs:one "Category(one_object(Number, +, 0))  =  true";
+  holds ~defs:one "Category(one_object(Number, *, 1))  =  true";
+  rejects ~defs:one "Category(one_object(Number, -, 0))  =  true"
+    "the identity is not neutral for Number 1";
+  let near = "near = fn((a, b), if(<(abs(-(a, b)), 2), {()}, {}))" in
+  List.iter
+    (fun defs ->
+      derived ~defs:(from (defs @ [ orders; one; near ]))
+        "[Category({1, 2, 3}, under, only, fn(a, ())), Category({1, 2, 3}, before, only, fn(a, ())), \
+         Category({1, 2, 3}, near, only, fn(a, ())), Category(one_object(Number, +, 0)), \
+         Category(one_object(Number, *, 1)), Category(one_object(Number, -, 0)), Category(one_object(Number, *, 0))] \
+         = [true, false, false, true, true, false, false]")
+    [ []; [ category ] ];
+  let list = "fmap_List   =  fn(f, fn(xs, lmap(f, xs)))" in
+  quoted list;
+  derived ~defs:list "fmap_List(succ)([1, 2]) = [2, 3]";
+  let eta = "η  =  fn(A, fn(xs, get(map(\n        [],  nothing,\n        _,   just(head(xs))\n      ), xs)))" in
+  quoted eta;
+  derived ~defs:(from [ list; maybe; eta ])
+    "[η(Number)(fmap_List(succ)([1, 2])), η(Number)(fmap_List(succ)([]))] = \
+     [fmap_Maybe(succ)(η(Number)([1, 2])), fmap_Maybe(succ)(η(Number)([]))]";
   finish "spec"

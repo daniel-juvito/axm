@@ -501,7 +501,12 @@ let structure ctx name args =
     parts;
   let env = { modul = new_module ""; vars = parts } in
   let answer =
-    Structure.check name (fun law ->
+    let inside e v =
+      match apply ctx (eval ctx env e) v with
+      | Tuple [ homs; test ] -> Subtype.decide (predicates ctx) (as_type ctx name homs) test
+      | _ -> assert false
+    in
+    Structure.check name ~inside (fun law ->
         Subtype.decide (predicates ctx)
           (product (List.map (fun x -> List.assoc x parts) law.sets))
           (eval ctx env law.test))
