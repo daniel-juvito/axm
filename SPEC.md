@@ -603,7 +603,7 @@ sub(Number, Even)    =  false   ✗
 
 Between finite sets this is decided by looking at the members. Between predicates it is a claim about every possible value, so it has three outcomes:
 
-- **`true`** when it follows from the definitions. `Even` is an `and` that starts with `Number(x)`, so everything in `Even` is in `Number`.
+- **`true`** when it follows from the definitions. `Even` is an `and` that starts with `Number(x)`, so everything in `Even` is in `Number`. Bounds on a number and on the length of a list count too (section 9).
 - **`false`** when there is a witness: a value of the first type that is not in the second. `1` is a `Number` but not `Even`.
 - **An error** when neither is found. The question is undecidable in general, just like whether two functions are equal.
 
@@ -715,7 +715,7 @@ A dependent type is a type that depends on a value — a map from values to type
 Vec(n)       =  fn(xs, and(List(Any)(xs), =(len(xs), n)))
 Vec(3)       =  the set of all lists of length 3
 
-Matrix(n,m)  =  fn(xs, and(List(List(Any))(xs), =(shape(xs), (n,m))))
+Matrix(n,m)  =  fn(xs, and(List(Vec(m))(xs), =(len(xs), n)))    -- n rows of length m
 Range(a,b)   =  fn(x, and(Number(x), <(a, x), <(x, b)))    -- both ends excluded
 NonEmpty(T)  =  diff(T, cat())
 ```
@@ -733,6 +733,18 @@ get(Vec(3), [1,2,3])   =  true   ✓
 get(Vec(3), [1,2])     =  false  ✗
 get(Vec(3), 5)         =  false  ✗
 ```
+
+`sub` and `<` compare such types by their bounds and lengths:
+
+```
+sub(Range(1, 5), Range(0, 9))  =  true
+sub(Range(0, 9), Range(1, 5))  =  false    -- 5 is in the first, not in the second
+sub(Vec(3), Vec(2))            =  false
+<(Vec(3), List(Any))           =  true
+sub(Matrix(2, 3), Vec(2))      =  true     -- a matrix is a list of rows
+```
+
+What counts is a comparison of `x` or `len(x)` with a value that does not depend on `x`, written with `<`, `>`, `=`, `≠` or `not`. Any other condition is not looked into, so a question that depends on it may end in "cannot decide".
 
 `Range(a, b)` leaves out both ends:
 

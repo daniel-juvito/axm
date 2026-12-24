@@ -46,7 +46,7 @@ Limits of this stage:
 
 ## Stage 3 — Dependent Types
 
-- [ ] Types that depend on values — `Vec(n)`, `Matrix(n,m)`
+- [x] Types that depend on values — `Vec(n)`, `Matrix(n,m)`, `Range(a,b)` — compared by `sub` and `<`
 - [x] `get` domain proof
 - [x] Proof that a divisor is not zero, and that the list given to `head` and `tail` is not empty
 - [ ] Type-level computation
