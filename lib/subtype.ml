@@ -293,7 +293,7 @@ let rec cases w fuel ps =
 (* Does every value that fits f have type b, or this part? *)
 let rec has w fuel f b =
   fuel > 0 && spend ()
-  && (contradicts w fuel f
+  && (f.impossible
       || answers w f b = Some true
       || List.exists
            (fun a ->
@@ -305,11 +305,13 @@ let rec has w fuel f b =
              | _ -> false)
            f.is
       ||
-      match w.view b with
-      | Prim "Number" -> f.is_number
-      | Rule (x, body, eval) -> List.for_all (fits w (fuel - 1) f) (parts w x body eval)
-      | Table (entries, default) -> in_table w f entries default true
-      | _ -> false)
+      (match w.view b with
+       | Prim "Number" -> f.is_number
+       | Rule (x, body, eval) -> List.for_all (fits w (fuel - 1) f) (parts w x body eval)
+       | Table (entries, default) -> in_table w f entries default true
+       | _ -> false)
+      (* This takes the most work, so it comes last. *)
+      || contradicts w fuel f)
 
 (* What b says about a known value. *)
 and answers w f b = Option.bind f.value (w.holds b)
@@ -365,14 +367,16 @@ and fits w fuel f = function
 and lacks w fuel f t =
   fuel > 0 && spend ()
   && (answers w f t = Some false
+      || List.exists (w.same t) f.is_not
       || (match w.view t with
           | Table (entries, default) -> in_table w f entries default false
           | _ -> false)
-      || List.exists (fun n -> w.same t n || proves w (fuel - 1) t n) f.is_not
+      || List.exists (proves w (fuel - 1) t) f.is_not
       || List.for_all
            (fun g ->
              (both f g).impossible
-             || List.exists (fun n -> List.exists (fun a -> w.same a n) f.is) g.is_not)
+             || List.exists (fun n -> List.exists (w.same n) f.is) g.is_not
+             || List.exists (fun a -> List.exists (w.same a) f.is_not) g.is)
            (cases w (fuel - 1) [ Type t ]))
 
 (* It has a type that it does not have. *)

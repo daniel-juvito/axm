@@ -61,6 +61,13 @@ let subset ctx a b =
       || match find ctx b k with Some u -> member u | None -> false)
     a.entries
 
+(* Evaluate what is inside a key, so that Subtype can compare it. *)
+let rec settle ctx who = function
+  | Tuple vs -> List.iter (settle ctx who) vs
+  | Cons c -> settle ctx who c.head; settle ctx who (list ctx who c.rest)
+  | Map m -> List.iter (fun (_, t) -> settle ctx who (force ctx t)) m.entries
+  | _ -> ()
+
 (* Type predicates as Subtype sees them. *)
 let predicates ctx : t Subtype.world =
   let builtin = Hashtbl.find Eval.builtins in
@@ -87,7 +94,10 @@ let predicates ctx : t Subtype.world =
             | Some (Bool b) -> b
             | _ -> raise Exit
           in
-          let entry (k, t) = if Subtype.comparable k then (k, answer t) else raise Exit in
+          let entry (k, t) =
+            ignore (Subtype.quietly ctx (fun () -> settle ctx "sub" k));
+            if Subtype.comparable k then (k, answer t) else raise Exit
+          in
           match (List.map entry entries, answer d) with
           | entries, d -> Table (entries, d)
           | exception Exit -> Other)
@@ -155,17 +165,11 @@ let sets_or_types ctx who v =
 let as_type ctx who v =
   match v with
   | Map ({ default = None; _ } as m) ->
-    let rec settle = function
-      | Tuple vs -> List.iter settle vs
-      | Cons c -> settle c.head; settle (list ctx who c.rest)
-      | Map m -> List.iter (fun (_, t) -> settle (force ctx t)) m.entries
-      | _ -> ()
-    in
     let member (k, _) =
       match k with
       | Sym s -> fail ctx "`%s` cannot use this set as a type: `%s` in it is a bare name" who s
       | k ->
-        settle k;
+        settle ctx who k;
         if not (Subtype.comparable k) then
           fail ctx "`%s` cannot use this set as a type: `=` cannot decide about %s" who (describe k)
     in
@@ -190,20 +194,44 @@ let algebra ctx who args =
     { params = [ "x" ]; body = Subtype.algebra who ctx.pos (List.length args);
       env = { modul; vars } }
 
+(* What two maps say about a key: `or` if both answers are Boolean, else the
+   first. Nothing is evaluated before the key is looked up. *)
+let either ctx t u =
+  suspend (fun () ->
+      match force ctx t with
+      | Bool false -> (match force ctx u with Bool b -> Bool b | _ -> Bool false)
+      | v -> v)
+
 let union =
   operator "union" ~identity:(fun () -> Map empty_map)
     ~check:(fun ctx v -> sets_or_types ctx "union" v)
     (fun ctx args ->
       if List.exists is_function args then algebra ctx "union" args
       else
+      let ms = List.map (finite_map ctx "union") args in
+      (* With a `_` a map can be a type, and then no answer may be lost. A bare
+         name is a key of a record: there the left value is kept. *)
+      let types = List.exists (fun m -> m.default <> None) ms in
       let join a b =
         if a.universe then a else if b.universe then b
         else
+          let also other (k, t) =
+            match k, other with
+            | Sym _, _ | _, None -> (k, t)
+            | _, Some u -> (k, either ctx t u)
+          in
+          let left (k, t) =
+            if not types then (k, t)
+            else also (match find ctx b k with None -> b.default | u -> u) (k, t)
+          in
           let fresh = List.filter (fun (k, _) -> find ctx a k = None) b.entries in
-          let default = if a.default = None then b.default else a.default in
-          make_map ?default (a.entries @ fresh)
+          let default =
+            match a.default, b.default with
+            | Some t, Some u -> Some (either ctx t u)
+            | None, d | d, None -> d
+          in
+          make_map ?default (List.map left a.entries @ List.map (also a.default) fresh)
       in
-      let ms = List.map (finite_map ctx "union") args in
       Map (List.fold_left join empty_map ms))
 
 let inter =

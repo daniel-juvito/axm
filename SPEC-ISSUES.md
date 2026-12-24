@@ -58,7 +58,7 @@ The spec was silent on these. All but N6 are now in `SPEC.md`.
 | N1 | Numbers are exact fractions | 8 |
 | N2 | Division is Euclidean: `mod` is never negative | 6 |
 | N3 | A repeated key in one `map(...)` is an error, even with equal values | 7 |
-| N4 | `union` and `inter` keep the left value | 3 |
+| N4 | `union` and `inter` keep the left value. With a `_`, `union` joins Boolean answers with `or` | 3, 8 |
 | N5 | I/O effects are never cached; only pure values are. This includes a dynamic `import`, which reads the file again | 2, 13 |
 | N6 | The REPL prints at most 100 newly computed elements of a list. This is not part of the language | - |
 | N7 | An argument list is a tuple: `f(a, b)` is `f((a, b))` and `f()` is `f(())` | 1 |

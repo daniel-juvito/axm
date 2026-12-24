@@ -1602,18 +1602,19 @@ and is_type = function
   | Any | Kind "Map" -> None
   | _ -> Some false
 
+(* Evaluate what is inside a key. *)
+and settle st = function
+  | Tuple vs -> List.iter (settle st) vs
+  | List (cells, tail) ->
+    List.iter (fun (v, _) -> settle st v) cells;
+    (match tail with Later t -> settle st (strict st (force st t)) | _ -> ())
+  | Map m -> List.iter (fun (_, t) -> settle st (force st t)) m.entries
+  | _ -> ()
+
 (* A set read as a type, as in Builtins. None when it is not known. *)
 and as_type st who v =
   match v with
   | Map ({ default = None; _ } as m) ->
-    let rec settle = function
-      | Tuple vs -> List.iter settle vs
-      | List (cells, tail) ->
-        List.iter (fun (v, _) -> settle v) cells;
-        (match tail with Later t -> settle (strict st (force st t)) | _ -> ())
-      | Map m -> List.iter (fun (_, t) -> settle (force st t)) m.entries
-      | _ -> ()
-    in
     let rec has_function = function
       | Tuple vs -> List.exists has_function vs
       | List (cells, _) -> List.exists (fun (v, _) -> has_function v) cells
@@ -1628,7 +1629,7 @@ and as_type st who v =
       match k with
       | Sym s -> fail st "`%s` cannot use this set as a type: `%s` in it is a bare name" who s
       | k ->
-        settle k;
+        settle st k;
         if has_function k then
           fail st "`%s` cannot use this set as a type: `=` cannot decide about %s" who (describe k);
         if exact st k = None then lose ()
@@ -1667,12 +1668,50 @@ and combine st o ms =
     | [ `Miss ] -> false
     | _ -> raise Unknown
   in
+  (* As in Builtins. *)
+  let either t u =
+    let other () =
+      each st (force st u) (function
+        | Bool b -> Bool b
+        | Any -> unsure st; Bool None
+        | _ -> Bool (Some false))
+    in
+    let yes () = Bool (Some true) in
+    suspend (fun () ->
+        each st (force st t) (function
+          | Bool (Some false) -> other ()
+          | Bool None -> branches st [ yes; other ]
+          | Any -> unsure st; branches ~soft:true st [ (fun () -> Any); other ]
+          | v -> v))
+  in
+  let types = List.exists (fun m -> m.default <> None) ms in
   let union a b =
     if a.universe then a
     else if b.universe then b
     else
-      { entries = a.entries @ List.filter (fun (k, _) -> not (has a k)) b.entries;
-        default = (if a.default = None then b.default else a.default);
+      let also other (k, t) =
+        match k, other with
+        | Sym _, _ | _, None -> (k, t)
+        | (Any | Union _), _ -> raise Unknown
+        | _, Some u -> (k, either t u)
+      in
+      let left (k, t) =
+        if not types then (k, t)
+        else
+          let other =
+            match find st b k with
+            | [ `Hit u ] -> Some u
+            | [ `Miss ] -> b.default
+            | _ -> raise Unknown
+          in
+          also other (k, t)
+      in
+      let fresh = List.filter (fun (k, _) -> not (has a k)) b.entries in
+      { entries = List.map left a.entries @ List.map (also a.default) fresh;
+        default =
+          (match a.default, b.default with
+           | Some t, Some u -> Some (either t u)
+           | None, d | d, None -> d);
         universe = false }
   in
   let inter a b =
@@ -2014,6 +2053,7 @@ and predicates st : v Subtype.world =
             | _ -> raise Exit
           in
           let entry (k, t) =
+            ignore (quietly (fun () -> settle st k));
             match exact st k with Some k -> (k, answer t) | None -> raise Exit
           in
           match (List.map entry entries, answer d) with
