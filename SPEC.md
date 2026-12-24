@@ -589,6 +589,25 @@ comp(Number)             -- everything NOT a Number
 diff(Number, Zero)       -- Numbers excluding 0
 ```
 
+Each of these gives a new type, a predicate like any other. The parts are asked from the left, and the first that decides is the last one asked:
+
+```
+inter(A, B)  =  fn(x, and(A(x), B(x)))
+union(A, B)  =  fn(x, or(A(x), B(x)))
+comp(A)      =  fn(x, not(A(x)))
+diff(A, B)   =  fn(x, and(A(x), not(B(x))))
+```
+
+On two sets `diff` gives a set, as `union` and `inter` do. A type and a set cannot be mixed, because a set is data. Written as a type, with `_`, it can be used:
+
+```
+diff({1, 2, 3}, {2})  =  {1, 3}
+inter(Number, OneOrTwo)(3)  =  false
+inter(Number, {1, 2})    -- ERROR: a set is not a type
+```
+
+There is no `comp` of a set.
+
 ### Subtyping is Subset
 
 ```
@@ -603,7 +622,7 @@ sub(Number, Even)    =  false   ✗
 
 Between finite sets this is decided by looking at the members. Between predicates it is a claim about every possible value, so it has three outcomes:
 
-- **`true`** when it follows from the definitions. `Even` is an `and` that starts with `Number(x)`, so everything in `Even` is in `Number`. Bounds on a number and on the length of a list count too (section 9).
+- **`true`** when it follows from the definitions. `Even` is an `and` that starts with `Number(x)`, so everything in `Even` is in `Number`. Bounds on a number and on the length of a list count too (section 9), and so do `inter`, `union`, `comp` and `diff`: `sub(Even, union(Even, String))` is `true`.
 - **`false`** when there is a witness: a value of the first type that is not in the second. `1` is a `Number` but not `Even`.
 - **An error** when neither is found. The question is undecidable in general, just like whether two functions are equal.
 
@@ -717,7 +736,8 @@ Vec(3)       =  the set of all lists of length 3
 
 Matrix(n,m)  =  fn(xs, and(List(Vec(m))(xs), =(len(xs), n)))    -- n rows of length m
 Range(a,b)   =  fn(x, and(Number(x), <(a, x), <(x, b)))    -- both ends excluded
-NonEmpty(T)  =  diff(T, cat())
+Empty        =  fn(xs, not(≠(xs, [])))
+NonEmpty(T)  =  diff(T, Empty)
 ```
 
 `Vec` itself is a map from Number to Type:
@@ -744,7 +764,7 @@ sub(Vec(3), Vec(2))            =  false
 sub(Matrix(2, 3), Vec(2))      =  true     -- a matrix is a list of rows
 ```
 
-What counts is a comparison of `x` or `len(x)` with a value that does not depend on `x`, written with `<`, `>`, `=`, `≠` or `not`. Any other condition is not looked into, so a question that depends on it may end in "cannot decide".
+What counts is a comparison of `x` or `len(x)` with a number that does not depend on `x`, or of `x` with `[]`, written with `<`, `>`, `=` or `≠`, and combined with `and`, `or` and `not`. Any other condition is not looked into, so a question that depends on it may end in "cannot decide".
 
 `Range(a, b)` leaves out both ends:
 

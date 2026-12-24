@@ -1562,13 +1562,21 @@ and apply_operator st o args =
   | "union" | "inter" ->
     let ms = List.map (strict st) args in
     spread st ms (fun ms ->
-        let ms' = List.map (finite_map st o) ms in
+        let types = List.exists is_function ms in
+        if types then
+          List.iter (fun v -> if is_type v = Some false then ignore (finite_map st o v)) ms;
+        let ms' =
+          List.map (fun v -> if types || is_type v = Some true then None else finite_map st o v) ms
+        in
         match ms' with
         | [] ->
           Map (if o = "union" then empty_map
                else { entries = []; default = Some (ready (Bool (Some true))); universe = true })
         | [ _ ] -> List.hd ms
-        | _ when List.mem true (List.map Option.is_none ms') -> Kind "Map"
+        | _ when types -> algebra st o ms
+        | _ when List.for_all (function Map _ -> true | _ -> false) ms ->
+          combine st o (List.filter_map (function Map m -> Some m | _ -> None) ms)
+        | _ when List.mem true (List.map Option.is_none ms') -> unsure st; Any
         | _ -> combine st o (List.map Option.get ms'))
   | "effect" -> (
     List.iter (fun v -> each st v (fun v -> match tag v with
@@ -1579,6 +1587,32 @@ and apply_operator st o args =
     | [ x ] -> x
     | _ -> List.fold_left (sequence st) (ok unit) args)
   | _ -> assert false
+
+(* Some b, or None when it is not known. *)
+and is_type = function
+  | Map m -> Some (m.default <> None)
+  | v when is_function v -> Some true
+  | Any | Kind "Map" -> None
+  | _ -> Some false
+
+and algebra st who args =
+  let unknown v =
+    match is_type v with
+    | Some true -> false
+    | None -> unsure st; true
+    | Some false ->
+      fail st "`%s` expects a type here, got %s; a set is a type once it ends in `_, false`" who
+        (describe v)
+  in
+  if List.mem true (List.map unknown args) then Kind "function"
+  else
+    let logic =
+      [ ("and", Op "and"); ("or", Op "or"); ("not", Builtin { name = "not"; arg = None }) ]
+    in
+    let vars = List.mapi (fun i v -> (Subtype.part (i + 1), v)) args @ logic in
+    let modul = { dir = ""; binds = Hashtbl.create 1; names = [] } in
+    Fn { params = [ "x" ]; body = Subtype.algebra who st.pos (List.length args);
+         env = { modul; vars; known = [] } }
 
 and combine st o ms =
   let exception Unknown in
@@ -1606,7 +1640,11 @@ and combine st o ms =
   match ms with
   | [] -> Kind "Map"
   | m :: ms -> (
-    match List.fold_left (if o = "union" then union else inter) m ms with
+    let diff a b =
+      { empty_map with entries = List.filter (fun (k, _) -> not (has b k)) a.entries }
+    in
+    let op = match o with "union" -> union | "inter" -> inter | _ -> diff in
+    match List.fold_left op m ms with
     | m -> Map m
     | exception Unknown -> unsure st; Kind "Map")
 
@@ -1896,7 +1934,10 @@ and predicates st : v Subtype.world =
         | Fn x, Fn y -> x == y
         | _ -> false);
     name = (function Op o -> Some o | Builtin { name; arg = None } -> Some name | _ -> None);
-    number = (function Num (Is q) -> Some q | _ -> None);
+    constant = (function
+        | Num (Is q) -> Some (`Num q)
+        | List ([], End) -> Some `Empty
+        | _ -> None);
     view = (function
         | Builtin { name = "String"; arg = None } -> Elem char
         | Builtin { name = "List"; arg = Some a } -> Elem a
@@ -1995,6 +2036,15 @@ and run_builtin st name args =
       Map { m with entries = List.map (fun (k, _) -> (k, ready (Bool (Some true)))) m.entries }
     | Any | Kind "Map" -> unsure st; Kind "Map"
     | v -> fail st "`domain` expects a finite Map, got %s" (describe v))
+  | "comp", [ a ] -> algebra st "comp" [ a ]
+  | "diff", [ a; b ] -> (
+    if is_function a || is_function b then algebra st "diff" [ a; b ]
+    else
+      match finite_map st "diff" a, finite_map st "diff" b with
+      | Some x, Some y ->
+        if x.default <> None || y.default <> None then algebra st "diff" [ a; b ]
+        else combine st "diff" [ x; y ]
+      | _ -> unsure st; Any)
   | "sub", [ a; b ] ->
     if is_function a && is_function b then Bool (compare_types st Subtype.sub a b)
     else begin

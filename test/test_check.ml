@@ -320,6 +320,42 @@ Filled = fn(xs, and(List(Any)(xs), not(=(len(xs), 0))))|} in
   types "sub(Char, fn(x, and(Number(x), not(<(x, 0)))))" "true";
   types "sub(fn(x, and(Number(x), x(>)(3))), fn(x, 2(<)(x)))" "true";
   types "sub(fn(x, ≠(x, 0)), Number)" "false";
+  (* Type algebra *)
+  let types = given {|Positive = fn(x, and(Number(x), >(x, 0)))
+Zero = fn(x, and(Number(x), =(x, 0)))
+Empty = fn(xs, not(≠(xs, [])))
+NonEmpty = fn(T, diff(T, Empty))
+OneOrTwo = map(1, true, 2, true, _, false)|} in
+  types {|union(Number, String)("a")|} "true";
+  types "union(Number, String)(())" "false";
+  types "inter(Even, Positive)(4)" "true";
+  types {|inter(Positive, Even)("a")|} "false";
+  types {|comp(Number)("a")|} "true";
+  types "diff(Number, Zero)(0)" "false";
+  types {|NonEmpty(String)("a")|} "true";
+  types {|NonEmpty(String)("")|} "false";
+  types "NonEmpty(String)(neg)" "false";
+  types "inter(Number, OneOrTwo)(3)" "false";
+  types "diff({1, 2, 3}, {2})" "map(1, true, 3, true)";
+  rejected "inter(Number, {1})" "`inter` expects a type here, got Map";
+  rejected "diff({1}, Number)" "`diff` expects a type here, got Map";
+  rejected "comp({1})" "`comp` expects a type here, got Map";
+  rejected "comp(1)" "`comp` expects a type here, got Number 1";
+  rejected "diff({1}, 1)" "`diff` expects a finite Set or Map, got Number 1";
+  types "sub(inter(Even, Positive), Even)" "true";
+  types "sub(Even, union(Even, String))" "true";
+  types "sub(union(Even, String), union(String, Number))" "true";
+  types "sub(union(Even, String), Number)" "false";
+  types "sub(Positive, diff(Number, Zero))" "true";
+  types "sub(Number, diff(Number, Zero))" "false";
+  types "sub(comp(Number), comp(Even))" "true";
+  types "sub(comp(Even), comp(Number))" "false";
+  types "sub(comp(comp(Even)), Even)" "true";
+  types "sub(Number, union(Positive, comp(Positive)))" "true";
+  types "sub(Number, union(Even, diff(Number, Even)))" "true";
+  types "sub(inter(Number, String), Even)" "true";
+  types "<(NonEmpty(String), String)" "true";
+  types "sub(String, comp(Number))" "true";
   (* Neither provable nor refutable: an error, not a guess. *)
   let r, _ = run "P = fn(x, and(Number(x), =(mod(x, 4), 0)))\nQ = fn(x, and(Number(x), =(mod(x, 2), 0)))\nsub(P, Q)" in
   check "undecided" (match r with Error m -> contains m "cannot decide whether" | _ -> false)
@@ -343,7 +379,11 @@ let random_subtypes () =
     | _ -> p "<(%s, %s)" subject (n ())
   in
   let rec type_ d =
-    match Random.int 6 with
+    match Random.int 9 with
+    | 6 when d > 0 -> p "%s(%s, %s)" (pick [| "union"; "inter" |]) (type_ (d - 1)) (type_ (d - 1))
+    | 7 when d > 0 -> p "diff(%s, %s)" (type_ (d - 1)) (type_ (d - 1))
+    | 8 when d > 0 -> p "comp(%s)" (type_ (d - 1))
+    | 5 -> p "fn(x, %s(x, %s))" (pick [| "="; "≠" |]) (pick [| n (); "[]" |])
     | 0 -> pick [| "Number"; "Char"; "String"; "Even"; "List(Any)"; "Any" |]
     | 1 when d > 0 -> p "List(%s)" (type_ (d - 1))
     | 2 when d > 0 ->
@@ -374,14 +414,25 @@ let random_subtypes () =
             Value.[ int 0; int 1; int (-1); Bool true; Nil; of_list [ int 1; int 2 ] ])
         [ 0; 1; 2; 3; 4; 5; 6; 7 ]
     in
-    nums @ lists @ Subtype.candidates
+    Array.of_list (nums @ lists @ Subtype.candidates)
   in
   let yes = ref 0 and no = ref 0 and unknown = ref 0 in
   for _ = 1 to 4_000 do
     let a = type_ 2 in
     let b = type_ 2 in
     let ta = parse a and tb = parse b in
-    let outside = List.find_opt (fun v -> w.holds ta v = Some true && w.holds tb v <> Some true) values in
+    (* The algebra agrees with asking each part. *)
+    List.iter
+      (fun v ->
+        let at t = w.holds (parse t) v in
+        let both f = match at a, at b with Some x, Some y -> Some (f x y) | _ -> None in
+        let same t want = if at t <> want then check (p "%s at %s" t (Eval.show_value ctx v)) false (fun () -> "") in
+        same (p "inter(%s, %s)" a b) (both ( && ));
+        same (p "union(%s, %s)" a b) (both ( || ));
+        same (p "diff(%s, %s)" a b) (both (fun x y -> x && not y));
+        same (p "comp(%s)" a) (Option.map not (at a)))
+      [ values.(Random.int (Array.length values)) ];
+    let outside = List.find_opt (fun v -> w.holds ta v = Some true && w.holds tb v <> Some true) (Array.to_list values) in
     match Subtype.sub w ta tb, outside with
     | Some true, Some v ->
       check (p "sub(%s, %s)" a b) false (fun () -> "proven, but not for " ^ Eval.show_value ctx v)

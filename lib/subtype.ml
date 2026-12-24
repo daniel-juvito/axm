@@ -3,7 +3,8 @@
    A type is a total predicate, so in general this is undecidable. The answer
    is `true` when it follows from the definitions, `false` when there is a
    witness: a value of the first type that is not in the second. Otherwise
-   there is no answer.
+   there is no answer. Types are taken to be total, as the spec asks: for a
+   predicate that fails instead of answering, `true` may be wrong.
 
    The interpreter and the checker represent functions differently, so this
    file works on any representation that can describe itself as a [world]. *)
@@ -19,7 +20,7 @@ type 'f world = {
   view : 'f -> 'f shape;
   same : 'f -> 'f -> bool;
   name : 'f -> string option;  (* of a builtin function or an operator *)
-  number : 'f -> Q.t option;
+  constant : 'f -> [ `Num of Q.t | `Empty ] option;  (* a number, or [] *)
   holds : 'f -> Value.t -> bool option;  (* None: no Boolean answer *)
 }
 
@@ -47,19 +48,50 @@ let rec mentions x (e : Ast.t) =
   | Map { pairs; default } ->
     any (List.concat_map (fun (k, v) -> [ k; v ]) pairs @ Option.to_list default)
 
-(* What a rule fn(x, and(...)) asks of x, one part at a time. *)
+(* ---- type algebra ---- *)
+
+(* inter, union, comp and diff on types give an ordinary function, as if it
+   were written out: inter(A, B) is fn(x, and(A(x), B(x))). The parts are the
+   variables t1, t2, ... of its environment, next to `and`, `or` and `not`.
+   The body is shared, so that equal types keep the same code. *)
+let bodies : (string * int * Ast.pos, Ast.t) Hashtbl.t = Hashtbl.create 16
+let part n = "t" ^ string_of_int n
+
+let algebra op pos count =
+  match Hashtbl.find_opt bodies (op, count, pos) with
+  | Some body -> body
+  | None ->
+    let node node = { Ast.pos; node } in
+    let call f args = node (Ast.Call (node (Name f), args)) in
+    let test n = call (part n) [ node (Name "x") ] in
+    let body =
+      match op with
+      | "comp" -> call "not" [ test 1 ]
+      | "diff" -> call "and" [ test 1; call "not" [ test 2 ] ]
+      | _ -> call (if op = "inter" then "and" else "or") (List.init count (fun i -> test (i + 1)))
+    in
+    Hashtbl.replace bodies (op, count, pos) body;
+    body
+
+(* ---- reading definitions ---- *)
+
+(* What a rule fn(x, and(...)) asks of x, one part at a time. All parts hold
+   when the rule is true. *)
 type 'f part =
   | Type of 'f  (* T(x) *)
+  | Not of 'f  (* T(x) is false *)
   | Self of bool * Range.t option
       (* x is in the range, or in none if the range is empty. The flag: only a
          number can pass. ≠(x, 0) lets everything else through. *)
-  | Length of Range.t option  (* len(x) is in the range *)
+  | Length of bool * Range.t option  (* the same for len(x) and lists *)
+  | Either of 'f part list list  (* all parts of at least one of these *)
   | Never
   | Opaque  (* anything else *)
 
-let parts w x body eval =
+(* The parts of a rule, or of its opposite if [yes] is false. *)
+let parts ?(yes = true) w x body eval =
   let named e = if mentions x e then None else Option.bind (eval e) w.name in
-  let number e = if mentions x e then None else Option.bind (eval e) w.number in
+  let constant e = if mentions x e then None else Option.bind (eval e) w.constant in
   (* x itself, or its length *)
   let subject (e : Ast.t) =
     match (strip e).node with
@@ -67,25 +99,30 @@ let parts w x body eval =
     | Call (f, [ a ]) when (strip a).node = Name x && named f = Some "len" -> Some `Length
     | _ -> None
   in
-  let on what ~numeric r =
+  let on what ~only r =
     match what with
-    | `Self -> Self (numeric, r)
-    | `Length -> Length (Option.bind r (Range.meet (Range.at_least 0)))
+    | `Self -> Self (only, r)
+    | `Length -> Length (true, Option.bind r (Range.meet (Range.at_least 0)))
   in
   let rec compare yes op a b =
-    match subject a, number b with
-    | Some s, Some q -> (
+    match subject a, constant b with
+    | Some `Self, Some `Empty -> (
+      match op, yes with
+      | "=", true | "≠", false -> Length (true, Some (Range.Is Q.zero))
+      | "=", false | "≠", true -> Length (false, Some (Range.at_least 1))
+      | _ -> Opaque)
+    | Some s, Some (`Num q) -> (
       let at strict = Some (q, strict) in
       let is = Some (Range.Is q) and is_not = Range.make { Range.full with except = [ q ] } in
       match op, yes with
-      | "=", true | "≠", false -> on s ~numeric:true is
-      | "=", false | "≠", true -> on s ~numeric:false is_not
-      | "<", true -> on s ~numeric:true (Some (Range.between None (at true)))
-      | "<", false -> on s ~numeric:true (Some (Range.between (at false) None))
-      | ">", true -> on s ~numeric:true (Some (Range.between (at true) None))
-      | ">", false -> on s ~numeric:true (Some (Range.between None (at false)))
+      | "=", true | "≠", false -> on s ~only:true is
+      | "=", false | "≠", true -> on s ~only:false is_not
+      | "<", true -> on s ~only:true (Some (Range.between None (at true)))
+      | "<", false -> on s ~only:true (Some (Range.between (at false) None))
+      | ">", true -> on s ~only:true (Some (Range.between (at true) None))
+      | ">", false -> on s ~only:true (Some (Range.between None (at false)))
       | _ -> Opaque)
-    | _ when subject b <> None && number a <> None ->
+    | _ when subject b <> None && constant a <> None ->
       compare yes (match op with "<" -> ">" | ">" -> "<" | op -> op) b a
     | _ -> Opaque
   in
@@ -97,88 +134,169 @@ let parts w x body eval =
     | Call (f, [ a ]) when named f = Some "not" -> go (not yes) a
     | Call ({ node = Call (a, [ op ]); _ }, [ b ]) when is_comparison (named op) ->
       [ compare yes (Option.get (named op)) a b ]
-    | Call (f, [ a ]) when yes && (strip a).node = Name x && not (mentions x f) -> (
-      match eval f with Some t -> [ Type t ] | None -> [ Opaque ])
+    | Call (f, [ a ]) when (strip a).node = Name x && not (mentions x f) -> (
+      match eval f with
+      | Some t -> [ (if yes then Type t else Not t) ]
+      | None -> [ Opaque ])
     | Call (f, (_ :: _ :: _ as es)) -> (
       match named f, es with
-      | Some "and", _ when yes -> List.concat_map (go true) es
-      | Some op, [ a; b ] -> [ compare yes op a b ]
+      | Some (("and" | "or") as op), _ ->
+        if (op = "and") = yes then List.concat_map (go yes) es
+        else [ Either (List.map (go yes) es) ]
+      | Some op, [ a; b ] when is_comparison (Some op) -> [ compare yes op a b ]
       | _ -> [ Opaque ])
     | _ -> [ Opaque ]
   in
-  go true body
+  go yes body
 
-(* What is certain about every value of a type. *)
-type facts = {
+(* ---- proofs ---- *)
+
+(* What is certain about a value. *)
+type 'f facts = {
+  is : 'f list;  (* types it has *)
+  is_not : 'f list;  (* and does not have *)
   is_number : bool;
   range : Range.t;  (* if it is a number *)
   is_list : bool;
   length : Range.t;  (* if it is a list *)
-  empty : bool;  (* there are no such values *)
+  is_tagged : bool;
+  impossible : bool;  (* there is no such value *)
 }
 
 let nothing =
-  { is_number = false; range = Range.any; is_list = false; length = Range.at_least 0;
-    empty = false }
+  { is = []; is_not = []; is_number = false; range = Range.any; is_list = false;
+    length = Range.at_least 0; is_tagged = false; impossible = false }
 
-let rec facts w fuel t =
-  if fuel = 0 then nothing
-  else
-    let both a b =
-      let range = Range.meet a.range b.range and length = Range.meet a.length b.length in
-      let is_number = a.is_number || b.is_number and is_list = a.is_list || b.is_list in
-      { is_number; is_list;
-        range = Option.value range ~default:Range.any;
-        length = Option.value length ~default:(Range.at_least 0);
-        empty =
-          a.empty || b.empty || (is_number && is_list) || (is_number && range = None)
-          || (is_list && length = None) }
-    in
-    let none = { nothing with empty = true } in
-    match w.view t with
-    | Prim "Number" -> { nothing with is_number = true }
-    | Prim "Char" ->
-      let q n = Some (Q.of_int n, false) in
-      { nothing with is_number = true; range = Range.between ~whole:true (q 0) (q 0x10ffff) }
-    | Elem _ -> { nothing with is_list = true }
-    | Rule (x, body, eval) ->
-      let one = function
-        | Type t -> facts w (fuel - 1) t
-        | Self (is_number, Some range) -> { nothing with is_number; range }
-        | Length (Some length) -> { nothing with is_list = true; length }
-        | Self (_, None) | Length None | Never -> none
-        | Opaque -> nothing
-      in
-      List.fold_left (fun acc p -> both acc (one p)) nothing (parts w x body eval)
-    | _ -> nothing
+let both a b =
+  let range = Range.meet a.range b.range and length = Range.meet a.length b.length in
+  let is_number = a.is_number || b.is_number
+  and is_list = a.is_list || b.is_list
+  and is_tagged = a.is_tagged || b.is_tagged in
+  { is = a.is @ b.is; is_not = a.is_not @ b.is_not; is_number; is_list; is_tagged;
+    range = Option.value range ~default:Range.any;
+    length = Option.value length ~default:(Range.at_least 0);
+    impossible =
+      a.impossible || b.impossible
+      || (is_number && is_list) || (is_number && is_tagged) || (is_list && is_tagged)
+      || (is_number && range = None) || (is_list && length = None) }
 
-let rec proves w fuel a b =
-  fuel > 0
-  && (w.same a b
-      || (match w.view a, w.view b with
-          | Prim x, Prim y -> x = y || (x = "Char" && y = "Number")
-          | Elem x, Elem y -> proves w (fuel - 1) x y
-          | _ -> false)
-      || (let f = facts w fuel a in
-          f.empty
-          || (match w.view b with
-              | Prim "Number" -> f.is_number
-              | Rule (x, body, eval) ->
-                let holds = function
-                  | Type t -> proves w (fuel - 1) a t
-                  | Self (_, Some r) -> f.is_number && Range.covers r f.range
-                  | Length (Some r) -> f.is_list && Range.covers r f.length
-                  | Self (_, None) | Length None | Never | Opaque -> false
-                in
-                List.for_all holds (parts w x body eval)
-              | _ -> false))
+let max_cases = 16
+
+(* A search that takes too long ends without a proof. *)
+let work = ref 0
+let max_work = 5_000
+let spend () = incr work; !work <= max_work
+
+let depth = 12  (* how deep to look into definitions *)
+
+(* The cases a list of parts allows. A value that has all the parts is in at
+   least one of them. *)
+let rec cases w fuel ps =
+  let one p =
+    if fuel = 0 || not (spend ()) then [ nothing ]
+    else
+      match p with
+      | Type t ->
+        let own = { nothing with is = [ t ] } in
+        let inner =
+          match w.view t with
+          | Prim "Number" -> [ { nothing with is_number = true } ]
+          | Prim "Char" ->
+            let q n = Some (Q.of_int n, false) in
+            [ { nothing with is_number = true;
+                range = Range.between ~whole:true (q 0) (q 0x10ffff) } ]
+          | Prim _ -> [ { nothing with is_tagged = true } ]
+          | Elem _ -> [ { nothing with is_list = true } ]
+          | Rule (x, body, eval) -> cases w (fuel - 1) (parts w x body eval)
+          | Other -> [ nothing ]
+        in
+        List.map (both own) inner
+      | Not t ->
+        let own = { nothing with is_not = [ t ] } in
+        let inner =
+          match w.view t with
+          | Rule (x, body, eval) -> cases w (fuel - 1) (parts ~yes:false w x body eval)
+          | _ -> [ nothing ]
+        in
+        List.map (both own) inner
+      | Self (is_number, Some range) -> [ { nothing with is_number; range } ]
+      | Length (is_list, Some length) -> [ { nothing with is_list; length } ]
+      | Either alternatives -> List.concat_map (cases w (fuel - 1)) alternatives
+      | Self (_, None) | Length (_, None) | Never -> []
+      | Opaque -> [ nothing ]
+  in
+  let combine acc p =
+    let next = List.concat_map (fun a -> List.map (both a) (one p)) acc in
+    let next = List.filter (fun f -> not f.impossible) next in
+    if List.length next > max_cases then acc else next
+  in
+  List.fold_left combine [ nothing ] ps
+
+(* Does every value that fits f have type b, or this part? *)
+let rec has w fuel f b =
+  fuel > 0 && spend ()
+  && (contradicts w fuel f
+      || List.exists
+           (fun a ->
+             w.same a b
+             ||
+             match w.view a, w.view b with
+             | Prim x, Prim y -> x = y || (x = "Char" && y = "Number")
+             | Elem x, Elem y -> proves w (fuel - 1) x y
+             | _ -> false)
+           f.is
       ||
-      match w.view a with
-      | Rule (x, body, eval) ->
-        List.exists
-          (function Type t -> proves w (fuel - 1) t b | _ -> false)
-          (parts w x body eval)
+      match w.view b with
+      | Prim "Number" -> f.is_number
+      | Rule (x, body, eval) -> List.for_all (fits w (fuel - 1) f) (parts w x body eval)
       | _ -> false)
+
+and fits w fuel f = function
+  | Type t -> has w fuel f t
+  | Not t -> lacks w fuel f t
+  | Self (only, Some r) ->
+    if only then f.is_number && Range.covers r f.range
+    else f.is_list || f.is_tagged || Range.covers r f.range
+  | Length (only, Some r) ->
+    if only then f.is_list && Range.covers r f.length
+    else f.is_number || f.is_tagged || Range.covers r f.length
+  | Either [] -> false
+  | Either (one :: rest) -> (
+    fuel > 0 && spend ()
+    && (List.for_all (fits w (fuel - 1) f) one
+        || (rest <> [] && fits w (fuel - 1) f (Either rest))
+        ||
+        (* What is not in the first must be in the others. *)
+        match one with
+        | [ Type t ] when rest <> [] ->
+          List.for_all
+            (fun g ->
+              let g = both f g in
+              g.impossible || fits w (fuel - 1) g (Either rest))
+            (cases w (fuel - 1) [ Not t ])
+        | _ -> false))
+  | Self (_, None) | Length (_, None) | Never | Opaque -> false
+
+(* No value that fits f has type t. *)
+and lacks w fuel f t =
+  fuel > 0 && spend ()
+  && (List.exists (fun n -> w.same t n || proves w (fuel - 1) t n) f.is_not
+      || List.for_all
+           (fun g ->
+             (both f g).impossible
+             || List.exists (fun n -> List.exists (fun a -> w.same a n) f.is) g.is_not)
+           (cases w (fuel - 1) [ Type t ]))
+
+(* It has a type that it does not have. *)
+and contradicts w fuel f =
+  f.impossible
+  || List.exists (fun n -> List.exists (fun a -> w.same a n || proves w (fuel - 1) a n) f.is) f.is_not
+
+and proves w fuel a b =
+  fuel > 0
+  && (w.same a b || List.for_all (fun f -> has w (fuel - 1) f b) (cases w fuel [ Type a ]))
+
+(* ---- witnesses ---- *)
 
 (* Values to try, one or more of every kind. *)
 let candidates =
@@ -208,7 +326,9 @@ let near r =
 
 (* Values that are likely to tell this type from others. *)
 let rec samples w fuel t =
-  let f = facts w 20 t in
+  List.concat_map (samples_of w fuel t) (first 4 (cases w depth [ Type t ]))
+
+and samples_of w fuel t f =
   let numbers = List.map (fun q -> Value.Num q) (near f.range) in
   let lengths =
     List.filter_map
@@ -220,7 +340,7 @@ let rec samples w fuel t =
   let element =
     if fuel = 0 then None
     else
-      match elem w 20 t with
+      match elem w depth t with
       | None -> None
       | Some e -> Some (first 6 (List.filter (fun v -> w.holds e v = Some true)
                                    (samples w (fuel - 1) e @ candidates)))
@@ -246,12 +366,15 @@ and elem w fuel t =
 (* A value of type a that is not of type b. *)
 let witness w a b =
   let tells v = w.holds a v = Some true && w.holds b v = Some false in
+  work := 0;
   match List.find_opt tells candidates with
   | Some v -> Some v
   | None -> List.find_opt tells (samples w 2 a @ samples w 2 b)
 
+let proven w a b = work := 0; proves w depth a b
+
 let sub w a b =
-  if proves w 20 a b then Some true
+  if proven w a b then Some true
   else if witness w a b <> None then Some false
   else None
 
@@ -260,6 +383,6 @@ let strict w a b =
   match sub w a b with
   | Some true ->
     if witness w b a <> None then Some true
-    else if proves w 20 b a then Some false
+    else if proven w b a then Some false
     else None
   | r -> r
