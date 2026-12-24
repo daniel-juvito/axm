@@ -119,10 +119,10 @@ let errors () =
   prints "map(1, true, _, false)(<)" "false";
   prints "f = fn(x, if(=(x, 1), 2, fn(y, 5)))\nf(1)(+)(3)" "5";
   fails "neg(.)(abs)" "`neg` expects Number, got operator .";
-  fails "{1}(union)({2})" "key union is not in the domain of the map";
-  fails "{1}(<)({1, 2})" "key < is not in the domain of the map";
+  fails "{1}(union)({2})" "Boolean false is a value";
+  prints "{1}(<)" "false";
   fails "map(1, 2)(=)(map(1, 2))" "key = is not in the domain of the map";
-  fails "get({1}, union)" "key union is not in the domain of the map";
+  prints "get({1}, union)" "false";
   fails "ok(1)(effect)(ok(2))" "key effect is not in the domain of the map";
   fails {|log("x")(effect)(log("y"))|} "key effect is not in the domain of the map";
   fails "proof(1)" "`proof` takes 2 argument(s), got 1";
