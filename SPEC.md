@@ -147,7 +147,7 @@ This works because `lmap` defers its own tail (section 12).
 
 ### Variadic Monoids
 
-Every operator is a fold over its own domain, carrying its identity element inside:
+Every built-in operator is a fold over its own domain, carrying its identity element inside:
 
 ```
 op()        -- returns identity element
@@ -231,51 +231,50 @@ max(1, 3)          =  3
 1(max)(3)(max)(2)  =  3
 ```
 
-`operator` turns a function of two arguments into an operator. This is part of Stage 4:
+An operator is an ordinary function too. Nothing declares it. The two other forms of call are also ordinary calls:
+
+- **`op(x, y, z)`** on a function of two arguments is a fold from the left, the same as `x(op)(y, z)` (section 1).
+- **`op()`** is `op` applied to `()` (section 1). So the identity is whatever the function gives for `()`. A function that does not accept `()` has no identity.
+
+What a proof adds is that these forms mean what they do in algebra: that the grouping does not matter, and that `op()` is neutral. The proof is a claim in the program that `op` belongs to a structure (section 15). The claim also says for which type `T` it holds:
 
 ```
-operator(T, f)       -- a semigroup: f on T, associative
-operator(T, f, e)    -- a monoid: e is its identity as well
+Semigroup(T, op)  =  true      -- op stays inside T and is associative
+Monoid(T, op, e)  =  true      -- and e is neutral
 ```
 
-**The laws**, each a claim that has to be proven (section 10):
+| Call | Needs a proof that |
+|------|--------------------|
+| `op(x, y)`, `x(op)(y)`, `x(op)(y)(op)(z)`, `x(op)(y, z)` | nothing: these are read from the left |
+| `op(x, y, z)` | `(T, op)` is a Semigroup, for a `T` that has `x`, `y` and `z` |
+| `op()` | `(T, op, op())` is a Monoid, for some `T` |
+
+Such a claim gets the answers of `proof` (section 10): rejected if a law has a counterexample, passed if it is proven, and a warning otherwise. A call without the proof it needs gives a warning and runs. This is part of Stage 4. Until then, `op(x, y, z)` on a function of two arguments is an error.
+
+**Example — `max`** has no identity on `Number`, because no number is less than all others. So `(Number, max)` is a semigroup and not a monoid:
 
 ```
-proof(product(T, T), fn((x,y), has(T, f(x,y))))                      -- stays inside T
-proof(product(T, T, T), fn((x,y,z), =(f(f(x,y),z), f(x,f(y,z)))))    -- associativity
-proof(T, fn(x, =(f(e, x), x)))                                       -- left identity
-proof(T, fn(x, =(f(x, e), x)))                                       -- right identity
+Semigroup(Number, max)  =  true
+
+max(1, 3, 2)  =  3
+max()         -- ERROR: max takes two arguments
 ```
 
-Each form of call rests on its own law:
-
-| Call | Needs | Because |
-|------|-------|---------|
-| `op(x, y)`, `x(op)(y)` | nothing | it is a plain call |
-| `x(op)(y)(op)(z)` | nothing | it is read from the left |
-| `op(x, y, z)` | stays inside `T`, associativity | the grouping must not matter |
-| `op()` | an identity | it is the identity |
-
-A law with a counterexample is rejected, and one that cannot be proven gives a warning. An operator without an identity is a semigroup, and calling it with no arguments is an error.
-
-**Example — `max`** has no identity on `Number`, because no number is less than all others. So `(Number, max)` is a semigroup:
-
-```
-Max  =  operator(Number, max)
-
-Max(1, 3, 2)  =  3
-Max()         -- ERROR: a semigroup has no identity
-```
-
-`-∞` is not a Number. Where an identity is needed, make a type that has one:
+`-∞` is not a Number. Where an identity is needed, make a type that has one, and a function that gives it for `()`:
 
 ```
 NegInf    =  map(neginf, ())
 Extended  =  union(Number, {(NegInf)})
-emax      =  fn((x,y), if(=(x, NegInf), y, if(=(y, NegInf), x, max(x, y))))
+join      =  fn((x,y), if(=(x, NegInf), y, if(=(y, NegInf), x, max(x, y))))
+emax      =  fn(p, if(=(p, ()), NegInf, join(p)))
 
-operator(Extended, emax, NegInf)()  =  NegInf
+emax()      =  NegInf
+emax(1, 3)  =  3
+
+Monoid(Extended, emax, NegInf)  =  true
 ```
+
+`emax` takes all its arguments as one tuple `p` and passes them on, so `emax(1, 3, 2)` is `join(1, 3, 2)`.
 
 ---
 
@@ -957,19 +956,26 @@ Integer  =  fn(x, and(Number(x), =(mod(x,1), 0)))
 
 law  =  fn((x,y), or(not(x(<)(y)), not(y(<)(x(+)(1)))))    -- nothing between x and x + 1
 
-proof(product(Integer, Integer), law)    -- passed
-proof(product(Number, Number), law)      -- rejected: (0, 1/2)
+proof(×(Integer, Integer), law)    -- passed
+proof(×(Number, Number), law)      -- rejected: (0, 1/2)
 ```
 
 ### Laws with Several Variables
 
-A law about several values is a law about tuples. `product(A, B, ...)` is the type of the tuples with a first part in `A`, a second in `B`, and so on. It is part of Stage 4 too:
+A law about several values is a law about tuples. `product(A, B, ...)` is the type of the tuples with a first part in `A`, a second in `B`, and so on. `×` is another name for it. Both are part of Stage 4 too:
 
 ```
-assoc  =  fn((T, op), sub(product(T, T, T), fn((x,y,z), =(op(op(x,y),z), op(x,op(y,z))))))
+×  =  product
+
+×(Number, Bool)(1, true)  =  true
+×(Number, Bool)(1, 2)     =  false
+
+assoc  =  fn((T, op), sub(×(T, T, T), fn((x,y,z), =(op(op(x,y),z), op(x,op(y,z))))))
 ```
 
-If `T` is finite, so is `product(T, T, T)`.
+If `T` is finite, so is `×(T, T, T)`.
+
+`×` is a function and not a fold, because it is not associative: `×(A, B, C)` has triples, and `A(×)(B)(×)(C)` has pairs whose first part is a pair.
 
 ---
 
@@ -1462,7 +1468,7 @@ Being a Field is a condition on the scalars of a vector space. A vector space it
 ### All Structures are Types
 
 ```
-Magma      =  fn((S, op), sub(product(S, S), fn((x,y), has(S, op(x,y)))))
+Magma      =  fn((S, op), sub(×(S, S), fn((x,y), has(S, op(x,y)))))
 Semigroup  =  fn((S, op), and(Magma(S, op), assoc(S, op)))
 Monoid     =  fn((S, op, e), and(Semigroup(S, op), has(S, e), neutral(S, op, e)))
 Group      =  fn((S, op, e), and(Monoid(S, op, e), inverses(S, op, e)))
@@ -1473,7 +1479,7 @@ Abelian    =  fn((S, op, e), and(Group(S, op, e), commutes(S, op)))
 
 ```
 neutral   =  fn((S, op, e), sub(S, fn(x, and(=(op(e,x), x), =(op(x,e), x)))))
-commutes  =  fn((S, op), sub(product(S, S), fn((x,y), =(op(x,y), op(y,x)))))
+commutes  =  fn((S, op), sub(×(S, S), fn((x,y), =(op(x,y), op(y,x)))))
 inverses  =  fn((S, op, e), sub(S, fn(x, not(sub(inter(S, fn(y, =(op(x,y), e))), {})))))
 ```
 
@@ -1639,7 +1645,7 @@ program          ≡  map from input to output
 law              ≡  type
 proof of a law   ≡  sub(T, law) shown to be true
 constant         ≡  operator applied to nothing
-new operator     ≡  proven semigroup or monoid
+new operator     ≡  function, proven to be a semigroup or monoid
 tagged value     ≡  map with one key, its tag
 Maybe/Either     ≡  predicate on tagged values
 Effect/IO        ≡  tagged value + monoid sequencing
@@ -1785,7 +1791,7 @@ id      =  .()               -- fn(x, x), and nothing else
 
 **Scope:**
 - `proof(T, law)` — finite types, and linear arithmetic
-- User-defined operators — semigroups and monoids
+- Calls `op()` and `op(x, y, z)` of ordinary functions, with a proof that they are a monoid or a semigroup
 - Algebraic structures as tuples — Semigroup, Group, Semiring, Ring, Field
 - Generic algorithms over algebraic structures
 - Module and VectorSpace
