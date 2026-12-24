@@ -981,8 +981,14 @@ and find st m k =
 
 let missing st pos k = fail_at st pos "key %s is not in the domain of the map" (show `None k)
 
-(* An unknown value that may be a key or not. Nothing is said about a missing
-   Boolean if both are there: that is an `if`. *)
+(* if(c, x, y) is get(map(true, x, false, y), c), so both are an `if`. *)
+let is_if (m : Ast.map) =
+  match m with
+  | { pairs = [ ({ node = Bool a; _ }, _); ({ node = Bool b; _ }, _) ]; default = None } -> a <> b
+  | _ -> false
+
+(* An unknown value that may be a key or not. Nothing is said about a map
+   with both Booleans: it is meant for a Boolean. For an `if`, see select. *)
 let unproven_key st keys =
   let has b = List.exists (function Bool (Some c) -> b = c | _ -> false) keys in
   if has true && has false then unsure st
@@ -1487,13 +1493,24 @@ and select st env pos m (k : Ast.t) =
         (fun acc c -> if List.exists (same_choice c) acc then acc else acc @ [ c ])
         [] (List.concat_map choices alts)
     in
+    (* The key is not there, or may not be, and that need not be an error. For
+       an `if` that is hardly ever meant, so the warning is about its condition. *)
+    let absent () =
+      st.pos <- pos;
+      if is_if m then begin
+        st.pos <- k.pos;
+        unproven st "an `if` condition that is not a Boolean";
+        st.pos <- pos
+      end
+      else unproven_key st (List.map fst pairs)
+    in
     match all with
     | [ `Pair (_, v) ] | [ `Default v ] -> eval st env v
     | [ `Missing k ] -> (
       match is_set st (values ()) with
-      | `Yes -> Bool (Some false)
+      | `Yes -> if is_if m then absent (); Bool (Some false)
       | `No -> missing st pos k
-      | `Unknown -> maybe_missing st pos)
+      | `Unknown -> absent (); Bool (Some false))
     | all ->
       let soft = is_soft kv in
       let run c =
@@ -1509,14 +1526,10 @@ and select st env pos m (k : Ast.t) =
         | Some env, (`Pair (_, v) | `Default v) -> Some (fun () -> eval st env v)
         | Some _, `Missing k -> (
           match is_set st (values ()) with
-          | `Yes -> Some (fun () -> Bool (Some false))
+          | `Yes -> if is_if m then absent (); Some (fun () -> Bool (Some false))
           | `No when not soft -> Some (fun () -> missing st pos k)
-          | `No -> st.pos <- pos; unproven_key st (List.map fst pairs); None
-          | `Unknown when not soft -> Some (fun () -> maybe_missing st pos)
-          | `Unknown ->
-            st.pos <- pos;
-            unproven_key st (List.map fst pairs);
-            Some (fun () -> Bool (Some false)))
+          | `No -> absent (); None
+          | `Unknown -> absent (); Some (fun () -> Bool (Some false)))
       in
       match List.filter_map run all with
       | [] -> raise Diverges

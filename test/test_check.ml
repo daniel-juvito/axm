@@ -770,6 +770,14 @@ let membership () =
   rejected "{red, green}((1))" (key "1");
   rejected "ok(true)(5)" (key "5");
   rejected "if(5, 1, 2)" (key "5");
+  (* So is an `if`, but its condition is meant to be a Boolean. *)
+  let condition = "an `if` condition that is not a Boolean is possible" in
+  warned "if(5, true, true)" condition "false";
+  warned "get(map(false, true, true, true), 5)" condition "false";
+  warned "f = fn(c, if(c, true, true))\n[f(true), f(3)]" condition "[true, false]";
+  passed "f = fn(c, if(c, 1, 2))\n[f(true), f(false)]" "[1, 2]";
+  passed "f = fn(c, if(c, true, true))\n1" "1";
+  passed "get(map(true, true, 7, true), 5)" "false";
   let main body =
     Printf.sprintf "main = async(read(\"in\"), fn(s, log(p(s))))\np = fn(s, %s)" body
   in
@@ -777,6 +785,11 @@ let membership () =
   passed (main "if({0, 1}(len(s)), 1, 2)") "";
   warned (main "map(4, true, 1, 5)(len(s))") "is not in the domain of the map" "";
   warned (main "map(1, =(len(s), 4))(2)") "a key that is not in the domain of the map" "";
+  warned (main "if(len(s), true, true)") condition "";
+  warned (main "if(if(=(len(s), 4), 5, true), true, true)") condition "";
+  warned (main "if(if(=(len(s), 9), 5, true), 1, 2)") "key 5 is not in the domain of the map" "";
+  passed (main "if(and(=(len(s), 4), has({1, 2}, len(s))), 1, 2)") "";
+  passed (main "if(if(=(len(s), 4), false, true), 1, 2)") "";
   (* What a value warns about is not lost when it was looked at before. *)
   warned (main "fn(m, (m(1), m(2)))(map(2, >(1(/)(len(s)), 0)))") "division by zero" "";
   (* Random maps, keys and values, some of which depend on the file. The rule

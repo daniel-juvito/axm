@@ -1077,6 +1077,13 @@ get(map(
 if(cond, x, y)  =  get(map(true, x, false, y), cond)
 ```
 
+So a condition that is not a Boolean is a key that is not there. That is an error, unless both branches are `true`: then the map is the set `{true, false}`, and it answers `false` (section 8). The type checker gives a warning when it cannot prove that the condition is a Boolean, and still rejects what is certain to fail:
+
+```
+if(5, 1, 2)          -- ERROR: key 5 is not in the domain
+if(5, true, true)    =  false    -- with a warning: 5 is not a Boolean
+```
+
 Both forms are valid:
 
 ```
