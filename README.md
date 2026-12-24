@@ -24,6 +24,7 @@ You need OCaml 4.14 or later, dune 3.0 or later, and zarith.
 opam install dune zarith
 dune build
 dune test
+sh test/examples.sh    # run every program in examples/
 
 dune exec bin/main.exe                       # REPL
 dune exec bin/main.exe examples/tour.axm     # check and run a file
@@ -33,6 +34,8 @@ dune exec bin/main.exe check examples/tour.axm    # only check it
 A file is checked before it runs. A program that certainly fails is rejected; code that may fail gives a warning and the program still runs. A division, `head` or `get` that is not proven safe is such a warning.
 
 Running a file evaluates its bindings, checks its claims, prints its bare expressions, and then runs `main` if there is one. `examples/hello.axm` ends in an error on purpose, to show `err` stopping a sequence.
+
+CI runs the build, the tests and the examples on every pull request and on every push to `main`. A new example that fails on purpose must be listed in `test/examples.sh`.
 
 ## Documents
 
@@ -63,3 +66,4 @@ Running a file evaluates its bindings, checks its claims, prints its bare expres
 | `test/test_check.ml` | The checker's answers, compared with real runs |
 | `test/test_spec.ml` | The examples in `SPEC.md`, as tests |
 | `test/test_interp.ml` | Everything else |
+| `test/examples.sh` | Runs every program in `examples/` with the real binary |

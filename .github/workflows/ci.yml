@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install OCaml, dune and zarith
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ocaml-nox ocaml-dune libzarith-ocaml-dev
+      - name: Build
+        run: dune build
+      - name: Run the examples
+        run: sh test/examples.sh
+      - name: Test
+        run: dune test

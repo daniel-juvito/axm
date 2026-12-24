@@ -102,7 +102,7 @@ Three pieces written in axm itself, in this order. They do not belong to one sta
 - [ ] Small programs with effects, such as Collatz with its results written to a file, or a summary of the output of `dune test`. They try out effects and strings.
 - [ ] A small evaluator for arithmetic expressions. A full interpreter in axm that replaces the one in OCaml is not planned.
 
-The programs live in `examples/`, and CI runs them, so that they keep working. The repository has no CI yet, so that comes first.
+The programs live in `examples/`, and CI runs them, so that they keep working.
 
-- [ ] CI that runs `dune test` and every program in `examples/`
+- [x] CI that runs `dune test` and every program in `examples/`
 - [ ] Once the pieces above exist, `examples/` becomes material for the documentation: small programs, one for each feature, still run by CI
