@@ -334,6 +334,10 @@ let () =
     [ "inter(Number, {1, 2})(3)  =  false"; "comp({1, 2})(3)  =  true";
       "union(map(1, false, _, true), {1})(1)  =  true";
       "union({1}, map(1, false, _, true))(1)  =  true";
+      "union(map(1, false), map(1, true))(1)  =  true";
+      "get(union(map(debug, false), map(debug, true)), debug)  =  false";
+      "inter({1}, map(1, false))(1)  =  false";
+      "diff({1}, map(1, false))  =  {1}";
       "has({1, 2}, 5)   =  false"; "has(Number, 5)   =  true";
       "List({1, 2})([1, 2, 1])  =  true"; "<({1}, {1, 2})       =  true";
       "<({1, 2}, Number)    =  true"; "<(Number, {1, 2})    =  false";
