@@ -1905,6 +1905,63 @@ let inverses () =
   no "[on(diff(Number, {(0)}), id)(1), on(diff(Number, {(1)}), id)(1)]" "Number 1 is not in the domain";
   no "f = fn(z, inverse(diff(Number, {(z)}), *, 1))\n[f(0)(1), f(2)(1)]" "is not in the domain Group"
 
+let all_structures () =
+  let proves t law = passed (Printf.sprintf "proof(%s, fn((S, op, e), %s))" t law) "()" in
+  let open_ t law = warned (Printf.sprintf "proof(%s, fn((S, op, e), %s))" t law) "this law is not proven" "()" in
+  let no t law why = rejected (Printf.sprintf "proof(%s, fn((S, op, e), %s))" t law) ("the law does not hold for the structure " ^ why) in
+  let all law = "sub(×(S, S), fn((x, y), " ^ law ^ "))" in
+  let inv x = "inverse(S, op, e)(" ^ x ^ ")" in
+  let triangle = "({(0, 1), (1, 1), (2, 1), (0, 2), (1, 2), (2, 2)}, fn((p, q), (mod(fst(p)(+)(snd(p)(*)(fst(q))), 3), mod(snd(p)(*)(snd(q)), 3))), (0, 1))" in
+  (* Between structures *)
+  passed "[sub(Semigroup, Magma), sub(Group, Monoid), sub(Abelian, Monoid), sub(Abelian, Group)]" "[true, true, true, true]";
+  passed "[sub(Magma, Semigroup), sub(Monoid, Group), sub(Group, Abelian), <(Abelian, Group), <(Monoid, Group)]"
+    "[false, false, false, true, false]";
+  passed "[sub(Group, .(Semigroup, fn((S, op, e), (S, op)))), sub(Semigroup, .(Monoid, fn((S, op), (S, op, 0))))]" "[true, false]";
+  passed "proof(×(Group, Monoid), fn((G, M), and(Monoid(G), Monoid(M))))" "()";
+  warned "proof(×(Group, Monoid), fn((G, M), Group(M)))" "this law is not proven" "()";
+  (* Words *)
+  proves "Monoid" (all "=(op(op(x, e), op(y, op(e, x))), op(x, op(y, x)))");
+  proves "Monoid" "and(=(op(e, e), e), not(sub(S, {})))";
+  proves "Monoid" (all "and(S(op(x, y)), has(S, e), has(×(S, S), (y, x)))");
+  proves "Monoid" (all "=((op(x, e), [y]), (x, [op(e, y)]))");
+  no "Monoid" (all "=(op(x, y), op(y, x))") triangle;
+  no "Monoid" (all "=(op(x, x), x)") "({0, 1}, fn((x, y), mod(x(+)(y), 2)), 0)";
+  no "Monoid" "sub(S, fn(x, not(sub(inter(S, fn(y, =(op(x, y), e))), {}))))" "({0, 1}, fn((x, y), x(*)(y)), 1)";
+  open_ "Monoid" (all ("=(" ^ inv "x" ^ ", " ^ inv "x" ^ ")"));
+  open_ "Monoid" (all "≠(x, 5)");
+  passed "proof(Semigroup, fn((S, op), sub(×(S, S, S, S), fn((a, b, c, d), =(op(op(a, b), op(c, d)), op(a, op(op(b, c), d)))))))" "()";
+  (* The elements of a semigroup may be functions, and it may be empty. *)
+  warned "proof(Semigroup, fn((S, op), sub(S, fn(x, =(x, x)))))" "this law is not proven" "()";
+  warned "proof(Magma, fn((S, op), sub(×(S, S, S), fn((x, y, z), =(op(op(x, y), z), op(op(x, y), z))))))" "this law is not proven" "()";
+  rejected "proof(Semigroup, fn((S, op), not(sub(S, {}))))" "the law does not hold for the structure ({}, fn((x, y), x))";
+  rejected "proof(Semigroup, fn((S, op), and(sub(S, fn(x, true)), not(sub(S, {})))))" "does not hold for the structure ({}, ";
+  rejected "proof(Magma, Semigroup)" "the law does not hold for the structure ({0, 1}, fn((x, y), 1(-)(x)))";
+  (* Reduced words *)
+  proves "Group" (all (Printf.sprintf "=(%s, op(%s, %s))" (inv "op(x, y)") (inv "y") (inv "x")));
+  no "Group" (all (Printf.sprintf "=(%s, op(%s, %s))" (inv "op(x, y)") (inv "x") (inv "y"))) triangle;
+  proves "Abelian" (all (Printf.sprintf "=(%s, op(%s, %s))" (inv "op(x, y)") (inv "x") (inv "y")));
+  proves "Group" (all (Printf.sprintf "and(=(%s, x), =(op(op(x, y), %s), x), =(%s, e))" (inv (inv "x")) (inv "y") (inv "e")));
+  no "Group" (all (Printf.sprintf "=(op(op(x, y), %s), y)" (inv "x"))) triangle;
+  proves "Abelian" (all (Printf.sprintf "=(op(op(x, y), %s), y)" (inv "x")));
+  proves "Abelian" (all "=(op(op(x, y), x), op(op(x, x), y))");
+  no "Abelian" (all "=(op(op(x, y), x), op(op(y, y), x))") "({0, 1}, fn((x, y), mod(x(+)(y), 2)), 0)";
+  no "Abelian" (all "=(op(x, x), e)") "({0, 1, 2}, fn((x, y), mod(x(+)(y), 3)), 0)";
+  proves "Group" (all "not(sub(inter(S, fn(z, =(op(x, z), y))), {}))");
+  proves "Group" (all "not(sub(inter(S, fn(z, =(op(z, x), y))), {}))");
+  proves "Group" "Group(S, .(op, swap), e)";
+  proves "Group" "Group(×(S, S), fn((p, q), (op(fst(p), fst(q)), op(snd(p), snd(q)))), (e, e))";
+  proves "Abelian" "Abelian(S, .(op, swap), e)";
+  no "Group" "Monoid(S, fn((x, y), x), e)" "({0, 1}, fn((x, y), mod(x(+)(y), 2)), 0)";
+  (* Generic algorithms *)
+  let total = "total = on(Monoid, fn((S, op, e), fn(xs, fold(op, e, xs))))\n" in
+  passed (total ^ "proof(Monoid, fn((S, op, e), sub(×(S, S), fn((x, y), =(total(S, op, e)([x, y, x]), op(x, op(y, x)))))))") "()";
+  passed (total ^ "proof(Group, fn(G, =(total(G)([]), fn((S, op, e), e)(G))))") "()";
+  warned (total ^ "proof(Monoid, fn((S, op, e), sub(List(S), fn(xs, S(total(S, op, e)(xs))))))") "this law is not proven" "()";
+  open_ "Monoid" "on(Group, fn((S, op, e), true))(S, op, e)";
+  proves "Group" "on(Monoid, fn((S, op, e), true))(S, op, e)";
+  proves "Monoid" (all "=(on(S, id)(op(x, y)), op(x, y))");
+  open_ "Group" "sub(S, fn(x, sub(inter(S, fn(y, =(op(x, y), x))), {(e)})))"
+
 let random_subtypes () =
   Random.init 5;
   let p = Printf.sprintf in
@@ -2254,6 +2311,6 @@ let sessions () =
   step {|async(read("in"), fn(s, s(+)(1)))|} "warned"
 
 let () =
-  fixtures (); ranges (); proofs (); subtypes (); laws_of_types (); membership (); polynomials (); comparisons (); integers (); solutions (); claims (); categories (); functions (); axm (); restrictions (); inverses (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); random ();
+  fixtures (); ranges (); proofs (); subtypes (); laws_of_types (); membership (); polynomials (); comparisons (); integers (); solutions (); claims (); categories (); functions (); axm (); restrictions (); inverses (); all_structures (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); random ();
   Sys.remove temp;
   finish "check"

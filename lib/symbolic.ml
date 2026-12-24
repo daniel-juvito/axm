@@ -7,7 +7,13 @@
    When the law looks into an unknown value, as `match` does, it is run again
    for every form that the type of the value allows. What is not understood
    gives No_answer, so nothing is proven by mistake. This never finds that a law
-   is false. *)
+   is false.
+
+   Laws about all structures of a kind, such as all groups, are run in the same
+   way. The members of an unknown structure are words of symbols, because two
+   expressions are equal in every monoid if and only if they are the same word.
+   In a group, x next to its inverse cancels, and in an abelian group the order
+   does not matter. *)
 
 open Subtype
 
@@ -28,15 +34,26 @@ type 'f term =
   | Chain of 'f term list  (* in execution order *)
   | Record of (string * 'f lazy_term) list * 'f lazy_term option  (* map(just, ..., _, ...) *)
   | Same of 'f term  (* see Builtins.same_in *)
+  | Builtin of string
+  | On of 'f term * 'f term
+  (* An unknown structure: its operation, the function that gives inverses, and
+     a member as the product of others, or of their inverses if the Boolean is
+     false. A product of one is written without Word. *)
+  | Operation of 'f structure
+  | Inverse of 'f structure
+  | Word of 'f structure * ('f term * bool) list
   (* Types *)
   | Type of int  (* any type *)
   | Arrow of 'f term * 'f term
   | Product of 'f term list
   | Many of 'f term  (* List(a) *)
+  | Inter of 'f term list
   | Anything  (* about these values nothing is known *)
   (* Unknown values, with their types: a symbol, and what a function gives *)
   | Var of int * 'f term
   | Result of 'f term * 'f term * 'f term
+
+and 'f structure = { kind : Structure.kind; set : 'f term }  (* set is a Type *)
 
 and 'f lazy_term = unit -> 'f term
 and 'f scope = { vars : (string * 'f term) list; outside : Ast.t -> 'f option; from : 'f option }
@@ -46,11 +63,16 @@ let max_runs = 500
 (* The name of the type of the objects of Axm. *)
 let objects = "the types of Axm"
 
+let kind w f = Option.bind (w.name f) (fun s -> List.assoc_opt s Structure.kinds)
+
 (* One run of the law. [choose n] picks one of n forms. *)
 let run w ~choose sets law =
   let count = ref 0 in
   let fresh t = incr count; Var (!count, t) in
   let forms = ref [] in
+  let structures = ref [] in
+  (* The symbols for values that exist where the law is now. *)
+  let here = ref [] in
   let name f = w.name f in
   let expose = function
     | Known f as t -> (
@@ -85,6 +107,14 @@ let run w ~choose sets law =
     | Mapped (f, xs, _), Mapped (g, ys, _) -> same f g && same xs ys
     | Many a, Many b -> same a b
     | Type i, Type j | Var (i, _), Var (j, _) -> i = j
+    | Operation s, Operation t | Inverse s, Inverse t -> same s.set t.set
+    | Builtin s, Builtin t -> s = t
+    | (Word (s, _) as a), b | b, (Word (s, _) as a) -> (
+      match letters s a, letters s b with
+      | Some a, Some b ->
+        if s.kind >= Group then reduced s (a @ inverted b) = []
+        else List.compare_lengths a b = 0 && List.for_all2 (fun (x, _) (y, _) -> same x y) a b
+      | _ -> false)
     | Arrow (a, b), Arrow (c, d) | Result (a, b, _), Result (c, d, _) -> same a c && same b d
     | Known f, Known g -> f == g || w.same f g
     | Lambda (ps, e, s), Lambda (qs, e', s') ->
@@ -101,6 +131,27 @@ let run w ~choose sets law =
            (List.map fst (s.vars @ s'.vars))
     | _ -> false
   and all_same a b = List.compare_lengths a b = 0 && List.for_all2 same a b
+  (* A member of this structure as a product. *)
+  and letters s t =
+    match resolve t with
+    | Word (s', l) when same s.set s'.set -> Some (reduced s l)
+    | (Var (_, u) | Result (_, _, u)) as x when same s.set u -> Some [ (x, true) ]
+    | _ -> None
+  and inverted l = List.rev_map (fun (x, up) -> (x, not up)) l
+  (* Without what cancels. In an abelian group the letters need not be next to
+     each other. *)
+  and reduced s l =
+    let rec without (x, up) = function
+      | [] -> None
+      | (y, up') :: rest when up <> up' && same x y -> Some rest
+      | y :: rest ->
+        if s.kind = Abelian then Option.map (List.cons y) (without (x, up) rest) else None
+    in
+    if s.kind < Group then l
+    else
+      List.rev
+        (List.fold_left
+           (fun acc x -> match without x acc with Some rest -> rest | None -> x :: acc) [] l)
   (* What is known by now about an unknown value. *)
   and resolve t =
     match expose t with
@@ -122,16 +173,40 @@ let run w ~choose sets law =
     | Tuple vs -> Tuple (List.map of_value vs)
     | _ -> raise No_answer
   in
+  let word s l = match reduced s l with [ (x, true) ] -> x | l -> Word (s, l) in
+  let product_ s l =
+    if l = [] && not (Structure.has_identity s.kind) then raise No_answer;
+    word s l
+  in
+  let members_of s t = match letters s t with Some l -> l | None -> raise No_answer in
+  let structure_of set = List.find_opt (fun s -> same s.set set) !structures in
   let rec generic t =
-    match resolve t with Product ts -> Tuple (List.map generic ts) | t -> fresh t
+    match resolve t with
+    | Product ts -> Tuple (List.map generic ts)
+    | Known f when kind w f <> None -> (
+      incr count;
+      let set = Type !count and kind = Option.get (kind w f) in
+      if kind = Magma then Tuple [ set; fresh (Arrow (Product [ set; set ], set)) ]
+      else
+        let s = { kind; set } in
+        structures := s :: !structures;
+        Tuple ([ set; Operation s ] @ if Structure.has_identity kind then [ word s [] ] else []))
+    | t ->
+      let x = fresh t in
+      here := x :: !here;
+      x
   in
   let rec eval scope (e : Ast.t) =
     if not (spend ()) then raise No_answer;
-    if not (List.exists (fun (x, _) -> mentions x e) scope.vars) then
-      match scope.outside e with Some f -> Known f | None -> raise No_answer
-    else
+    let outside =
+      if List.exists (fun (x, _) -> mentions x e) scope.vars then None else scope.outside e
+    in
+    match outside with
+    | Some f -> Known f
+    | None -> (
       match e.node with
-      | Name x -> List.assoc x scope.vars
+      | Name x -> (match List.assoc_opt x scope.vars with Some t -> t | None -> raise No_answer)
+      | Op o -> Builtin o
       | Paren e -> eval scope e
       | Tuple es -> pack (List.map (eval scope) es)
       | List es -> List.fold_right (fun e rest -> Cons (eval scope e, rest)) es Nil
@@ -159,11 +234,12 @@ let run w ~choose sets law =
         | _ -> raise No_answer)
       | Call (f, es) -> (
         let f = eval scope f in
-        match f with
-        | Known g when name g = Some "and" -> logic true (List.map (fun e () -> eval scope e) es)
-        | Known g when name g = Some "or" -> logic false (List.map (fun e () -> eval scope e) es)
+        match named f with
+        | Some "and" -> logic true (List.map (fun e () -> eval scope e) es)
+        | Some "or" -> logic false (List.map (fun e () -> eval scope e) es)
         | _ -> apply f (pack (List.map (eval scope) es)))
-      | _ -> raise No_answer
+      | _ -> raise No_answer)
+  and named = function Known f -> name f | Builtin s -> Some s | _ -> None
   and pack = function [ t ] -> t | ts -> Tuple ts
   (* `and` if [unit], and `or` if not. *)
   and logic unit = function
@@ -222,12 +298,27 @@ let run w ~choose sets law =
     Mapped (f, xs, t)
   (* The answer of `=`. Only for values without functions. *)
   and equals a b =
+    match structure_with a, structure_with b with
+    | Some s, _ | None, Some s ->
+      (* Different words may still be equal in some structures. The members of a
+         semigroup can be functions, and `=` does not compare all of those. It
+         does compare what its law is about: products of three. *)
+      if same a b && (Structure.has_identity s.kind || List.length (members_of s a) >= 3) then true
+      else raise No_answer
+    | None, None ->
     match look a, look b with
+    | Tuple a, Tuple b when List.compare_lengths a b = 0 -> List.for_all Fun.id (List.map2 equals a b)
+    | Cons (x, xs), Cons (y, ys) -> List.for_all Fun.id [ equals x y; equals xs ys ]
     | Nil, Nil -> true
     | (Nil | Cons _), (Num _ | Truth _ | Tuple _ | Tag _)
     | (Num _ | Truth _ | Tuple _ | Tag _), (Nil | Cons _)
     | Nil, Cons _ | Cons _, Nil -> false
     | a, b -> Subtype.equal (value a) (value b)
+  and structure_with t =
+    match resolve t with
+    | Word (s, _) -> Some s
+    | Var (_, u) | Result (_, _, u) -> structure_of u
+    | _ -> None
   and value t =
     match look t with
     | Num q -> Value.Num q
@@ -336,6 +427,11 @@ let run w ~choose sets law =
     match resolve f with
     | Lambda (ps, body, scope) -> enter ps body scope arg
     | Chain fs -> List.fold_left (fun x f -> apply f x) arg fs
+    | Builtin name -> builtin name arg
+    | On (a, f) -> require (is_in a arg); apply f arg
+    | Operation s -> product_ s (List.concat_map (members_of s) (items 2 arg))
+    | Inverse s -> word s (inverted (members_of s arg))
+    | Inter ts -> logic true (List.map (fun t () -> is_in t arg) ts)
     | (Type _ | Arrow _ | Product _ | Many _) as t -> member t arg
     | Same t -> (
       let l, r = match items 2 arg with [ l; r ] -> (l, r) | _ -> raise No_answer in
@@ -350,6 +446,9 @@ let run w ~choose sets law =
         Result (f, arg, b)
       | _ -> raise No_answer)
     | Known f as t -> (
+      match w.constant f with
+      | Some (`On (a, g)) -> apply (On (Known a, Known g)) arg
+      | _ ->
       match w.view f, w.code f, name f with
       | (Table _ | Prim ("Number" | "Integer" | "Char") | Elem _), _, _ -> member t arg
       | _, Some (ps, body, outside), _ -> enter ps body { vars = []; outside; from = Some f } arg
@@ -359,7 +458,54 @@ let run w ~choose sets law =
   (* Is this true for every value of type a? If there are none, it is, but that
      says nothing about the rest of the law. *)
   and every a test =
+    let before = !here in
     (try require (test (generic a)) with No_value -> ());
+    here := before;
+    Truth true
+  (* Some values of this type that certainly exist. *)
+  and some_of t =
+    match resolve t with
+    | Product ts ->
+      List.fold_right
+        (fun t rest ->
+          let xs = some_of t in
+          List.concat_map (fun x -> List.map (List.cons x) rest) xs)
+        ts [ [] ]
+      |> List.map (fun ts -> Tuple ts)
+    | Inter (t :: _) -> some_of t
+    | Type _ as set -> (
+      let known = List.filter (function Var (_, u) -> same u set | _ -> false) !here in
+      match structure_of set with
+      | Some s when s.kind >= Group ->
+        (* Also the solutions of a * y = b and y * a = b *)
+        let letters = List.concat_map (fun x -> [ [ (x, true) ]; [ (x, false) ] ]) known in
+        let two = List.concat_map (fun x -> List.map (fun y -> x @ y) letters) letters in
+        List.map (word s) (([] :: letters) @ two)
+      | Some s when s.kind = Monoid -> word s [] :: known
+      | _ -> known)
+    | _ -> []
+  and has_member t =
+    let is x =
+      if not (spend ()) then raise No_answer;
+      match look (is_in t x) with Truth b -> b | _ | (exception No_answer) -> false
+    in
+    List.exists is (some_of t)
+  and is_empty t =
+    match resolve t with
+    | Record ([], None) -> true
+    | Known f -> w.view f = Table ([], false)
+    | _ -> false
+  (* Do these parts follow the laws of a structure? *)
+  and follows name parts =
+    let vars = Structure.named name ~split:(fun _ n t -> items n t) parts in
+    let names = List.map (fun s -> (s, Builtin s)) [ "has"; "and"; "not"; "sub"; "inter" ] in
+    let scope = { vars = vars @ names; outside = (fun _ -> None); from = None } in
+    let holds (law : Structure.law) =
+      let sets = Product (List.map (fun x -> List.assoc x vars) law.sets) in
+      let sets = match sets with Product [ t ] -> t | t -> t in
+      ignore (every sets (fun x -> apply (eval scope law.test) x))
+    in
+    List.iter holds (snd (List.assoc name Structure.all));
     Truth true
   and require t = match look t with Truth true -> () | _ -> raise No_answer
   (* Is it a value of this type? No answer if that is not clear. *)
@@ -374,6 +520,7 @@ let run w ~choose sets law =
       | Product ts, _ ->
         List.iter2 (fun t x -> require (is_in t x)) ts (items (List.length ts) arg);
         Truth true
+      | Type _, Word (s, _) when same t s.set -> Truth true
       | Many _, Nil -> Truth true
       | Many t, Cons (x, xs) ->
         require (is_in t x);
@@ -429,9 +576,29 @@ let run w ~choose sets law =
     | "functions" -> let a, b = two () in Arrow (a, b)
     | "product" -> Product (all ())
     | "List" -> Many arg
+    | "inter" -> Inter (all ())
+    | "on" -> let a, f = two () in On (a, f)
+    | "fold" -> (
+      match items 3 arg with
+      | [ op; start; xs ] ->
+        let rec go acc xs =
+          match look xs with
+          | Nil -> acc
+          | Cons (x, xs) -> go (apply op (Tuple [ acc; x ])) xs
+          | _ -> raise No_answer
+        in
+        go start xs
+      | _ -> raise No_answer)
+    | "inverse" -> (
+      match List.map resolve (items 3 arg) with
+      | [ set; Operation s; e ]
+        when s.kind >= Group && same set s.set && same e (word s []) -> Inverse s
+      | _ -> raise No_answer)
+    | _ when List.mem_assoc name Structure.kinds ->
+      follows name (items (Structure.arity name) arg)
     | "sub" ->
       let a, b = two () in
-      every a (is_in b)
+      if is_empty b && has_member a then Truth false else every a (is_in b)
     | _ when name = objects -> (
       (* As wherever a type is needed: a function or a set. *)
       match resolve arg with
@@ -474,3 +641,19 @@ let proven w sets law =
       !runs <= max_runs && true_for choices && go ()
   in
   limited ~more:(9 * max_work) go
+
+(* A law about all structures of a kind, or about these and other values. *)
+let rec about_structures w a =
+  kind w a <> None
+  || match w.view a with Subtype.Product ts -> List.exists (about_structures w) ts | _ -> false
+
+let decide w a law =
+  if not (about_structures w a) then `Undecided
+  else if proven w [ a ] law then `Proven
+  else
+    let examples = match kind w a with Some k -> Structure.examples_of k | None -> [] in
+    match List.find_opt (fun v -> limited (fun () -> holds w law v) = Some false) examples with
+    | Some v -> `Not v
+    | None -> `Undecided
+
+let register () = Subtype.structures := { decide }

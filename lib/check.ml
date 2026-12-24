@@ -1082,7 +1082,9 @@ let rec describe_value = function
     in
     let default = Option.map (fun t -> snd (entry (Value.Wild, t))) m.default in
     Map { empty_map with entries = List.map entry m.entries; default }
-  | Closure { params; body; env; _ } when body == Value.table_body || body == Value.constant_body ->
+  | Closure { params; body; env; _ }
+    when body == Value.table_body || body == Value.constant_body
+         || (env.modul == Subtype.no_module && env.vars = []) ->
     let vars = List.map (fun (x, v) -> (x, describe_value v)) env.vars in
     Fn { params; body; env = { modul = no_module; vars; known = [] }; folds = [] }
   | _ -> Any
@@ -2802,7 +2804,7 @@ and run_builtin st name args =
      | Some a, Some law -> (
        match aside st (fun () -> Subtype.decide (predicates st) a law) with
        | `Proven -> unit
-       | `Not v -> fail_at st pos "the law does not hold for %s" (hole (Value.describe v))
+       | `Not v -> fail_at st pos "the law does not hold for %s" (hole (Structure.describe v))
        | `Undecided -> open_ ())
      | _ -> open_ ())
   | _ when List.mem_assoc name Structure.all -> (

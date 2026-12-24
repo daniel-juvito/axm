@@ -77,7 +77,8 @@ What is not proven is a warning (section 8 of the spec). Limits so far:
 - [x] `op()` is the identity that a claim gives, and `sum` accepts every function that is claimed to be a monoid
 - [x] `on(A, f)`, a function restricted to a type, so that a generic algorithm says which structures it works over
 - [x] `inverse(S, op, e)`, the inverses of a group, and algorithms over any Field
-- [ ] Laws about all monoids, groups and rings at once
+- [x] Laws about all semigroups, monoids and groups at once
+- [ ] Laws about all semirings, rings and fields at once
 - [x] Category, Functor and NatTrans, proven if there are finitely many objects
 - [x] `functions(A, B)`, the type of the functions from `A` to `B`, also written `→`, whose members are equal as morphisms if they give equal results
 - [x] `Axm`, axm itself as a category, with laws about all types and functions proven with symbols

@@ -250,6 +250,67 @@ let all =
             One "η" ],
         categories @ functor_ "F" "fmap" @ functor_ "G" "gmap" @ natural ) ) ]
 
+(* ---- structures of one operation ---- *)
+
+type kind = Magma | Semigroup | Monoid | Group | Abelian  (* every one is also the ones before it *)
+
+let kinds =
+  [ ("Magma", Magma); ("Semigroup", Semigroup); ("Monoid", Monoid); ("Group", Group);
+    ("Abelian", Abelian) ]
+
+let has_identity kind = kind >= Monoid
+
+(* Small structures, to find out that a law about all of them is false. Each
+   one comes with its kind and with how to write it. *)
+let examples =
+  lazy
+    (let set vs = Value.Map (Value.make_map (List.map (fun v -> (v, Value.ready (Value.Bool true))) vs)) in
+     let numbers n = List.init n Value.int in
+     let example kind vs op e =
+       let op' =
+         match (parse op).node with
+         | Fn (params, body) ->
+           Value.Closure { params; body; env = { modul = Subtype.no_module; vars = [] }; folds = [] }
+         | _ -> assert false
+       in
+       let write v = Value.show (fun t -> match t.state with Done v -> Some v | _ -> None) v in
+       let e = Option.to_list e in
+       ( kind, Value.Tuple (set vs :: op' :: e),
+         Printf.sprintf "({%s}, %s)" (String.concat ", " (List.map write vs))
+           (String.concat ", " (op :: List.map write e)) )
+     in
+     let zero = Value.int 0 and one = Value.int 1 in
+     let pair a b = Value.Tuple [ Value.int a; Value.int b ] in
+     let with_identity =
+       [ (Abelian, numbers 2, "fn((x, y), mod(x(+)(y), 2))", zero);
+         (Abelian, numbers 3, "fn((x, y), mod(x(+)(y), 3))", zero);
+         (* The symmetries of a triangle: (a, b) maps x to a + b * x, modulo 3. *)
+         ( Group, List.concat_map (fun b -> List.map (fun a -> pair a b) [ 0; 1; 2 ]) [ 1; 2 ],
+           "fn((p, q), (mod(fst(p)(+)(snd(p)(*)(fst(q))), 3), mod(snd(p)(*)(snd(q)), 3)))", pair 0 1 );
+         (Monoid, numbers 2, "fn((x, y), x(*)(y))", one);
+         (Monoid, numbers 3, "fn((x, y), if(=(x, 0), y, x))", zero);
+         (Abelian, numbers 1, "fn((x, y), 0)", zero) ]
+     in
+     List.map (fun (kind, vs, op, e) -> example kind vs op (Some e)) with_identity
+     @ [ example Semigroup (numbers 2) "fn((x, y), x)" None;
+         example Semigroup (numbers 2) "fn((x, y), y)" None;
+         example Magma (numbers 2) "fn((x, y), 1(-)(x))" None ]
+     @ List.map (fun (kind, vs, op, _) -> example kind vs op None) with_identity
+     @ [ example Semigroup [] "fn((x, y), x)" None ])
+
+let examples_of kind =
+  List.filter_map
+    (fun (k, v, _) ->
+      let identity = match v with Value.Tuple [ _; _; _ ] -> true | _ -> false in
+      if k >= kind && identity = has_identity kind then Some v else None)
+    (Lazy.force examples)
+
+(* As Value.describe, but an example is written out. *)
+let describe v =
+  match List.find_opt (fun (_, v', _) -> v == v') (Lazy.force examples) with
+  | Some (_, _, written) -> "the structure " ^ written
+  | None -> Value.describe v
+
 let parts name = fst (List.assoc name all)
 let arity name = List.length (parts name)
 let is_set x = List.mem x [ "S"; "R"; "Obj"; "Obj2" ]
