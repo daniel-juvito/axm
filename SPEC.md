@@ -1729,16 +1729,59 @@ The built-in `sum` rejects an operation that is not a monoid. An ordinary functi
 
 ### Category
 
+A category has objects, and morphisms from one object to another. It is a tuple of four parts:
+
 ```
-Category(Obj, Mor, .)  :
-  Obj  -- objects
-  Mor  -- morphisms with domain and codomain
-  .    -- composition: Mor(B,C) × Mor(A,B) -> Mor(A,C)
-  id   -- identity morphism per object
-  associativity    -- fn((f,g,h), =(.(.(f,g),h), .(f,.(g,h))))
-  left identity    -- fn(f, =(.(id,f), f))
-  right identity   -- fn(f, =(.(f,id), f))
+(Obj, Hom, comp, id)
+
+Obj         -- the type of the objects
+Hom(a, b)   -- the type of the morphisms from a to b
+comp(f, g)  -- g first, then f: from a to c, if g is from a to b and f from b to c
+id(a)       -- the identity of a, a morphism from a to a
 ```
+
+`Category` is built in, like the structures of section 15, and means the same as this definition:
+
+```
+Category  =  fn((Obj, Hom, comp, id), and(
+  sub(Obj, fn(a, has(Hom(a, a), id(a)))),
+  sub(×(Obj, Obj, Obj), fn((a, b, c),
+    sub(×(Hom(b, c), Hom(a, b)), fn((f, g), has(Hom(a, c), comp(f, g)))))),
+  sub(×(Obj, Obj), fn((a, b),
+    sub(Hom(a, b), fn(f, and(=(comp(id(b), f), f), =(comp(f, id(a)), f)))))),
+  sub(×(Obj, Obj, Obj, Obj), fn((a, b, c, d),
+    sub(×(Hom(c, d), Hom(b, c), Hom(a, b)), fn((f, g, h),
+      =(comp(comp(f, g), h), comp(f, comp(g, h)))))))))
+```
+
+A claim `Category(Obj, Hom, comp, id) = true` has the three answers of `proof` (section 10). If the type of the objects is finite, every combination of objects is checked, and the laws for their morphisms are proven as for any other structure. With infinitely many objects the claim is rejected if a counterexample is found, and is a warning otherwise.
+
+An order is a category with at most one morphism between two objects. That every object has an identity says that the order is reflexive, and that morphisms compose says that it is transitive:
+
+```
+under   =  fn((a, b), if(>(a, b), {}, {()}))
+before  =  fn((a, b), if(<(a, b), {()}, {}))
+only    =  fn((f, g), ())
+
+Category({1, 2, 3}, under, only, fn(a, ()))   =  true
+Category({1, 2, 3}, before, only, fn(a, ()))  =  true    -- rejected: the identity is not a morphism from Number 1 to itself
+```
+
+`comp` does not fold: `comp(f, g, h)` is an error, also with a claim. Its arguments are of different types.
+
+### A Monoid is a Category with One Object
+
+The elements of a monoid are the morphisms from the only object to itself, and the operation composes them:
+
+```
+one_object  =  fn((T, op, e), ({()}, fn((a, b), T), op, fn(a, e)))
+
+Category(one_object(Number, +, 0))  =  true
+Category(one_object(Number, *, 1))  =  true
+Category(one_object(Number, -, 0))  =  true    -- rejected: the identity is not neutral for Number 1
+```
+
+So every monoid is a category, and so is every ordered set.
 
 ### axm IS a Category
 
@@ -1749,56 +1792,51 @@ Morphisms  =  Functions (a -> b)
 id         =  .() (already defined)
 ```
 
-All three category laws follow from what `.` means. axm is not just a language that uses category theory — it is a category.
+A morphism from `a` to `b` is a function that gives a member of `b` for every member of `a`. Two of them are the same if they give the same result for every member of `a`. With that, all three category laws follow from what `.` means.
 
-### A Monoid is a Category with One Object
-
-```
-Monoid(T, op)  ≡  Category where:
-  Obj  =  set(*)     -- one object
-  Mor  =  T          -- elements are morphisms * -> *
-  .    =  op         -- composition is the monoid operation
-  id   =  op()       -- identity is the monoid identity
-```
-
-Everything in algebra is a special case of a Category.
+This is not something a program can claim yet. `=` on two different functions is an error (section 5), so a category whose morphisms are functions is not proven. A type of functions and a name for this category are later parts of Stage 4.
 
 ### Functors
 
+A functor from a category `C` to a category `D` is a pair `(F, fmap)`. `F` takes objects to objects, and `fmap` takes morphisms to morphisms, so that:
+
 ```
-Functor(F, C, D)  :
-  F     :  Obj(C) -> Obj(D)
-  fmap  :  Mor(C,a,b) -> Mor(D,F(a),F(b))
-  identity     -- =(fmap(id), id)
-  composition  -- fn((f,g), =(fmap(.(f,g)), .(fmap(f),fmap(g))))
+fmap(f)           -- is a morphism from F(a) to F(b), if f is one from a to b
+fmap(id(a))       =  id(F(a))
+fmap(comp(f, g))  =  comp(fmap(f), fmap(g))
 ```
 
-`List`, `Maybe`, `Effect` are all Functors in axm:
+On the left `id` and `comp` are those of `C`, and on the right those of `D`. A functor between two monoids is a homomorphism.
+
+`List` and `Maybe` are functors from axm to itself. `fmap(f)` is a function again, so these take one argument at a time:
 
 ```
 -- List functor
-fmap_List   =  lmap
+fmap_List   =  fn(f, fn(xs, lmap(f, xs)))
 
 -- Maybe functor
-fmap_Maybe  =  fn((f,m), match(map(
+fmap_Maybe  =  fn(f, fn(m, match(map(
                  just,    .(just,f),
                  nothing, fn((), nothing)
-               ), m))
+               ), m)))
+```
 
--- Effect functor
-fmap_Effect  =  fn((f,e), match(map(
+`Effect` has such a function too. It is not called a functor here, because two effects cannot be compared, so its laws can be neither proven nor broken:
+
+```
+fmap_Effect  =  fn(f, fn(e, match(map(
                   ok,       .(ok,f),
                   err,      err,
                   deferred, fn(d, async(d, .(ok,f)))
-                ), e))
+                ), e)))
 ```
 
 ### Natural Transformations
 
+A natural transformation from a functor `(F, fmap)` to a functor `(G, gmap)`, both from `C` to `D`, is a function `η`. For every object `a` it gives a morphism from `F(a)` to `G(a)`, so that for every morphism `f` from `a` to `b`:
+
 ```
-NatTrans(η, F, G)  :
-  η  :  fn(A, F(A) -> G(A))
-  naturality  -- fn((f,A,B), =(.(η(B),fmap_F(f)), .(fmap_G(f),η(A))))
+comp(η(b), fmap(f))  =  comp(gmap(f), η(a))
 ```
 
 Example — `head` is a natural transformation from `List` to `Maybe`:
@@ -1810,13 +1848,11 @@ Example — `head` is a natural transformation from `List` to `Maybe`:
       ), xs)))
 ```
 
+`Functor` and `NatTrans` are not built in yet. They are the next parts of Stage 4.
+
 ### Full Structure Hierarchy
 
 ```
-Category
-└── Functor
-    └── NatTrans
-
 Magma
 └── Semigroup
     └── Monoid  ≡  Category with one object
@@ -1830,6 +1866,8 @@ Semiring
 Module
 └── VectorSpace
 ```
+
+A functor is not a kind of category, but a morphism between two categories. A natural transformation is a morphism between two functors.
 
 ---
 
@@ -1862,7 +1900,7 @@ module           ≡  map of names to values
 interface        ≡  set of names
 import           ≡  get on filesystem map
 algebraic struct ≡  tuple of a type, its operations and identities
-Category         ≡  the most general algebraic structure
+Category         ≡  tuple of objects, morphisms, composition and identities
 axm itself       ≡  a Category
 evaluation       ≡  eager by default; map values lazy and cached; and/or stop early; defer for suspension
 ```
@@ -1922,8 +1960,9 @@ id      =  .()               -- fn(x, x), and nothing else
 | `import(path)` | `get(fs, path)` |
 | monoid | `(S, op, e) : Monoid` |
 | ring | `(S, add, zero, mul, one) : Ring` |
-| vector space | `(M, R, scale) : VectorSpace`, where `R : Field` |
-| `Functor(F)` | `inter(Category(C), Category(D), hasFmap)` |
+| vector space | `(G, R, scale) : VectorSpace`, where `R : Field` |
+| category | `(Obj, Hom, comp, id) : Category` |
+| functor | `(F, fmap)`, which keeps `id` and `comp` |
 | `proof of P for all of T` | `sub(T, P)` proven |
 | `program` | `proof of its specification` |
 

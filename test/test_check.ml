@@ -1251,6 +1251,60 @@ let solutions () =
       p "%d %d %d" !yes !no !open_)
 
 (* Claims about structures, and what they allow. *)
+(* Category (section 16) *)
+let categories () =
+  let defs =
+    "under = fn((a, b), if(>(a, b), {}, {()}))\nbefore = fn((a, b), if(<(a, b), {()}, {}))\n\
+     near = fn((a, b), if(<(abs(-(a, b)), 2), {()}, {}))\nonly = fn((f, g), ())\ntop = fn(a, ())\n\
+     one = fn((T, op, e), ({()}, fn((a, b), T), op, fn(a, e)))\nfirst = fn((x, y), x)\n\
+     mid = fn((x, y), if(=(x, 0), y, if(=(y, 0), x, x(-)(y))))\n\
+     M2 = ×(Number, Number, Number, Number)\nmm = fn((p, q), row(p)(q))\n\
+     row = fn((a, b, c, d), fn((e, f, g, h), (+(*(a, e), *(b, g)), +(*(a, f), *(b, h)), +(*(c, e), *(d, g)), +(*(c, f), *(d, h)))))\n"
+  in
+  let is cat want =
+    passed (defs ^ "Category(" ^ cat ^ ")") (string_of_bool want);
+    if want then passed (defs ^ "Category(" ^ cat ^ ") = true") ""
+  in
+  let wrong cat why =
+    is cat false;
+    let src = prelude ^ "\n" ^ defs ^ "Category(" ^ cat ^ ") = true" in
+    let v, r, _ = both src in
+    let ok = match v, r with Rejected i, Error m -> contains i.text why && m = Check.message i | _ -> false in
+    check ("wrong claim: " ^ src) ok (fun () -> shown v ^ "\n     interpreter: " ^ show r)
+  in
+  let open_ cat what = warned (defs ^ "Category(" ^ cat ^ ") = true") ("the claim Category is not proven: " ^ what) "" in
+  is "{1, 2, 3}, under, only, top" true;
+  is "{}, under, only, top" true;
+  is "one(Number, +, 0)" true;
+  is "one({true, false}, and, true)" true;
+  is "{7}, fn((a, b), M2), mm, fn(a, (1, 0, 0, 1))" true;
+  is "{1, 2}, map((1, 1), {0}, (2, 2), {0}, _, {}), fn((f, g), 0), map(1, 0, 2, 0)" true;
+  (* Each law on its own *)
+  wrong "{1, 2, 3}, before, only, top" "the identity is not a morphism from Number 1 to itself";
+  wrong "{1, 2, 3}, near, only, top"
+    "the composition is not a morphism for tuple ((), ()), with the objects tuple (1, 2, 3)";
+  wrong "one({0, 1}, +, 0)" "the composition is not a morphism for tuple (1, 1)";
+  wrong "one(Number, first, 0)" "the identity is not neutral for Number 1";
+  wrong "one(Number, fn((x, y), y), 0)" "the identity is not neutral for Number 1";
+  wrong "one(Number, mid, 0)" "the composition is not associative for tuple";
+  wrong "{7}, fn((a, b), M2), mm, fn(a, (1, 0, 0, 2))" "the identity is not neutral for tuple";
+  (* The arguments of comp are the right way round: 1 to 2, and then 2 to 3. *)
+  is "{1, 2, 3}, fn((a, b), if(>(a, b), {}, {(a, b)})), fn((f, g), (fst(g), snd(f))), fn(a, (a, a))" true;
+  wrong "{1, 2, 3}, fn((a, b), if(>(a, b), {}, {(a, b)})), fn((f, g), (fst(f), snd(g))), fn(a, (a, a))"
+    "the composition is not a morphism for tuple ((1, 2), (1, 1)), with the objects tuple (1, 1, 2)";
+  (* Infinitely many objects: rejected with a counterexample, else open *)
+  wrong "Number, before, only, top" "the identity is not a morphism from Number 0 to itself";
+  open_ "Number, fn((a, b), if(=(a, b), {()}, {})), only, top" "the composition of two morphisms is a morphism";
+  open_ "{1}, fn((a, b), {neg}), ., fn(a, id)" "the identities are morphisms";
+  open_ "{1}, fn((a, b), List(Number)), cat, fn(a, [])" "the composition of two morphisms is a morphism";
+  rejected (defs ^ "Category({1}, 3, only, top) = true") "`Category` expects a function, got Number 3";
+  rejected (defs ^ "Category(3, under, only, top) = true") "`Category` expects a type or a set, got Number 3";
+  rejected (defs ^ "Category({1}, under, only) = true") "`Category` takes 4 argument(s), got 3";
+  rejected (defs ^ "Category({1}, under, plus, top) = true\nplus = fn((x, y), ())\nplus(1, 2, 3)") "takes 2 argument(s), got 3";
+  (* A set that depends on something unknown is one of several sets. *)
+  passed "f = fn(a, sub({1, 2}, fn(b, has(if(>(a, b), {}, {3}), 3))))\nsub({0, 1}, f)" "true";
+  passed "f = fn(a, sub({1, 2}, fn(b, sub(if(>(a, b), {}, {3}), Number))))\nsub({0, 1, 2}, f)" "true"
+
 let claims () =
   let defs =
     "Bool = {true, false}\nZ = {0, 1, 2, 3, 4}\nxor = fn((x, y), ≠(x, y))\n\
@@ -1834,6 +1888,6 @@ let sessions () =
   step {|async(read("in"), fn(s, s(+)(1)))|} "warned"
 
 let () =
-  fixtures (); ranges (); proofs (); subtypes (); laws_of_types (); membership (); polynomials (); comparisons (); integers (); solutions (); claims (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); random ();
+  fixtures (); ranges (); proofs (); subtypes (); laws_of_types (); membership (); polynomials (); comparisons (); integers (); solutions (); claims (); categories (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); random ();
   Sys.remove temp;
   finish "check"

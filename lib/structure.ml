@@ -7,14 +7,17 @@ type law = {
   about : string;
   sets : string list;  (* it is about one value of each of these *)
   test : Ast.t;  (* a function of these values; S, op and e are around it *)
+  detail : Ast.t option;
+      (* for a law about morphisms, where the values are objects: a function of
+         them that gives the type of the morphisms and what must hold *)
   broken : string -> string;  (* what to say, given a counterexample *)
 }
 
+let parse source =
+  match Parser.program "" source with [ Expr e ] -> e | _ -> assert false
+
 let law about sets source broken =
-  let test =
-    match Parser.program "" source with [ Expr e ] -> e | _ -> assert false
-  in
-  { about; sets; test; broken }
+  { about; sets; test = parse source; detail = None; broken }
 
 (* The laws of one operation on [set]. [the] says which one it is, if there
    are more. *)
@@ -110,6 +113,27 @@ let scaling =
     law "scaling by one" [ "S" ] "fn(v, =(scale(one, v), v))"
       (( ^ ) "scaling by one changes ") ]
 
+(* For all objects, all morphisms of [homs] pass [test]. *)
+let arrows about objects homs test broken =
+  let over = Printf.sprintf "fn((%s), %s)" (String.concat ", " objects) in
+  { about; sets = List.map (fun _ -> "Obj") objects;
+    test = parse (over (Printf.sprintf "sub(%s, %s)" homs test));
+    detail = Some (parse (over (Printf.sprintf "(%s, %s)" homs test))); broken }
+
+(* comp(f, g) is g first, and then f. *)
+let category =
+  [ law "the identities are morphisms" [ "Obj" ] "fn(a, has(Hom(a, a), id(a)))"
+      (fun v -> "the identity is not a morphism from " ^ v ^ " to itself");
+    arrows "the composition of two morphisms is a morphism" [ "a"; "b"; "c" ]
+      "×(Hom(b, c), Hom(a, b))" "fn((f, g), has(Hom(a, c), comp(f, g)))"
+      (( ^ ) "the composition is not a morphism for ");
+    arrows "the identities are neutral" [ "a"; "b" ] "Hom(a, b)"
+      "fn(f, and(=(comp(id(b), f), f), =(comp(f, id(a)), f)))"
+      (( ^ ) "the identity is not neutral for ");
+    arrows "associativity" [ "a"; "b"; "c"; "d" ] "×(Hom(c, d), Hom(b, c), Hom(a, b))"
+      "fn((f, g, h), =(comp(comp(f, g), h), comp(f, comp(g, h))))"
+      (( ^ ) "the composition is not associative for ") ]
+
 (* ---- the structures ---- *)
 
 (* What a structure is made of. A module has an Abelian group and a ring. *)
@@ -135,12 +159,13 @@ let all =
     ("Ring", (ones ("S" :: ring_parts), ring add mul));
     ("Field", (ones ("S" :: ring_parts), field add mul));
     ("Module", (over, abelian vectors @ ring plus times @ scaling));
-    ("VectorSpace", (over, abelian vectors @ field plus times @ scaling)) ]
+    ("VectorSpace", (over, abelian vectors @ field plus times @ scaling));
+    ("Category", (ones [ "Obj"; "Hom"; "comp"; "id" ], category)) ]
 
 let parts name = fst (List.assoc name all)
 let arity name = List.length (parts name)
-let is_set x = x = "S" || x = "R"
-let is_function_part x = List.mem x [ "op"; "add"; "mul"; "scale" ]
+let is_set x = List.mem x [ "S"; "R"; "Obj" ]
+let is_function_part x = List.mem x [ "op"; "add"; "mul"; "scale"; "Hom"; "comp"; "id" ]
 
 (* Give every part its name. [split what n v] takes v apart into n values. *)
 let named name ~split args =
@@ -154,14 +179,24 @@ let named name ~split args =
              (split (Printf.sprintf "the %s of `%s`" what name) (List.length xs) v))
        (parts name) args)
 
+let counterexample ~inside law v =
+  let v' = Value.describe v in
+  match law.detail with
+  | None -> v'
+  | Some e -> (
+    match inside e v with
+    | `Not f -> Value.describe f ^ ", with the objects " ^ v'
+    | _ -> "the objects " ^ v')
+
 (* One broken law is enough. Otherwise all must be proven, and `Open has the
-   ones that are not. *)
-let check name decide =
+   ones that are not. [decide] finds objects for which a law about morphisms is
+   broken, and [inside] finds the morphisms. *)
+let check name ~inside decide =
   let rec go open_ = function
     | [] -> if open_ = [] then `Proven else `Open (String.concat ", " (List.rev open_))
     | law :: rest -> (
       match decide law with
-      | `Not v -> `Broken (law.broken (Value.describe v))
+      | `Not v -> `Broken (law.broken (counterexample ~inside law v))
       | `Proven -> go open_ rest
       | `Undecided -> go (law.about :: open_) rest)
   in
