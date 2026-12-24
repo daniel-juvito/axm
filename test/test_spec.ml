@@ -315,6 +315,8 @@ let () =
       "List(Any)"; "Vec(2)"; "Maybe(Even)"; "Maybe(Maybe(Even))"; "Either(Even, String)";
       "Effect(Even)"; "Effect(Unit)"; "OneOrTwo"; "Range(1, 5)"; "map(1, true, 2, true, _, false)" ];
   holds "{1, 2}(1)    =  true";
+  rejects "if(5, 1, 2)" "key 5 is not in the domain";
+  holds "if(5, true, true)    =  false";
   holds "{1, 2}(5)    =  false";
   holds "{}(5)        =  false";
   rejects "map(1, \"a\")(5)" "key 5 is not in the domain";
