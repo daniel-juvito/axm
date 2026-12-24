@@ -35,7 +35,7 @@ A file is checked before it runs. A program that certainly fails is rejected; co
 
 Running a file evaluates its bindings, checks its claims, prints its bare expressions, and then runs `main` if there is one. `examples/hello.axm` ends in an error on purpose, to show `err` stopping a sequence.
 
-CI runs the build, the tests and the examples on every pull request and on every push to `main`. A new example that fails on purpose must be listed in `test/examples.sh`.
+CI runs the build, the tests and the examples on every pull request and on every push to `main`. A new example that fails on purpose must be listed in `test/examples.sh`. `examples/lib/prelude.axm` is a small library, and `examples/prelude.axm` shows what it gives.
 
 ## Documents
 
@@ -66,4 +66,4 @@ CI runs the build, the tests and the examples on every pull request and on every
 | `test/test_check.ml` | The checker's answers, compared with real runs |
 | `test/test_spec.ml` | The examples in `SPEC.md`, as tests |
 | `test/test_interp.ml` | Everything else |
-| `test/examples.sh` | Runs every program in `examples/` with the real binary |
+| `test/examples.sh` | Runs every program in `examples/` with the real binary, and checks `examples/lib/` |
