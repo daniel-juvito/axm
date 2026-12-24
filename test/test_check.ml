@@ -138,6 +138,133 @@ let fixtures () =
   rejected {|cat(read("in"), "x")|} "only a description";
   passed {|main = async(read("in"), fn(s, log(len(s)(+)(1))))|} ""
 
+(* `/`, `head` and `get` need a proof that they are safe. [s] is the content of
+   a file, so nothing is known about its length. *)
+let proofs () =
+  let main body = {|main = async(read("in"), fn(s, log(p(s))))|} ^ "\np = fn(s, " ^ body ^ ")" in
+  let proven ?(defs = "") body = passed (main body ^ "\n" ^ defs) "" in
+  let unproven ?(defs = "") body want = warned (main body ^ "\n" ^ defs) want "" in
+  (* A condition on the number itself *)
+  proven "if(=(len(s), 0), 0, 1(/)(len(s)))";
+  proven "if(≠(len(s), 0), 1(/)(len(s)), 0)";
+  proven "if(and(Number(len(s)), not(=(len(s), 0))), 1(/)(len(s)), 0)";
+  proven "if(or(=(len(s), 0), =(len(s), 1)), 0, 1(/)(len(s)(-)(1)))";
+  proven "if(=(fold(+, 0, s), 0), 0, 1(/)(fold(+, 0, s)))";
+  proven "q(len(s))" ~defs:"q = fn(n, if(>(n, 0), 1(/)(n), 0))";
+  proven "q(len(s))" ~defs:"q = fn(n, get(map(0, 0, _, 1(/)(n)), n))";
+  proven "q(len(s))" ~defs:"q = fn(n, if(=(n, 0), 0, 1(/)(n)(+)(q(n(-)(1)))))";
+  (* No condition needed *)
+  proven "1(/)(len(s)(+)(1))";
+  proven "1(/)(len(cat(s, [1])))";
+  proven {|get(map(0, "a", 1, "b"), mod(len(s), 2))|};
+  proven {|safe_div(10, len(s))|}
+    ~defs:{|safe_div = fn((x, y), if(=(y, 0), err("division by zero"), ok(x(/)(y))))|};
+  (* Lists *)
+  proven "get(map([], 0, _, head(s)), s)";
+  proven {|if(=(s, ""), 0, head(s))|};
+  proven "if(=(len(s), 0), 0, head(s))";
+  proven "if(>(len(s), 2), head(tail(tail(s))), 0)";
+  proven "lm(succ, s)"
+    ~defs:"lm = fn((f, xs), get(map([], [], _, cat([f(head(xs))], defer(lm(f, tail(xs))))), xs))";
+  proven "fl(+, 0, s)"
+    ~defs:"fl = fn((op, a, xs), get(map([], a, _, fl(op, op(a, head(xs)), tail(xs))), xs))";
+  proven "q(len(s))"
+    ~defs:{|q = fn(k, if(sub(set(k), domain(t)), get(t, k), "none"))
+t = map(1, "a", 2, "b")|};
+  (* Not proven: a warning, and the program still runs *)
+  unproven "1(/)(len(s))" "division by zero is possible";
+  unproven "mod(1, len(s)(-)(1))" "division by zero is possible";
+  unproven "mean(s)" "division by zero is possible"
+    ~defs:"mean = fn(xs, fold(+, 0, xs)(/)(len(xs)))";
+  unproven "head(s)" "`head` of an empty list is possible";
+  unproven "if(=(len(s), 1), 0, tail(s))" "`tail` of an empty list";
+  unproven {|get(map(3, "a", 4, "b"), len(s))|} "is not in the domain of the map";
+  (* A function may count on its callers. *)
+  passed "ratio = fn((x, y), x(/)(y))\nfirst = fn(xs, head(xs))\nratio(1, 2)" "1/2";
+  (* Where the checker stops following, it says so. *)
+  warned {|main = effect(loop(400), async(ok([]), fn(xs, log(xs))))
+loop = fn(n, if(=(n, 0), ok(()), effect(ok(n), defer(loop(n(-)(1))))))|}
+    "too long to follow" "";
+  (* Issue 15 *)
+  passed
+    {|safe_div = fn((x, y), if(=(y, 0), err("division by zero"), ok(x(/)(y))))
+main = match(map(ok, fn(v, log("ok")), err, fn(msg, log(msg)), deferred, fn(f, force(f))), safe_div(10, 0))|}
+    ""
+
+(* Whatever numbers two ranges stand for, the result of an operation on them
+   is in the range computed for it. *)
+let ranges () =
+  Random.init 11;
+  let q () = Q.of_ints (Random.int 13 - 6) (1 + Random.int 2) in
+  let range () =
+    let bound () = if Random.int 3 = 0 then None else Some (q (), Random.bool ()) in
+    match
+      Range.make
+        { lo = bound (); hi = bound (); whole = Random.bool ();
+          except = List.init (Random.int 3) (fun _ -> q ()) }
+    with
+    | Some r -> r
+    | None -> Is (q ())
+  in
+  let euclid a b f =
+    let m = Q.of_bigint (Z.fdiv (Q.num (Q.div a (Q.abs b))) (Q.den (Q.div a (Q.abs b)))) in
+    let rem = Q.sub a (Q.mul (Q.abs b) m) in
+    f (if Q.sign b < 0 then Q.neg m else m) rem
+  in
+  let show = function
+    | Range.Is q -> Q.to_string q
+    | In r ->
+      let bound = function
+        | None -> "-" | Some (q, s) -> Q.to_string q ^ if s then "!" else "" in
+      Printf.sprintf "[%s, %s%s except %s]" (bound r.lo) (bound r.hi)
+        (if r.whole then ", whole" else "") (String.concat "," (List.map Q.to_string r.except))
+  in
+  for _ = 1 to 20_000 do
+    let a = range () and b = range () in
+    let inside r = List.filter (fun q -> Range.mem q r) (List.init 8 (fun _ -> q ())) in
+    let bad = ref "" in
+    let holds name x y ok = if not ok then
+        bad := Printf.sprintf "%s: %s in %s, %s in %s" name (Q.to_string x) (show a) (Q.to_string y) (show b)
+    in
+    List.iter
+      (fun x ->
+        List.iter
+          (fun y ->
+            let has name v r = holds name x y (Range.mem v r) in
+            has "add" (Q.add x y) (Range.add a b);
+            has "sub" (Q.sub x y) (Range.sub a b);
+            has "mul" (Q.mul x y) (Range.mul a b);
+            has "neg" (Q.neg x) (Range.neg a);
+            has "abs" (Q.abs x) (Range.abs a);
+            has "join" x (Range.join a b);
+            has "join" y (Range.join a b);
+            has "widen" x (Range.widen a);
+            if Q.sign y <> 0 then begin
+              has "div" (Q.div x y) (Range.div a b);
+              euclid x y (fun d m ->
+                  has "quotient" d (Range.quotient a b);
+                  has "modulo" m (Range.modulo a b))
+            end;
+            (match Range.less a b with
+             | Some l -> holds "less" x y (l = Q.lt x y)
+             | None -> ());
+            (match Range.same a b with
+             | Some e -> holds "same" x y (e = Q.equal x y)
+             | None -> ());
+            if Q.equal x y then
+              holds "meet" x y (match Range.meet a b with Some r -> Range.mem x r | None -> false))
+          (inside b);
+        let pieces = Range.cut (inside b) a in
+        holds "cut" x x (List.length (List.filter (Range.mem x) pieces) = 1);
+        let kept = List.filter (fun _ -> Random.bool ()) pieces in
+        let glued = Range.glue pieces kept in
+        if List.exists (Range.mem x) kept then
+          holds "glue" x x (List.exists (Range.mem x) glued))
+      (inside a);
+    if !bad <> "" then check "ranges" false (fun () -> !bad)
+  done;
+  check "ranges" true (fun () -> "")
+
 let subtypes () =
   passed "<(String, List(Any))" "true";
   passed "<(Char, Number)" "true";
@@ -181,7 +308,7 @@ let random () =
     else if d = 0 then pick [| "0"; "1"; "2"; "-3"; "7"; "n"; pick vars |]
     else
       let n () = num (d - 1) vars and l () = list (d - 1) vars and b () = bool (d - 1) vars in
-      match Random.int 14 with
+      match Random.int 20 with
       | 0 | 1 -> p "+(%s, %s)" (n ()) (n ())
       | 2 -> p "%s(*)(%s)" (n ()) (n ())
       | 3 -> p "%s(-)(%s)" (n ()) (n ())
@@ -193,6 +320,15 @@ let random () =
       | 9 -> p "fact(mod(%s, 4))" (n ())
       | 10 -> p "fn(v, %s)(%s)" (num (d - 1) [| "v"; pick vars |]) (n ())
       | 11 -> p "get(map(0, %s, 1, %s, _, %s), %s)" (n ()) (n ()) (n ()) (n ())
+      | 13 -> p "%s(/)(%s)" (n ()) (n ())
+      (* The same operations, guarded: often safe, but not always. *)
+      | 14 -> let a = n () in p "if(=(%s, 0), %s, %s(/)(%s))" a (n ()) (n ()) a
+      | 15 -> let a = n () in p "if(>(%s, 1), div(%s, %s(-)(1)), %s)" a (n ()) a (n ())
+      | 16 -> let a = l () in p "if(=(len(%s), 0), %s, head(%s))" a (n ()) a
+      | 17 ->
+        let a = pick vars in
+        p "if(or(<(%s, 1), =(mod(%s, 2), 0)), 1, get(map(1, 2, 3, 4, _, 1(/)(%s)), %s))" a a a a
+      | 18 -> p "get(map(0, %s, 1, %s, 2, 5), mod(%s, 3))" (n ()) (n ()) (n ())
       | 12 -> p "match(map(ok, neg, err, len), %s)" (tag (d - 1) vars)
       | _ -> n ()
   and bool d vars =
@@ -249,7 +385,8 @@ let random () =
       if Result.is_ok r then incr fine;
       let k = match v with Rejected _ -> 0 | Warned _ -> 1 | Passed -> 2 in
       counts.(k) <- counts.(k) + 1;
-      agree src v (Result.map (fun _ -> ()) r)
+      agree src v (Result.map (fun _ -> ()) r);
+      foreseen src v (Result.map (fun _ -> ()) r)
     | exception e -> check src false (fun () -> Printexc.to_string e)
   done;
   check "random programs of every kind"
@@ -275,6 +412,6 @@ let sessions () =
   step {|async(read("in"), fn(s, s(+)(1)))|} "warned"
 
 let () =
-  fixtures (); subtypes (); sessions (); random ();
+  fixtures (); ranges (); proofs (); subtypes (); sessions (); random ();
   Sys.remove temp;
   finish "check"

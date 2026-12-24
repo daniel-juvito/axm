@@ -53,11 +53,32 @@ let agree src (verdict : Check.verdict) r =
           Printf.sprintf "checker      %s\n     interpreter  %s" (Check.message i)
             (match r with Ok _ -> "succeeds" | Error m -> m))
 
+(* What the checker has to prove, or else say that it could not. *)
+let duties = [ "division by zero"; "of an empty list"; "is not in the domain of the map" ]
+
+(* If the run ends in one of these, there was a warning in that place. *)
+let foreseen src (verdict : Check.verdict) r =
+  match verdict, r with
+  | (Passed | Warned _), Error m when List.exists (contains m) duties ->
+    let covers (i : Check.issue) =
+      contains i.text "too long to follow"
+      || List.exists (contains i.text) duties && contains m (Ast.error_message i.pos "")
+    in
+    let ok = match verdict with Warned is -> List.exists covers is | _ -> false in
+    check ("foreseen: " ^ src) ok (fun () ->
+        Printf.sprintf "interpreter  %s\n     checker      %s" m
+          (match verdict with
+           | Warned is -> String.concat " | " (List.map Check.message is)
+           | _ -> "passed"))
+  | _ -> ()
+
 (* Run src in a fresh session: the last printed expression, and the effects. *)
 let run ?(files = [ ("in", "data") ]) src =
   let rt, trace = recorder files in
   let r = Interp.eval_source (Interp.session (Interp.create rt)) src in
-  agree src (Check.source (Check.session ()) src) r;
+  let verdict = Check.source (Check.session ()) src in
+  agree src verdict r;
+  foreseen src verdict r;
   let last l = match List.rev l with x :: _ -> x | [] -> "" in
   (Result.map last r, trace ())
 

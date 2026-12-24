@@ -47,15 +47,20 @@ Limits of this stage:
 ## Stage 3 — Dependent Types
 
 - [ ] Types that depend on values — `Vec(n)`, `Matrix(n,m)`
-- [ ] `get` requires compile-time domain proof
-- [ ] `safe_div` — proof that divisor ≠ 0
+- [x] `get` domain proof
+- [x] Proof that a divisor is not zero, and that the list given to `head` and `tail` is not empty
 - [ ] Type-level computation
 - [ ] Termination checking for `fix` — structural recursion
 - [ ] Refinement types — `inter(Number, Positive)`
 
+What is not proven is a warning (section 8 of the spec). Limits so far:
+
+- Proofs come from conditions on one value: its bounds, whether it is whole, a few numbers it cannot be, and the length of a list. A condition that compares two unknown values, such as `a(<)(b)`, proves nothing.
+- A module imported at run time is not checked, and neither is a condition on a value that comes from it.
+
 ## Stage 4 — Proof Checker
 
-- [ ] Monoid law verification — compiler checks user proofs
+- [ ] Monoid law verification — compiler checks user proofs. `proof(...)` has no meaning before issue 19 in `SPEC-ISSUES.md` is decided
 - [ ] User-defined operators with full certification
 - [ ] Algebraic structure hierarchy — Semigroup, Group, Ring, Field
 - [ ] Generic algorithms over algebraic structures
