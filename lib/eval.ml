@@ -295,7 +295,21 @@ and select ctx env pos m (k : Ast.t) =
     let matches (k, _) = kind k = kind kv && equal ctx k kv in
     match List.find_opt matches pairs, m.default with
     | Some (_, v), _ | None, Some v -> v
-    | None, None -> missing pos kv)
+    | None, None ->
+      let entries = List.map (fun (k, v) -> (k, suspend_expr ctx env v)) pairs in
+      if is_set ctx entries then { k with node = Ast.Bool false } else missing pos kv)
+
+(* A map is a set if all its values are true. It answers `false` for what is
+   not in it. With a bare name as a key it is a record, or a tagged value such
+   as ok(true). A value that fails is not true. *)
+and is_set ctx entries =
+  let is_true t =
+    match Subtype.quietly ctx (fun () -> strict ctx (force ctx t)) with
+    | Some (Value.Bool b) -> b
+    | _ -> false
+  in
+  List.for_all (function Sym _, _ -> false | _ -> true) entries
+  && List.for_all (fun (_, t) -> is_true t) entries
 
 and apply ctx f arg =
   match f, arg with
@@ -326,7 +340,9 @@ and apply_map ctx m arg =
   let k = pure ctx arg in
   match find ctx m k, m.default with
   | Some t, _ | None, Some t -> force ctx t
-  | None, None -> missing ctx.pos k
+  | None, None ->
+    let pos = ctx.pos in
+    if is_set ctx m.entries then Value.Bool false else missing pos k
 
 and apply_builtin ctx b arg =
   let partial name run = Builtin { b with name; arity = 1; run } in

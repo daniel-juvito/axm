@@ -74,7 +74,7 @@ Results are values. Values are functions. So results are functions — chains fl
 [1](cat)([2])  =  [1, 2]   -- a list is neither
 Number(×)      =  false    -- Number is a function: is × a Number? no
 fn(x, 7)(+)    =  7        -- called with +
-{1}(union)({2})            -- ERROR: the set has no key union
+{1}(union)     =  false    -- a set is a function too: is union a member? no
 ```
 
 So an operator on functions, types, sets or maps is written in front:
@@ -608,19 +608,30 @@ Char("a")      =  false    -- a List, not a Number; 'a' is a Char
 
 ### A Set is a Type
 
-A finite set is a map to Boolean, but only on its own members. Looking up anything else is a missing key:
+A finite set is a map in which every value is `true`. Called with a value, it says whether the value is a member:
 
 ```
 {1, 2}(1)    =  true
-{1, 2}(5)    -- ERROR: key 5 is not in the domain
+{1, 2}(5)    =  false
+{}(5)        =  false
 ```
 
-Where a type is needed, the set stands for its members and nothing else. `has` asks the same question about one value:
+This is about the map and not about how it is written, because `{1, 2}` and `map(1, true, 2, true)` are the same. In every other map, a key that is not there is an error:
 
 ```
-has(S, x)    -- is x in S? Never a missing key
+map(1, "a")(5)                -- ERROR: key 5 is not in the domain
+map(1, true, 2, false)(5)     -- ERROR: key 5 is not in the domain
+```
 
+A map with a bare name as a key is a record or a tagged value, and never answers `false` for a missing key. Otherwise a misspelt field of `map(debug, true)` would be `false`, and `ok(true)` would behave differently from `ok(1)`.
+
+To know that a map is a set, all its values are needed. They are only evaluated when a key is not found, and a value that fails is not `true`.
+
+Where a type is needed, the set stands for its members and nothing else. `has` asks about one value, and also accepts a map to Boolean with a `false` in it:
+
+```
 has({1, 2}, 5)   =  false
+has(map(1, true, 2, false), 5)  =  false
 has(Number, 5)   =  true
 List({1, 2})([1, 2, 1])  =  true
 ```
@@ -639,7 +650,7 @@ sub({Number}, Any)       -- ERROR: `Number` in it is a bare name
 sub({[Number]}, Any)     -- ERROR: `=` cannot decide
 ```
 
-A function written in Axm that asks its argument directly, as in `T(x)`, still does a lookup. It accepts a set too if it asks `has(T, x)`.
+A function written in Axm can ask its argument directly, as in `T(x)`, and accepts a set too.
 
 ### Numbers are Exact
 
@@ -769,6 +780,12 @@ Equal values can replace each other: no function gives different results for the
 =(OneOrTwo, map(1, true, 2, true, 3, false, _, false))  =  false
 ```
 
+A set is not equal to the same set written with `_` either. Both answer the same for every value, but `domain` accepts only the first, and `diff` gives a set for the first and a function for the second:
+
+```
+=({1, 2}, map(1, true, 2, true, _, false))  =  false
+```
+
 **Only for total functions.** A function that gives anything but `true` or `false` is not a type, so `=(neg, abs)` is still an error. So is a comparison with a function that is found to fail for some value. The second one here fails for `"a"`:
 
 ```
@@ -816,7 +833,7 @@ Some functions are only defined for part of their type:
 |-----------|-------|
 | `x(/)(y)`, `div(x, y)`, `mod(x, y)`, `divmod(x, y)` | `y` is not zero |
 | `head(xs)`, `tail(xs)` | `xs` is not empty |
-| `get(M, k)` | `k ∈ domain(M)` |
+| `get(M, k)` | `k ∈ domain(M)`, unless `M` is a set |
 
 The checker proves this from the code around the call: from conditions, from the branches of a `get`, and from what functions such as `len` and `mod` return. With `s` the content of a file:
 

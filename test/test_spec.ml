@@ -315,7 +315,12 @@ let () =
       "List(Any)"; "Vec(2)"; "Maybe(Even)"; "Maybe(Maybe(Even))"; "Either(Even, String)";
       "Effect(Even)"; "Effect(Unit)"; "OneOrTwo"; "Range(1, 5)"; "map(1, true, 2, true, _, false)" ];
   holds "{1, 2}(1)    =  true";
-  rejects "{1, 2}(5)" "key 5 is not in the domain";
+  holds "{1, 2}(5)    =  false";
+  holds "{}(5)        =  false";
+  rejects "map(1, \"a\")(5)" "key 5 is not in the domain";
+  rejects "map(1, true, 2, false)(5)" "key 5 is not in the domain";
+  holds "has(map(1, true, 2, false), 5)  =  false";
+  holds "=({1, 2}, map(1, true, 2, true, _, false))  =  false";
   holds ~defs:"OneOrTwo  =  map(1, true, 2, true, _, false)" "OneOrTwo(5)  =  false";
 
   (* Subtyping between predicates *)
@@ -541,7 +546,7 @@ let () =
   List.iter holds
     [ "[1](cat)([2])  =  [1, 2]"; "Number(×)    =  false"; "fn(x, 7)(+)  =  7";
       ".(neg, abs)(3)     =  -3"; "union({1}, {2})    =  {1, 2}"; "<(Char, Number)    =  true" ];
-  rejects "{1}(union)({2})" "key union is not in the domain of the map";
+  holds "{1}(union)     =  false";
   holds "=(×, product)  =  true";
   List.iter (holds ~defs:bool) [ "×(Number, Bool)(1, true)  =  true"; "×(Number, Bool)(1, 2)     =  false" ];
   List.iter holds

@@ -455,7 +455,7 @@ OneOrTwo = map(1, true, 2, true, _, false)|} in
   types "has({1, 2}, Number)" "false";
   types "has(Number, 5)" "true";
   types "has(map(1, false), 1)" "false";
-  rejected "{1, 2}(5)" "key 5 is not in the domain of the map";
+  passed "{1, 2}(5)" "false";
   rejected "<({Number}, Any)" "`<` cannot use this set as a type: `Number` in it is a bare name";
   rejected "sub(Number, {Number})" "`sub` cannot use this set as a type";
   rejected "inter({Number}, Number)" "`inter` cannot use this set as a type";
@@ -748,6 +748,82 @@ let laws_of_types () =
     check src ok (fun () -> p "%b, %s" true_ (shown v))
   done;
   check "random laws of both kinds" (!yes > 200 && !no > 200) (fun () -> p "%d true, %d false" !yes !no)
+
+(* A set answers for every value. A map needs the key. *)
+let membership () =
+  let key k = "key " ^ k ^ " is not in the domain of the map" in
+  passed "[{1, 2}(1), {1, 2}(3), {}(1), {(1, 2)}(1, 2), {(1, 2)}(2, 1), {[1]}([2])]"
+    "[true, false, false, true, false, false]";
+  passed "s = {1, 2}\n[s([]), s(neg), s(\"a\"), get(s, 3), get({1, 2}, 3), set(1)(2)]"
+    "[false, false, false, false, false, false]";
+  passed "map(1, true)(2)" "false";
+  passed "map(1, =(1, 1))(2)" "false";
+  passed "[union({1}, {2})(3), inter({1}, {2})(1), diff({1, 2}, {2})(2), domain(map(1, 5))(2)]"
+    "[false, false, false, false]";
+  passed "filter({1, 2}, [1, 2, 3, 1])" "[1, 2, 1]";
+  passed "f = fn((T, x), T(x))\n[f(Number, 1), f({1}, 2)]" "[true, false]";
+  rejected "map(1, 2)(3)" (key "3");
+  rejected "map(1, true, 2, false)(3)" (key "3");
+  rejected "map(1, true, 2, 1(/)(0))(3)" (key "3");
+  rejected "map(1, 1(/)(0), 2, true)(3)" (key "3");
+  rejected "get(map(1, 2), 3)" (key "3");
+  rejected "{red, green}((1))" (key "1");
+  rejected "ok(true)(5)" (key "5");
+  rejected "if(5, 1, 2)" (key "5");
+  let main body =
+    Printf.sprintf "main = async(read(\"in\"), fn(s, log(p(s))))\np = fn(s, %s)" body
+  in
+  passed (main "{0, 1}(len(s))") "";
+  passed (main "if({0, 1}(len(s)), 1, 2)") "";
+  warned (main "map(4, true, 1, 5)(len(s))") "is not in the domain of the map" "";
+  warned (main "map(1, =(len(s), 4))(2)") "a key that is not in the domain of the map" "";
+  (* What a value warns about is not lost when it was looked at before. *)
+  warned (main "fn(m, (m(1), m(2)))(map(2, >(1(/)(len(s)), 0)))") "division by zero" "";
+  (* Random maps, keys and values, some of which depend on the file. The rule
+     is written out here for the values that the file gives. *)
+  Random.init 13;
+  let pick a = a.(Random.int (Array.length a)) in
+  let p = Printf.sprintf in
+  let yes = ref 0 and missing = ref 0 in
+  for _ = 1 to 2_000 do
+    let n = Random.int 4 in
+    let value () =
+      pick [| ("true", Some true); ("true", Some true); ("true", Some true); ("false", Some false);
+              ("7", None); ("=(n, n)", Some true); ("<(n, 2)", Some (n < 2)); ("≠(n, 1)", Some (n <> 1));
+              ("=(1(/)(n), 1)", if n = 0 then None else Some (n = 1)) |]
+    in
+    let keys = List.filter (fun _ -> Random.bool ()) [ 0; 1; 2; 3 ] in
+    let entries = List.map (fun k -> (k, value ())) keys in
+    let k, key = pick [| ("n", n); ("0", 0); ("1", 1); ("2", 2); ("n(+)(1)", n + 1) |] in
+    let map = p "map(%s)" (String.concat ", " (List.map (fun (k, (v, _)) -> p "%d, %s" k v) entries)) in
+    let call = p (pick [| format_of_string "%s(%s)"; "get(%s, %s)"; "fn((m, k), m(k))(%s, %s)" |]) map k in
+    let src =
+      if Random.int 3 = 0 then p "n = %d\n%s" n call
+      else p "main = async(read(\"in\"), fn(s, f(len(s))))\nf = fn(n, write(\"out\", if(=(%s, true), \"y\", \"n\")))" call
+    in
+    let v, r, trace = both ~files:[ ("in", String.make n 'x') ] src in
+    let file = contains src "main" in
+    let want =
+      match List.assoc_opt key entries with
+      | Some ("7", _) -> `Value (if file then "n" else "7")
+      | Some (_, Some b) -> `Value (if file then (if b then "y" else "n") else string_of_bool b)
+      | Some (_, None) -> `Fails "division by zero"
+      | None ->
+        if List.for_all (fun (_, (_, v)) -> v = Some true) entries then
+          `Value (if file then "n" else "false")
+        else `Fails "is not in the domain of the map"
+    in
+    let ok =
+      match want, r with
+      | `Value w, Ok out -> incr yes; (if file then contains trace ("write out " ^ w) else out = w)
+      | `Fails w, Error m -> incr missing; contains m w
+      | _ -> false
+    in
+    check src ok (fun () -> show r ^ " " ^ trace);
+    agree src v (Result.map ignore r |> Result.map (fun () -> ""));
+    foreseen src v r
+  done;
+  check "random maps of both kinds" (!yes > 300 && !missing > 300) (fun () -> p "%d %d" !yes !missing)
 
 (* Claims about structures, and what they allow. *)
 let claims () =
@@ -1233,6 +1309,6 @@ let sessions () =
   step {|async(read("in"), fn(s, s(+)(1)))|} "warned"
 
 let () =
-  fixtures (); ranges (); proofs (); subtypes (); laws_of_types (); claims (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); random ();
+  fixtures (); ranges (); proofs (); subtypes (); laws_of_types (); membership (); claims (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); random ();
   Sys.remove temp;
   finish "check"

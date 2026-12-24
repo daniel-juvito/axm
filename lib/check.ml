@@ -55,7 +55,12 @@ and closure = {
 
 (* Semigroup(T, f) = true. [proven_for] is T, once this is proven. *)
 and claim = { at : Ast.pos; operation : string; mutable proven_for : v option }
-and thunk = { mutable state : state; label : string }
+and thunk = {
+  mutable state : state;
+  label : string;
+  mutable unheard : (unit -> v) option;
+      (* evaluated while warnings were off; do it again when they are on *)
+}
 
 and state =
   | Pending of (unit -> v)
@@ -118,6 +123,7 @@ type state_ = {
   mutable may_fail : bool;  (* an earlier error is possible *)
   mutable may_escape : bool;  (* the program may run forever, or end early *)
   mutable quiet : int;
+  mutable asking : bool;  (* whether a map is a set, see is_set *)
   mutable assumed : bool;  (* looking at code the run did not reach *)
   mutable warnings : issue list;
   mutable folded : (Ast.pos * claim list * v list) list;
@@ -167,7 +173,7 @@ let number_ = Num Range.any
 let string_ =
   let q n = Some (Q.of_int n, false) in
   some_list ~ends:true (Num (Range.between ~whole:true (q 0) (q 0x10ffff)))
-let ready v = { state = Done v; label = "" }
+let ready v = { state = Done v; label = ""; unheard = None }
 let unit = Tuple []
 
 let of_string s =
@@ -184,7 +190,7 @@ let empty_map = { entries = []; default = None; universe = false }
 let new_module dir =
   { dir; binds = Hashtbl.create 16; names = []; operations = []; claims = [] }
 
-let suspend f = { state = Pending f; label = "" }
+let suspend f = { state = Pending f; label = ""; unheard = None }
 
 (* Suspended code from the program itself, as opposed to the inside of a
    builtin, is looked at even if nothing asks for it. A few times each:
@@ -545,6 +551,9 @@ let cycle st t =
 let get = function Ok v -> v | Error e -> raise e
 
 let force st t =
+  (match t.unheard with
+   | Some f when st.quiet = 0 -> t.unheard <- None; t.state <- Pending f
+   | _ -> ());
   match t.state with
   | Done v -> v
   | Failed e -> raise e
@@ -563,7 +572,10 @@ let force st t =
     in
     t.state <-
       (if not keep then Pending f
-       else match r with Ok v -> Done v | Error e -> Failed e);
+       else begin
+         if st.quiet > 0 then t.unheard <- Some f;
+         match r with Ok v -> Done v | Error e -> Failed e
+       end);
     get r
 
 (* The tag of an effect: known, none, or unknown. *)
@@ -1461,6 +1473,7 @@ and select st env pos m (k : Ast.t) =
       in
       go [] pairs
     in
+    let values () = List.map (fun (k, v) -> (k, suspend (fun () -> eval st env v))) pairs in
     let points = List.filter_map (function Num (Is q), _ -> Some q | _ -> None) pairs in
     let alts = alternatives kv in
     let same_choice a b =
@@ -1476,7 +1489,11 @@ and select st env pos m (k : Ast.t) =
     in
     match all with
     | [ `Pair (_, v) ] | [ `Default v ] -> eval st env v
-    | [ `Missing k ] -> missing st pos k
+    | [ `Missing k ] -> (
+      match is_set st (values ()) with
+      | `Yes -> Bool (Some false)
+      | `No -> missing st pos k
+      | `Unknown -> maybe_missing st pos)
     | all ->
       let soft = is_soft kv in
       let run c =
@@ -1490,13 +1507,57 @@ and select st env pos m (k : Ast.t) =
         match env, c with
         | None, _ -> None
         | Some env, (`Pair (_, v) | `Default v) -> Some (fun () -> eval st env v)
-        | Some _, `Missing k ->
-          if not soft then Some (fun () -> missing st pos k)
-          else (st.pos <- pos; unproven_key st (List.map fst pairs); None)
+        | Some _, `Missing k -> (
+          match is_set st (values ()) with
+          | `Yes -> Some (fun () -> Bool (Some false))
+          | `No when not soft -> Some (fun () -> missing st pos k)
+          | `No -> st.pos <- pos; unproven_key st (List.map fst pairs); None
+          | `Unknown when not soft -> Some (fun () -> maybe_missing st pos)
+          | `Unknown ->
+            st.pos <- pos;
+            unproven_key st (List.map fst pairs);
+            Some (fun () -> Bool (Some false)))
       in
       match List.filter_map run all with
       | [] -> raise Diverges
       | fs -> branches st fs)
+
+(* Is this map a set, as in Eval? The values are evaluated without warnings,
+   because the run may not need them. To answer this for a map inside such a
+   value could take very long, so there it is not known. *)
+and is_set st entries =
+  let pos = st.pos in
+  let rec all sure = function
+    | [] -> if sure then `Yes else `Unknown
+    | (_, t) :: rest -> (
+      match strict st (force st t) with
+      | Bool (Some true) -> all sure rest
+      | Any | Bool None | Kind "deferred" -> all false rest
+      | Union u
+        when List.exists (function Any | Bool (Some true | None) | Kind "deferred" -> true | _ -> false)
+            u.members -> all false rest
+      | _ | (exception Fail _) -> `No
+      | exception Diverges -> give_up st; `Unknown)
+  in
+  let unknown = function Any | Union _ | Kind _ -> true | _ -> false in
+  if List.exists (function Sym _, _ -> true | _ -> false) entries then `No
+  else if entries = [] then `Yes
+  else if st.asking then `Unknown
+  else begin
+    st.asking <- true;
+    st.quiet <- st.quiet + 1;
+    let r = all (not (List.exists (fun (k, _) -> unknown k) entries)) entries in
+    st.quiet <- st.quiet - 1;
+    st.asking <- false;
+    st.pos <- pos;
+    r
+  end
+
+(* The key is not there, and it is not known whether the map is a set. *)
+and maybe_missing st pos =
+  st.pos <- pos;
+  unproven st "a key that is not in the domain of the map";
+  Bool (Some false)
 
 (* ---- applying values ---- *)
 
@@ -1568,10 +1629,12 @@ and apply_map st m arg =
       match m.default with
       | Some t -> Some (fun () -> force st t)
       | None -> (
-        match k with
-        | Any -> unproven_key st (List.map fst m.entries); Some (fun () -> Any)
-        | _ when soft -> unproven_key st (List.map fst m.entries); None
-        | k -> Some (fun () -> missing st pos k)))
+        match is_set st m.entries, k with
+        | `Yes, _ -> Some (fun () -> Bool (Some false))
+        | _, Any -> unproven_key st (List.map fst m.entries); Some (fun () -> Any)
+        | `No, _ when soft -> unproven_key st (List.map fst m.entries); None
+        | `No, k -> Some (fun () -> missing st pos k)
+        | `Unknown, _ -> Some (fun () -> maybe_missing st pos)))
   in
   match List.filter_map hit (find st m k) with
   | [] -> unsure st; Any
@@ -2443,7 +2506,7 @@ and run_builtin st name args =
     end
   | "force", [ v ] -> each st v (force_effect st)
   | "fix", [ f ] ->
-    let rec t = { label = ""; state = Pending (fun () -> apply st f self) }
+    let rec t = { label = ""; unheard = None; state = Pending (fun () -> apply st f self) }
     and self = Deferred t in
     force st t
   | "tag", [ v ] ->
@@ -2619,7 +2682,7 @@ let declare st m stmts =
         | Fn c, (_ :: _ as claims) -> c.folds <- claims; v
         | _ -> v
       in
-      Hashtbl.replace m.binds x { state = Pending f; label = x };
+      Hashtbl.replace m.binds x { state = Pending f; label = x; unheard = None };
       m.names <- m.names @ [ x ];
       acc
   in
@@ -2732,7 +2795,7 @@ let nothing : Value.runtime =
 let create ~effects_may_err =
   { ctx = Interp.create nothing; modules = Hashtbl.create 8; pos = Ast.no_pos;
     steps = 0; spare = max_spare; level = 0; lowest = max_int; stack = []; active = []; edges = []; finished = [];
-    finished_size = 0; may_fail = false; may_escape = false; quiet = 0; assumed = false;
+    finished_size = 0; may_fail = false; may_escape = false; quiet = 0; asking = false; assumed = false;
     warnings = []; folded = []; fns = []; thunks = []; generic = Hashtbl.create 64; suspended = Hashtbl.create 64;
     effects_may_err }
 
@@ -2746,6 +2809,7 @@ let reset st =
   st.active <- [];
   st.edges <- [];
   st.quiet <- 0;
+  st.asking <- false;
   st.assumed <- false
 
 (* Code that the run did not reach: map values and deferred values that are
