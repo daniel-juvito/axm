@@ -528,7 +528,7 @@ let () =
       fails ~defs "match(h, 1)" "expected a tagged value")
     [ ""; m ];
 
-  (* 3, 10 and 15. Laws and structures. `product`, `operator` and `proof` are
+  (* 3, 10 and 15. Laws and structures. `product`, `proof` and op(x, y, z) are
      Stage 4. Until then a law about several values is asked one value at a
      time, which gives the same answer on a finite type. *)
   let bool = "Bool = {true, false}" in
@@ -544,9 +544,13 @@ let () =
   holds ~defs:max "max(1, 3)          =  3";
   let extended =
     [ "NegInf    =  map(neginf, ())"; "Extended  =  union(Number, {(NegInf)})";
-      "emax      =  fn((x,y), if(=(x, NegInf), y, if(=(y, NegInf), x, max(x, y))))" ]
+      "join      =  fn((x,y), if(=(x, NegInf), y, if(=(y, NegInf), x, max(x, y))))";
+      "emax      =  fn(p, if(=(p, ()), NegInf, join(p)))" ]
   in
   List.iter quoted extended;
+  List.iter (holds ~defs:(String.concat "\n" (max :: extended)))
+    [ "emax()      =  NegInf"; "emax(1, 3)  =  3" ];
+  derived ~defs:max "1(max)(3, 2) = 3";
   derived ~defs:(String.concat "\n" (max :: extended))
     "[Extended(NegInf), Extended(3), Extended([]), Number(NegInf)] = [true, true, false, false]\n\
      [emax(NegInf, 3), emax(3, NegInf), emax(1, 3)] = [3, 3, 3]\n\

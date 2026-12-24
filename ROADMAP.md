@@ -62,11 +62,11 @@ What is not proven is a warning (section 8 of the spec). Limits so far:
 
 ## Stage 4 — Proof Checker
 
-- [ ] `product(A, B, ...)`, the type of tuples
+- [ ] `product(A, B, ...)`, the type of tuples, also written `×`
 - [ ] `proof(T, law)` — rejected with a counterexample, passed when proven, otherwise a warning (issue 19 in `SPEC-ISSUES.md`)
 - [ ] Proof by checking every member of a finite type
 - [ ] Proof by linear arithmetic, on whole numbers and on all of `Number`
-- [ ] User-defined operators — `operator(T, f)` and `operator(T, f, e)`
+- [ ] User-defined operators are ordinary functions: `op(x, y, z)` is a fold, and `op()` and `op(x, y, z)` give a warning without a proof of `Monoid(T, op, e)` or `Semigroup(T, op)`
 - [ ] Algebraic structures as tuples — Semigroup, Monoid, Group, Semiring, Ring, Field
 - [ ] Generic algorithms over algebraic structures
 - [ ] Module and VectorSpace
