@@ -143,9 +143,7 @@ let strict_subtype ctx a b =
   | None -> undecided ctx a b
 
 let same_type ctx a b =
-  let w = predicates ctx in
-  let is_table f = match f, w.view f with Map _, Table _ -> true | Map _, _ -> false | _ -> true in
-  if is_table a && is_table b then Subtype.same_type w a b else `Not_types
+  Subtype.same_type (predicates ctx) a b
 
 (* ---- operators ---- *)
 

@@ -520,16 +520,16 @@ let strict w a b =
     else None
   | r -> r
 
-(* Is this function a type, as far as the candidates can tell? It answers with
-   a Boolean, or fails, but never gives anything else. *)
+(* Is this function a type, as far as the candidates can tell? A type answers
+   every value with a Boolean. This finds functions that do not; it does not
+   prove that a function does. *)
 let is_type w f =
   let answers = List.map (w.answer f) candidates in
-  if List.mem `Other answers then Some false
-  else if List.exists (function `Bool _ -> true | _ -> false) answers then Some true
+  if List.exists (function `Other | `Fails -> true | _ -> false) answers then Some false
   else if List.mem `Unknown answers then None
-  else Some false
+  else Some true
 
-(* `=` on types: a is a subtype of b, and b of a. *)
+(* `=` on functions that are types: a is a subtype of b, and b of a. *)
 let same_type w a b =
   match is_type w a, is_type w b with
   | Some false, _ | _, Some false -> `Not_types

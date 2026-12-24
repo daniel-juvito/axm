@@ -347,7 +347,7 @@ Whether two functions are equal is undecidable, so comparing two different funct
 =(neg, abs)    -- ERROR: cannot decide whether two functions are equal
 ```
 
-Types are the exception. `=` on two types is `sub` in both directions (section 8).
+Types are the exception. `=` on two functions that are types is `sub` in both directions (section 8).
 
 ### `_` — Wildcard
 
@@ -665,7 +665,7 @@ union(A, comp(A))      ≡  Any
 inter(A, comp(A))      ≡  {}
 ```
 
-`≡` is not part of the language. `=` on types says the same, when it can be decided.
+`≡` is not part of the language. `sub` in both directions says the same, when it can be decided.
 
 ### Subtyping is Subset
 
@@ -709,15 +709,29 @@ String([55296])     =  false    -- 55296 is a surrogate, not a Char
 `sub` is a partial order, and two types are equal when each is a subtype of the other:
 
 ```
-=(A, B)  ≡  and(sub(A, B), sub(B, A))
+=(A, B)  ≡  and(sub(A, B), sub(B, A))    -- A and B functions
 
 =(Vec(3), Vec(3))  =  true
 =(Vec(3), Vec(4))  =  false
 =(String, List(Char))  =  true
-=(OneOrTwo, fn(x, or(=(x, 1), =(x, 2))))  =  true
 ```
 
-One `false` is enough for `false`. If the question cannot be decided it is an error, as for `sub`. A function that gives anything but `true` or `false` is not a type, so `=(neg, abs)` is still an error. A map with `_` is compared as a type if all its values are `true` or `false`. Finite sets are compared as maps.
+One `false` is enough for `false`. If the question cannot be decided it is an error, as for `sub`.
+
+Equal values can replace each other: no function gives different results for them. That sets two limits.
+
+**Only for functions.** A map is compared by its keys and values, also when it is used as a type, because a map can do things that a function cannot, such as being a key. To ask whether two maps are the same type, use `sub` in both directions:
+
+```
+=(OneOrTwo, fn(x, or(=(x, 1), =(x, 2))))  =  false
+=(OneOrTwo, map(1, true, 2, true, 3, false, _, false))  =  false
+```
+
+**Only for total functions.** A function that gives anything but `true` or `false` is not a type, so `=(neg, abs)` is still an error. So is a comparison with a function that is found to fail for some value. The second one here fails for `"a"`:
+
+```
+=(fn(x, and(Number(x), x(>)(0))), fn(x, and(x(>)(0), Number(x))))    -- ERROR: cannot decide
+```
 
 ### Recursive Types
 

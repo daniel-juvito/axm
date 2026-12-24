@@ -834,9 +834,6 @@ let rec equal st a b =
   let rec all = function [] -> Some true | f :: fs -> f () &&& fun () -> all fs in
   match a, b with
   | (Any | Union _), _ | _, (Any | Union _) -> unsure st; None
-  | Map x, Map y when x == y -> Some true
-  | (Map { default = Some _; _ } | Kind "function"), _ when is_function b -> equal_types st a b
-  | _, Map { default = Some _; _ } when is_function a -> equal_types st a b
   | _ when is_function a && is_function b -> equal_types st a b
   | (Io _ | Seq _), (Io _ | Seq _) ->
     if same a b then (unsure st; None)
@@ -852,33 +849,9 @@ let rec equal st a b =
     if List.compare_lengths x y <> 0 then Some false
     else all (List.map2 (fun a b () -> equal st a b) x y)
   | List _, List _ -> equal_lists st 0 a b
-  | Map { default = Some _; _ }, Map { default = Some _; _ } -> (
-    match !same_type st a b with
-    | `Answer r -> Some r
-    | `Not_types -> equal_maps st all a b
-    | `Undecided -> unsure st; None)
-  | Map _, Map _ -> equal_maps st all a b
-  | _ -> Some false
-
-and equal_types st a b =
-  let undecided () = fail st "cannot decide whether two functions are equal" in
-  match a, b with
-  | Fn x, Fn y when x == y -> Some true
-  | Builtin x, Builtin y when x.name = y.name && x.arg = None && y.arg = None -> Some true
-  | Op x, Op y when x = y -> Some true
-  | Kind _, _ | _, Kind _ -> unsure st; None
-  | _ -> (
-    match !same_type st a b with
-    | `Answer r -> Some r
-    | `Not_types when not (is_function a && is_function b) -> Some false
-    (* The same function described twice cannot be told apart here. *)
-    | `Not_types when not (same a b) -> undecided ()
-    | `Not_types | `Undecided -> unsure st; None)
-
-and equal_maps st all a b =
-  match a, b with
   | Map x, Map y ->
-    if List.compare_lengths x.entries y.entries <> 0 then Some false
+    if x == y then Some true
+    else if List.compare_lengths x.entries y.entries <> 0 then Some false
     else
       let same_value t u () =
         let a = force st t in
@@ -898,6 +871,19 @@ and equal_maps st all a b =
                | Some t, Some u -> same_value t u ()
                | _ -> Some false) ])
   | _ -> Some false
+
+and equal_types st a b =
+  match a, b with
+  | Fn x, Fn y when x == y -> Some true
+  | Builtin x, Builtin y when x.name = y.name && x.arg = None && y.arg = None -> Some true
+  | Op x, Op y when x = y -> Some true
+  | Kind _, _ | _, Kind _ -> unsure st; None
+  | _ -> (
+    match !same_type st a b with
+    | `Answer r -> Some r
+    (* The same function described twice cannot be told apart here. *)
+    | `Not_types when not (same a b) -> fail st "cannot decide whether two functions are equal"
+    | `Not_types | `Undecided -> unsure st; None)
 
 and equal_lists st n a b =
   tick st;
@@ -2471,13 +2457,7 @@ and force_all st v =
 let () = apply_hook := apply
 
 let () =
-  same_type := fun st a b ->
-    let w = predicates st in
-    let is_table f = match f, w.view f with Map _, Table _ -> true | Map _, _ -> false | _ -> true in
-    match Subtype.same_type w a b with
-    | `Answer _ as r when is_table a && is_table b -> r
-    | `Not_types -> `Not_types
-    | _ -> `Undecided
+  same_type := fun st -> Subtype.same_type (predicates st)
 
 (* ---- modules ---- *)
 

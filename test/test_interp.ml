@@ -460,7 +460,49 @@ let random () =
   done;
   check "random programs reach evaluation" (!fine > 1000) (fun () -> string_of_int !fine)
 
+(* Equal types can replace each other: every builtin function gives the same
+   result for both, or fails for both. *)
+let substitution () =
+  ignore (Interp.create (fst (recorder [])));
+  let names table = List.of_seq (Hashtbl.to_seq_keys table) in
+  let functions = List.sort_uniq compare (names Eval.builtins @ names Eval.symbols) in
+  let others =
+    [ "1"; "[]"; "[1, 2]"; "(1, 2)"; "{1, 2}"; {|map(2, "x")|}; "map(2, true, _, false)";
+      "map(a, true)"; "Number"; "neg"; "fn(x, x(2))" ]
+  in
+  let result m src =
+    let r = Interp.eval_source (Interp.session (Interp.create (fst (recorder [])))) ("A = " ^ m ^ "\n" ^ src) in
+    match r with
+    | Error _ -> "error"
+    | Ok l ->
+      let s = String.concat ";" l in
+      (* Printing a function shows how it was written. *)
+      if List.exists (contains s) [ "map("; "fn("; "function"; "List("; "Number"; "String"; "Char" ] then "a function"
+      else s
+  in
+  List.iter
+    (fun (a, b) ->
+      check (Printf.sprintf "=(%s, %s)" a b)
+        (result "1" (Printf.sprintf "=(%s, %s)" a b) = "true") (fun () -> "not equal");
+      let same src =
+        let x = result a src and y = result b src in
+        if x <> y then
+          check (Printf.sprintf "%s for %s and %s" src a b) false (fun () -> x ^ " and " ^ y)
+      in
+      List.iter
+        (fun f ->
+          same (Printf.sprintf "%s(A)" f);
+          List.iter
+            (fun o ->
+              List.iter
+                (fun call -> same call; same (call ^ "(2)"))
+                [ Printf.sprintf "%s(A, %s)" f o; Printf.sprintf "%s(%s, A)" f o ])
+            others)
+        functions)
+    [ ("String", "List(Char)"); ("List({1, 2})", "List(map(1, true, 2, true, _, false))");
+      ("union(Number, String)", "union(String, Number)"); ("List(defer(Number))", "List(Number)") ]
+
 let () =
   values (); errors (); grammar (); effects (); effect_laws (); loop_memory (); long_loops (); laws (); modules ();
-  sessions (); examples (); random ();
+  sessions (); examples (); substitution (); random ();
   finish "interp"

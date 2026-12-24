@@ -494,11 +494,21 @@ OneOrTwo = map(1, true, 2, true, _, false)|} in
   types "=(Even, Number)" "false";
   types "=(union(Number, String), union(String, Number))" "true";
   types (vec ^ "=((1, Vec(3)), (1, Vec(3)))") "true";
-  types "=(OneOrTwo, fn(x, or(=(x, 1), =(x, 2))))" "true";
-  types "=(OneOrTwo, map(2, true, 1, true, 5, false, _, false))" "true";
+  types "=(fn(x, or(=(x, 1), =(x, 2))), fn(x, or(=(x, 2), =(x, 1))))" "true";
+  (* A map is compared by what is in it, because it can be told from another
+     map or a function with the same answers. *)
+  types "=(OneOrTwo, map(2, true, 1, true, _, false))" "true";
+  types "=(OneOrTwo, map(1, true, 2, true, 5, false, _, false))" "false";
+  types "=(OneOrTwo, map(1, true, 2, true, a, false, _, false))" "false";
+  types "=(OneOrTwo, fn(x, or(=(x, 1), =(x, 2))))" "false";
+  types "=({1, 2}, OneOrTwo)" "false";
+  types "=(List({1, 2}), List(OneOrTwo))" "true";
   types "=(OneOrTwo, map(1, true, _, false))" "false";
   types "=(OneOrTwo, neg)" "false";
   types {|=(map(1, "a", _, "b"), map(1, "c", _, "b"))|} "false";
+  (* A function that fails for some value is not a type *)
+  rejected "=(fn(x, and(Number(x), x(>)(0))), fn(x, and(x(>)(0), Number(x))))"
+    "cannot decide whether two functions are equal";
   rejected "=(Number, neg)" "cannot decide whether two functions are equal";
   rejected "=(fn(x, x(+)(1)), fn(x, x(+)(1)))" "cannot decide whether two functions are equal";
   (* Types written with `defer`, and recursive ones *)

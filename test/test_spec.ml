@@ -328,7 +328,9 @@ let () =
                      OneOrTwo  =  map(1, true, 2, true, _, false)" in
   List.iter (holds ~defs:types)
     [ "=(Vec(3), Vec(3))  =  true"; "=(Vec(3), Vec(4))  =  false"; "=(String, List(Char))  =  true";
-      "=(OneOrTwo, fn(x, or(=(x, 1), =(x, 2))))  =  true" ];
+      "=(OneOrTwo, fn(x, or(=(x, 1), =(x, 2))))  =  false";
+      "=(OneOrTwo, map(1, true, 2, true, 3, false, _, false))  =  false" ];
+  rejects "=(fn(x, and(Number(x), x(>)(0))), fn(x, and(x(>)(0), Number(x))))" "cannot decide";
   let tree = "Tree  =  fn(a, fn(x, or(a(x), List(defer(Tree(a)))(x))))" in
   quoted tree;
   List.iter (holds ~defs:tree)
