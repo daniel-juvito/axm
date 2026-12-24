@@ -27,11 +27,16 @@ type 'f world = {
 }
 
 (* Can `=` compare this with any value? Functions and effects cannot be
-   compared, and what is inside a map may not be known yet. *)
+   compared. What is inside a map must have been evaluated. *)
 let rec comparable = function
   | Value.Num _ | Bool _ | Sym _ | Nil -> true
   | Tuple vs -> List.for_all comparable vs
   | Cons { head; rest; _ } -> comparable head && comparable rest
+  | Map { entries; default = None; _ } ->
+    List.for_all
+      (fun (k, (t : Value.thunk)) ->
+        comparable k && match t.state with Done v -> comparable v | _ -> false)
+      entries
   | _ -> false
 
 (* The same comparable value. *)
@@ -43,6 +48,13 @@ let rec equal (a : Value.t) (b : Value.t) =
   | Nil, Nil -> true
   | Cons x, Cons y -> equal x.head y.head && equal x.rest y.rest
   | Tuple x, Tuple y -> List.compare_lengths x y = 0 && List.for_all2 equal x y
+  | Map x, Map y ->
+    let value (t : Value.thunk) = match t.state with Done v -> v | _ -> assert false in
+    List.compare_lengths x.entries y.entries = 0
+    && List.for_all
+         (fun (k, t) ->
+           List.exists (fun (l, u) -> equal k l && equal (value t) (value u)) y.entries)
+         x.entries
   | _ -> false
 
 (* Run f without disturbing the interpreter if it fails. *)
@@ -210,6 +222,7 @@ let exactly (v : Value.t) =
   match v with
   | Num q -> { f with is_number = true; range = Is q }
   | Nil | Cons _ -> { f with is_list = true; length = Is (Q.of_int (length v)) }
+  | Map { entries = [ (Sym _, _) ]; _ } -> { f with is_tagged = true }
   | _ -> f
 
 (* What a table says about the values that give [yes]. *)

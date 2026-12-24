@@ -337,10 +337,7 @@ OneOrTwo = map(1, true, 2, true, _, false)|} in
   types "NonEmpty(String)(neg)" "false";
   types "inter(Number, OneOrTwo)(3)" "false";
   types "diff({1, 2, 3}, {2})" "map(1, true, 3, true)";
-  rejected "inter(Number, {1})" "`inter` expects a type here, got Map";
-  rejected "diff({1}, Number)" "`diff` expects a type here, got Map";
-  rejected "comp({1})" "`comp` expects a type here, got Map";
-  rejected "comp(1)" "`comp` expects a type here, got Number 1";
+  rejected "comp(1)" "`comp` expects a type or a set, got Number 1";
   rejected "diff({1}, 1)" "`diff` expects a finite Set or Map, got Number 1";
   types "sub(inter(Even, Positive), Even)" "true";
   types "sub(Even, union(Even, String))" "true";
@@ -355,6 +352,59 @@ OneOrTwo = map(1, true, 2, true, _, false)|} in
   types "sub(Number, union(Even, diff(Number, Even)))" "true";
   types "sub(inter(Number, String), Even)" "true";
   types "<(NonEmpty(String), String)" "true";
+  (* A set is a type: its members, and nothing else *)
+  types "<({1}, {1, 2})" "true";
+  types "<({1, 2}, Number)" "true";
+  types "<(Number, {1, 2})" "false";
+  types ">(Number, {1, 2})" "true";
+  types "sub({1, 2}, Positive)" "true";
+  types "sub({0, 1}, Positive)" "false";
+  types "sub(fn(x, or(=(x, 1), =(x, 2))), {1, 2})" "true";
+  types {|<({"a", [1]}, List(Any))|} "true";
+  types "<({(1, 2), ({1})}, Any)" "true";
+  types "<(OneOrTwo, {1, 2, 3})" "true";
+  types "<({1, 2}, OneOrTwo)" "false";
+  types "<({}, {1})" "true";
+  types "<({}, Number)" "true";
+  types "<({}, List(Any))" "true";
+  types "<({}, Empty)" "true";
+  types "<({}, inter(Number, String))" "false";
+  types "<({}, {})" "false";
+  types "sub({}, {})" "true";
+  types "sub({}, inter(Number, String))" "true";
+  types "<(String, List(Any))" "true";
+  types "inter({1, 2}, {2, 3})" "map(2, true)";
+  types "union({1}, {2})" "map(1, true, 2, true)";
+  types "inter({1, 2}, Number)(2)" "true";
+  types "inter(Number, {1, 2})(3)" "false";
+  types {|union({1}, String)("a")|} "true";
+  types "diff(Number, {0})(0)" "false";
+  types "<(diff(Number, {0}), Number)" "true";
+  types "diff({1, 2}, Even)(1)" "true";
+  types "comp({1})(1)" "false";
+  types "List({1, 2})([1, 2, 1])" "true";
+  types "List({1, 2})([1, 3])" "false";
+  types "<(List({1, 2}), List(Number))" "true";
+  types "inter({1}, OneOrTwo)(1)" "true";
+  types "inter(OneOrTwo, map(2, true, _, false))(1)" "false";
+  types "has({1, 2}, 2)" "true";
+  types "has({1, 2}, 5)" "false";
+  types "has({1, 2}, Number)" "false";
+  types "has(Number, 5)" "true";
+  types "has(map(1, false), 1)" "false";
+  rejected "{1, 2}(5)" "key 5 is not in the domain of the map";
+  rejected "<({Number}, Any)" "`<` cannot use this set as a type: `Number` in it is a bare name";
+  rejected "sub(Number, {Number})" "`sub` cannot use this set as a type";
+  rejected "inter({Number}, Number)" "`inter` cannot use this set as a type";
+  rejected "comp({Number})" "`comp` cannot use this set as a type";
+  rejected "List({Number})" "`List` cannot use this set as a type";
+  rejected "has({Number}, 1)" "`has` cannot use this set as a type";
+  rejected "{(Number)}" "cannot be a map key";
+  rejected "sub({[Number]}, Any)" "`sub` cannot use this set as a type: `=` cannot decide about List";
+  rejected "sub({(1, [fn(x, x)])}, Any)" "`=` cannot decide about tuple";
+  rejected "sub({(map(ok, len))}, Any)" "`=` cannot decide about Map";
+  rejected "sub(map(1, 5), Any)" "`sub` expects a type or a set, got a map to Number 5";
+  rejected "sub(Number, 5)" "`sub` expects a type or a set, got Number 5";
   (* A map with `_` is a type too *)
   types "<(OneOrTwo, Number)" "true";
   types "sub(OneOrTwo, Positive)" "true";
@@ -392,27 +442,6 @@ let random_subtypes () =
     | 6 -> p "or(%s(%s, %s), %s(%s, %s))" (op ()) subject (n ()) (op ()) subject (n ())
     | _ -> p "<(%s, %s)" subject (n ())
   in
-  (* Two maps are combined as maps, not as types. *)
-  let as_type t = if String.length t > 4 && String.sub t 0 4 = "map(" then p "inter(Any, %s)" t else t in
-  let rec type_ d =
-    match Random.int 9 with
-    | 6 when d > 0 ->
-      p "%s(%s, %s)" (pick [| "union"; "inter" |]) (as_type (type_ (d - 1))) (type_ (d - 1))
-    | 7 when d > 0 -> p "diff(%s, %s)" (type_ (d - 1)) (type_ (d - 1))
-    | 8 when d > 0 -> p "comp(%s)" (type_ (d - 1))
-    | 4 ->
-      let v () = pick [| n (); n (); "[]"; "\"a\""; "[1, 2]"; "true" |] in
-      let a = v () and b = v () and yes = pick [| "true"; "true"; "false" |] in
-      let no = if yes = "true" then "false" else "true" in
-      if a = b then p "map(%s, %s, _, %s)" a yes no
-      else p "map(%s, %s, %s, %s, _, %s)" a yes b (pick [| yes; yes; no |]) no
-    | 5 -> p "fn(x, %s(x, %s))" (pick [| "="; "≠" |]) (pick [| n (); "[]" |])
-    | 0 -> pick [| "Number"; "Char"; "String"; "Even"; "List(Any)"; "Any" |]
-    | 1 when d > 0 -> p "List(%s)" (type_ (d - 1))
-    | 2 when d > 0 ->
-      p "fn(x, and(List(%s)(x), %s, %s))" (type_ (d - 1)) (part "len(x)" 1) (part "len(x)" 1)
-    | _ -> p "fn(x, and(Number(x), %s, %s))" (part "x" 1) (part "x" 1)
-  in
   let ctx = Interp.create (fst (recorder [])) in
   let env =
     let m = { Value.dir = "."; binds = Hashtbl.create 8; names = [] } in
@@ -427,6 +456,32 @@ let random_subtypes () =
   in
   let parse src =
     match Parser.program "" src with [ Expr e ] -> Eval.eval ctx env e | _ -> assert false
+  in
+  (* `union` of two maps keeps the left value, also when they have a `_`. *)
+  let as_type t =
+    match parse t with Value.Map { default = Some _; _ } -> p "inter(Any, %s)" t | _ -> t
+  in
+  let rec type_ d =
+    match Random.int 11 with
+    | 6 when d > 0 ->
+      p "%s(%s, %s)" (pick [| "union"; "inter" |]) (as_type (type_ (d - 1))) (type_ (d - 1))
+    | 7 when d > 0 -> p "diff(%s, %s)" (type_ (d - 1)) (type_ (d - 1))
+    | 8 when d > 0 -> p "comp(%s)" (type_ (d - 1))
+    | 9 | 10 ->
+      let members = [ "0"; "1"; "2"; "[]"; "\"a\""; "[1, 2]"; "true"; "(1, 2)"; "({1})" ] in
+      p "{%s}" (String.concat ", " (List.filter (fun _ -> Random.int 4 = 0) members))
+    | 4 ->
+      let v () = pick [| n (); n (); "[]"; "\"a\""; "[1, 2]"; "true" |] in
+      let a = v () and b = v () and yes = pick [| "true"; "true"; "false" |] in
+      let no = if yes = "true" then "false" else "true" in
+      if a = b then p "map(%s, %s, _, %s)" a yes no
+      else p "map(%s, %s, %s, %s, _, %s)" a yes b (pick [| yes; yes; no |]) no
+    | 5 -> p "fn(x, %s(x, %s))" (pick [| "="; "≠" |]) (pick [| n (); "[]" |])
+    | 0 -> pick [| "Number"; "Char"; "String"; "Even"; "List(Any)"; "Any" |]
+    | 1 when d > 0 -> p "List(%s)" (type_ (d - 1))
+    | 2 when d > 0 ->
+      p "fn(x, and(List(%s)(x), %s, %s))" (type_ (d - 1)) (part "len(x)" 1) (part "len(x)" 1)
+    | _ -> p "fn(x, and(Number(x), %s, %s))" (part "x" 1) (part "x" 1)
   in
   let w = Builtins.predicates ctx in
   let values =
@@ -443,11 +498,12 @@ let random_subtypes () =
   for _ = 1 to 4_000 do
     let a = type_ 2 in
     let b = type_ 2 in
-    let ta = parse a and tb = parse b in
+    let ta = Builtins.as_type ctx "sub" (parse a) in
+    let tb = Builtins.as_type ctx "sub" (parse b) in
     (* The algebra agrees with asking each part. *)
     List.iter
       (fun v ->
-        let at t = w.holds (parse t) v in
+        let at t = w.holds (parse (p "fn(x, has(%s, x))" t)) v in
         let both f = match at a, at b with Some x, Some y -> Some (f x y) | _ -> None in
         let same t want = if at t <> want then check (p "%s at %s" t (Eval.show_value ctx v)) false (fun () -> "") in
         let a = as_type a in
@@ -506,7 +562,12 @@ let random () =
     else if d = 0 then pick [| "true"; "false" |]
     else
       let n () = num (d - 1) vars and b () = bool (d - 1) vars in
-      match Random.int 7 with
+      match Random.int 9 with
+      | 7 -> p "has(map(1, %s, %s, true), %s)" (b ()) (pick [| "0"; "n"; "[]"; "(n)" |]) (n ())
+      | 8 ->
+        let set () = p "map((%s), %s)" (n ()) (b ()) in
+        let t () = match Random.int 3 with 0 -> "Number" | 1 -> set () | _ -> p "inter(Number, %s)" (set ()) in
+        p "%s(%s, %s)" (pick [| "sub"; "<"; ">" |]) (t ()) (t ())
       | 0 -> p "%s(<)(%s)" (n ()) (n ())
       | 1 -> p "=(%s, %s)" (n ()) (n ())
       | 2 -> p "and(%s, %s)" (b ()) (b ())
