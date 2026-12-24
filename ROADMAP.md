@@ -90,3 +90,11 @@ What is not proven is a warning (section 8 of the spec). Limits so far:
 - [ ] Standard library — Math, List, String, Effect, IO
 - [ ] Package manager — modules, versioning, dependencies
 - [ ] Tooling — formatter, LSP, debugger
+
+## Using axm for axm
+
+Three pieces written in axm itself, in this order. They do not belong to one stage.
+
+- [ ] A standard library in axm, `prelude.axm`, with `lmap`, `fold` and other helpers, and later `sort` (Stage 5). The checker proves its laws, such as that `List` is a functor. This starts once algorithms can ask for a structure, as in `on(Monoid, f)`, and laws about all monoids can be proven.
+- [ ] Small programs with effects, such as Collatz with its results written to a file, or a summary of the output of `dune test`. They try out effects and strings.
+- [ ] A small evaluator for arithmetic expressions. A full interpreter in axm that replaces the one in OCaml is not planned.
