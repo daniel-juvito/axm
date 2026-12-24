@@ -724,6 +724,22 @@ power  =  on(Monoid, fn((S, op, e), fn((x, n), get(map(\n\
   List.iter (holds ~defs:(total ^ "\n" ^ parts))
     [ "total(additive(Number, +, 0, *, 1))([1, 2, 3])        =  6";
       "total(multiplicative(Number, +, 0, *, 1))([2, 3, 4])  =  24" ];
+  let nonzero = "NonZero  =  diff(Number, {(0)})" in
+  quoted nonzero;
+  derived "[inverse(Number, +, 0)(3)] = [neg(3)]";
+  quoted "inverse(Number, +, 0)(3)  =  -3";
+  derived ~defs:nonzero "inverse(NonZero, *, 1)(4) = 1(/)(4)";
+  rejects ~defs:nonzero "inverse(NonZero, *, 1)(0)" "Number 0 is not in the domain";
+  rejects "inverse(Number, *, 1)" "tuple (Number, *, 1) is not in the domain Group: there is no inverse for Number 0";
+  let solve = "solve  =  on(Field, fn((S, add, zero, mul, one), fn((a, b),\n\
+\            mul(a, inverse(diff(S, {(zero)}), mul, one)(b)))))" in
+  quoted solve;
+  let five = "plus5   =  fn((x, y), mod(x(+)(y), 5))\ntimes5  =  fn((x, y), mod(x(*)(y), 5))" in
+  quoted five;
+  let defs = String.concat "\n" [ nonzero; solve; five ] in
+  derived ~defs "solve(Number, +, 0, *, 1)(3, 4) = 3(/)(4)";
+  holds ~defs "solve({0, 1, 2, 3, 4}, plus5, 0, times5, 1)(3, 4)  =  2";
+  holds ~defs "proof(×(Number, NonZero), fn((a, b), =(solve(Number, +, 0, *, 1)(a, b)(*)(b), a)))  =  ()";
   derived "[Monoid(List(Number), cat, []), Monoid(String, cat, \"\")] = [true, true]";
   (* 16. Category theory *)
   let from s = String.concat "\n" s in
