@@ -802,6 +802,13 @@ natural   =  fn((Obj, Hom, comp, id), fn((Obj2, Hom2, comp2, id2), fn((F, fmap),
   derived ~defs:list "fmap_List(succ)([1, 2]) = [2, 3]";
   let eta = "η  =  fn(A, fn(xs, get(map(\n        [],  nothing,\n        _,   just(head(xs))\n      ), xs)))" in
   quoted eta;
+  let pair = "list  =  (List, fmap_List)" in
+  quoted pair;
+  let defs = from [ with_maybe; ""; list; ""; pair; ""; eta ] in
+  holds ~defs "Functor(Axm, Axm, List, fmap_List)             =  true";
+  holds ~defs "NatTrans(Axm, Axm, list, maybe, η)             =  true";
+  rejects ~defs "Functor(Axm, Axm, List, fn(f, fn(xs, [])))     =  true" "fmap does not keep the identity of";
+  rejects ~defs "NatTrans(Axm, Axm, list, same, fn(a, head))    =  true" "η does not give a morphism for";
   derived ~defs:(from [ list; maybe; eta ])
     "[η(Number)(fmap_List(succ)([1, 2])), η(Number)(fmap_List(succ)([]))] = \
      [fmap_Maybe(succ)(η(Number)([1, 2])), fmap_Maybe(succ)(η(Number)([]))]";

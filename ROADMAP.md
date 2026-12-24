@@ -79,8 +79,8 @@ What is not proven is a warning (section 8 of the spec). Limits so far:
 - [x] Category, Functor and NatTrans, proven if there are finitely many objects
 - [x] `functions(A, B)`, the type of the functions from `A` to `B`, also written `→`, whose members are equal as morphisms if they give equal results
 - [x] `Axm`, axm itself as a category, with laws about all types and functions proven with symbols
-- [x] `Maybe` as a functor
-- [ ] `List` as a functor, `head` as a natural transformation
+- [x] `List` and `Maybe` as functors, `head` as a natural transformation
+- [ ] Proof by induction, for functors with a recursive `fmap`
 
 ## Stage 5 — Production Runtime
 

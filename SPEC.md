@@ -1863,7 +1863,9 @@ A law about all types and all functions cannot be checked one by one. It is run 
 .(f, .(g, h))(x)    -- gives f(g(h(x)))
 ```
 
-If a law looks into an unknown value, with `match` for example, it is run again for every form that the type of the value allows. If this does not prove the law, it is tried on the types `{0, 1}` and `{false, true}`, and the claim is rejected if it is false for these. Otherwise it is a warning. Recursive functions and `lmap` are not understood yet.
+If a law looks into an unknown value, with `match` for example, it is run again for every form that the type of the value allows. If this does not prove the law, it is tried on the types `{0, 1}` and `{false, true}`, and the claim is rejected if it is false for these. Otherwise it is a warning.
+
+An unknown list is `[]`, or an element and the rest. For `lmap(f, xs)` with an unknown `xs` that is not needed: two such lists over the same `xs` are equal if they give the same for every element. So `lmap(id, xs)` is `xs`, and `lmap(f, lmap(g, xs))` is `lmap(.(f, g), xs)`. Functions that call themselves, `fold`, `filter`, `cat` and `len` are not understood, because a law about them needs a proof by induction.
 
 For other categories with infinite types, a claim about `→(A, B)` is rejected if a counterexample is found, and is a warning otherwise.
 
@@ -1919,10 +1921,13 @@ Functor(Axm, Axm, fn(a, ×(a, a)), fn(f, fn((x, y), (f(x), f(y)))))  =  true
 Functor(Axm, Axm, fn(a, →(Number, a)), fn(f, fn(g, .(f, g))))       =  true
 ```
 
-`List` is a functor too, but this is not proven yet, so the claim gives a warning:
+And so is `List`:
 
 ```
 fmap_List   =  fn(f, fn(xs, lmap(f, xs)))
+
+Functor(Axm, Axm, List, fmap_List)             =  true
+Functor(Axm, Axm, List, fn(f, fn(xs, [])))     =  true    -- rejected: fmap does not keep the identity
 ```
 
 `Effect` has such a function as well. It is not called a functor here, because two effects cannot be compared, so its laws can be neither proven nor broken, and the claim gives a warning:
@@ -1981,7 +1986,14 @@ Another example — `head` is a natural transformation from `List` to `Maybe`:
       ), xs)))
 ```
 
-This is not proven yet either, like the functor `List`.
+```
+list  =  (List, fmap_List)
+
+NatTrans(Axm, Axm, list, maybe, η)             =  true
+NatTrans(Axm, Axm, list, same, fn(a, head))    =  true    -- rejected: `head` of [] is not a value
+```
+
+Taking the first element and then applying `f` is the same as applying `f` to every element and then taking the first.
 
 ### Full Structure Hierarchy
 
