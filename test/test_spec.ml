@@ -542,7 +542,7 @@ let () =
   holds ~defs:two "Two(1(+)(1))  =  true";
   holds ~defs:bool "sub(Bool, fn(x, =(or(x, false), x)))  =  true";
   holds ~defs:bool "sub(Bool, fn(x, =(or(x, true), x)))   =  false";
-  let integer = "Integer  =  fn(x, and(Number(x), =(mod(x,1), 0)))" in
+  let integer = "Integer   =  fn(x, and(Number(x), =(mod(x,1), 0)))" in
   let law = "law  =  fn((x,y), or(not(x(<)(y)), not(y(<)(x(+)(1)))))" in
   List.iter quoted [ integer; law ];
   List.iter holds
@@ -569,8 +569,18 @@ let () =
   let max_ = "max  =  fn((x,y), if(x(>)(y), x, y))" in
   holds ~defs:max_ "proof(×(Number, Number, Number), fn((x,y,z), =(max(max(x,y),z), max(x,max(y,z)))))";
   rejects "proof(×(Number, Number), fn((x,y), or(x(<)(y), y(<)(x))))" "the law does not hold for tuple (0, 0)";
+  holds ~defs:law "proof(×(Integer, Integer), law)";
   holds ~defs:(integer ^ "\n" ^ law) "proof(×(Integer, Integer), law)";
-  rejects ~defs:(integer ^ "\n" ^ law) "proof(×(Number, Number), law)" "the law does not hold for tuple (0, 1/2)";
+  List.iter holds
+    [ "Integer(3)              =  true"; "Integer(1(/)(2))        =  false";
+      "<(Integer, Number)      =  true"; "<(Char, Integer)        =  true";
+      "Semigroup(Integer, fn((x,y), mod(x(+)(y), 5)))    =  true" ];
+  let odd = "Odd  =  fn(x, and(Number(x), =(mod(x,2), 1)))" in
+  let defs = "Even = fn(x, and(Number(x), =(mod(x,2), 0)))\n" ^ odd in
+  quoted odd;
+  holds ~defs "proof(Integer, fn(x, or(Even(x), Odd(x))))";
+  rejects ~defs "proof(Number, fn(x, or(Even(x), Odd(x))))" "the law does not hold for Number 1/2";
+  rejects ~defs:law "proof(×(Number, Number), law)" "the law does not hold for tuple (0, 1/2)";
   derived ~defs:(integer ^ "\n" ^ law) "[Integer(1(/)(2)), law(0, 1), law(0, 1(/)(2))] = [false, true, false]";
   holds ~defs:max "max(1, 3)          =  3";
   let extended =

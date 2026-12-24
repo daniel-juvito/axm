@@ -124,7 +124,7 @@ let predicates ctx : t Subtype.world =
         | Builtin { name = "String"; _ } -> Elem (builtin "Char")
         | Builtin { made = List_of a; _ } -> Elem (opened a)
         | Builtin { made = Product_of ts; _ } -> Product (List.map opened ts)
-        | Builtin { name = ("Number" | "Char" | "Tagged") as n; _ } -> Prim n
+        | Builtin { name = ("Number" | "Integer" | "Char" | "Tagged") as n; _ } -> Prim n
         | Closure { params = [ x ]; body; env; _ } ->
           Rule (x, body, inside env)
         | Map { entries; default = Some d; _ } -> (
@@ -462,6 +462,8 @@ let types =
         Bool (is_list_of ctx char v));
     fn1 "Number" ~strict:false (fun ctx v ->
         Bool (match pure ctx v with Num _ -> true | _ -> false));
+    fn1 "Integer" ~strict:false (fun ctx v ->
+        Bool (match pure ctx v with Num q -> Range.is_whole q | _ -> false));
     fn1 "Tagged" ~strict:false (fun _ v -> Bool (has_tag v));
     fn1 "List" ~strict:false (fun ctx a ->
         let a = match a with Map { default = None; _ } -> as_type ctx "List" a | a -> a in

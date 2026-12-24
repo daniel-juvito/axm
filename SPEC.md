@@ -581,6 +581,7 @@ A predicate that needs a number therefore asks for one first. `and` stops at the
 Number                       -- primitive: is it a number?
 Tagged                       -- primitive: does it have a tag, such as ok(1)? (section 13)
 List(a)                      -- primitive: is it a list whose elements are all of type a?
+Integer   =  fn(x, and(Number(x), =(mod(x,1), 0)))
 Char      =  fn(x, and(
                Number(x),
                =(mod(x, 1), 0),                    -- a whole number
@@ -591,6 +592,15 @@ String    =  List(Char)
 Even      =  fn(x, and(Number(x), =(mod(x,2), 0)))
 Positive  =  fn(x, and(Number(x), >(x, 0)))
 Any       =  fn(_, true)
+```
+
+`Integer`, `Char` and `String` are built in, and mean the same as these definitions. A program can still define such a name itself. Every Char is an Integer, and every Integer is a Number:
+
+```
+Integer(3)              =  true
+Integer(1(/)(2))        =  false
+<(Integer, Number)      =  true
+<(Char, Integer)        =  true
 ```
 
 A Char is a Unicode scalar value, so every Char can be written as text:
@@ -939,7 +949,7 @@ sub(Vec(3), Vec(2))            =  false
 sub(Matrix(2, 3), Vec(2))      =  true     -- a matrix is a list of rows
 ```
 
-What counts is a comparison of `x` or `len(x)` with a number that does not depend on `x`, or of `x` with `[]`, written with `<`, `>`, `=` or `≠`, and combined with `and`, `or` and `not`. Laws about numbers count too: equations between polynomials, and linear arithmetic (section 10). Any other condition is not looked into, so a question that depends on it may end in "cannot decide".
+What counts is a comparison of `x` or `len(x)` with a number that does not depend on `x`, or of `x` with `[]`, or of `mod(x, 1)` with 0, written with `<`, `>`, `=` or `≠`, and combined with `and`, `or` and `not`. Laws about numbers count too: equations between polynomials, and linear arithmetic (section 10). Any other condition is not looked into, so a question that depends on it may end in "cannot decide".
 
 `Range(a, b)` leaves out both ends:
 
@@ -1001,18 +1011,16 @@ There are four ways to prove a law:
 - **It follows from the definitions**, as for `sub` in section 8.
 - **`T` is finite.** Every member is checked. These types are finite: a set, a map with `_` mapped to `false`, a product of finite types, an `or` or `union` of them, and an `and` or `inter` with a finite part. `x` equal to one of a few numbers is such a part. Up to 10,000 members are checked; a larger type counts as infinite.
 - **It is about polynomials.** The next part explains this.
-- **It is linear arithmetic:** `+`, `-`, multiplication by a constant, comparisons, and `and`, `or`, `not` and `if`.
+- **It is linear arithmetic:** `+`, `-`, multiplication by a constant, comparisons, `div` and `mod` by a constant, and `and`, `or`, `not` and `if`.
 
 Trying some values and finding no counterexample is not a proof. It gives a warning, no matter how many were tried.
 
-A `Number` can be a fraction, and a law can hold for whole numbers only. What is proven for all of `Number` holds for whole numbers too. A law that needs them to be whole is the next part of Stage 4:
+A `Number` can be a fraction, and a law can hold for whole numbers only. What is proven for all of `Number` holds for whole numbers too. Some laws need the numbers to be whole:
 
 ```
-Integer  =  fn(x, and(Number(x), =(mod(x,1), 0)))
-
 law  =  fn((x,y), or(not(x(<)(y)), not(y(<)(x(+)(1)))))    -- nothing between x and x + 1
 
-proof(×(Integer, Integer), law)    -- a warning for now
+proof(×(Integer, Integer), law)    -- passed
 proof(×(Number, Number), law)      -- rejected: (0, 1/2)
 ```
 
@@ -1033,7 +1041,7 @@ A law that divides by a variable is not proven this way. Very large polynomials 
 
 ### Laws with Comparisons
 
-Where a law compares two numbers, or has an `if` on them, it is followed for each answer that the comparison can have. In each case the earlier answers are known, so a case that contradicts itself is left out. For linear arithmetic on `Number` this always decides:
+Where a law compares two numbers, or has an `if` on them, it is followed for each answer that the comparison can have. In each case the earlier answers are known, so a case that contradicts itself is left out. For linear arithmetic this decides, on `Number` and on `Integer`:
 
 ```
 max  =  fn((x,y), if(x(>)(y), x, y))
@@ -1042,7 +1050,17 @@ proof(×(Number, Number, Number), fn((x,y,z), =(max(max(x,y),z), max(x,max(y,z))
 proof(×(Number, Number), fn((x,y), or(x(<)(y), y(<)(x))))                             -- rejected: not for (0, 0)
 ```
 
-What a type says about its numbers counts too: `x(+)(y)` is positive if `x` and `y` are.
+What a type says about its numbers counts too: `x(+)(y)` is positive if `x` and `y` are, and even if both are even.
+
+`div(x, n)` and `mod(x, n)` with a constant `n` belong to linear arithmetic. The quotient is a whole number `q`, and `mod(x, n)` is `x - n * q`, which is at least 0 and less than `abs(n)`. So these are proven too:
+
+```
+Odd  =  fn(x, and(Number(x), =(mod(x,2), 1)))
+
+proof(Integer, fn(x, or(Even(x), Odd(x))))    -- passed
+proof(Number, fn(x, or(Even(x), Odd(x))))     -- rejected: not for 1/2
+Semigroup(Integer, fn((x,y), mod(x(+)(y), 5)))    =  true
+```
 
 A product of two variables is taken as a number about which nothing is known. So `x(*)(y)(<)(x(*)(y)(+)(1))` is proven, but that `x(*)(x)` is never negative is not. A law with too many cases is not proven either. These give a warning.
 
@@ -1818,6 +1836,7 @@ id      =  .()               -- fn(x, x), and nothing else
 | `{1,2,3}` | `map(1,true, 2,true, 3,true)` |
 | `String` | `List(Char)` |
 | `Char` | whole number in 0..1114111, except surrogates 55296..57343 |
+| `Integer` | `fn(x, and(Number(x), =(mod(x,1),0)))` |
 | `Even` | `fn(x, and(Number(x), =(mod(x,2),0)))` |
 | `Vec(n)` | `fn(xs, and(List(Any)(xs), =(len(xs),n)))` |
 | `if` | `get(map(true,x, false,y), cond)` |

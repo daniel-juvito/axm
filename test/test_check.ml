@@ -537,7 +537,8 @@ OneOrTwo = map(1, true, 2, true, _, false)|} in
   types "sub(List(List(List(Number))), List(List(Number)))" "false";
   types "sub(List(List(List(List(Number)))), List(List(List(Number))))" "false";
   (* Neither provable nor refutable: an error, not a guess. *)
-  let r, _ = run "P = fn(x, and(Number(x), =(mod(x, 4), 0)))\nQ = fn(x, and(Number(x), =(mod(x, 2), 0)))\nsub(P, Q)" in
+  types "P = fn(x, and(Number(x), =(mod(x, 4), 0)))\nQ = fn(x, and(Number(x), =(mod(x, 2), 0)))\n[sub(P, Q), sub(Q, P)]" "[true, false]";
+  let r, _ = run "P = fn(x, and(Number(x), not(<(x(*)(x), 0))))\nsub(Number, P)" in
   check "undecided" (match r with Error m -> contains m "cannot decide whether" | _ -> false)
     (fun () -> show r)
 
@@ -684,7 +685,8 @@ let laws_of_types () =
   (* Infinite types: a counterexample, a definition, or no answer. *)
   let law = "law = fn((x, y), or(not(x(<)(y)), not(y(<)(x(+)(1)))))\n" in
   wrong (law ^ "proof(×(Number, Number), law)") "tuple (0, 1/2)";
-  open_ (law ^ "proof(×(fn(x, and(Number(x), =(mod(x, 1), 0))), Even), law)");
+  bool (law ^ "proof(×(fn(x, and(Number(x), =(mod(x, 1), 0))), Even), law)") "()";
+  bool (law ^ "proof(×(Integer, Integer), law)") "()";
   bool "proof(×(Even, Even), ×(Number, Number))" "()";
   bool "proof(Number, fn(x, =(x(+)(0), x)))" "()";
   wrong "proof(Number, fn(x, ≠(x, 123456)))" "Number 123456";
@@ -1050,6 +1052,152 @@ let comparisons () =
   done;
   check "comparisons of both kinds" (!yes > 300 && !no > 200) (fun () -> p "%d %d" !yes !no)
 
+(* Integer, and laws that need whole numbers. *)
+let integers () =
+  let bool src want = passed ("Odd = fn(x, and(Number(x), =(mod(x, 2), 1)))\nNat = fn(x, and(Integer(x), not(<(x, 0))))\n" ^ src) want in
+  bool "[Integer(3), Integer(-3), Integer(1(/)(2)), Integer(\"a\"), Integer((1, 2)), Integer(neg)]"
+    "[true, true, false, false, false, false]";
+  bool "[=(Integer, fn(x, and(Number(x), =(mod(x, 1), 0)))), =(Integer, fn(x, and(Number(x), =(0, mod(x, 1))))), <(Integer, Number), <(Char, Integer), <(Even, Integer), <({1, 2}, Integer), sub(Number, Integer), =(Integer, Even)]"
+    "[true, true, true, true, true, true, false, false]";
+  bool "[sub(List(Integer), List(Number)), sub(inter(Integer, Even), Nat), sub(Nat, Integer), sub(diff(Number, Integer), Number)]"
+    "[true, false, true, true]";
+  bool "Integer = {1, 2}\nInteger(3)" "false";
+  bool "main = async(read(\"in\"), fn(s, log(if(Integer(len(s)), 1, 2))))" "";
+  bool "[Magma(Integer, +), Monoid(Integer, *, 1), Magma(Even, +), Magma(Even, *), Magma(Odd, +), Magma(Odd, *), Magma(Integer, /)]"
+    "[true, true, true, true, false, true, false]";
+  bool "add = fn((x, y), mod(x(+)(y), 5))\nMonoid({0, 1, 2, 3, 4}, add, 0) = true\nSemigroup(Integer, add) = true\nadd(4, 4, 4)" "2";
+  let holds t law = bool ("proof(" ^ t ^ ", " ^ law ^ ")") "()" in
+  holds "Integer" "fn(x, or(Even(x), Odd(x)))";
+  holds "Number" "fn(x, =(x, div(x, 3)(*)(3)(+)(mod(x, 3))))";
+  holds "Number" "fn(x, =(x, div(x, -3)(*)(-3)(+)(mod(x, -3))))";
+  holds "Number" "fn(x, =(divmod(x, 7), (div(x, 7), mod(x, 7))))";
+  holds "Integer" "fn(x, =(div(div(x, 2), 3), div(x, 6)))";
+  holds "×(Integer, Integer)" "fn((x, y), ≠(*(6, x)(+)(*(9, y)), 5))";
+  holds "×(Integer, Integer)" "fn((x, y), =(mod(x(*)(y), 2), mod(mod(x, 2)(*)(mod(y, 2)), 2)))";
+  holds "Integer" "fn(x, or(<(x, 11), >(x, 13), =(x, 11), =(x, 12), =(x, 13)))";
+  holds "Even" "fn(x, Integer(x(/)(2)))";
+  holds "×(Char, Char)" "fn((x, y), or(not(x(<)(y)), not(y(<)(x(+)(1)))))";
+  (* The example of the Omega test: there are fractions, but no whole numbers. *)
+  let omega = "fn((x, y), or(<(*(11, x)(+)(*(13, y)), 27), >(*(11, x)(+)(*(13, y)), 45), <(*(7, x)(-)(*(9, y)), -10), >(*(7, x)(-)(*(9, y)), 4)))" in
+  holds "×(Integer, Integer)" omega;
+  bool ("sub(×(Number, Number), " ^ omega ^ ")") "false";
+  rejected "proof(Number, fn(x, or(not(Integer(x)), ≠(mod(x, 1000), 567), <(x, 5000))))" "the law does not hold for Number 5567";
+  rejected "proof(Integer, fn(x, ≠(mod(x, 77), 60)))" "the law does not hold for Number";
+  (* Linear.solve says yes and no exactly where there are and are not whole
+     numbers. In a box they can all be tried. *)
+  Random.init 16;
+  let some = ref 0 and none = ref 0 in
+  for n = 1 to 6_000 do
+    let count = 1 + Random.int 3 in
+    let box = 1 + Random.int 5 in
+    let between a b = a + Random.int (b - a + 1) in
+    let line () = (List.init count (fun _ -> between (-7) 7), between (-20) 20) in
+    let relation () = match Random.int 5 with 0 -> Linear.Zero | 1 -> Negative | _ -> Not_positive in
+    let lines = List.init (1 + Random.int 4) (fun _ -> (relation (), line ())) in
+    let poly (ks, c) =
+      List.fold_left Poly.add (Poly.constant (Q.of_int c))
+        (List.mapi (fun i k -> Poly.scale (Q.of_int k) (Poly.variable i)) ks)
+    in
+    let sides =
+      List.concat
+        (List.init count (fun i ->
+             let unit k = List.init count (fun j -> if i = j then k else 0) in
+             [ (Linear.Not_positive, (unit 1, -box)); (Not_positive, (unit (-1), -box)) ]))
+    in
+    let all = lines @ sides in
+    let fits xs =
+      List.for_all
+        (fun (r, (ks, c)) ->
+          let v = List.fold_left2 (fun s k x -> Q.add s (Q.mul (Q.of_int k) x)) (Q.of_int c) ks xs in
+          match r with
+          | Linear.Zero -> Q.sign v = 0
+          | Negative -> Q.sign v < 0
+          | Not_positive -> Q.sign v <= 0)
+        all
+    in
+    let rec points k =
+      if k = 0 then [ [] ]
+      else
+        List.concat_map
+          (fun p -> List.init ((2 * box) + 1) (fun x -> Q.of_int (x - box) :: p)) (points (k - 1))
+    in
+    (* In every other round, only variable 0 is whole. *)
+    let integer i = n mod 2 = 0 || i = 0 in
+    let answer =
+      Linear.solve ~spend:ignore ~integer count (fun _ _ _ -> Q.zero)
+        (List.map (fun (r, l) -> (r, poly l)) all)
+    in
+    let exists = List.exists fits (points count) in
+    let ok =
+      match answer with
+      | Some xs ->
+        incr some;
+        fits xs && (List.mapi (fun i x -> (not (integer i)) || Range.is_whole x) xs |> List.for_all Fun.id)
+      | None -> incr none; not exists
+    in
+    check (Printf.sprintf "conditions %d" n) ok (fun () ->
+        String.concat "; "
+          (List.map (fun (_, (ks, c)) -> String.concat " " (List.map string_of_int (ks @ [ c ]))) all))
+  done;
+  check "conditions of both kinds" (!some > 1_000 && !none > 1_000) (fun () -> Printf.sprintf "%d %d" !some !none);
+  (* Random laws. As in comparisons, each must be decided. *)
+  let p = Printf.sprintf in
+  let pick a = a.(Random.int (Array.length a)) in
+  let floor_div n q = Range.floor (Q.div q (Q.of_int n)) in
+  let rec term d =
+    match if d = 0 then Random.int 3 else 3 + Random.int 6 with
+    | 0 -> ("x", fst)
+    | 1 -> ("y", snd)
+    | 2 -> let n = Random.int 4 in (string_of_int n, fun _ -> Q.of_int n)
+    | k ->
+      let a, f = term (d - 1) and b, g = term (d - 1) in
+      let n = 2 + Random.int 4 in
+      (match k with
+       | 3 -> (p "%s(+)(%s)" a b, fun v -> Q.add (f v) (g v))
+       | 4 -> (p "%s(-)(%s)" a b, fun v -> Q.sub (f v) (g v))
+       | 5 -> (p "%s(*)(%d)" a n, fun v -> Q.mul (f v) (Q.of_int n))
+       | 6 -> (p "div(%s, %d)" a n, fun v -> floor_div n (f v))
+       | _ -> (p "mod(%s, %d)" a n, fun v -> Q.sub (f v) (Q.mul (Q.of_int n) (floor_div n (f v)))))
+  in
+  let types =
+    [| ("Integer", Range.is_whole); ("Number", fun _ -> true);
+       ("Even", fun q -> Range.is_whole (Q.div q (Q.of_int 2)));
+       ("Nat", fun q -> Range.is_whole q && Q.sign q >= 0) |]
+  in
+  let grid = List.init 49 (fun n -> Q.of_ints (n - 24) 2) in
+  let yes = ref 0 and no = ref 0 in
+  for _ = 1 to 700 do
+    let s, in_s = pick types and t, in_t = pick types in
+    let two = let a, f = term 1 and b, g = term 1 in ((a, f), (b, g)) in
+    let (a, f), (b, g) = two in
+    let n = 2 + Random.int 4 and c = Random.int 5 in
+    let modulo q = Q.sub q (Q.mul (Q.of_int n) (floor_div n q)) in
+    let src, law =
+      match Random.int 6 with
+      | 0 -> (p "=(mod(%s(+)(%s), %d), mod(mod(%s, %d)(+)(%s), %d))" a b n a n b n, fun v -> Q.equal (modulo (Q.add (f v) (g v))) (modulo (Q.add (modulo (f v)) (g v))))
+      | 1 -> (p "or(<(%s, %s), >(%s, %s(-)(1)))" a b a b, fun v -> Q.lt (f v) (g v) || Q.gt (f v) (Q.sub (g v) Q.one))
+      | 2 -> (p "or(not(<(%s, %s)), not(<(%s, %s(+)(1))))" a b b a, fun v -> not (Q.lt (f v) (g v) && Q.lt (g v) (Q.add (f v) Q.one)))
+      | 3 -> (p "≠(mod(%s, %d), %d)" a n c, fun v -> not (Q.equal (modulo (f v)) (Q.of_int c)))
+      | 4 -> (p "Integer(%s)" a, fun v -> Range.is_whole (f v))
+      | _ -> (p "or(=(%s, %s), ≠(mod(%s, %d), mod(%s, %d)), >(abs(%s(-)(%s)), %d))" a b a n b n a b (n - 1),
+              fun v -> Q.equal (f v) (g v) || not (Q.equal (modulo (f v)) (modulo (g v))) || Q.gt (Q.abs (Q.sub (f v) (g v))) (Q.of_int (n - 1)))
+    in
+    let src = p "Nat = fn(x, and(Integer(x), not(<(x, 0))))\nproof(×(%s, %s), fn((x, y), %s))" s t src in
+    let v, r, _ = both (prelude ^ "\n" ^ src) in
+    let true_ =
+      List.for_all
+        (fun x -> (not (in_s x)) || List.for_all (fun y -> (not (in_t y)) || law (x, y)) grid) grid
+    in
+    let ok =
+      match v, r with
+      | Passed, Ok _ -> incr yes; true_
+      | Rejected i, Error m -> incr no; m = Check.message i
+      | _ -> false
+    in
+    check src ok (fun () -> shown v ^ "\n     interpreter: " ^ show r)
+  done;
+  check "laws of whole numbers of both kinds" (!yes > 100 && !no > 100) (fun () -> p "%d %d" !yes !no)
+
 (* Claims about structures, and what they allow. *)
 let claims () =
   let defs =
@@ -1104,13 +1252,13 @@ let claims () =
   (* Open: the program runs, with a warning at the claim and at the fold. *)
   ok "Semigroup(Number, max) = true\nmax(1, 3, 2)" "3";
   ok "P = fn(x, x(>)(0))\n[Magma(P, +), Monoid(P, +, 0), Magma(P, -)]" "[true, false, false]";
-  let g = "g = fn((x, y), if(x(>)(y), x(*)(1(/)(1)), mod(y, 1)(+)(div(y, 1))))\nSemigroup(Number, g) = true\n" in
-  open_ (g ^ "g(1, 3, 2)") "the claim Semigroup is not proven: the operation stays in the set, associativity" "3";
+  let g = "g = fn((x, y), if(x(*)(x)(<)(neg(1)), 0, if(x(>)(y), x, y)))\nSemigroup(Number, g) = true\n" in
+  open_ (g ^ "g(1, 3, 2)") "the claim Semigroup is not proven: associativity" "3";
   open_ (g ^ "g(1, 3, 2)") "3 arguments are folded, but `g` is not proven to be associative" "3";
   open_ "Semigroup(Z, max) = true\nmax(1, 9, 2)" "they are not proven to be in the type of the claim" "9";
   open_ "Semigroup(Z, max) = true\nmain = async(read(\"in\"), fn(s, log(max(len(s), 1, 2))))" "they are not proven to be in the type" "";
   ok "Semigroup(Z, max) = true\nmain = async(read(\"in\"), fn(s, log(max(mod(len(s), 2), 1, 2))))" "";
-  let r, _ = run (defs ^ "Semigroup(Number, fn((x, y), mod(x(+)(y), 5)))") in
+  let r, _ = run (defs ^ "Semigroup(Number, fn((x, y), if(x(*)(x)(<)(neg(1)), y(*)(2), x)))") in
   check "an undecided question is an error" (match r with Error m -> contains m "<repl>:6:1: cannot decide whether this is a Semigroup" | _ -> false) (fun () -> show r);
   (* Imported functions keep the mark, and another module cannot add it. *)
   let lib = Filename.temp_file "axm" ".axm" in
@@ -1542,6 +1690,6 @@ let sessions () =
   step {|async(read("in"), fn(s, s(+)(1)))|} "warned"
 
 let () =
-  fixtures (); ranges (); proofs (); subtypes (); laws_of_types (); membership (); polynomials (); comparisons (); claims (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); random ();
+  fixtures (); ranges (); proofs (); subtypes (); laws_of_types (); membership (); polynomials (); comparisons (); integers (); claims (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); random ();
   Sys.remove temp;
   finish "check"
