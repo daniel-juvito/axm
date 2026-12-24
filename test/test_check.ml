@@ -355,6 +355,20 @@ OneOrTwo = map(1, true, 2, true, _, false)|} in
   types "sub(Number, union(Even, diff(Number, Even)))" "true";
   types "sub(inter(Number, String), Even)" "true";
   types "<(NonEmpty(String), String)" "true";
+  (* A map with `_` is a type too *)
+  types "<(OneOrTwo, Number)" "true";
+  types "sub(OneOrTwo, Positive)" "true";
+  types "sub(OneOrTwo, Even)" "false";
+  types "sub(Number, OneOrTwo)" "false";
+  types "sub(OneOrTwo, OneOrTwo)" "true";
+  types "<(map(1, true, _, false), OneOrTwo)" "true";
+  types "sub(OneOrTwo, map(1, true, _, false))" "false";
+  types "sub(fn(x, or(=(x, 1), =(x, 2))), OneOrTwo)" "true";
+  types "sub(inter(Number, OneOrTwo), OneOrTwo)" "true";
+  types "sub(comp(OneOrTwo), map(1, false, _, true))" "true";
+  types "sub(map(0, false, _, true), Number)" "false";
+  types "sub(diff(Number, Zero), map(0, false, _, true))" "true";
+  types {|sub(map("a", true, "b", true, _, false), String)|} "true";
   types "sub(String, comp(Number))" "true";
   (* Neither provable nor refutable: an error, not a guess. *)
   let r, _ = run "P = fn(x, and(Number(x), =(mod(x, 4), 0)))\nQ = fn(x, and(Number(x), =(mod(x, 2), 0)))\nsub(P, Q)" in
@@ -378,11 +392,20 @@ let random_subtypes () =
     | 6 -> p "or(%s(%s, %s), %s(%s, %s))" (op ()) subject (n ()) (op ()) subject (n ())
     | _ -> p "<(%s, %s)" subject (n ())
   in
+  (* Two maps are combined as maps, not as types. *)
+  let as_type t = if String.length t > 4 && String.sub t 0 4 = "map(" then p "inter(Any, %s)" t else t in
   let rec type_ d =
     match Random.int 9 with
-    | 6 when d > 0 -> p "%s(%s, %s)" (pick [| "union"; "inter" |]) (type_ (d - 1)) (type_ (d - 1))
+    | 6 when d > 0 ->
+      p "%s(%s, %s)" (pick [| "union"; "inter" |]) (as_type (type_ (d - 1))) (type_ (d - 1))
     | 7 when d > 0 -> p "diff(%s, %s)" (type_ (d - 1)) (type_ (d - 1))
     | 8 when d > 0 -> p "comp(%s)" (type_ (d - 1))
+    | 4 ->
+      let v () = pick [| n (); n (); "[]"; "\"a\""; "[1, 2]"; "true" |] in
+      let a = v () and b = v () and yes = pick [| "true"; "true"; "false" |] in
+      let no = if yes = "true" then "false" else "true" in
+      if a = b then p "map(%s, %s, _, %s)" a yes no
+      else p "map(%s, %s, %s, %s, _, %s)" a yes b (pick [| yes; yes; no |]) no
     | 5 -> p "fn(x, %s(x, %s))" (pick [| "="; "≠" |]) (pick [| n (); "[]" |])
     | 0 -> pick [| "Number"; "Char"; "String"; "Even"; "List(Any)"; "Any" |]
     | 1 when d > 0 -> p "List(%s)" (type_ (d - 1))
@@ -427,6 +450,7 @@ let random_subtypes () =
         let at t = w.holds (parse t) v in
         let both f = match at a, at b with Some x, Some y -> Some (f x y) | _ -> None in
         let same t want = if at t <> want then check (p "%s at %s" t (Eval.show_value ctx v)) false (fun () -> "") in
+        let a = as_type a in
         same (p "inter(%s, %s)" a b) (both ( && ));
         same (p "union(%s, %s)" a b) (both ( || ));
         same (p "diff(%s, %s)" a b) (both (fun x y -> x && not y));

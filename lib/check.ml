@@ -1900,6 +1900,20 @@ and strict_subset st a b =
   | Some true -> not3 (subset st b a)
   | r -> r
 
+(* A comparable value that is known exactly. *)
+and exact st v : Value.t option =
+  let all vs =
+    let vs = List.map (exact st) vs in
+    if List.mem None vs then None else Some (List.filter_map Fun.id vs)
+  in
+  match v with
+  | Num (Is q) -> Some (Num q)
+  | Bool (Some b) -> Some (Bool b)
+  | Sym s -> Some (Sym s)
+  | Tuple vs -> Option.map (fun vs -> Value.Tuple vs) (all vs)
+  | List (cells, End) -> Option.map Value.of_list (all (List.map fst cells))
+  | _ -> None
+
 (* Types compared by Subtype, seen through descriptions. *)
 and predicates st : v Subtype.world =
   let quietly f =
@@ -1944,6 +1958,18 @@ and predicates st : v Subtype.world =
         | Builtin { name = ("Number" | "Char" | "Tagged") as n; _ } -> Prim n
         | Fn { params = [ x ]; body; env } ->
           Rule (x, body, fun e -> quietly (fun () -> eval st env e))
+        | Map { entries; default = Some d; _ } -> (
+          let answer t =
+            match quietly (fun () -> strict st (force st t)) with
+            | Some (Bool (Some b)) -> b
+            | _ -> raise Exit
+          in
+          let entry (k, t) =
+            match exact st k with Some k -> (k, answer t) | None -> raise Exit
+          in
+          match (List.map entry entries, answer d) with
+          | entries, d -> Table (entries, d)
+          | exception Exit -> Other)
         | _ -> Other);
     holds = (fun f v ->
         match quietly (fun () -> strict st (apply st f (describe_value v))) with
@@ -1961,10 +1987,10 @@ and comparison st name a b =
   | (Num _ | Any), (Num _ | Any) ->
     unsure st;
     Bool None
-  | Map x, Map y -> Bool (if name = "<" then strict_subset st x y else strict_subset st y x)
-  | _ when is_function a && is_function b ->
+  | _ when is_type a = Some true && is_type b = Some true ->
     let a, b = if name = "<" then (a, b) else (b, a) in
     Bool (compare_types st Subtype.strict a b)
+  | Map x, Map y -> Bool (if name = "<" then strict_subset st x y else strict_subset st y x)
   | (Any | Kind "Map"), (Map _ | Kind "Map" | Any) | Map _, (Any | Kind "Map") ->
     unsure st; Bool None
   | Any, f when is_function f -> unsure st; Bool None
@@ -2046,7 +2072,8 @@ and run_builtin st name args =
         else combine st "diff" [ x; y ]
       | _ -> unsure st; Any)
   | "sub", [ a; b ] ->
-    if is_function a && is_function b then Bool (compare_types st Subtype.sub a b)
+    if is_type a = Some true && is_type b = Some true then
+      Bool (compare_types st Subtype.sub a b)
     else begin
       let y = if a = Any && is_function b then None else finite_map st "sub" b in
       let x = if b = Any && is_function a then None else finite_map st "sub" a in

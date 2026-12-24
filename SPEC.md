@@ -606,7 +606,7 @@ inter(Number, OneOrTwo)(3)  =  false
 inter(Number, {1, 2})    -- ERROR: a set is not a type
 ```
 
-There is no `comp` of a set.
+There is no `comp` of a set. Two maps are combined as maps, also when they have a `_`: the left value is kept (section 3).
 
 ### Subtyping is Subset
 
@@ -617,6 +617,7 @@ A < B       -- A ⊂ B, strict (A ≠ B)
 sub(Even, Number)    =  true    -- Even ⊆ Number  ✓
 sub(String, List(Any))  =  true    -- String ⊆ List(Any)  ✓
 sub(Number, Even)    =  false   ✗
+sub(OneOrTwo, Number)  =  true    -- a map with `_` is a type too
 <(String, List(Any)) =  true    -- strict, see below  ✓
 ```
 
