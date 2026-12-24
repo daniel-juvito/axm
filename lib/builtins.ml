@@ -71,11 +71,32 @@ let rec settle ctx who = function
 (* Type predicates as Subtype sees them. *)
 let predicates ctx : t Subtype.world =
   let builtin = Hashtbl.find Eval.builtins in
-  { same = (fun a b ->
-        match a, b with
-        | Builtin x, Builtin y -> x == y
-        | Closure x, Closure y -> x == y
-        | _ -> false);
+  (* A type written with `defer` is the type it gives. *)
+  let opened = function
+    | Deferred _ as v -> Option.value (Subtype.quietly ctx (fun () -> pure ctx v)) ~default:v
+    | v -> v
+  in
+  (* The same code with the same values around it is the same type. *)
+  let rec same n a b =
+    match opened a, opened b with
+    | Builtin x, Builtin y -> (
+      x == y || match x.elem, y.elem with Some a, Some b -> n > 0 && same (n - 1) a b | _ -> false)
+    | Closure x, Closure y ->
+      x == y
+      || n > 0 && x.body == y.body && x.env.modul == y.env.modul
+         && List.compare_lengths x.env.vars y.env.vars = 0
+         && List.for_all2
+              (fun (k, v) (l, w) -> k = l && (v == w || same (n - 1) v w))
+              x.env.vars y.env.vars
+    | Num x, Num y -> Q.equal x y
+    | Bool x, Bool y -> x = y
+    | Nil, Nil -> true
+    | Operator x, Operator y -> x == y
+    | Map x, Map y -> x == y
+    | _ -> false
+  in
+  { assumed = []; pending = [];
+    same = same 4;
     name = (function
         | Operator o -> Some o.op
         | Builtin { elem = None; name; _ } -> Some name
@@ -83,11 +104,11 @@ let predicates ctx : t Subtype.world =
     constant = (function Num q -> Some (`Num q) | Nil -> Some `Empty | _ -> None);
     view = (function
         | Builtin { name = "String"; _ } -> Elem (builtin "Char")
-        | Builtin { elem = Some a; _ } -> Elem a
+        | Builtin { elem = Some a; _ } -> Elem (opened a)
         | Builtin { name = ("Number" | "Char" | "Tagged") as n; _ } -> Prim n
         | Closure { params = [ x ]; body; env } ->
           Rule (x, body, fun e ->
-              Subtype.quietly ctx (fun () -> eval ctx env e))
+              Option.map opened (Subtype.quietly ctx (fun () -> eval ctx env e)))
         | Map { entries; default = Some d; _ } -> (
           let answer t =
             match Subtype.quietly ctx (fun () -> strict ctx (force ctx t)) with
@@ -102,10 +123,11 @@ let predicates ctx : t Subtype.world =
           | entries, d -> Table (entries, d)
           | exception Exit -> Other)
         | _ -> Other);
-    holds = (fun f v ->
+    answer = (fun f v ->
         match Subtype.quietly ctx (fun () -> strict ctx (apply ctx f v)) with
-        | Some (Bool b) -> Some b
-        | _ -> None) }
+        | Some (Bool b) -> `Bool b
+        | Some _ -> `Other
+        | None -> `Fails) }
 
 let undecided ctx a b =
   fail ctx "cannot decide whether %s is a subtype of %s" (describe a) (describe b)
@@ -119,6 +141,11 @@ let strict_subtype ctx a b =
   match Subtype.strict (predicates ctx) a b with
   | Some r -> r
   | None -> undecided ctx a b
+
+let same_type ctx a b =
+  let w = predicates ctx in
+  let is_table f = match f, w.view f with Map _, Table _ -> true | Map _, _ -> false | _ -> true in
+  if is_table a && is_table b then Subtype.same_type w a b else `Not_types
 
 (* ---- operators ---- *)
 
@@ -500,6 +527,7 @@ let functions =
 
 let register () =
   if Hashtbl.length builtins = 0 then begin
+    Eval.same_type := same_type;
     List.iter (fun o -> Hashtbl.replace symbols o.op (Operator o)) operators;
     List.iter (fun b -> Hashtbl.replace symbols b.name (Builtin b)) binary;
     List.iter

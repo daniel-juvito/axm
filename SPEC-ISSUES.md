@@ -35,6 +35,7 @@ Places where the spec disagrees with itself. `SPEC-v0.md` is the original text; 
 | 30 | `Matrix(n,m)` used `shape`, which is not defined anywhere | A matrix is a list of `n` rows, each a `Vec(m)` (section 9) |
 | 31 | `NonEmpty(T) = diff(T, cat())` took a type and a value, because `cat()` is the empty list | `NonEmpty(T) = diff(T, Empty)`, where `Empty` is the type of the empty list (section 9). `inter`, `union`, `diff` and `comp` work on types (section 8) |
 | 32 | Issue 27 made a set data and not a type, so `<({1, 2}, Number)` and `inter(Number, {1, 2})` were errors | A set is read as `fn(x, has(S, x))` wherever a type is needed. Looking up a missing key is still an error. Its members must be values that `=` can compare: not functions, and not bare names (section 8) |
+| 33 | The table in section 3 listed `=` on types as type equality, but `=(Vec(3), Vec(3))` was an error | `=` on types is `sub` in both directions, and an error if that cannot be decided. `sub` opens types written with `defer`, coinductively (section 8) |
 | 22 | `filter` was eager beside a lazy `lmap` | `filter` defers its tail (section 12) |
 
 All Stage 1 contradictions found so far are decided. The rest belong to later stages.

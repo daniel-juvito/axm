@@ -483,6 +483,49 @@ OneOrTwo = map(1, true, 2, true, _, false)|} in
   types "sub(diff(Number, Zero), map(0, false, _, true))" "true";
   types {|sub(map("a", true, "b", true, _, false), String)|} "true";
   types "sub(String, comp(Number))" "true";
+  (* `=` on types is `sub` both ways *)
+  let vec = "Vec = fn(n, fn(xs, and(List(Any)(xs), =(len(xs), n))))\n" in
+  types (vec ^ "=(Vec(3), Vec(3))") "true";
+  types (vec ^ "=(Vec(3), Vec(4))") "false";
+  types (vec ^ "=(Vec(1(+)(2)), Vec(3))") "true";
+  types (vec ^ "≠(Vec(3), Vec(4))") "true";
+  types "=(List(Number), List(Number), List(Number))" "true";
+  types "=(String, List(Char))" "true";
+  types "=(Even, Number)" "false";
+  types "=(union(Number, String), union(String, Number))" "true";
+  types (vec ^ "=((1, Vec(3)), (1, Vec(3)))") "true";
+  types "=(OneOrTwo, fn(x, or(=(x, 1), =(x, 2))))" "true";
+  types "=(OneOrTwo, map(2, true, 1, true, 5, false, _, false))" "true";
+  types "=(OneOrTwo, map(1, true, _, false))" "false";
+  types "=(OneOrTwo, neg)" "false";
+  types {|=(map(1, "a", _, "b"), map(1, "c", _, "b"))|} "false";
+  rejected "=(Number, neg)" "cannot decide whether two functions are equal";
+  rejected "=(fn(x, x(+)(1)), fn(x, x(+)(1)))" "cannot decide whether two functions are equal";
+  (* Types written with `defer`, and recursive ones *)
+  types "sub(List(defer(Number)), List(Number))" "true";
+  types "sub(List(Number), List(defer(Number)))" "true";
+  types "sub(List(defer(Number)), List(Char))" "false";
+  let nest = "Nest = fn(n, get(map(0, Number, _, defer(List(Nest(n(-)(1))))), n))\n" in
+  types (nest ^ "=(Nest(2), List(List(Number)))") "true";
+  types (nest ^ "sub(Nest(3), Nest(2))") "false";
+  let trees =
+    "Tree = fn(a, fn(x, or(a(x), List(defer(Tree(a)))(x))))\n\
+     Lists = List(defer(Lists))\n\
+     A = fn(x, or(Number(x), List(B)(x)))\n\
+     B = fn(x, or(Number(x), List(A)(x)))\n"
+  in
+  types (trees ^ "sub(Tree(Char), Tree(Number))") "true";
+  types (trees ^ "sub(Tree(Number), Tree(Char))") "false";
+  types (trees ^ "sub(Tree(Number), List(Tree(Number)))") "false";
+  types (trees ^ "sub(List(Tree(Number)), Tree(Number))") "true";
+  types (trees ^ "=(Lists, List(Lists))") "true";
+  types (trees ^ "sub(Lists, List(Number))") "false";
+  types (trees ^ "=(A, B)") "true";
+  (* A list in a list in a list *)
+  types "List(List(List(Number)))([[[1]]])" "true";
+  types "List(List(Number))([[[1]]])" "false";
+  types "sub(List(List(List(Number))), List(List(Number)))" "false";
+  types "sub(List(List(List(List(Number)))), List(List(List(Number))))" "false";
   (* Neither provable nor refutable: an error, not a guess. *)
   let r, _ = run "P = fn(x, and(Number(x), =(mod(x, 4), 0)))\nQ = fn(x, and(Number(x), =(mod(x, 2), 0)))\nsub(P, Q)" in
   check "undecided" (match r with Error m -> contains m "cannot decide whether" | _ -> false)
@@ -571,7 +614,7 @@ let random_subtypes () =
     (* The algebra agrees with asking each part. *)
     List.iter
       (fun v ->
-        let at t = w.holds (parse (p "fn(x, has(%s, x))" t)) v in
+        let at t = Subtype.holds w (parse (p "fn(x, has(%s, x))" t)) v in
         let both f = match at a, at b with Some x, Some y -> Some (f x y) | _ -> None in
         let same t want = if at t <> want then check (p "%s at %s" t (show v)) false (fun () -> "") in
         same (p "inter(%s, %s)" a b) (both ( && ));
@@ -579,7 +622,7 @@ let random_subtypes () =
         same (p "diff(%s, %s)" a b) (both (fun x y -> x && not y));
         same (p "comp(%s)" a) (Option.map not (at a)))
       [ values.(Random.int (Array.length values)) ];
-    let outside = List.find_opt (fun v -> w.holds ta v = Some true && w.holds tb v <> Some true) (Array.to_list values) in
+    let outside = List.find_opt (fun v -> Subtype.holds w ta v = Some true && Subtype.holds w tb v <> Some true) (Array.to_list values) in
     match Subtype.sub w ta tb, outside with
     | Some true, Some v ->
       check (p "sub(%s, %s)" a b) false (fun () -> "proven, but not for " ^ show v)
@@ -589,6 +632,58 @@ let random_subtypes () =
   done;
   check "random subtypes of every kind" (!yes > 200 && !no > 200 && !unknown < 400) (fun () ->
       p "%d true, %d false, %d undecided" !yes !no !unknown)
+
+(* Types that refer to each other. Inside a List they may do so freely. *)
+let recursive_types () =
+  Random.init 8;
+  let pick a = a.(Random.int (Array.length a)) in
+  let p = Printf.sprintf in
+  let ctx = Interp.create (fst (recorder [])) in
+  let rec body i d =
+    match Random.int 9 with
+    | 0 | 1 when d > 0 -> p "or(%s, %s)" (body i (d - 1)) (body i (d - 1))
+    | 2 when d > 0 -> p "and(%s, %s)" (body i (d - 1)) (body i (d - 1))
+    | 3 when d > 0 -> p "not(%s)" (body i (d - 1))
+    | 4 when i > 0 -> p "R%d(x)" (Random.int i)
+    | 5 -> pick [| "Number(x)"; "=(x, [])"; "=(x, 1)"; "=(len(x), 1)" |]
+    | _ -> p "List(%s)(x)" (pick [| "R0"; "R1"; "R2"; "defer(R0)"; "defer(R1)"; "Number" |])
+  in
+  let values =
+    let rec grow n vs =
+      if n = 0 then vs
+      else
+        let one = List.map (fun v -> Value.of_list [ v ]) vs in
+        let two = List.map (fun v -> Value.(of_list [ v; Nil ])) vs in
+        grow (n - 1) (Subtype.distinct (vs @ one @ two))
+    in
+    grow 3 Value.[ int 1; int 2; Nil; Bool true ]
+  in
+  let yes = ref 0 and no = ref 0 in
+  for _ = 1 to 1_500 do
+    let src = String.concat "\n" (List.init 3 (fun i -> p "R%d = fn(x, %s)" i (body i 2))) in
+    let m = { Value.dir = "."; binds = Hashtbl.create 8; names = [] } in
+    List.iter
+      (function
+        | Ast.Bind (_, x, e) ->
+          Hashtbl.replace m.binds x (Value.ready (Eval.eval ctx (Interp.env_of m) e))
+        | _ -> ())
+      (Parser.program "" src);
+    let w = Builtins.predicates ctx in
+    let r i = match (Hashtbl.find m.binds (p "R%d" i)).state with Done v -> v | _ -> assert false in
+    List.iter
+      (fun (i, j) ->
+        let outside v = Subtype.holds w (r i) v = Some true && Subtype.holds w (r j) v = Some false in
+        match Subtype.sub w (r i) (r j), List.find_opt outside values with
+        | Some true, Some v ->
+          check (p "%s\nsub(R%d, R%d)" src i j) false (fun () ->
+              "proven, but not for " ^ Eval.show_value ctx v)
+        | Some true, None -> incr yes
+        | Some false, _ -> incr no
+        | None, _ -> ())
+      [ (0, 1); (1, 0); (1, 2); (2, 1) ]
+  done;
+  check "recursive types of both kinds" (!yes > 200 && !no > 200) (fun () ->
+      p "%d true, %d false" !yes !no)
 
 (* Types and sets are a Boolean algebra, ordered by `sub`. Equality of types
    cannot be decided, so both sides are asked about many values. *)
@@ -605,7 +700,7 @@ let laws () =
     let c = type_ 1 in
     let equal law x y =
       let tx = type_of x and ty = type_of y in
-      match List.find_opt (fun v -> w.holds tx v <> w.holds ty v) (Array.to_list values) with
+      match List.find_opt (fun v -> Subtype.holds w tx v <> Subtype.holds w ty v) (Array.to_list values) with
       | Some v -> check (p "%s: %s = %s" law x y) false (fun () -> "not for " ^ show v)
       | None -> ()
     in
@@ -851,6 +946,6 @@ let sessions () =
   step {|async(read("in"), fn(s, s(+)(1)))|} "warned"
 
 let () =
-  fixtures (); ranges (); proofs (); subtypes (); random_subtypes (); laws (); endings (); sessions (); random ();
+  fixtures (); ranges (); proofs (); subtypes (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); random ();
   Sys.remove temp;
   finish "check"

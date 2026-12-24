@@ -62,7 +62,12 @@ let text ctx v =
 
 (* ---- equality and maps ---- *)
 
-(* Structural. A function is only comparable to itself. *)
+(* Filled in by Builtins. Types are equal if each is a subtype of the other. *)
+let same_type : (ctx -> t -> t -> [ `Answer of bool | `Not_types | `Undecided ]) ref =
+  ref (fun _ _ _ -> assert false)
+
+(* Structural, except for types. Any other function is only comparable to
+   itself. *)
 let rec equal ctx a b =
   let a = pure ctx a and b = pure ctx b in
   match a, b with
@@ -73,27 +78,44 @@ let rec equal ctx a b =
   | Tuple x, Tuple y ->
     List.length x = List.length y && List.for_all2 (equal ctx) x y
   | Cons x, Cons y -> x == y || (equal ctx x.head y.head && equal ctx x.rest y.rest)
-  | Map x, Map y ->
-    let same t u = equal ctx (force ctx t) (force ctx u) in
-    x == y
-    || List.length x.entries = List.length y.entries
-       && List.for_all
-            (fun (k, t) ->
-              match find ctx y k with Some u -> same t u | None -> false)
-            x.entries
-       && (match x.default, y.default with
-           | None, None -> true
-           | Some t, Some u -> same t u
-           | _ -> false)
+  | Map x, Map y when x == y -> true
+  | Map ({ default = Some _; _ } as x), Map ({ default = Some _; _ } as y) -> (
+    match !same_type ctx a b with
+    | `Not_types -> equal_maps ctx x y
+    | `Answer r -> r
+    | `Undecided -> undecided ctx)
+  | Map x, Map y -> equal_maps ctx x y
   | Closure x, Closure y when x == y -> true
   | Builtin x, Builtin y when x == y -> true
   | Operator x, Operator y when x == y -> true
   | Composite x, Composite y when x == y -> true
-  | _ when is_function a && is_function b ->
-    fail ctx "cannot decide whether two functions are equal"
+  | Map { default = Some _; _ }, _ when is_function b -> equal_types ctx a b
+  | _, Map { default = Some _; _ } when is_function a -> equal_types ctx a b
+  | _ when is_function a && is_function b -> equal_types ctx a b
   | (Io _ | Seq _), (Io _ | Seq _) ->
     a == b || fail ctx "cannot decide whether two effects are equal"
   | _ -> false
+
+and equal_types ctx a b =
+  match !same_type ctx a b with
+  | `Answer r -> r
+  | `Not_types when not (is_function a && is_function b) -> false
+  | `Not_types | `Undecided -> undecided ctx
+
+and undecided : 'a. ctx -> 'a = fun ctx ->
+  fail ctx "cannot decide whether two functions are equal"
+
+and equal_maps ctx x y =
+  let same t u = equal ctx (force ctx t) (force ctx u) in
+  List.length x.entries = List.length y.entries
+  && List.for_all
+       (fun (k, t) ->
+         match find ctx y k with Some u -> same t u | None -> false)
+       x.entries
+  && (match x.default, y.default with
+      | None, None -> true
+      | Some t, Some u -> same t u
+      | _ -> false)
 
 (* Look a key up without falling back to `_`. *)
 and find ctx m k =

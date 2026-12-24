@@ -23,8 +23,13 @@ type 'f world = {
   same : 'f -> 'f -> bool;
   name : 'f -> string option;  (* of a builtin function or an operator *)
   constant : 'f -> [ `Num of Q.t | `Empty ] option;  (* a number, or [] *)
-  holds : 'f -> Value.t -> bool option;  (* None: no Boolean answer *)
+  answer : 'f -> Value.t -> [ `Bool of bool | `Other | `Fails | `Unknown ];
+      (* what calling it with this value gives; Unknown is for the checker *)
+  assumed : ('f * 'f) list;  (* see [proves] *)
+  pending : ('f * 'f) list;
 }
+
+let holds w f v = match w.answer f v with `Bool b -> Some b | _ -> None
 
 (* Can `=` compare this with any value? Functions and effects cannot be
    compared. What is inside a map must have been evaluated. *)
@@ -290,6 +295,13 @@ let rec cases w fuel ps =
   in
   List.fold_left combine [ nothing ] ps
 
+(* Recursive types never stop unfolding, so [proves] is coinductive: while it
+   checks that every a is a b, it may use that fact itself, but only about the
+   elements of a list. They are smaller than the list, so this is an induction
+   on the size of the value. Used about the same value it would be circular.
+   [pending] holds the pairs being checked, [assumed] those that may be used. *)
+let inside w = { w with assumed = w.pending @ w.assumed; pending = [] }
+
 (* Does every value that fits f have type b, or this part? *)
 let rec has w fuel f b =
   fuel > 0 && spend ()
@@ -301,7 +313,7 @@ let rec has w fuel f b =
              ||
              match w.view a, w.view b with
              | Prim x, Prim y -> x = y || (x = "Char" && y = "Number")
-             | Elem x, Elem y -> proves w (fuel - 1) x y
+             | Elem x, Elem y -> proves (inside w) (fuel - 1) x y
              | _ -> false)
            f.is
       ||
@@ -314,7 +326,7 @@ let rec has w fuel f b =
       || contradicts w fuel f)
 
 (* What b says about a known value. *)
-and answers w f b = Option.bind f.value (w.holds b)
+and answers w f b = Option.bind f.value (holds w b)
 
 (* Does every value that fits f get the answer [yes]? *)
 and in_table w f entries default yes =
@@ -327,8 +339,8 @@ and in_table w f entries default yes =
   | _ ->
     (* It must be none of the entries with the other answer. *)
     let excluded (v : Value.t) =
-      List.exists (fun t -> w.holds t v = Some false) f.is
-      || List.exists (fun t -> w.holds t v = Some true) f.is_not
+      List.exists (fun t -> holds w t v = Some false) f.is
+      || List.exists (fun t -> holds w t v = Some true) f.is_not
       ||
       match v with
       | Num q -> f.is_list || f.is_tagged || not (Range.mem q f.range)
@@ -388,7 +400,11 @@ and contradicts w fuel f =
 
 and proves w fuel a b =
   fuel > 0
-  && (w.same a b || List.for_all (fun f -> has w (fuel - 1) f b) (cases w fuel [ Type a ]))
+  && (w.same a b
+      || List.exists (fun (x, y) -> w.same a x && w.same b y) w.assumed
+      ||
+      let w = { w with pending = (a, b) :: w.pending } in
+      List.for_all (fun f -> has w (fuel - 1) f b) (cases w fuel [ Type a ]))
 
 (* ---- witnesses ---- *)
 
@@ -406,6 +422,11 @@ let candidates =
     ok unit; err "a"; tag "just" (int 1); tag "just" (int 2);
     tag "nothing" unit; tag "left" (int 1); tag "right" (int 1);
     Map empty_map ]
+
+(* Every value once, the first time it occurs. *)
+let distinct vs =
+  List.rev
+    (List.fold_left (fun seen v -> if List.exists (equal v) seen then seen else v :: seen) [] vs)
 
 let rec first n = function x :: xs when n > 0 -> x :: first (n - 1) xs | _ -> []
 
@@ -442,8 +463,9 @@ and samples_of w fuel t f =
     else
       match elem w depth t with
       | None -> None
-      | Some e -> Some (first 6 (List.filter (fun v -> w.holds e v = Some true)
-                                   (samples w (fuel - 1) e @ candidates)))
+      | Some e ->
+        let has_type v = holds w e v = Some true in
+        Some (first 6 (distinct (List.filter has_type (samples w (fuel - 1) e @ candidates))))
   in
   let elements = Option.value element ~default:Value.[ int 1; Bool true; Nil ] in
   let lists =
@@ -463,15 +485,26 @@ and elem w fuel t =
       List.find_map (function Type t -> elem w (fuel - 1) t | _ -> None) (parts w x body eval)
     | _ -> None
 
+(* Every search has its own limit, also when a type it asks calls `sub`. *)
+let limited f =
+  let before = !work in
+  work := 0;
+  Fun.protect f ~finally:(fun () -> work := before)
+
+let nesting = 5  (* how deep the lists to try go *)
+
 (* A value of type a that is not of type b. *)
 let witness w a b =
-  let tells v = w.holds a v = Some true && w.holds b v = Some false in
-  work := 0;
-  match List.find_opt tells candidates with
-  | Some v -> Some v
-  | None -> List.find_opt tells (samples w 2 a @ samples w 2 b)
+  let tells v = holds w a v = Some true && holds w b v = Some false in
+  limited (fun () ->
+      match List.find_opt tells candidates with
+      | Some v -> Some v
+      | None -> (
+        match List.find_opt tells (samples w nesting a) with
+        | Some v -> Some v
+        | None -> List.find_opt tells (samples w nesting b)))
 
-let proven w a b = work := 0; proves w depth a b
+let proven w a b = limited (fun () -> proves w depth a b)
 
 let sub w a b =
   if proven w a b then Some true
@@ -486,3 +519,26 @@ let strict w a b =
     else if proven w b a then Some false
     else None
   | r -> r
+
+(* Is this function a type, as far as the candidates can tell? It answers with
+   a Boolean, or fails, but never gives anything else. *)
+let is_type w f =
+  let answers = List.map (w.answer f) candidates in
+  if List.mem `Other answers then Some false
+  else if List.exists (function `Bool _ -> true | _ -> false) answers then Some true
+  else if List.mem `Unknown answers then None
+  else Some false
+
+(* `=` on types: a is a subtype of b, and b of a. *)
+let same_type w a b =
+  match is_type w a, is_type w b with
+  | Some false, _ | _, Some false -> `Not_types
+  | None, _ | _, None -> `Undecided
+  | Some true, Some true -> (
+    match sub w a b with
+    | Some false -> `Answer false
+    | r -> (
+      match r, sub w b a with
+      | _, Some false -> `Answer false
+      | Some true, Some true -> `Answer true
+      | _ -> `Undecided))
