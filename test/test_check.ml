@@ -20,13 +20,16 @@ nat    = cat([0], defer(lmap(succ, nat)))
 
 let temp = Filename.temp_file "axm" ".axm"
 
-(* Check and run a file. The checker never sees what the files contain. *)
-let both ?(files = [ ("in", "data") ]) src =
+let verdict_of src =
   let oc = open_out_bin temp in
   output_string oc src;
   close_out oc;
+  Check.file temp
+
+(* Check and run a file. The checker never sees what the files contain. *)
+let both ?(files = [ ("in", "data") ]) src =
   let rt, trace = recorder files in
-  let verdict = Check.file temp in
+  let verdict = verdict_of src in
   let out = ref [] in
   let r = Interp.run_file (Interp.create rt) ~print:(fun s -> out := s :: !out) temp in
   (verdict, Result.map (fun () -> String.concat ";" (List.rev !out)) r, trace ())
@@ -124,11 +127,49 @@ let fixtures () =
   rejected "take(3, lmap(fn(n, cat(n, [1])), nat))" "`cat` expects a List, got Number 0";
   rejected "a = b\nb = a" "circular dependency";
   passed "count(200000)" {|"done"|};
-  (* The loop is too long to follow, so for the checker it might never end.
-     What comes after it is not certain to run. *)
-  (let v, r, _ = both (prelude ^ "\ncount(200000)\n1(+)(true)") in
-   check "after a long loop" (match v, r with Warned _, Error _ -> true | _ -> false)
-     (fun () -> shown v ^ " / " ^ show r));
+  (* An error after recursion is only certain if the recursion ends. *)
+  let after ?(defs = "") call want =
+    let src = prelude ^ "\n" ^ defs ^ "\n" ^ call ^ "\n1(+)(true)" in
+    (* Only a program that is sure to end can be run. *)
+    let v = verdict_of src in
+    if want then begin
+      let v, r, _ = both src in
+      agree src v (Result.map ignore r);
+      check ("runs into the error: " ^ call) (contains (show r) "`+` expects Number, got Boolean true")
+        (fun () -> show r)
+    end;
+    let got = match v with Rejected i -> contains i.text "`+` expects Number, got Boolean true" | _ -> false in
+    check (Printf.sprintf "%s, then an error, after %s" call defs) (got = want) (fun () -> shown v)
+  in
+  let ends ?defs call = after ?defs call true and open_ ?defs call = after ?defs call false in
+  ends "count(200000)";
+  rejected "[count(200000), 1(+)(true)]" "`+` expects Number, got Boolean true";
+  ends "f(200)" ~defs:"f = fix(fn(self, fn(n, get(map(0, 1, _, n(*)(self(n(-)(1)))), n))))";
+  ends "f(0)" ~defs:"f = fn(n, if(>(n, 1000), 1, f(n(+)(1))))";
+  ends "f(1000)" ~defs:"f = fn(n, if(<(n, 1), 0, f(n(-)(0.5))))";
+  ends "f(fact(60))" ~defs:"f = fn(n, if(<(n, 1), 0, f(div(n, 2))(+)(1)))";
+  ends "f(1000000, 7)" ~defs:"f = fn((a, b), if(=(b, 0), a, f(b, mod(a, b))))";
+  ends "f(+, 0, mk(100, []))"
+    ~defs:"f = fn((op, a, xs), get(map([], a, _, f(op, op(a, head(xs)), tail(xs))), xs))\nmk = fn((n, xs), if(=(n, 0), xs, mk(n(-)(1), cat([n], xs))))";
+  (* Two functions that call each other, and two arguments that take turns *)
+  ends "f(1000)"
+    ~defs:"f = fn(n, if(=(n, 0), true, g(n(-)(1))))\ng = fn(n, if(=(n, 0), false, f(n(-)(1))))";
+  ends "f(2, 60)"
+    ~defs:"f = fn((m, n), if(=(m, 0), n(+)(1), if(=(n, 0), f(m(-)(1), 1), f(m(-)(1), f(m, n(-)(1))))))";
+  rejected {|main = async(read("in"), fn(s, log(f(s)(+)(true))))
+f = fn(xs, if(=(xs, []), 0, f(tail(xs))(+)(1)))|} "`+` expects Number, got Boolean true";
+  (* These may not end, or it takes more to see that they do. *)
+  open_ "f(1001)" ~defs:"f = fn(n, if(=(n, 0), 1, if(=(n, 5000), 1, f(n(-)(2)))))";
+  open_ "f(1000)" ~defs:"f = fn(n, if(<(n, 1), 1, f(n(/)(1))))";
+  open_ "f(0.3)" ~defs:"f = fn(n, if(=(n, 0), 1, f(n(/)(2))))";
+  open_ "f(0)" ~defs:"f = fn(n, if(>(n, 1000), 1, f(n(-)(1))))";
+  open_ "f(3, 4)" ~defs:"f = fn((a, b), if(=(a, 0), 1, f(b, a)))";
+  open_ "f(300, 4)"
+    ~defs:"f = fn((a, b), if(=(a, 0), 1, if(>(a, b), f(a(-)(1), b(+)(1)), f(a(+)(1), b(-)(1)))))";
+  open_ "f(1000)"
+    ~defs:"f = fn(n, if(=(n, 0), true, g(n(-)(1))))\ng = fn(n, if(=(n, 0), false, f(n(+)(1))))";
+  open_ "f(1000)" ~defs:"f = fn(n, if(=(n, 0), 1, g(fn(n, f(n(-)(1))), n(+)(1))))\ng = fn((h, m), h(m))";
+  open_ "f(nat)" ~defs:"f = fn(xs, if(=(xs, []), 0, f(tail(xs))(+)(1)))";
 
   (* Effects. What a file contains is not known, only that it is text. *)
   rejected {|main = async(read("in"), fn(s, log(s(+)(1))))|} "`+` expects Number, got List";
@@ -714,6 +755,83 @@ let random () =
     (Array.for_all (fun n -> n > 100) counts && !fine > 100)
     (fun () -> p "%d rejected, %d warned, %d passed, %d ran" counts.(0) counts.(1) counts.(2) !fine)
 
+(* A call that takes too long to run. *)
+exception Endless
+
+let within seconds f =
+  let old = Sys.signal Sys.sigalrm (Signal_handle (fun _ -> raise Endless)) in
+  let timer value = ignore (Unix.setitimer ITIMER_REAL { it_interval = 0.; it_value = value }) in
+  timer seconds;
+  match f () with
+  | v -> timer 0.; Sys.set_signal Sys.sigalrm old; Some v
+  | exception Endless -> Sys.set_signal Sys.sigalrm old; None
+
+(* Random recursion on numbers and lists that the checker does not know,
+   followed by a certain error. The program may only be rejected if it really
+   gets to that error. *)
+let endings () =
+  Random.init 8;
+  let pick a = a.(Random.int (Array.length a)) in
+  let p = Printf.sprintf in
+  let other = function "a" -> "b" | _ -> "a" in
+  let number x =
+    let k = pick [| "1"; "1"; "2"; "3"; "0"; "1(/)(2)"; "0.5" |] in
+    pick
+      [| p "%s(-)(%s)" x k; p "%s(-)(%s)" x k; p "-(%s, 1)" x; p "pred(%s)" x; p "succ(%s)" x;
+         p "%s(+)(%s)" x k; p "+(%s, %s)" k x; p "div(%s, 2)" x; p "%s(/)(2)" x; x; other x;
+         p "mod(%s, %s)" (other x) x; p "mod(%s, 3)" x; p "%s(-)(%s)" x (other x); k |]
+  in
+  let test () =
+    let x = pick [| "a"; "b" |] in
+    match Random.int 8 with
+    | 0 | 1 | 2 -> p "<(%s, %s)" x (pick [| "1"; "2"; "0" |])
+    | 3 -> p ">(%s, %s)" x (pick [| "50"; "9"; "0" |])
+    | 4 | 5 -> p "=(%s, %s)" x (pick [| "0"; "0"; "1"; "50" |])
+    | 6 -> p "=(mod(%s, 2), 0)" x
+    | _ -> "<(a, b)"
+  in
+  let list () = pick [| "xs"; "tail(xs)"; "tail(xs)"; "tail(tail(xs))"; "cat([1], xs)" |] in
+  let rec again d =
+    let f = pick [| "f"; "f"; "f"; "g" |] in
+    let arg x = if d > 0 && Random.int 8 = 0 then again 0 else number x in
+    let args = p "%s(%s, %s, %s)" f (arg "a") (arg "b") (list ()) in
+    match Random.int 5 with
+    | 0 -> p "+(1, %s)" args
+    | 1 when d > 0 -> p "+(%s, %s)" args (again 0)
+    | _ -> args
+  in
+  let rec body d =
+    if d = 0 then again 1
+    else
+      let test = if Random.int 3 = 0 then "=(xs, [])" else test () in
+      p "if(%s, %s, %s)" test
+        (if Random.int 4 = 0 then body (d - 1) else pick [| "a"; "0"; "b" |])
+        (body (d - 1))
+  in
+  let proven = ref 0 and open_ = ref 0 in
+  for _ = 1 to 300 do
+    let size () = pick [| "len(s)"; "len(s)"; "3"; "60"; "len(s)(+)(1)" |] in
+    let src =
+      p "f = fn((a, b, xs), %s)\ng = fn((a, b, xs), %s)\nmain = async(read(\"in\"), fn(s, log([f(%s, %s, s), 1(+)(true)])))"
+        (body (1 + Random.int 3)) (body (1 + Random.int 2)) (size ()) (size ())
+    in
+    let run n = within 2. (fun () -> both ~files:[ ("in", String.make n 'x') ] src) in
+    match verdict_of src with
+    | Rejected _ ->
+      incr proven;
+      List.iter
+        (fun n ->
+          match run n with
+          | Some (v, (Error m as r), _) when not (contains m "too deep") -> agree src v (Result.map ignore r)
+          | r ->
+            check (p "ends for %d: %s" n src) false (fun () ->
+                match r with Some (_, r, _) -> show r | None -> "no end in sight"))
+        [ 0; 1; 2; 7; 12 ]
+    | _ -> incr open_
+  done;
+  check "random recursion" (!proven > 60 && !open_ > 60) (fun () ->
+      p "%d proven to end, %d not" !proven !open_)
+
 (* The REPL keeps what was accepted, and forgets what was rejected. *)
 let sessions () =
   let s = Check.session () in
@@ -733,6 +851,6 @@ let sessions () =
   step {|async(read("in"), fn(s, s(+)(1)))|} "warned"
 
 let () =
-  fixtures (); ranges (); proofs (); subtypes (); random_subtypes (); laws (); sessions (); random ();
+  fixtures (); ranges (); proofs (); subtypes (); random_subtypes (); laws (); endings (); sessions (); random ();
   Sys.remove temp;
   finish "check"

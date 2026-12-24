@@ -40,7 +40,7 @@ No contradiction known so far stands in the way of Stage 2. The open ones in `SP
 Limits of this stage:
 
 - Only certain failures are rejected (issue 28 in `SPEC-ISSUES.md`). Nothing is said about values the checker knows nothing about.
-- Exact values are followed for a limited number of steps. After a loop that is too long to follow, errors are reported as warnings, because the program might never get there.
+- Exact values are followed for a limited number of steps. After a loop that is too long to follow, errors are reported as warnings, because the program might never get there. Stage 3 proves for some recursion that it ends.
 - A module imported at run time, `import(expr)`, is not checked.
 - `sub` and `<` prove what follows from the definitions of the types. Anything else needs a witness, or is an error.
 
@@ -50,13 +50,14 @@ Limits of this stage:
 - [x] `get` domain proof
 - [x] Proof that a divisor is not zero, and that the list given to `head` and `tail` is not empty
 - [ ] Type-level computation
-- [ ] Termination checking for `fix` — structural recursion
+- [x] Termination checking for `fix` — structural recursion, and numbers that go down or up to a bound
 - [x] Refinement types — `inter(Number, Positive)`, and `union`, `diff` and `comp` on types
 - [x] Finite sets as types, on either side of `sub` and `<` (issue 32)
 
 What is not proven is a warning (section 8 of the spec). Limits so far:
 
 - Proofs come from conditions on one value: its bounds, whether it is whole, a few numbers it cannot be, and the length of a list. A condition that compares two unknown values, such as `a(<)(b)`, proves nothing.
+- Recursion is proven to end from the arguments of direct calls. A bound that is itself an unknown argument, as in counting `i` up to `n`, recursion into the elements of a nested list, and a function that is passed on and called elsewhere are not covered. Nothing is said about recursion that is not proven to end.
 - A module imported at run time is not checked, and neither is a condition on a value that comes from it.
 
 ## Stage 4 — Proof Checker

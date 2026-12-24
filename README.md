@@ -56,6 +56,7 @@ Running a file evaluates its bindings, checks its claims, prints its bare expres
 | `lib/subtype.ml` | Proofs and witnesses for `sub` and `<` between types |
 | `lib/check.ml` | The checker: rejected, warned or passed |
 | `lib/range.ml` | What the checker knows about a number |
+| `lib/descent.ml` | Proof that recursion ends |
 | `test/test_check.ml` | The checker's answers, compared with real runs |
 | `test/test_spec.ml` | The examples in `SPEC.md`, as tests |
 | `test/test_interp.ml` | Everything else |

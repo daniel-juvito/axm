@@ -988,6 +988,28 @@ fact  =  fix(fn(self, fn(n, get(map(
          ), n))))
 ```
 
+### Recursion that Ends
+
+An error after a call is only certain if the call ends. The checker proves this when some argument gets smaller with every call and cannot do so forever:
+
+- a number that goes down to a bound, or up to one: `n(-)(1)` where `n` is above 0, `div(n, 2)`, `mod(a, b)`
+- a finite list that loses elements: `tail(xs)`
+
+This also works for functions that call each other, and for several arguments that take turns:
+
+```
+gcd  =  fn((a, b), if(=(b, 0), a, gcd(b, mod(a, b))))
+```
+
+After recursion that ends, a certain error is rejected, however long the recursion takes:
+
+```
+count  =  fn(n, if(=(n, 0), "done", count(pred(n))))
+[count(200000), 1(+)(true)]    -- rejected
+```
+
+Recursion for which this is not proven is allowed and gives no warning, because an infinite list or a loop of effects need not end. An error after it is a warning at most. `fact(-1)` never reaches 0, so nothing is proven about it.
+
 ### Common Patterns
 
 ```
