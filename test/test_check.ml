@@ -1252,6 +1252,84 @@ let solutions () =
 
 (* Claims about structures, and what they allow. *)
 (* Category (section 16) *)
+let functions () =
+  let defs =
+    "Two = {0, 1}\nBits = {true, false}\nff = →(Bits, Bits)\nbelow = fn(n, fn(x, and(Integer(x), not(<(x, 0)), <(x, n))))\n\
+     FinSet = ({1, 2}, fn((a, b), →(below(a), below(b))), ., fn(a, id))\nI = (fn(a, a), fn(f, f))\n"
+  in
+  let is src want = passed (defs ^ src) (string_of_bool want) in
+  let wrong src why = rejected (defs ^ src) why in
+  let open_ src what = warned (defs ^ src) what "" in
+  (* Members *)
+  is "ff(not)" true;
+  is "ff(id)" true;
+  is "ff(neg)" false;
+  is "ff(3)" false;
+  is "ff({true})" true;
+  is "ff(map(true, false, false, 3))" false;
+  is "ff(map(true, false))" false;
+  is "→({}, Two)(neg)" true;
+  is "→(Two, {})(neg)" false;
+  is "→(Number, Number)(neg)" true;
+  is "→(Number, Bits)(fn(x, true))" true;
+  is "→(Number, Number)(fn(x, 1(/)(x)))" false;
+  is "→(Number, Integer)(fn(x, x(/)(2)))" false;
+  is "→(×(Integer, Integer), Integer)(*)" true;
+  is "→({1, 3}, Number)(map(1, 2, 3, 4))" true;
+  is "→(Two, ff)(map(0, not, 1, id))" true;
+  is "→(Two, ff)(map(0, not, 1, neg))" false;
+  is "sub(→(Number, Integer), →(Integer, Number))" true;
+  is "sub(→(Number, Number), →(Number, Integer))" false;
+  is "sub(→(Two, Two), →(Two, {0}))" false;
+  is "sub(→(Two, {}), {})" true;
+  is "=(→(Two, Bits), →({1, 0}, {false, true}))" true;
+  wrong "→(3, Number)" "`functions` expects a type or a set, got Number 3";
+  wrong "→(Number, 3)" "`functions` expects a type or a set, got Number 3";
+  wrong "→(Number)" "`functions` takes 2 argument(s), got 1";
+  (* All functions between finite types *)
+  passed (defs ^ "proof(×(ff, Bits), fn((f, x), =(f(f(f(x))), f(x))))") "()";
+  passed (defs ^ "proof(ff, ff)") "()";
+  passed (defs ^ "proof(×(→(Two, Two), →(Two, Two)), fn((f, g), →(Two, Two)(.(f, g))))") "()";
+  passed (defs ^ "proof(below(3), fn(x, or(=(x, 0), =(x, 1), =(x, 2))))") "()";
+  wrong "proof(×(ff, Bits), fn((f, x), =(f(f(x)), x)))" "the law does not hold for tuple (fn(x, map(true, true, false, true)(x)), false)";
+  wrong "proof(×(ff, Bits), fn((f, x), =(f(f(x)), f(x))))" "the law does not hold for tuple (fn(x, map(true, false, false, true)(x)), true)";
+  wrong "proof(ff, fn(f, sub(f, Bits)))" "the law does not hold for function fn(_, true)";
+  (* A member may do anything with other values: these laws are false. *)
+  wrong "proof(→(Two, Two), fn(f, not(→(Number, Number)(f))))" "the law does not hold for function fn(_, 0)";
+  wrong "proof(ff, fn(f, not(→(Number, Bits)(f))))" "the law does not hold for";
+  (* ... and nothing is known about this one. *)
+  warned (defs ^ "proof(→(Two, Two), fn(f, not(→({5}, {6})(f))))") "this law is not proven" "()";
+  warned (defs ^ "proof(→(Two, Two), fn(f, =(domain(f), Two)))") "this law is not proven" "()";
+  (* A map with these results may have more entries, or be compared to a map. *)
+  let more = "map(0, 0, 1, 0, 2, 5)" in
+  List.iter
+    (fun law -> warned (defs ^ "proof(→(Two, Two), fn(f, " ^ law ^ "))") "this law is not proven" "()")
+    [ "not(=(f, " ^ more ^ "))"; "≠(" ^ more ^ ", f)"; "not({" ^ more ^ "}(f))"; "not({(1, " ^ more ^ ")}(1, f))";
+      "map(" ^ more ^ ", false, _, true)(f)"; "not(→({0}, {3})(fn(x, len(domain(f)))))" ];
+  List.iter
+    (fun law ->
+      let r, _ = run (defs ^ "sub(→(Two, Two), fn(f, " ^ law ^ "))") in
+      check ("not decided: " ^ law) (match r with Error m -> contains m "cannot decide whether" | _ -> false) (fun () -> show r))
+    [ "not(=(f, " ^ more ^ "))"; "map(" ^ more ^ ", false, _, true)(f)" ];
+  wrong "proof(→({}, Two), fn(f, not(Tagged(f))))" "the law does not hold for Map map(ok, 1)";
+  passed (defs ^ "proof(→(Two, Two), fn(f, not(=(f, 3))))") "()";
+  passed (defs ^ "proof(→({}, Two), fn(f, →({}, {})(f)))") "()";
+  (let r, _ = run (defs ^ "T = fn(x, or(=(x, 1), →(Two, defer(T))(x)))\nU = fn(x, or(=(x, 1), →(Two, defer(U))(x), =(x, 2)))\nsub(T, U)") in
+   check "a loop of functions" (match r with Error m -> contains m "cannot decide whether" | _ -> false) (fun () -> show r));
+  (* Morphisms are compared pointwise, but only there. *)
+  passed (defs ^ "Category(FinSet) = true") "";
+  passed (defs ^ "Functor(FinSet, FinSet, fn(a, a), fn(f, f)) = true") "";
+  passed (defs ^ "NatTrans(FinSet, FinSet, I, I, fn(a, id)) = true") "";
+  wrong "NatTrans(FinSet, FinSet, I, I, fn(a, fn(x, 0))) = true" "η is not natural for function fn(x, map(0, 1)(x)), with the objects tuple (1, 2)";
+  let cat rest = "Category({1, 2}, fn((a, b), →(below(a), below(b))), " ^ rest ^ ") = true" in
+  wrong (cat "fn((f, g), .(g, f)), fn(a, id)") "the composition is not a morphism for tuple";
+  wrong (cat "., fn(a, fn(x, 0))") "the identity is not neutral for function fn(x, map(0, 1)(x)), with the objects tuple (1, 2)";
+  wrong "Category({1}, fn((a, b), →(Number, Number)), ., fn(a, fn(x, 0))) = true" "the identity is not neutral for function fn(_, 1)";
+  open_ "Category({1}, fn((a, b), →(Number, Number)), ., fn(a, id)) = true" "the claim Category is not proven";
+  passed (defs ^ "Category({1}, fn((a, b), →(Two, →(Two, Two))), fn((f, g), f), fn(a, fn(x, id)))") "false";
+  passed (defs ^ "Category({1}, fn((a, b), →({0}, →(Two, Two))), fn((f, g), fn(x, .(f(x), g(x)))), fn(a, fn(x, id))) = true") "";
+  wrong "=(fn(x, x), fn(y, y))" "cannot"
+
 let categories () =
   let defs =
     "under = fn((a, b), if(>(a, b), {}, {()}))\nbefore = fn((a, b), if(<(a, b), {()}, {}))\n\
@@ -1938,6 +2016,6 @@ let sessions () =
   step {|async(read("in"), fn(s, s(+)(1)))|} "warned"
 
 let () =
-  fixtures (); ranges (); proofs (); subtypes (); laws_of_types (); membership (); polynomials (); comparisons (); integers (); solutions (); claims (); categories (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); random ();
+  fixtures (); ranges (); proofs (); subtypes (); laws_of_types (); membership (); polynomials (); comparisons (); integers (); solutions (); claims (); categories (); functions (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); random ();
   Sys.remove temp;
   finish "check"

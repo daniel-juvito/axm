@@ -241,7 +241,7 @@ let plain s =
 
 let builtin_name name show = function
   | None -> name
-  | Some (Tuple _ as ts) when name = "product" -> name ^ show ts
+  | Some (Tuple _ as ts) when name = "product" || name = "functions" -> name ^ show ts
   | Some a -> name ^ "(" ^ show a ^ ")"
 
 (* [see] is what to show of map values: all of them, the evaluated ones, or
@@ -866,8 +866,10 @@ let text st who v =
 
 (* ---- equality and maps ---- *)
 
+let is_open = function Fn { body; _ } -> body == Value.table_body | _ -> false
+
 let possible_kinds k v =
-  match v with Any | Union _ -> true | v -> kind v = k
+  match v with Any | Union _ -> true | v -> kind v = k || (k = "Map" && is_open v)
 
 (* Filled in below, where `sub` is. *)
 let same_type : (state_ -> v -> v -> [ `Answer of bool | `Not_types | `Undecided ]) ref =
@@ -921,6 +923,7 @@ let rec equal st a b =
                | None, None -> Some true
                | Some t, Some u -> same_value t u ()
                | _ -> Some false) ])
+  | f, Map _ | Map _, f when is_open f -> unsure st; None
   | _ -> Some false
 
 and equal_types st a b =
@@ -973,7 +976,7 @@ and find st m k =
         in
         if List.exists (fun a -> dup (a, r)) acc then acc else acc @ [ r ])
       [] found
-  | _ when is_function k -> [ `Miss ]
+  | _ when is_function k && not (is_open k) -> [ `Miss ]
   | _ ->
     let rec go acc = function
       | [] -> List.rev (`Miss :: acc)
@@ -1039,6 +1042,8 @@ let unpack st who want arg =
     | Any | Kind "tuple" -> unsure st; List.init want (fun _ -> Any)
     | _ -> arity_error st (who ()) want 1
 
+let no_module = new_module ""
+
 (* A value, as the checker describes it. *)
 let rec describe_value = function
   | Value.Num q -> Num (Is q)
@@ -1052,9 +1057,20 @@ let rec describe_value = function
     | _ -> Any)
   | Map m ->
     let entry (k, (t : Value.thunk)) =
-      (describe_value k, ready (match t.state with Done v -> describe_value v | _ -> Any))
+      let result =
+        match t.state with
+        | Done v -> ready (describe_value v)
+        | Failed (Ast.Error (pos, text)) ->
+          { (ready Any) with state = Failed (Fail { pos; text; stem = text; exact = false }) }
+        | _ -> ready Any
+      in
+      (describe_value k, result)
     in
-    Map { empty_map with entries = List.map entry m.entries }
+    let default = Option.map (fun t -> snd (entry (Value.Wild, t))) m.default in
+    Map { empty_map with entries = List.map entry m.entries; default }
+  | Closure { params; body; env; _ } when body == Value.table_body || body == Value.constant_body ->
+    let vars = List.map (fun (x, v) -> (x, describe_value v)) env.vars in
+    Fn { params; body; env = { modul = no_module; vars; known = [] }; folds = [] }
   | _ -> Any
 
 let rec free (e : Ast.t) =
@@ -2084,6 +2100,7 @@ and apply_builtin st name partial arg =
   | "split", Some n -> run_builtin st name [ strict st arg; n ]
   | "List", Some a -> is_list_of st a arg
   | "product", Some (Tuple ts) -> is_tuple_of st ts arg
+  | "functions", Some (Tuple [ a; b ]) -> is_function_of st a b arg
   | _ -> (
     let b =
       match Hashtbl.find_opt Eval.builtins name with
@@ -2193,6 +2210,32 @@ and is_list_of st a v =
       | _ -> Some false
   and holds h = boolean st "List" (strict st (apply st a h)) in
   Bool (go 0 v)
+
+(* As in Builtins. *)
+and is_function_of st a b v =
+  each st (pure st v) (function
+    | Any | Kind ("function" | "Map" | "deferred") -> unsure st; Bool None
+    | f when is_function f || match f with Map _ -> true | _ -> false -> (
+      let env = { modul = no_module; vars = [ ("f", f); ("b", b) ]; known = [] } in
+      let ask (e : Ast.t) =
+        match e.node with
+        | Fn (params, body) -> Fn { params; body; env; folds = [] }
+        | _ -> assert false
+      in
+      let gives = ask Structure.gives and defined = ask Structure.defined in
+      match aside st (fun () -> Subtype.maps_into (predicates st) a ~gives ~defined) with
+      | Some r -> Bool (Some r)
+      | None -> unsure st; Bool None)
+    | _ -> Bool (Some false))
+
+and same_in st t =
+  match (match t with Deferred _ -> pure st t | t -> t) with
+  | Builtin { name = "functions"; arg = Some (Tuple [ a; b ]) } -> (
+    let env = { modul = no_module; vars = [ ("a", a); ("same", same_in st b) ]; known = [] } in
+    match Structure.pointwise.node with
+    | Fn (params, body) -> Fn { params; body; env; folds = [] }
+    | _ -> assert false)
+  | _ -> Op "="
 
 and is_tuple_of st ts v =
   let has t v = boolean st "product" (strict st (apply st t v)) in
@@ -2379,7 +2422,9 @@ and predicates st : v Subtype.world =
     | Builtin { name = "List"; arg = Some a }, Builtin { name = "List"; arg = Some b } ->
       n > 0 && same (n - 1) a b
     | ( Builtin { name = "product"; arg = Some (Tuple a) },
-        Builtin { name = "product"; arg = Some (Tuple b) } ) ->
+        Builtin { name = "product"; arg = Some (Tuple b) } )
+    | ( Builtin { name = "functions"; arg = Some (Tuple a) },
+        Builtin { name = "functions"; arg = Some (Tuple b) } ) ->
       n > 0 && List.compare_lengths a b = 0 && List.for_all2 (same (n - 1)) a b
     | Fn x, Fn y ->
       x == y
@@ -2412,6 +2457,7 @@ and predicates st : v Subtype.world =
         | Builtin { name = "String"; arg = None } -> Elem char
         | Builtin { name = "List"; arg = Some a } -> Elem (opened a)
         | Builtin { name = "product"; arg = Some (Tuple ts) } -> Product (List.map opened ts)
+        | Builtin { name = "functions"; arg = Some (Tuple [ a; b ]) } -> Arrow (opened a, opened b)
         | Builtin { name = ("Number" | "Integer" | "Char" | "Tagged") as n; _ } -> Prim n
         | Fn { params = [ x ]; body; env; _ } -> Rule (x, body, inside env)
         | Map { entries; default; _ } -> (
@@ -2437,9 +2483,9 @@ and predicates st : v Subtype.world =
           | Bool (Some b) -> `Bool b
           | Bool None | Any | Union _ | Kind _ -> `Unknown
           | _ -> `Other
-          | exception Fail _ -> `Fails
+          | exception Fail i -> Subtype.failure i.text
         in
-        Option.value (quietly run) ~default:`Unknown) }
+        Subtype.about v (fun () -> Option.value (quietly run) ~default:`Unknown)) }
 
 and compare_types st decide a b =
   match aside st (fun () -> decide (predicates st) a b) with
@@ -2632,6 +2678,16 @@ and run_builtin st name args =
               match List.map Option.get parts with
               | [ t ] -> t
               | ts -> Builtin { name; arg = Some (Tuple ts) }))
+  | "functions", [ a; b ] ->
+    spread st [ a; b ] (fun ts ->
+        let part = function
+          | Deferred _ as t -> Some t
+          | t -> as_type st "functions" t
+        in
+        match List.map part ts with
+        | [ Some a; Some b ] -> Builtin { name; arg = Some (Tuple [ a; b ]) }
+        | _ -> Kind "function")
+  | "same", [ t ] -> each st t (same_in st)
   | "Number", [ v ] -> has_kind st (function Num _ -> true | _ -> false) v
   | "Integer", [ v ] ->
     each st (pure st v) (function
@@ -2644,6 +2700,7 @@ and run_builtin st name args =
       | Deferred _ | Io _ | Seq _ | Kind "deferred" -> Bool (Some true)
       | Map { entries = [ (Sym _, _) ]; default = None; _ } -> Bool (Some true)
       | Any | Kind "Map" -> Bool None
+      | v when is_open v -> Bool None
       | _ -> Bool (Some false))
   | "Char", [ v ] ->
     each st (pure st v) (function
@@ -2672,7 +2729,8 @@ and structure st name parts =
     parts;
   let env =
     let known (x, t) = Option.map (fun t -> (x, t)) t in
-    { modul = new_module ""; vars = List.filter_map known types @ parts; known = [] }
+    { modul = new_module ""; vars = (("same", Builtin { name = "same"; arg = None }) :: List.filter_map known types) @ parts;
+      known = [] }
   in
   let decide (law : Structure.law) =
     if List.exists (fun (_, t) -> t = None) types then `Undecided

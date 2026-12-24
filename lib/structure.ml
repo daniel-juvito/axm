@@ -113,6 +113,14 @@ let scaling =
     law "scaling by one" [ "S" ] "fn(v, =(scale(one, v), v))"
       (( ^ ) "scaling by one changes ") ]
 
+(* What Builtins asks about a function f, see Subtype.maps_into. *)
+let gives = parse "fn(x, has(b, f(x)))"
+let defined = parse "fn(x, snd(f(x), true))"
+let pointwise = parse "fn((f, g), sub(a, fn(x, same(f(x), g(x)))))"
+
+(* same(T) says when two morphisms of type T are the same, see
+   Builtins.same_in. *)
+
 (* For all objects of the first category, all morphisms of [homs] pass
    [test]. *)
 let arrows ?(set = "Obj") about objects homs test broken =
@@ -133,10 +141,10 @@ let category ?(n = "") ?(which = "") () =
       "×(Hom$(b, c), Hom$(a, b))" "fn((f, g), has(Hom$(a, c), comp$(f, g)))"
       (( ^ ) ("the composition" ^ which ^ " is not a morphism for "));
     arrows "neutral identities" [ "a"; "b" ] "Hom$(a, b)"
-      "fn(f, and(=(comp$(id$(b), f), f), =(comp$(f, id$(a)), f)))"
+      "fn(f, and(same(Hom$(a, b))(comp$(id$(b), f), f), same(Hom$(a, b))(comp$(f, id$(a)), f)))"
       (( ^ ) ("the identity" ^ which ^ " is not neutral for "));
     arrows "associativity" [ "a"; "b"; "c"; "d" ] "×(Hom$(c, d), Hom$(b, c), Hom$(a, b))"
-      "fn((f, g, h), =(comp$(comp$(f, g), h), comp$(f, comp$(g, h))))"
+      "fn((f, g, h), same(Hom$(a, d))(comp$(comp$(f, g), h), comp$(f, comp$(g, h))))"
       (( ^ ) ("the composition" ^ which ^ " is not associative for ")) ]
 
 let categories =
@@ -154,17 +162,17 @@ let functor_ f fmap =
     arrows (fmap ^ " gives morphisms") [ "a"; "b" ] "Hom(a, b)"
       (fill "fn(f, has(Hom2(@(a), @(b)), $(f)))")
       (( ^ ) (fmap ^ " does not give a morphism for "));
-    law (fmap ^ " keeps the identities") [ "Obj" ] (fill "fn(a, =($(id(a)), id2(@(a))))")
+    law (fmap ^ " keeps the identities") [ "Obj" ] (fill "fn(a, same(Hom2(@(a), @(a)))($(id(a)), id2(@(a))))")
       (( ^ ) (fmap ^ " does not keep the identity of "));
     arrows (fmap ^ " keeps the composition") [ "a"; "b"; "c" ] "×(Hom(b, c), Hom(a, b))"
-      (fill "fn((f, g), =($(comp(f, g)), comp2($(f), $(g))))")
+      (fill "fn((f, g), same(Hom2(@(a), @(c)))($(comp(f, g)), comp2($(f), $(g))))")
       (( ^ ) (fmap ^ " does not keep the composition for ")) ]
 
 let natural =
   [ law "η gives morphisms" [ "Obj" ] "fn(a, has(Hom2(F(a), G(a)), η(a)))"
       (( ^ ) "η does not give a morphism for ");
     arrows "naturality" [ "a"; "b" ] "Hom(a, b)"
-      "fn(f, =(comp2(η(b), fmap(f)), comp2(gmap(f), η(a))))" (( ^ ) "η is not natural for ") ]
+      "fn(f, same(Hom2(F(a), G(b)))(comp2(η(b), fmap(f)), comp2(gmap(f), η(a))))" (( ^ ) "η is not natural for ") ]
 
 (* ---- the structures ---- *)
 
