@@ -14,6 +14,8 @@ type 'f shape =
   | Elem of 'f  (* List(a), and String = List(Char) *)
   | Rule of string * Ast.t * (Ast.t -> 'f option)
       (* fn(x, body), and how to evaluate a part of body without x *)
+  | Table of (Value.t * bool) list * bool
+      (* map(1, true, ..., _, false): the answers, and the one for the rest *)
   | Other
 
 type 'f world = {
@@ -23,6 +25,25 @@ type 'f world = {
   constant : 'f -> [ `Num of Q.t | `Empty ] option;  (* a number, or [] *)
   holds : 'f -> Value.t -> bool option;  (* None: no Boolean answer *)
 }
+
+(* Can `=` compare this with any value? Functions and effects cannot be
+   compared, and what is inside a map may not be known yet. *)
+let rec comparable = function
+  | Value.Num _ | Bool _ | Sym _ | Nil -> true
+  | Tuple vs -> List.for_all comparable vs
+  | Cons { head; rest; _ } -> comparable head && comparable rest
+  | _ -> false
+
+(* The same comparable value. *)
+let rec equal (a : Value.t) (b : Value.t) =
+  match a, b with
+  | Num x, Num y -> Q.equal x y
+  | Bool x, Bool y -> x = y
+  | Sym x, Sym y -> x = y
+  | Nil, Nil -> true
+  | Cons x, Cons y -> equal x.head y.head && equal x.rest y.rest
+  | Tuple x, Tuple y -> List.compare_lengths x y = 0 && List.for_all2 equal x y
+  | _ -> false
 
 (* Run f without disturbing the interpreter if it fails. *)
 let quietly (ctx : Value.ctx) f =
@@ -160,12 +181,13 @@ type 'f facts = {
   is_list : bool;
   length : Range.t;  (* if it is a list *)
   is_tagged : bool;
+  value : Value.t option;  (* the value itself, if it is comparable *)
   impossible : bool;  (* there is no such value *)
 }
 
 let nothing =
   { is = []; is_not = []; is_number = false; range = Range.any; is_list = false;
-    length = Range.at_least 0; is_tagged = false; impossible = false }
+    length = Range.at_least 0; is_tagged = false; value = None; impossible = false }
 
 let both a b =
   let range = Range.meet a.range b.range and length = Range.meet a.length b.length in
@@ -173,12 +195,33 @@ let both a b =
   and is_list = a.is_list || b.is_list
   and is_tagged = a.is_tagged || b.is_tagged in
   { is = a.is @ b.is; is_not = a.is_not @ b.is_not; is_number; is_list; is_tagged;
+    value = (if a.value = None then b.value else a.value);
     range = Option.value range ~default:Range.any;
     length = Option.value length ~default:(Range.at_least 0);
     impossible =
       a.impossible || b.impossible
+      || (match a.value, b.value with Some v, Some w -> not (equal v w) | _ -> false)
       || (is_number && is_list) || (is_number && is_tagged) || (is_list && is_tagged)
       || (is_number && range = None) || (is_list && length = None) }
+
+let exactly (v : Value.t) =
+  let f = { nothing with value = Some v } in
+  let rec length = function Value.Cons c -> 1 + length c.rest | _ -> 0 in
+  match v with
+  | Num q -> { f with is_number = true; range = Is q }
+  | Nil | Cons _ -> { f with is_list = true; length = Is (Q.of_int (length v)) }
+  | _ -> f
+
+(* What a table says about the values that give [yes]. *)
+let table entries default yes =
+  let having b = List.filter_map (fun (v, c) -> if b = c then Some v else None) entries in
+  if default <> yes then List.map exactly (having yes)
+  else
+    let out = having (not yes) in
+    let except = List.filter_map (function Value.Num q -> Some q | _ -> None) out in
+    let range = Option.value (Range.make { Range.full with except }) ~default:Range.any in
+    let length = Range.at_least (if List.exists (equal Value.Nil) out then 1 else 0) in
+    [ { nothing with range; length } ]
 
 let max_cases = 16
 
@@ -208,6 +251,7 @@ let rec cases w fuel ps =
           | Prim _ -> [ { nothing with is_tagged = true } ]
           | Elem _ -> [ { nothing with is_list = true } ]
           | Rule (x, body, eval) -> cases w (fuel - 1) (parts w x body eval)
+          | Table (entries, default) -> table entries default true
           | Other -> [ nothing ]
         in
         List.map (both own) inner
@@ -216,6 +260,7 @@ let rec cases w fuel ps =
         let inner =
           match w.view t with
           | Rule (x, body, eval) -> cases w (fuel - 1) (parts ~yes:false w x body eval)
+          | Table (entries, default) -> table entries default false
           | _ -> [ nothing ]
         in
         List.map (both own) inner
@@ -236,6 +281,7 @@ let rec cases w fuel ps =
 let rec has w fuel f b =
   fuel > 0 && spend ()
   && (contradicts w fuel f
+      || answers w f b = Some true
       || List.exists
            (fun a ->
              w.same a b
@@ -249,7 +295,32 @@ let rec has w fuel f b =
       match w.view b with
       | Prim "Number" -> f.is_number
       | Rule (x, body, eval) -> List.for_all (fits w (fuel - 1) f) (parts w x body eval)
+      | Table (entries, default) -> in_table w f entries default true
       | _ -> false)
+
+(* What b says about a known value. *)
+and answers w f b = Option.bind f.value (w.holds b)
+
+(* Does every value that fits f get the answer [yes]? *)
+and in_table w f entries default yes =
+  let given v = List.find_map (fun (k, b) -> if equal k v then Some b else None) entries in
+  let is_yes v = Option.value (given v) ~default = yes in
+  match f.value, Range.few f.range, f.length with
+  | Some v, _, _ -> is_yes v
+  | None, Some qs, _ when f.is_number -> List.for_all (fun q -> is_yes (Value.Num q)) qs
+  | None, _, Is n when f.is_list && Q.sign n = 0 -> is_yes Nil
+  | _ ->
+    (* It must be none of the entries with the other answer. *)
+    let excluded (v : Value.t) =
+      List.exists (fun t -> w.holds t v = Some false) f.is
+      || List.exists (fun t -> w.holds t v = Some true) f.is_not
+      ||
+      match v with
+      | Num q -> f.is_list || f.is_tagged || not (Range.mem q f.range)
+      | Nil -> f.is_number || f.is_tagged || not (Range.mem Q.zero f.length)
+      | _ -> f.is_number
+    in
+    default = yes && List.for_all (fun (v, b) -> b = yes || excluded v) entries
 
 and fits w fuel f = function
   | Type t -> has w fuel f t
@@ -280,7 +351,11 @@ and fits w fuel f = function
 (* No value that fits f has type t. *)
 and lacks w fuel f t =
   fuel > 0 && spend ()
-  && (List.exists (fun n -> w.same t n || proves w (fuel - 1) t n) f.is_not
+  && (answers w f t = Some false
+      || (match w.view t with
+          | Table (entries, default) -> in_table w f entries default false
+          | _ -> false)
+      || List.exists (fun n -> w.same t n || proves w (fuel - 1) t n) f.is_not
       || List.for_all
            (fun g ->
              (both f g).impossible
@@ -290,6 +365,8 @@ and lacks w fuel f t =
 (* It has a type that it does not have. *)
 and contradicts w fuel f =
   f.impossible
+  || List.exists (fun t -> answers w f t = Some false) f.is
+  || List.exists (fun t -> answers w f t = Some true) f.is_not
   || List.exists (fun n -> List.exists (fun a -> w.same a n || proves w (fuel - 1) a n) f.is) f.is_not
 
 and proves w fuel a b =
@@ -326,7 +403,13 @@ let near r =
 
 (* Values that are likely to tell this type from others. *)
 let rec samples w fuel t =
-  List.concat_map (samples_of w fuel t) (first 4 (cases w depth [ Type t ]))
+  (match w.view t with
+   | Table (entries, _) ->
+     (* The entries, and numbers that are none of them. *)
+     let next = function Value.Num q -> [ Value.Num (Q.add q Q.one) ] | _ -> [] in
+     List.concat_map (fun (v, _) -> v :: next v) entries
+   | _ -> [])
+  @ List.concat_map (samples_of w fuel t) (first 4 (cases w depth [ Type t ]))
 
 and samples_of w fuel t f =
   let numbers = List.map (fun q -> Value.Num q) (near f.range) in

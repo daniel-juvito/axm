@@ -331,6 +331,7 @@ let () =
   holds "diff({1, 2, 3}, {2})  =  {1, 3}";
   holds ~defs:"OneOrTwo  =  map(1, true, 2, true, _, false)" "inter(Number, OneOrTwo)(3)  =  false";
   rejects "inter(Number, {1, 2})" "expects a type here";
+  holds ~defs:"OneOrTwo  =  map(1, true, 2, true, _, false)" "sub(OneOrTwo, Number)  =  true";
   (* Operations that need a proof: checked in test_check.ml *)
   List.iter quoted
     [ "if(=(len(s), 0), 0, 1(/)(len(s)))"; "get(map([], 0, _, head(s)), s)";

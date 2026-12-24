@@ -83,6 +83,16 @@ let predicates ctx : t Subtype.world =
         | Closure { params = [ x ]; body; env } ->
           Rule (x, body, fun e ->
               Subtype.quietly ctx (fun () -> eval ctx env e))
+        | Map { entries; default = Some d; _ } -> (
+          let answer t =
+            match Subtype.quietly ctx (fun () -> strict ctx (force ctx t)) with
+            | Some (Bool b) -> b
+            | _ -> raise Exit
+          in
+          let entry (k, t) = if Subtype.comparable k then (k, answer t) else raise Exit in
+          match (List.map entry entries, answer d) with
+          | entries, d -> Table (entries, d)
+          | exception Exit -> Other)
         | _ -> Other);
     holds = (fun f v ->
         match Subtype.quietly ctx (fun () -> strict ctx (apply ctx f v)) with
@@ -285,9 +295,8 @@ let compare_fn ?types name nums sets =
   fn2 name (fun ctx a b ->
       match a, b with
       | Num a, Num b -> Bool (nums (Q.compare a b))
+      | _ when types <> None && is_type a && is_type b -> Bool ((Option.get types) ctx a b)
       | Map a, Map b -> Bool (sets ctx a b)
-      | _ when types <> None && is_function a && is_function b ->
-        Bool ((Option.get types) ctx a b)
       | _ ->
         fail ctx "`%s` is not defined for %s and %s" name (describe a) (describe b))
 
@@ -392,7 +401,7 @@ let functions =
           if a.default <> None || b.default <> None then algebra ctx "diff" [ Map a; Map b ]
           else Map (make_map (List.filter (fun (k, _) -> find ctx b k = None) a.entries)));
     fn2 "sub" (fun ctx a b ->
-        if is_function a && is_function b then Bool (subtype ctx a b)
+        if is_type a && is_type b then Bool (subtype ctx a b)
         else Bool (subset ctx (finite_map ctx "sub" a) (finite_map ctx "sub" b)));
     fn1 "force" ~strict:false Effects.force_effect;
     fn1 "fix" (fun ctx f ->
