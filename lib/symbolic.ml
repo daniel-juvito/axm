@@ -20,6 +20,10 @@ type 'f term =
   | Truth of bool
   | Tuple of 'f term list
   | Tag of string * 'f term  (* just(x), ... *)
+  | Nil
+  | Cons of 'f term * 'f term
+  | Mapped of 'f term * 'f term * 'f term
+      (* lmap(f, xs), and the type of the elements of xs, which is unknown *)
   | Lambda of string list * Ast.t * 'f scope
   | Chain of 'f term list  (* in execution order *)
   | Record of (string * 'f lazy_term) list * 'f lazy_term option  (* map(just, ..., _, ...) *)
@@ -28,6 +32,7 @@ type 'f term =
   | Type of int  (* any type *)
   | Arrow of 'f term * 'f term
   | Product of 'f term list
+  | Many of 'f term  (* List(a) *)
   | Anything  (* about these values nothing is known *)
   (* Unknown values, with their types: a symbol, and what a function gives *)
   | Var of int * 'f term
@@ -56,6 +61,7 @@ let run w ~choose sets law =
       | Some (`Bool b) -> Truth b
       | Some (`Tuple fs) -> Tuple (tuple fs)
       | Some (`Chain fs) -> Chain (tuple fs)
+      | Some `Empty -> Nil
       | Some (`Record ([ (tag, f) ], None)) -> Tag (tag, get f ())
       | Some (`Record (entries, default)) ->
         Record (List.map (fun (k, f) -> (k, get f)) entries, Option.map get default)
@@ -63,6 +69,7 @@ let run w ~choose sets law =
         match w.view f with
         | Subtype.Arrow (a, b) -> Arrow (Known a, Known b)
         | Subtype.Product ts -> Product (tuple ts)
+        | Subtype.Elem a -> Many (Known a)
         | _ -> t))
     | t -> t
   in
@@ -73,6 +80,10 @@ let run w ~choose sets law =
     | Truth a, Truth b -> a = b
     | Tuple a, Tuple b | Product a, Product b | Chain a, Chain b -> all_same a b
     | Tag (s, a), Tag (t, b) -> s = t && same a b
+    | Nil, Nil -> true
+    | Cons (x, xs), Cons (y, ys) -> same x y && same xs ys
+    | Mapped (f, xs, _), Mapped (g, ys, _) -> same f g && same xs ys
+    | Many a, Many b -> same a b
     | Type i, Type j | Var (i, _), Var (j, _) -> i = j
     | Arrow (a, b), Arrow (c, d) | Result (a, b, _), Result (c, d, _) -> same a c && same b d
     | Known f, Known g -> f == g || w.same f g
@@ -123,6 +134,7 @@ let run w ~choose sets law =
       | Name x -> List.assoc x scope.vars
       | Paren e -> eval scope e
       | Tuple es -> pack (List.map (eval scope) es)
+      | List es -> List.fold_right (fun e rest -> Cons (eval scope e, rest)) es Nil
       | Fn (ps, body) -> Lambda (ps, body, scope)
       | Map { pairs; default } ->
         let entry ((k : Ast.t), v) =
@@ -135,14 +147,15 @@ let run w ~choose sets law =
          | [ (tag, content) ], None -> Tag (tag, content ())
          | _ -> Record (entries, Option.map (fun v () -> eval scope v) default))
       | Get ({ node = Map { pairs; default }; _ }, k) -> (
-        (* An `if` *)
-        let is_bool ((k : Ast.t), _) = match k.node with Bool _ -> true | _ -> false in
-        if not (List.for_all is_bool pairs) then raise No_answer;
-        match look (eval scope k) with
-        | Truth b -> (
-          match List.find_opt (fun ((k : Ast.t), _) -> k.node = Ast.Bool b) pairs, default with
-          | Some (_, v), _ | None, Some v -> eval scope v
-          | None, None -> raise No_answer)
+        (* An `if`, or a choice between values written out *)
+        let k = eval scope k in
+        let is_key ((key : Ast.t), _) =
+          match (strip key).node with
+          | Bool _ | Num _ | Tuple [] | List [] -> equals (eval scope key) k
+          | _ -> raise No_answer
+        in
+        match List.filter is_key pairs, default with
+        | [ (_, v) ], _ | [], Some v -> eval scope v
         | _ -> raise No_answer)
       | Call (f, es) -> (
         let f = eval scope f in
@@ -168,17 +181,53 @@ let run w ~choose sets law =
       | shapes ->
         forms := (t, List.nth shapes (choose (List.length shapes))) :: !forms;
         look t)
+    | Mapped (f, xs, _) -> lmap f (look xs)
     | t -> t
   (* As [same], but it looks into unknown values if that is needed. *)
   and agree a b =
     same a b
     ||
+    match each a, each b with
+    | Some (f, xs, t), Some (g, ys, _) when same xs ys ->
+      (* It is enough that every element gives the same. *)
+      ignore (every t (fun x -> Truth (agree (f x) (g x))));
+      true
+    | _ -> alike a b
+  (* An unknown list as lmap(f, xs) *)
+  and each t =
+    match resolve t with
+    | Mapped (f, xs, t) -> Some (apply f, xs, t)
+    | (Var (_, u) | Result (_, _, u)) as xs -> (
+      match resolve u with Many t -> Some (Fun.id, xs, t) | _ -> None)
+    | _ -> None
+  and alike a b =
     let look t = try look t with No_answer -> t in
     let a = look a in
     match a, look b with
     | Tag (s, a), Tag (t, b) -> s = t && agree a b
     | Tuple a, Tuple b -> List.compare_lengths a b = 0 && List.for_all2 agree a b
+    | Cons (x, xs), Cons (y, ys) -> agree x y && agree xs ys
     | a, b -> same a b
+  (* lmap, which calls f with every element *)
+  and lmap f xs =
+    match resolve xs with
+    | Nil -> Nil
+    | Cons (x, xs) -> Cons (apply f x, lmap f xs)
+    | Mapped (g, xs, t) -> mapped (Chain [ g; f ]) xs t
+    | (Var (_, u) | Result (_, _, u)) as xs -> (
+      match resolve u with Many t -> mapped f xs t | _ -> lmap f (look xs))
+    | _ -> raise No_answer
+  and mapped f xs t =
+    ignore (every t (fun x -> ignore (apply f x); Truth true));
+    Mapped (f, xs, t)
+  (* The answer of `=`. Only for values without functions. *)
+  and equals a b =
+    match look a, look b with
+    | Nil, Nil -> true
+    | (Nil | Cons _), (Num _ | Truth _ | Tuple _ | Tag _)
+    | (Num _ | Truth _ | Tuple _ | Tag _), (Nil | Cons _)
+    | Nil, Cons _ | Cons _, Nil -> false
+    | a, b -> Subtype.equal (value a) (value b)
   and value t =
     match look t with
     | Num q -> Value.Num q
@@ -190,6 +239,10 @@ let run w ~choose sets law =
     if not (spend ()) then raise No_answer;
     match resolve t with
     | Product ts -> [ Tuple (List.map generic ts) ]
+    | Many t as list -> (
+      match shapes t with
+      | [] -> [ Nil ]
+      | _ | (exception No_answer) -> [ Nil; Cons (generic t, fresh list) ])
     | Lambda ([ x ], body, scope) ->
       let probe = fresh Anything in
       let scope = { scope with vars = (x, probe) :: scope.vars } in
@@ -283,7 +336,7 @@ let run w ~choose sets law =
     match resolve f with
     | Lambda (ps, body, scope) -> enter ps body scope arg
     | Chain fs -> List.fold_left (fun x f -> apply f x) arg fs
-    | (Type _ | Arrow _ | Product _) as t -> member t arg
+    | (Type _ | Arrow _ | Product _ | Many _) as t -> member t arg
     | Same t -> (
       let l, r = match items 2 arg with [ l; r ] -> (l, r) | _ -> raise No_answer in
       match resolve t with
@@ -321,11 +374,20 @@ let run w ~choose sets law =
       | Product ts, _ ->
         List.iter2 (fun t x -> require (is_in t x)) ts (items (List.length ts) arg);
         Truth true
+      | Many _, Nil -> Truth true
+      | Many t, Cons (x, xs) ->
+        require (is_in t x);
+        is_in (Many t) xs
+      | Many t, _ -> (
+        match each arg with
+        | Some (f, _, u) -> every u (fun x -> is_in t (f x))
+        | None -> if is_list (look arg) then is_in (Many t) arg else raise No_answer)
       | Known t, (Var (_, u) | Result (_, _, u))
         when (match resolve u with Known u -> proves w depth u t | _ -> false) -> Truth true
       | Known t, _ -> (
         match holds w t (value arg) with Some b -> Truth b | None -> raise No_answer)
       | _ -> raise No_answer)
+  and is_list = function Nil | Cons _ -> true | _ -> false
   and is_in t arg = match member t arg with r -> r | exception No_answer -> apply t arg
   and builtin name arg =
     let two () = match items 2 arg with [ a; b ] -> (a, b) | _ -> raise No_answer in
@@ -348,8 +410,11 @@ let run w ~choose sets law =
     | "Tagged" -> (
       match look arg with
       | Tag _ -> Truth true
-      | Num _ | Truth _ | Tuple _ -> Truth false
+      | Num _ | Truth _ | Tuple _ | Nil | Cons _ -> Truth false
       | _ -> raise No_answer)
+    | "lmap" -> let f, xs = two () in lmap f xs
+    | "head" -> (match look arg with Cons (x, _) -> x | _ -> raise No_answer)
+    | "tail" -> (match look arg with Cons (_, xs) -> xs | _ -> raise No_answer)
     | "fst" -> fst (two ())
     | "snd" -> snd (two ())
     | "swap" -> let a, b = two () in Tuple [ b; a ]
@@ -357,20 +422,20 @@ let run w ~choose sets law =
     | "and" -> logic true (List.map (fun t () -> t) (all ()))
     | "or" -> logic false (List.map (fun t () -> t) (all ()))
     | "=" | "≠" ->
-      (* Only for values without functions. *)
       let a, b = two () in
-      Truth (Subtype.equal (value a) (value b) = (name = "="))
+      Truth (equals a b = (name = "="))
     | "has" -> let t, x = two () in is_in t x
     | "same" -> Same arg
     | "functions" -> let a, b = two () in Arrow (a, b)
     | "product" -> Product (all ())
+    | "List" -> Many arg
     | "sub" ->
       let a, b = two () in
       every a (is_in b)
     | _ when name = objects -> (
       (* As wherever a type is needed: a function or a set. *)
       match resolve arg with
-      | Type _ | Arrow _ | Product _ | Lambda ([ _ ], _, _) -> Truth true
+      | Type _ | Arrow _ | Product _ | Many _ | Lambda ([ _ ], _, _) -> Truth true
       | Known f when (match w.view f with Table _ | Rule _ | Prim _ | Elem _ -> true | _ -> false) ->
         Truth true
       | _ -> raise No_answer)

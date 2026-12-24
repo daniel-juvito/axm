@@ -1336,6 +1336,7 @@ let axm () =
      may = fn(f, fn(m, match(map(just, .(just, f), nothing, fn((), nothing)), m)))\n\
      eit = fn(f, fn(m, match(map(right, .(right, f), left, left), m)))\n\
      eff = fn(f, fn(e, match(map(ok, .(ok, f), err, err, deferred, fn(d, async(d, .(ok, f)))), e)))\n\
+     lis = fn(f, fn(xs, lmap(f, xs)))\nLL = (List, lis)\n\
      duo = fn(f, fn((x, y), (f(x), f(y))))\nDuo = fn(a, ×(a, a))\nDD = (Duo, duo)\nMM = (Maybe, may)\nII = (fn(a, a), fn(f, f))\n\
      Obj = fn((o, h, c, i), o)(Axm)\nOne = ({1}, fn((a, b), {()}), fn((f, g), ()), fn(a, ()))\n\
      Or = fn(t, (fn(a, fn(m, and(Tagged(m), match(map(left, t, right, a), m)))), eit))\n"
@@ -1384,6 +1385,37 @@ let axm () =
     "fmap does not keep the identity of";
   open_ (functor_ "Effect, fn(f, fn(e, match(map(ok, .(ok, f), err, err, deferred, fn(d, map(deferred, d))), e)))")
     "fmap gives morphisms, fmap keeps the identities, fmap keeps the composition";
+  (* Lists *)
+  List.iter
+    (fun f -> is (functor_ f))
+    [ "List, lis"; "fn(a, List(List(a))), .(lis, lis)"; "fn(a, List(Maybe(a))), .(lis, may)";
+      "fn(a, Maybe(List(a))), .(may, lis)"; "fn(a, String), fn(f, id)";
+      "fn(a, ×(String, List(a))), fn(f, fn((s, xs), (s, lmap(f, xs))))";
+      "fn(a, →(Number, List(a))), fn(f, fn(g, .(lis(f), g)))"; "fn(a, List({})), fn(f, fn(xs, []))" ];
+  List.iter
+    (fun f -> is (natural f))
+    [ "LL, MM, fn(a, fn(xs, get(map([], nothing, _, just(head(xs))), xs)))"; "II, LL, fn(a, fn(x, [x]))";
+      "DD, LL, fn(a, fn((x, y), [x, y, x]))"; "MM, LL, fn(a, fn(m, match(map(just, fn(x, [x]), nothing, fn((), [])), m)))";
+      "LL, LL, fn(a, fn(xs, if(=(xs, []), [], tail(xs))))"; "LL, LL, fn(a, fn(xs, if(≠(xs, []), [head(xs), head(xs)], xs)))" ];
+  wrong (functor_ "List, fn(f, fn(xs, []))") "fmap does not keep the identity of";
+  wrong (functor_ "List, fn(f, fn(xs, xs))") "fmap does not give a morphism for";
+  wrong (functor_ "List, fn(f, fn(xs, fold(fn((acc, x), cat([f(x)], acc)), [], xs)))") "fmap does not keep the identity of";
+  wrong (functor_ "List, fn(f, fn(xs, snd(lmap(neg, xs), lmap(f, xs))))") "fmap does not give a morphism for";
+  wrong (functor_ "fn(a, List(Number)), fn(f, fn(xs, lmap(abs, xs)))") "fmap does not keep the identity of";
+  wrong (functor_ "fn(a, List(×(a, a))), fn(f, fn(xs, lmap(fn((x, y), (f(y), f(x))), xs)))") "fmap does not keep the identity of";
+  wrong (functor_ "fn(a, ×(List(a), List(a))), fn(f, fn((xs, ys), (lmap(f, ys), lmap(f, xs))))") "fmap does not keep the identity of";
+  wrong (functor_ "List, fn(f, fn(xs, if(=(xs, []), [], [f(head(xs))])))") "fmap does not keep the identity of";
+  wrong (natural "II, (fn(a, List(Number)), fn(f, id)), fn(a, fn(x, [snd(x, true)]))") "η does not give a morphism for";
+  wrong (natural "LL, II, fn(a, head)") "η does not give a morphism for";
+  wrong (natural "LL, LL, fn(a, tail)") "η does not give a morphism for";
+  wrong (natural "LL, LL, fn(a, fn(xs, filter(Number, xs)))") "η is not natural for";
+  wrong (natural "LL, MM, fn(a, fn(xs, if(=(xs, []), nothing, just(head(tail(xs))))))") "η does not give a morphism for";
+  open_ (functor_ "List, fn(f, fn(xs, tail(cat([0], lmap(f, xs)))))") "fmap gives morphisms";
+  open_ (natural "LL, LL, fn(a, fn(xs, cat(xs, xs)))") "η gives morphisms, naturality";
+  wrong
+    ("NatTrans(Axm, Axm, (fn(a, ×(List({}), a)), fn(f, fn((xs, y), (xs, f(y))))), (fn(a, ×(List(Number), Number)), fn(f, id)), \
+      fn(a, fn((xs, y), (lmap(fn(y, if(=(y, 1), 1, 1)), xs), y))))")
+    "η does not give a morphism for";
   (* A function from {} says nothing about the other part. *)
   (let k part =
      "NatTrans(Axm, Axm, II, (fn(a, ×(→({}, Number), Number)), fn(f, id)), fn(a, fn(x, (fn(y, if(=(y, 1), 1, 1)), " ^ part ^ "))))"
@@ -1392,7 +1424,6 @@ let axm () =
    wrong (k "true") "η does not give a morphism for Map map(0, true, 1, true)");
   (* Not understood *)
   open_ (functor_ "Effect, eff") "fmap gives morphisms, fmap keeps the identities, fmap keeps the composition";
-  open_ (functor_ "List, fn(f, fn(xs, lmap(f, xs)))") "F gives objects";
   open_ (natural "II, II, fn(a, if(a(0), fn(x, x), fn(x, x)))") "η gives morphisms, naturality";
   (* A function can tell a map k from .(k, id), so this is not a functor. *)
   open_ (functor_ "fn(a, →(→(a, Number), Number)), fn(f, fn(c, fn(k, c(.(k, f)))))") "fmap keeps the identities";

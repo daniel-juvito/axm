@@ -614,6 +614,8 @@ and samples_of w fuel t f =
     List.concat_map
       (fun n -> List.map (fun v -> Value.of_list (List.init n (fun _ -> v))) elements)
       (List.sort_uniq compare (1 :: lengths))
+    (* One that is not the same backwards. *)
+    @ (match elements with a :: b :: _ -> [ Value.of_list [ a; b ] ] | _ -> [])
   in
   if f.is_number then numbers
   else if f.is_list then lists
