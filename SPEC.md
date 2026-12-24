@@ -939,7 +939,7 @@ sub(Vec(3), Vec(2))            =  false
 sub(Matrix(2, 3), Vec(2))      =  true     -- a matrix is a list of rows
 ```
 
-What counts is a comparison of `x` or `len(x)` with a number that does not depend on `x`, or of `x` with `[]`, written with `<`, `>`, `=` or `≠`, and combined with `and`, `or` and `not`. Any other condition is not looked into, so a question that depends on it may end in "cannot decide".
+What counts is a comparison of `x` or `len(x)` with a number that does not depend on `x`, or of `x` with `[]`, written with `<`, `>`, `=` or `≠`, and combined with `and`, `or` and `not`. Equations between polynomials count too (section 10). Any other condition is not looked into, so a question that depends on it may end in "cannot decide".
 
 `Range(a, b)` leaves out both ends:
 
@@ -996,13 +996,12 @@ proof(Bool, fn(x, =(or(x, false), x)))    -- passed
 proof(Bool, fn(x, =(or(x, true), x)))     -- rejected: the law does not hold for Boolean false
 ```
 
-There are three ways to prove a law:
+There are four ways to prove a law:
 
 - **It follows from the definitions**, as for `sub` in section 8.
 - **`T` is finite.** Every member is checked. These types are finite: a set, a map with `_` mapped to `false`, a product of finite types, an `or` or `union` of them, and an `and` or `inter` with a finite part. `x` equal to one of a few numbers is such a part. Up to 10,000 members are checked; a larger type counts as infinite.
-- **The law is in a decidable fragment.** This is the next part of Stage 4. The first fragment is linear arithmetic: `+`, `-`, multiplication by a constant, comparisons, and `and`, `or`, `not` and `if`.
-
-Laws that multiply two variables, such as distributivity on `Number`, are outside this fragment. They give a warning until a procedure for them is added.
+- **It is about polynomials.** The next part explains this.
+- **It is linear arithmetic.** This is the next part of Stage 4: `+`, `-`, multiplication by a constant, comparisons, and `and`, `or`, `not` and `if`.
 
 Trying some values and finding no counterexample is not a proof. It gives a warning, no matter how many were tried.
 
@@ -1016,6 +1015,21 @@ law  =  fn((x,y), or(not(x(<)(y)), not(y(<)(x(+)(1)))))    -- nothing between x 
 proof(×(Integer, Integer), law)    -- a warning for now, passed once this fragment is added
 proof(×(Number, Number), law)      -- rejected: (0, 1/2)
 ```
+
+### Laws about Polynomials
+
+What `+`, `-`, `*` and division by a constant make out of numbers is a polynomial. Two polynomials are equal for all numbers only if they have the same coefficients, so such an equation can always be decided. The law is run once with variables in place of the numbers, and the two sides are compared:
+
+```
+square  =  fn(x, x(*)(x))
+
+proof(×(Number, Number, Number), fn((x,y,z), =(x(*)(y(+)(z)), x(*)(y)(+)(x(*)(z)))))      -- passed
+proof(×(Number, Number), fn((x,y), =(square(x(+)(y)), square(x)(+)(square(y)))))    -- rejected: not for (1, 2)
+```
+
+The functions that the law calls are followed, so a law about `square` is one about `x(*)(x)`. Equations can be joined with `and`, `or` and `not`. A type with only numbers in it works like `Number`: what holds for all numbers holds for these too. A counterexample has to be in the type.
+
+This does not prove a law that needs a condition on the numbers, such as `or(x(<)(1), x(>)(0))`, or one that divides by a variable. Very large polynomials are not followed: those of a degree above 32 or with more than 500 terms. All of these give a warning, unless a counterexample is found.
 
 ### Laws with Several Variables
 
@@ -1563,6 +1577,7 @@ These five are built in, and mean the same as these definitions. The answer is a
 ```
 Abelian(Bool, xor, false)  =  true     -- passed
 Group(Bool, or, false)     =  true     -- rejected: there is no inverse for Boolean true
+Monoid(Number, *, 1)       =  true     -- passed: polynomials
 Semigroup(Number, max)     =  true     -- warning for now: linear arithmetic will prove it
 ```
 
@@ -1883,7 +1898,7 @@ id      =  .()               -- fn(x, x), and nothing else
 *~2-5 years. Delivers a proof assistant.*
 
 **Scope:**
-- `proof(T, law)` — finite types, and linear arithmetic
+- `proof(T, law)` — finite types, polynomials, and linear arithmetic
 - `op(x, y, z)` for ordinary functions that are claimed to be a semigroup
 - Algebraic structures as tuples — Semigroup, Group, Semiring, Ring, Field
 - Generic algorithms over algebraic structures

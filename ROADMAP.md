@@ -65,6 +65,7 @@ What is not proven is a warning (section 8 of the spec). Limits so far:
 - [x] `product(A, B, ...)`, the type of tuples, also written `×`
 - [x] `proof(T, law)` — rejected with a counterexample, passed when proven, otherwise a warning (issue 19 in `SPEC-ISSUES.md`)
 - [x] Proof by checking every member of a finite type
+- [x] Proof of equations between polynomials, such as distributivity on `Number`
 - [ ] Proof by linear arithmetic, on whole numbers and on all of `Number`
 - [x] User-defined operators are ordinary functions: `op(x, y, z)` is a fold if the module claims `Semigroup(T, op) = true`, and an error without the claim
 - [x] Structures with one operation — Magma, Semigroup, Monoid, Group, Abelian

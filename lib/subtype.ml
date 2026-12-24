@@ -21,11 +21,17 @@ type 'f shape =
       (* map(1, true, ..., _, false): the answers, and the one for the rest *)
   | Other
 
+(* `Empty is [], `Start is x(op), and `Chain applies the functions in order. *)
+type 'f constant =
+  [ `Num of Q.t | `Bool of bool | `Empty | `Tuple of 'f list | `Start of 'f * 'f | `Chain of 'f list ]
+
 type 'f world = {
   view : 'f -> 'f shape;
   same : 'f -> 'f -> bool;
   name : 'f -> string option;  (* of a builtin function or an operator *)
-  constant : 'f -> [ `Num of Q.t | `Empty ] option;  (* a number, or [] *)
+  constant : 'f -> 'f constant option;
+  code : 'f -> (string list * Ast.t * (Ast.t -> 'f option)) option;
+      (* fn((x, ...), body), and how to evaluate what does not mention x, ... *)
   answer : 'f -> Value.t -> [ `Bool of bool | `Other | `Fails | `Unknown ];
       (* what calling it with this value gives; Unknown is for the checker *)
   assumed : ('f * 'f) list;  (* see [proves] *)
@@ -630,6 +636,240 @@ let ask_all w a b =
     in
     go true vs
 
+(* ---- polynomial laws ---- *)
+
+(* A law such as fn((x, y), =(x(+)(y), y(+)(x))) is run once, with variables in
+   place of the numbers. Then every number is a polynomial, and two of them are
+   equal for all values only if they are the same polynomial. What the run
+   cannot do exactly ends it without an answer, so what it says is true for
+   every value. Arguments are evaluated even if they are not needed; that can
+   only end it too early. *)
+type 'f term =
+  | Poly of Poly.t
+  | Truth of bool option  (* None: it depends on the values, or may *)
+  | Parts of 'f term list
+  | Thing of 'f  (* some value of this type *)
+  | Known of 'f
+  | Lambda of string list * Ast.t * 'f scope
+  | Start of 'f term * 'f term
+  | Chain of 'f term list
+
+and 'f scope = { vars : (string * 'f term) list; outside : Ast.t -> 'f option }
+
+exception No_answer
+
+(* The type t as a term. [number] makes a variable for a number of a type. *)
+let rec general w number t =
+  let found = cases w depth [ Type t ] in
+  if List.for_all (fun f -> f.is_number) found then Poly (number t)
+  else
+    let product f =
+      List.find_map (fun a -> match w.view a with Product ts -> Some ts | _ -> None) f.is
+    in
+    match found with
+    | [ f ] when product f <> None ->
+      Parts (List.map (general w number) (Option.get (product f)))
+    | _ -> Thing t
+
+(* [type_of i] is the type of variable i. [differ] is told which polynomials
+   the law compares that are not the same. *)
+let run_law w type_of differ law arg =
+  let rec known f =
+    match w.constant f with
+    | Some (`Num q) -> Poly (Poly.constant q)
+    | Some (`Bool b) -> Truth (Some b)
+    | Some (`Tuple fs) -> Parts (List.map known fs)
+    | Some (`Start (x, op)) -> Start (known x, known op)
+    | Some (`Chain fs) -> Chain (List.map known fs)
+    | _ -> Known f
+  in
+  let items = function Parts ts -> ts | t -> [ t ] in
+  let pack = function [ t ] -> t | ts -> Parts ts in
+  let poly = function Poly p -> p | _ -> raise No_answer in
+  let truth = function Truth b -> b | _ -> raise No_answer in
+  let is_function = function
+    | Lambda _ | Chain _ -> true
+    | Known f -> w.name f <> None || w.code f <> None
+    | _ -> false
+  in
+  let rec equal a b =
+    match a, b with
+    | Poly p, Poly q ->
+      let d = Poly.sub p q in
+      if Poly.is_zero d then Some true
+      else if Poly.to_constant d <> None then Some false
+      else (differ d; None)
+    | Truth (Some a), Truth (Some b) -> Some (a = b)
+    | Truth _, Truth _ -> None
+    | Parts a, Parts b when List.compare_lengths a b = 0 -> all (List.map2 equal a b)
+    | _ -> raise No_answer
+  and all answers =
+    if List.mem (Some false) answers then Some false
+    else if List.mem None answers then None
+    else Some true
+  in
+  let rec eval scope (e : Ast.t) =
+    if not (spend ()) then raise No_answer;
+    if not (List.exists (fun (x, _) -> mentions x e) scope.vars) then
+      match scope.outside e with Some f -> known f | None -> raise No_answer
+    else
+      match e.node with
+      | Name x -> List.assoc x scope.vars
+      | Paren e -> eval scope e
+      | Tuple es -> pack (List.map (eval scope) es)
+      | Fn (ps, body) -> Lambda (ps, body, scope)
+      | Get ({ node = Map { pairs; default = None }; _ }, k) -> (
+        (* An `if` whose condition is the same for all values. *)
+        let branch b =
+          List.find_map
+            (fun ((k : Ast.t), v) -> if k.node = Ast.Bool b then Some v else None) pairs
+        in
+        match pairs, eval scope k with
+        | [ ({ node = Bool _; _ }, _); ({ node = Bool _; _ }, _) ], Truth (Some b) -> (
+          match branch b with Some v -> eval scope v | None -> raise No_answer)
+        | _ -> raise No_answer)
+      | Call (f, es) -> (
+        let f = eval scope f in
+        match f with
+        | Known g when w.name g = Some "and" -> logic true (List.map (fun e () -> eval scope e) es)
+        | Known g when w.name g = Some "or" -> logic false (List.map (fun e () -> eval scope e) es)
+        | _ -> apply f (pack (List.map (eval scope) es)))
+      | _ -> raise No_answer
+  (* `and` if [unit], and `or` if not. It stops at the first other answer. *)
+  and logic unit = function
+    | [] -> Truth (Some unit)
+    | e :: rest -> (
+      match truth (e ()) with
+      | Some b when b <> unit -> Truth (Some b)
+      | Some _ -> logic unit rest
+      | None -> (
+        match logic unit rest with Truth (Some b) when b <> unit -> Truth (Some b) | _ -> Truth None))
+  and apply f arg =
+    if not (spend ()) then raise No_answer;
+    match f with
+    | Lambda (ps, body, scope) -> enter ps body scope arg
+    | Chain fs -> List.fold_left (fun x f -> apply f x) arg fs
+    | Start (x, op) -> (
+      match op with
+      | Known g when List.mem (w.name g) (List.map Option.some [ "+"; "*"; "="; "and"; "or" ]) ->
+        apply op (pack (x :: items arg))
+      | _ -> List.fold_left (fun acc a -> apply op (Parts [ acc; a ])) x (items arg))
+    | (Poly _ | Truth _ | Parts _) when is_function arg -> Start (f, arg)
+    | Known f -> (
+      match belongs f arg with
+      | Some b -> Truth (Some b)
+      | None -> (
+        match w.code f with
+        | Some (ps, body, outside) -> enter ps body { vars = []; outside } arg
+        | None -> (
+          match w.name f with Some name -> builtin name (items arg) | None -> raise No_answer)))
+    | _ -> raise No_answer
+  and enter ps body scope arg =
+    let args = match ps with [ _ ] -> [ arg ] | _ -> items arg in
+    if List.compare_lengths ps args <> 0 then raise No_answer;
+    eval { scope with vars = List.combine ps args @ scope.vars } body
+  (* Is it a value of this type? No answer if f is not a type, or if it is not
+     clear from the types of the variables. *)
+  and belongs t arg =
+    match w.view t, arg with
+    | Prim "Number", Poly _ -> Some true
+    | Prim "Number", (Parts _ | Truth _) -> Some false
+    | (Prim "Tagged" | Elem _ | Product _), Poly _ -> Some false
+    | Product ts, Parts args ->
+      if List.compare_lengths ts args <> 0 then Some false
+      else
+        let one t arg = match apply (Known t) arg with Truth b -> b | _ -> raise No_answer in
+        all (List.map2 one ts args)
+    | _, Poly p -> (
+      match Poly.to_variable p, Poly.to_constant p with
+      | Some i, _ when proves w depth (type_of i) t -> Some true
+      | _, Some q when w.name t = None -> holds w t (Value.Num q)
+      | _ -> None)
+    | _, Thing u when proves w depth u t -> Some true
+    | _ -> None
+  and builtin name args =
+    let compare_with ok a b =
+      match Poly.to_constant (Poly.sub (poly a) (poly b)) with
+      | Some q -> Truth (Some (ok (Q.sign q)))
+      | None -> Truth None
+    in
+    match name, args with
+    | "+", _ -> Poly (List.fold_left (fun a t -> Poly.add a (poly t)) Poly.zero args)
+    | "*", _ -> Poly (List.fold_left (fun a t -> Poly.mul a (poly t)) (Poly.constant Q.one) args)
+    | "-", [ a; b ] -> Poly (Poly.sub (poly a) (poly b))
+    | "/", [ a; b ] -> (
+      match Poly.to_constant (poly b) with
+      | Some q when Q.sign q <> 0 -> Poly (Poly.scale (Q.inv q) (poly a))
+      | _ -> raise No_answer)
+    | "neg", [ a ] -> Poly (Poly.neg (poly a))
+    | "succ", [ a ] -> Poly (Poly.add (poly a) (Poly.constant Q.one))
+    | "pred", [ a ] -> Poly (Poly.sub (poly a) (Poly.constant Q.one))
+    | "=", a :: (_ :: _ as rest) -> Truth (all (List.map (equal a) rest))
+    | "≠", [ a; b ] -> Truth (Option.map not (equal a b))
+    | "<", [ a; b ] -> compare_with (fun s -> s < 0) a b
+    | ">", [ a; b ] -> compare_with (fun s -> s > 0) a b
+    | "and", _ -> logic true (List.map (fun t () -> t) args)
+    | "or", _ -> logic false (List.map (fun t () -> t) args)
+    | "not", [ a ] -> Truth (Option.map not (truth a))
+    | "has", [ t; a ] -> Truth (truth (apply t a))
+    | "id", _ -> pack args
+    | "fst", [ a; _ ] -> a
+    | "snd", [ _; b ] -> b
+    | "swap", [ a; b ] -> Parts [ b; a ]
+    | _ -> raise No_answer
+  in
+  match apply (Known law) arg with
+  | Truth b -> b
+  | _ -> None
+  | exception (No_answer | Poly.Too_large) -> None
+
+let whole_numbers = 0 :: List.concat_map (fun n -> [ n; -n ]) (List.init Poly.max_degree succ)
+
+(* Is b true for every a, seen as a law about polynomials? If two of them are
+   not the same, there are numbers for which they differ. *)
+let polynomial_law w a b =
+  let types = ref [] and differences = ref [] in
+  let number t =
+    types := !types @ [ t ];
+    Poly.variable (List.length !types - 1)
+  in
+  let differ p = if List.length !differences < max_cases then differences := p :: !differences in
+  let arg, answer =
+    limited (fun () ->
+        let arg = general w number a in
+        (arg, run_law w (List.nth !types) differ b arg))
+  in
+  if answer = Some true then `Proven
+  else
+    let members t =
+      let has_type v = holds w t v = Some true in
+      let sampled = limited (fun () -> samples w nesting t) in
+      List.filter has_type (List.map Value.int whole_numbers @ sampled @ candidates)
+    in
+    let pools =
+      List.map
+        (fun t ->
+          lazy (List.filter_map (function Value.Num q -> Some q | _ -> None) (members t)))
+        !types
+    in
+    let rec value numbers = function
+      | Poly p -> Value.Num (List.nth numbers (Option.get (Poly.to_variable p)))
+      | Parts ts -> Value.Tuple (List.map (value numbers) ts)
+      | Thing t -> (match members t with v :: _ -> v | [] -> raise Not_found)
+      | _ -> raise Not_found
+    in
+    let shown p =
+      match Poly.apart p (List.length pools) (fun i -> Lazy.force (List.nth pools i)) with
+      | None -> None
+      | Some numbers -> (
+        match value numbers arg with
+        | v when holds w a v = Some true && holds w b v = Some false -> Some v
+        | _ | (exception Not_found) -> None)
+    in
+    match List.find_map shown (List.rev !differences) with
+    | Some v -> `Not v
+    | None -> `Undecided
+
 (* ---- answers ---- *)
 
 (* Is every a also a b? If not, `Not has a value that shows it. *)
@@ -638,7 +878,7 @@ let decide w a b =
   | (`Proven | `Not _) as r -> r
   | `Undecided -> (
     if proven w a b then `Proven
-    else match witness w a b with Some v -> `Not v | None -> `Undecided)
+    else match witness w a b with Some v -> `Not v | None -> polynomial_law w a b)
 
 let sub w a b =
   match decide w a b with `Proven -> Some true | `Not _ -> Some false | `Undecided -> None

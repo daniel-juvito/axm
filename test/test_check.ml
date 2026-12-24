@@ -679,13 +679,14 @@ let laws_of_types () =
   let four = "proof(×(D, D, D, D), fn((a, b, c, d), <(a(+)(b)(+)(c)(+)(d), 37)))" in
   bool (digits ^ "proof(×(D, D, D, D), fn((a, b, c, d), <(a(+)(b)(+)(c)(+)(d), 37)))") "()";
   rejected (digits ^ four ^ "\n" ^ four ^ "\n1(+)(true)") "`+` expects Number";
-  open_ (digits ^ "proof(×(D, D, D, D, D), fn((a, b, c, d, e), Number(a)))");
+  open_ (digits ^ "proof(×(D, D, D, D, D), fn((a, b, c, d, e), <(+(a, b, c, d, e), 46)))");
+  bool (digits ^ "proof(×(D, D, D, D, D), fn((a, b, c, d, e), Number(a)))") "()";
   (* Infinite types: a counterexample, a definition, or no answer. *)
   let law = "law = fn((x, y), or(not(x(<)(y)), not(y(<)(x(+)(1)))))\n" in
   wrong (law ^ "proof(×(Number, Number), law)") "tuple (0, 1/2)";
   open_ (law ^ "proof(×(fn(x, and(Number(x), =(mod(x, 1), 0))), Even), law)");
   bool "proof(×(Even, Even), ×(Number, Number))" "()";
-  open_ "proof(Number, fn(x, =(x(+)(0), x)))";
+  bool "proof(Number, fn(x, =(x(+)(0), x)))" "()";
   wrong "proof(Number, fn(x, ≠(x, 123456)))" "Number 123456";
   (* The law has no answer for 1, so it is not proven. *)
   open_ "proof({1, 2}, fn(x, Number(1(/)(x(-)(1)))))";
@@ -693,6 +694,47 @@ let laws_of_types () =
   open_ "proof({1, 2}, fn(x, x))";
   warned {|main = async(read("in"), fn(s, log(proof({(s)}, fn(x, true)))))|} "this law is not proven" "";
   passed "check = fn(T, proof(T, fn(x, false)))" "";
+  (* Polynomials *)
+  let two = "sq = fn(x, x(*)(x))\nN2 = ×(Number, Number)\n" in
+  let holds law = bool (two ^ "proof(N2, fn((x, y), " ^ law ^ "))") "()" in
+  let fails law value = wrong (two ^ "proof(N2, fn((x, y), " ^ law ^ "))") value in
+  let unknown law = open_ (two ^ "proof(N2, fn((x, y), " ^ law ^ "))") in
+  holds "=(sq(x(+)(y)), +(sq(x), *(2, x, y), sq(y)))";
+  holds "=(*(x(-)(y), x(+)(y)), sq(x)(-)(sq(y)))";
+  holds "=(x(/)(2)(+)(x(/)(2)), x)";
+  holds "=(x, x, x(*)(1), neg(neg(x)), pred(succ(x)))";
+  holds "and(Number(x(*)(y)), not(≠(x, x(+)(0))), or(=(x, y), =(y, y)))";
+  holds "x(+)(y)(<)(succ(y)(+)(x))";
+  holds "=((x, (y, x)), (x(+)(0), (y, x)))";
+  holds "=(x(fst)(y), snd(y, x), x)";
+  holds "=(x(-)(y, y), x(-)(y(*)(2)))";
+  holds "=(+(swap(x, y)), y(+)(x))";
+  holds "if(=(x(-)(x), 0), =(x, x), false)";
+  holds "=(fn(z, fn(x, x(+)(z)))(y)(1), y(+)(1))";
+  holds "=(fn((), x)(), x)";
+  holds "=(true, x(=)(x))";
+  holds "Even(2)";
+  holds "=(1(-)(x), neg(x)(+)(1))";
+  holds "=(.(neg, sq)(x), neg(sq(x)))";
+  holds "=(..(neg, sq)(x), sq(x))";
+  holds "not(Bool(1))";
+  bool "proof(Even, fn(x, and(Even(x), =(x(*)(3), +(x, x, x)))))" "()";
+  bool "proof(×(Number, String), fn((x, s), and(String(s), =(x(+)(0), x))))" "()";
+  bool "proof(×(×(Number, Number), Number), fn((p, z), =(+(p)(+)(z), z(+)(+(p)))))" "()";
+  fails "=(sq(x(+)(y)), sq(x)(+)(sq(y)))" "tuple (1, 2)";
+  fails "=(x(id)(y, 1), x)" "tuple (1, 2)";
+  unknown "or(x(<)(y), =(x, y), y(<)(x))";
+  unknown "=(if(x(<)(y), x, x), x)";
+  unknown "or(=(x, 0), =(x(/)(x), 1))";
+  (* The zeros are the values that are always tried. Others are found. *)
+  wrong "proof(Number, fn(x, =(*(x, x(-)(1), x(+)(1), x(-)(2), x(+)(2), x(-)(3), x(-)(1(/)(2)), x(-)(97), x(-)(55296), x(-)(1114112), x(-)(4)), 0)))"
+    "Number -3";
+  bool "sub(Number, fn(x, =(x(*)(0), 0)))" "true";
+  bool "=(Number, fn(x, and(Number(x), =(x(+)(1), 1(+)(x)))))" "true";
+  (* Too large to follow *)
+  open_ "sq = fn(x, x(*)(x))\nproof(Number, fn(x, =(sq(sq(sq(sq(sq(sq(sq(x(+)(1)))))))), sq(sq(sq(sq(sq(sq(sq(1(+)(x))))))))))) ";
+  open_ "f = fn((n, x), if(=(n, 0), x, f(n(-)(1), x(+)(1))))\nproof(Number, fn(x, =(f(100000, x), x(+)(100000))))";
+  bool "f = fn((n, x), if(=(n, 0), x, f(n(-)(1), x(+)(1))))\nproof(Number, fn(x, =(f(50, x), x(+)(50))))" "()";
   (* Random laws about finite types. The members are known here, so the answer
      is too. *)
   Random.init 10;
@@ -838,6 +880,80 @@ let membership () =
   done;
   check "random maps of both kinds" (!yes > 300 && !missing > 300) (fun () -> p "%d %d" !yes !missing)
 
+(* Random polynomials. Two that agree on a grid with more points in each
+   direction than their degree are the same, so here the answer is known. Each
+   equation must be decided. *)
+let polynomials () =
+  Random.init 14;
+  let p = Printf.sprintf in
+  let rec poly d =
+    match if d = 0 then Random.int 4 else 4 + Random.int 7 with
+    | 0 -> ("x", fun (x, _, _) -> x)
+    | 1 -> ("y", fun (_, y, _) -> y)
+    | 2 -> ("z", fun (_, _, z) -> z)
+    | 3 -> let n = Random.int 4 in (string_of_int n, fun _ -> Q.of_int n)
+    | k ->
+      let a, f = poly (d - 1) and b, g = poly (Random.int d) in
+      let two op = fun v -> op (f v) (g v) in
+      (match k with
+       | 4 -> (p "+(%s, %s)" a b, two Q.add)
+       | 5 -> (p "%s(-)(%s)" a b, two Q.sub)
+       | 6 -> (p "%s(*)(%s)" a b, two Q.mul)
+       | 7 -> (p "add(%s, %s)" a b, two Q.add)
+       | 8 -> (p "neg(%s)" a, fun v -> Q.neg (f v))
+       | 9 -> (p "%s(/)(2)" a, fun v -> Q.div (f v) (Q.of_int 2))
+       | _ -> (p "fn(x, x(*)(%s))(%s)" "3" a, fun v -> Q.mul (Q.of_int 3) (f v)))
+  in
+  (* The same polynomial, written in another way. *)
+  let rewrite (a, f) =
+    let b, _ = poly 1 in
+    match Random.int 4 with
+    | 0 -> (p "+(%s, %s)(-)(%s)" b a b, f)
+    | 1 -> (p "neg(%s(-)(%s))(+)(%s)" b a b, f)
+    | 2 -> (p "%s(/)(2)(+)(%s(/)(2))" a a, f)
+    | _ -> (p "*(%s(+)(1), %s)(-)(%s(*)(%s))" b a b a, f)
+  in
+  let grid = List.init 9 (fun n -> Q.of_int (n - 4)) in
+  let points =
+    List.concat_map (fun x -> List.concat_map (fun y -> List.map (fun z -> (x, y, z)) grid) grid) grid
+  in
+  let types =
+    [| ("Number", fun _ -> true); ("Number", fun _ -> true); ("Even", fun q -> Z.is_even (Q.num q));
+       ("fn(x, >(x, 10))", fun _ -> true) |]
+  in
+  let same = ref 0 and different = ref 0 in
+  for _ = 1 to 1_500 do
+    let a, f = poly (Random.int 3) in
+    let b, g = if Random.bool () then rewrite (a, f) else poly (Random.int 3) in
+    let equal = List.for_all (fun v -> Q.equal (f v) (g v)) points in
+    let hidden = Random.bool () in
+    let t () = fst types.(Random.int (Array.length types)) in
+    let op, law =
+      match Random.int 5 with
+      | 0 -> ("and(true, =", ")")
+      | 1 -> ("and(=", ", true)")
+      | 2 -> ("not(≠", ")")
+      | _ -> ("=", "")
+    in
+    (* Most wrong equations fail for a value that is always tried. After
+       multiplying with something that is 0 for these, only the proof can tell. *)
+    let side s = if hidden then p "zeros(x)(*)(%s)" s else s in
+    let a = side a and b = side b in
+    let src =
+      p "add = fn((x, y), x(+)(y))\nzeros = fn(x, *(x, x(-)(1), x(+)(1), x(-)(2), x(+)(2), x(-)(3), x(-)(1(/)(2)), x(-)(97), x(-)(55296), x(-)(1114112)))\nproof(×(%s, %s, %s), fn((x, y, z), %s(%s, %s)%s))"
+        (t ()) (t ()) (t ()) op a b law
+    in
+    let v, r, _ = both (prelude ^ "\n" ^ src) in
+    let ok =
+      match v, r with
+      | Passed, Ok _ -> incr same; equal
+      | Rejected i, Error m -> incr different; (not equal) && m = Check.message i
+      | _ -> false
+    in
+    check src ok (fun () -> shown v ^ "\n     interpreter: " ^ show r)
+  done;
+  check "equations of both kinds" (!same > 300 && !different > 300) (fun () -> p "%d %d" !same !different)
+
 (* Claims about structures, and what they allow. *)
 let claims () =
   let defs =
@@ -865,6 +981,11 @@ let claims () =
   ok "Abelian(Bool, xor, false) = true\nf = xor\nfn(g, g(true, true, true))(f)" "true";
   ok "[Group(Z, add, 0), Monoid(Z, add, 1), Group(Z, max, 0), Magma(Z, +)]" "[true, false, false, false]";
   ok "Monoid(Z, max, 0) = true\nSemigroup(Bool, xor) = true\nxor(xor(true, false), max(0, 1, 2)(=)(2), true)" "true";
+  ok "s = fn((x, y), +(x, y, x(*)(y)))\nMonoid(Number, s, 0) = true\ns(1, 2, 3)" "23";
+  ok "[Semigroup(Number, +), Monoid(Number, *, 1), Monoid(Number, +, 1), Semigroup(Number, -)]" "[true, true, false, false]";
+  let complex = "C = ×(Number, Number)\nm = fn((p, q), t(fst(p), snd(p), fst(q), snd(q)))\nt = fn((a, b, c, d), (a(*)(c)(-)(b(*)(d)), a(*)(d)(+)(b(*)(c))))\n" in
+  ok (complex ^ "Monoid(C, m, (1, 0)) = true\ni = (0, 1)\nm(i, i, i)") "(0, -1)";
+  open_ "Group(Number, +, 0) = true" "the claim Group is not proven: inverses" "";
   (* Broken: the error says which law, and for what. *)
   let wrong src why =
     let src = prelude ^ "\n" ^ defs ^ src in
@@ -1322,6 +1443,6 @@ let sessions () =
   step {|async(read("in"), fn(s, s(+)(1)))|} "warned"
 
 let () =
-  fixtures (); ranges (); proofs (); subtypes (); laws_of_types (); membership (); claims (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); random ();
+  fixtures (); ranges (); proofs (); subtypes (); laws_of_types (); membership (); polynomials (); claims (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); random ();
   Sys.remove temp;
   finish "check"
