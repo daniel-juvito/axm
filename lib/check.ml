@@ -43,8 +43,11 @@ and tail =
   | Later of thunk
 
 and io =
-  | Perform of (unit -> v)
-  | Bind of v * (v -> v)
+  | Perform of v  (* what it gives, if it does not fail *)
+  | Bind of v * next
+
+(* A function for the result, and where it is called from. *)
+and next = { fn : v; from : Ast.pos }
 
 and map = { entries : (v * thunk) list; default : thunk option; universe : bool }
 and closure = {
@@ -68,7 +71,14 @@ and thunk = {
   label : string;
   mutable unheard : (unit -> v) option;
       (* evaluated while warnings were off; do it again when they are on *)
+  code : code option;
 }
+
+(* What a thunk evaluates, so that two of them can be compared. [part] is the
+   expression, [scope] what it is evaluated in, and [again] makes the same thunk
+   for another environment. *)
+and code = { part : part; scope : env; again : env -> thunk }
+and part = Expr of Ast.t | Step of string  (* a builtin that goes on later *)
 
 and state =
   | Pending of (unit -> v)
@@ -158,6 +168,11 @@ let max_walk = 2_000  (* cells of one list *)
 let max_edges = 5_000  (* calls looked at to see that recursion ends *)
 let max_effects = 300  (* steps of one effect *)
 
+(* A program that takes much work is followed less far. *)
+let walk st = if st.steps > max_steps / 3 then 50 else max_walk
+let effects st = if st.steps > max_steps / 3 then 30 else max_effects
+let unroll st = if st.steps > max_steps / 3 then 5 else max_unroll
+
 let tick st =
   st.steps <- st.steps + 1;
   if st.steps > max_steps then raise Tired
@@ -194,7 +209,7 @@ let codes, scalar_values =
 
 (* Text from outside. *)
 let string_ = some_list ~ends:true (Char None)
-let ready v = { state = Done v; label = ""; unheard = None }
+let ready v = { state = Done v; label = ""; unheard = None; code = None }
 let unit = Tuple []
 
 let of_string s =
@@ -211,7 +226,9 @@ let empty_map = { entries = []; default = None; universe = false }
 let new_module dir =
   { dir; binds = Hashtbl.create 16; names = []; operations = []; claims = []; imports = [] }
 
-let suspend f = { state = Pending f; label = ""; unheard = None }
+let suspend ?code f = { state = Pending f; label = ""; unheard = None; code }
+
+let no_module = new_module ""
 
 (* As in Value. Here the program goes on after an error, if it is only a
    possible one, so the site is always restored. *)
@@ -231,8 +248,8 @@ let call_from st (pos : Ast.pos) =
 (* Suspended code from the program itself, as opposed to the inside of a
    builtin, is looked at even if nothing asks for it. A few times each:
    infinite lists keep producing more. *)
-let suspend_code st pos f =
-  let t = suspend (placed st f) in
+let suspend_code st pos ?code f =
+  let t = suspend ?code (placed st f) in
   let seen = Option.value (Hashtbl.find_opt st.suspended pos) ~default:0 in
   if st.quiet = 0 && seen < 5 then begin
     Hashtbl.replace st.suspended pos (seen + 1);
@@ -513,6 +530,145 @@ and join_all ?(soft = false) vs =
     | _ when List.length vs > 16 -> Any
     | members -> Union { soft; members }
 
+(* ---- loops that are too long to follow ---- *)
+
+(* Only what kind of value it is. There are few of these, so a loop comes back
+   to the same one. *)
+let rec coarse = function
+  | Num _ -> number_
+  | Char _ -> Char None
+  | Bool _ -> Bool None
+  | List _ -> some_list Any
+  | Tuple vs -> Tuple (List.map (function Num _ -> number_ | _ -> Any) vs)
+  | Fn _ | Builtin _ | Op _ | Composite _ | Seed _ | Kind "function" -> Kind "function"
+  | Union { members; soft } -> join_all ~soft (List.map coarse members)
+  | _ -> Any
+
+(* What a and b have in common: a description of both, where what differs is
+   widened. It is a itself if a already describes b, so a loop is done when its
+   state does not change any more. Code that waits is compared by what it
+   evaluates and in which environment. *)
+let rec general depth a b =
+  if a == b || same a b then a
+  else if depth = 0 then Any
+  else
+    let go = general (depth - 1) in
+    let merged () =
+      let w = widen 4 (join_all [ a; b ]) in
+      if same w a then a else w
+    in
+    match a, b with
+    | Any, _ -> a
+    | Num x, Num y ->
+      let all = Range.join x y in
+      if Range.equal all x then a else Num (Range.widen all)
+    | Tuple x, Tuple y when List.compare_lengths x y = 0 ->
+      let vs = List.map2 go x y in
+      if List.for_all2 ( == ) vs x then a else Tuple vs
+    | Seed (x, o), Seed (y, p) ->
+      let x' = go x y and o' = go o p in
+      if x' == x && o' == o then a else Seed (x', o')
+    | Seq (x, o), Seq (y, p) ->
+      let x' = go x y and o' = go o p in
+      if x' == x && o' == o then a else Seq (x', o')
+    | Fn x, Fn y when x.body == y.body -> (
+      match general_env (depth - 1) x.env y.env with
+      | Some env when env == x.env -> a
+      | Some env -> Fn { x with env; folds = (if x.folds == y.folds then x.folds else []) }
+      | None -> Kind "function")
+    | Deferred t, Deferred u -> (
+      match general_thunk (depth - 1) t u with
+      | Some t' -> if t' == t then a else Deferred t'
+      | None -> Kind "deferred")
+    | Io (Perform x), Io (Perform y) ->
+      let x' = go x y in
+      if x' == x then a else Io (Perform x')
+    | Io (Bind (x, k)), Io (Bind (y, l)) ->
+      let x' = go x y and fn = go k.fn l.fn in
+      if x' == x && fn == k.fn then a else Io (Bind (x', { k with fn }))
+    | List (x, Later t), List (y, Later u) when List.compare_lengths x y = 0 -> (
+      match general_thunk (depth - 1) t u with
+      | Some t' ->
+        let vs = List.map2 go x y in
+        if t' == t && List.for_all2 ( == ) vs x then a else List (vs, Later t')
+      | None -> merged ())
+    | Map x, Map y
+      when x.universe = y.universe
+           && List.compare_lengths x.entries y.entries = 0
+           && List.for_all2 (fun (k, _) (l, _) -> same k l) x.entries y.entries
+           && Option.is_none x.default = Option.is_none y.default ->
+      let value t u =
+        match general_thunk (depth - 1) t u with Some t' -> t' | None -> ready Any
+      in
+      let entries =
+        List.map2
+          (fun ((k, t) as e) (_, u) -> let t' = value t u in if t' == t then e else (k, t'))
+          x.entries y.entries
+      in
+      let default =
+        match x.default, y.default with
+        | Some t, Some u -> let t' = value t u in if t' == t then x.default else Some t'
+        | d, _ -> d
+      in
+      if default == x.default && List.for_all2 ( == ) entries x.entries then a
+      else Map { x with entries; default }
+    | _ -> merged ()
+
+and general_thunk depth t u =
+  if t == u then Some t
+  else
+    match t.code, u.code with
+    | Some c, Some d when same_part c d -> (
+      match general_env depth c.scope d.scope with
+      | Some env -> Some (if env == c.scope then t else c.again env)
+      | None -> None)
+    | _ -> (
+      match t.state, u.state with
+      | Done a, Done b -> (
+        let v = general depth a b in
+        Some (if v == a then t else ready v))
+      | _ -> None)
+
+and same_part c d =
+  match c.part, d.part with
+  | Expr e, Expr f -> e == f
+  | Step a, Step b -> a = b
+  | _ -> false
+
+and general_env depth x y =
+  if x == y then Some x
+  else if x.modul != y.modul then None
+  else
+    let go ((n, a) as v) (_, b) =
+      let a' = general depth a b in
+      if a' == a then v else (n, a')
+    in
+    (* The same code has the same local names. A condition may have added a name
+       again, with what it says about it, and then the newest one counts. *)
+    let rec own seen = function
+      | [] -> []
+      | ((n, _) as v) :: vars ->
+        if List.mem n seen || not (List.mem_assoc n y.vars) then own seen vars
+        else v :: own (n :: seen) vars
+    in
+    let vars = List.map (fun (n, a) -> go (n, a) (n, List.assoc n y.vars)) (own [] x.vars) in
+    let vars =
+      if List.compare_lengths vars x.vars = 0 && List.for_all2 (fun (_, a) (_, b) -> a == b) vars x.vars
+      then x.vars
+      else vars
+    in
+    (* What conditions say is kept only if it was said each time. *)
+    let known =
+      if x.known = [] then []
+      else if List.equal (fun (e, _) (f, _) -> e == f) x.known y.known then
+        let known = List.map2 go x.known y.known in
+        if List.for_all2 ( == ) known x.known then x.known else known
+      else []
+    in
+    if vars == x.vars && known == x.known then Some x else Some { x with vars; known }
+
+let general a b = general 12 a b
+
 (* The cases an incomplete description stands for. *)
 let rec split_up v =
   match v with
@@ -558,7 +714,9 @@ let branches ?(soft = false) st fs =
     let vs = List.filter_map run fs in
     if !failed <> [] then unsure st;
     match vs, List.rev !failed with
-    | [], _ when !stuck -> raise Diverges
+    | [], failed when !stuck ->
+      if not soft then List.iter (warn st) failed;
+      raise Diverges
     | [], i :: others ->
       if not soft then List.iter (warn st) others;
       raise (Fail { i with exact = false })
@@ -667,9 +825,11 @@ let resume st t =
 
 (* ---- the effect machine, as in Effects ---- *)
 
-type frame = After of v | Keep of v | Then of (v -> v)
+type frame = After of v | Keep of v | Then of next
 
 let apply_hook : (state_ -> v -> v -> v) ref = ref (fun _ _ _ -> assert false)
+
+let continue st k x = from_site st k.from (fun x -> !apply_hook st k.fn x) x
 
 let enter st = function
   | Fn { params = []; _ } as f -> !apply_hook st f unit
@@ -681,54 +841,118 @@ let open_literal st v =
     match entry m "compute", entry m "continue" with
     | Some f, Some k ->
       let k = force st k in
-      Io (Bind (force st f, placed st (fun x -> !apply_hook st k x)))
+      Io (Bind (force st f, { fn = k; from = st.site }))
     | _ -> body)
   | body -> enter st body
 
 let rec go st ~io n v frames =
   tick st;
-  let go = go st ~io (n + 1) in
-  if n > max_effects then (lost st; Any)
-  else
-    match v with
-    | Any | Kind ("deferred" | "Map") -> give_up st; Any
-    | Union u -> branches ~soft:u.soft st (List.map (fun m () -> go m frames) u.members)
-    | Deferred t ->
-      let v = resume st t in
-      go (if io || frames <> [] then enter st v else v) frames
-    | Seq (a, b) -> go a (After b :: frames)
-    | Io _ when not io -> remaining v frames
-    | Io (Perform f) ->
-      (* It may give err, which skips the rest. *)
-      unsure st;
-      if st.effects_may_err then st.may_escape <- true;
-      let v = go (f ()) frames in
-      join_all [ v; err string_ ]
-    | Io (Bind (f, k)) -> go f (Then k :: frames)
-    | Map _ when (io || frames <> []) && tag v = `Tag "deferred" ->
-      go (open_literal st v) frames
-    | _ -> finish st ~io n v frames
+  if n > effects st then repeat st ~io v frames
+  else step st ~io (go st ~io) n v frames
 
-and finish st ~io n v frames =
+(* The loop goes on, but it is not followed step by step any more. At each
+   place where it may come around, its state is made more general until it
+   covers all the states that come there. *)
+and repeat st ~io v frames =
+  give_up st;
+  let seen = ref [] and count = ref 0 in
+  let place = function
+    | Deferred { code = Some c; _ } -> Some (match c.part with Expr e -> `Expr e | Step s -> `Step s)
+    | Io (Bind (_, { fn = Fn c; _ })) -> Some (`Expr c.body)
+    | _ -> None
+  in
+  let same_place a b =
+    match a, b with `Expr e, `Expr f -> e == f | `Step a, `Step b -> a = b | _ -> false
+  in
+  let rec go n v frames =
+    tick st;
+    match place v with
+    | None -> step st ~io go n v frames
+    | Some p -> (
+      match
+        List.find_opt (fun (q, _, old) -> same_place p q && alike !old frames) !seen
+      with
+      | None when List.length !seen >= 20 -> lost st; Any
+      | None ->
+        seen := (p, ref v, ref frames) :: !seen;
+        step st ~io go n v frames
+      | Some (_, w, old) ->
+        incr count;
+        let v' = if !count > 100 then Any else general !w v in
+        let frames' = general_frames !old frames in
+        if v' == !w && frames' == !old then raise Diverges
+        else begin
+          w := v';
+          old := frames';
+          step st ~io go n v' frames'
+        end)
+  in
+  match go 0 v frames with
+  | v -> v
+  | exception Fail i -> warn st i; raise Diverges
+
+and alike a b =
+  List.compare_lengths a b = 0
+  && List.for_all2
+       (fun a b ->
+         match a, b with After _, After _ | Keep _, Keep _ | Then _, Then _ -> true | _ -> false)
+       a b
+
+and general_frames a b =
+  let one f g =
+    let v, w = match f, g with
+      | (After v | Keep v | Then { fn = v; _ }), (After w | Keep w | Then { fn = w; _ }) -> (v, w)
+    in
+    let v' = general v w in
+    if v' == v then f
+    else match f with After _ -> After v' | Keep _ -> Keep v' | Then k -> Then { k with fn = v' }
+  in
+  let fs = List.map2 one a b in
+  if List.for_all2 ( == ) fs a then a else fs
+
+(* One step; [go] does the others. *)
+and step st ~io go n v frames =
+  let finish = finish st ~io go and go = go (n + 1) in
+  match v with
+  | Any | Kind ("deferred" | "Map") -> give_up st; Any
+  | Union u -> branches ~soft:u.soft st (List.map (fun m () -> go m frames) u.members)
+  | Deferred t ->
+    let v = resume st t in
+    go (if io || frames <> [] then enter st v else v) frames
+  | Seq (a, b) -> go a (After b :: frames)
+  | Io _ when not io -> remaining v frames
+  | Io (Perform f) -> (
+    (* It may give err, which skips the rest. *)
+    unsure st;
+    if st.effects_may_err then st.may_escape <- true;
+    match go f frames with
+    | v -> join_all [ v; err string_ ]
+    | exception Diverges -> give_up st; Any)
+  | Io (Bind (f, k)) -> go f (Then k :: frames)
+  | Map _ when (io || frames <> []) && tag v = `Tag "deferred" ->
+    go (open_literal st v) frames
+  | _ -> finish n v frames
+
+and finish st ~io go n v frames =
   match frames, tag v with
   | [], _ -> v
-  | _ :: rest, `Tag "err" -> finish st ~io n v rest
+  | _ :: rest, `Tag "err" -> finish st ~io go n v rest
   | _, `Unknown -> give_up st; Any
   | After e :: rest, `Tag _ -> (
-    let unit () = go st ~io (n + 1) e rest
-    and value () = go st ~io (n + 1) e (keep v rest) in
+    let unit () = go (n + 1) e rest
+    and value () = go (n + 1) e (keep v rest) in
     match is_unit st v with
     | Some true -> unit ()
     | Some false -> value ()
     | None -> branches st [ unit; value ])
   | Keep w :: rest, `Tag _ -> (
-    let old () = finish st ~io n w rest and value () = finish st ~io n v rest in
+    let old () = finish st ~io go n w rest and value () = finish st ~io go n v rest in
     match is_unit st v with
     | Some true -> old ()
     | Some false -> value ()
     | None -> branches st [ old; value ])
-  | Then k :: rest, `Tag _ -> go st ~io (n + 1) (k (payload st v "ok")) rest
-  | Then k :: rest, `None -> go st ~io (n + 1) (k v) rest
+  | Then k :: rest, `Tag _ -> go (n + 1) (continue st k (payload st v "ok")) rest
+  | Then k :: rest, `None -> go (n + 1) (continue st k v) rest
   | (After _ | Keep _) :: _, `None -> not_effect st v
 
 and keep v = function Keep _ :: rest -> Keep v :: rest | rest -> Keep v :: rest
@@ -816,8 +1040,9 @@ let rec uncons st who v =
        | `Nil -> empty := true
        | `Cell _ -> only_empty := false
        | `Maybe _ -> empty := true; only_empty := false);
+      let m = match m with List (_, Later _) -> summary st who m | m -> m in
       match m with
-      | List (_, Later _) | Any | Kind _ | Deferred _ -> ends := false; some_list Any
+      | Any | Kind _ | Deferred _ -> ends := false; some_list Any
       | List (_, More { ends = false; _ }) -> ends := false; widen 4 m
       | m -> widen 4 m
     in
@@ -837,13 +1062,63 @@ let rec uncons st who v =
       if !empty then `Maybe (e, l) else `Cell (e, l))
   | v -> not_list st who v
 
+(* All of a list in one description, for one that is too long to follow. Where
+   the list goes on later, what makes it go on is made more general until it
+   covers all that come there, as in [repeat]. *)
+and summary st who l =
+  let elt = ref None and ends = ref true and seen = ref [] and count = ref 0 in
+  let add v =
+    match !elt with
+    | Some e when same e v -> ()
+    | Some e -> elt := Some (join_all [ e; v ])
+    | None -> elt := Some v
+  in
+  let unknown () = add Any; ends := false in
+  let rec look v =
+    match strict st v with
+    | List (cells, tail) -> (
+      List.iter add cells;
+      match tail with
+      | End -> ()
+      | More m -> add m.elt; if not m.ends then ends := false
+      | Later t -> later t)
+    | Any | Kind _ -> unknown ()
+    | Union u -> ignore (branches ~soft:u.soft st (List.map (fun v () -> look v; unit) u.members))
+    | v -> not_list st who v
+  and later t =
+    tick st;
+    match t.code with
+    | None -> look (Deferred t)
+    | Some c -> (
+      match List.find_opt (fun u -> same_part c (Option.get !u.code)) !seen with
+      | None -> seen := ref t :: !seen; look (Deferred t)
+      | Some u -> (
+        ends := false;
+        incr count;
+        match if !count > 100 then None else general_thunk 12 !u t with
+        | None -> unknown ()
+        | Some t' when t' == !u -> ()
+        | Some t' -> u := t'; look (Deferred t')))
+  in
+  let stopped () = ends := false in
+  (match look l with
+   | () -> ()
+   | exception Fail i -> stopped (); warn st i
+   | exception Diverges -> stopped ());
+  unsure st;
+  if not !ends then st.may_escape <- true;
+  some_list ~ends:!ends (Option.value !elt ~default:Any)
+
 let check_list st who v = ignore (uncons st who v)
 
 (* All elements in order, and what is left if the end is not known. *)
-let elements ?(limit = max_walk) st who v =
+let elements ?limit st who v =
   let rec go n acc v =
     tick st;
-    if n > limit then (give_up st; (List.rev acc, Some Any))
+    if n > Option.value limit ~default:(walk st) then
+      match summary st who v with
+      | List (_, More m) -> (List.rev acc, Some m.elt)
+      | _ -> assert false
     else
       match uncons st who v with
       | `Nil -> (List.rev acc, None)
@@ -851,6 +1126,14 @@ let elements ?(limit = max_walk) st who v =
       | `Maybe (e, _) -> (List.rev acc, Some e)
   in
   go 0 [] v
+
+(* A thunk of a builtin that goes on with these arguments later. *)
+let step_later st name args f =
+  let site = st.site in
+  let rec again scope = suspend ~code:(code scope) (from_site st site (run scope))
+  and code scope = { part = Step name; scope; again }
+  and run scope () = f (List.map snd scope.vars) in
+  again { modul = no_module; vars = List.mapi (fun i v -> (string_of_int i, v)) args; known = [] }
 
 let rec append st l stop =
   let attach cells =
@@ -865,8 +1148,8 @@ let rec append st l stop =
     tick st;
     match l with
     | Deferred { state = Pending _ | Running _; _ } when acc <> [] ->
-      List (List.rev acc, Later (suspend (placed st (fun () -> append st l stop))))
-    | _ when n > max_walk -> lost st; some_list Any
+      List (List.rev acc, Later (append_later st l stop))
+    | _ when n > walk st -> go 0 acc (summary st "cat" l)
     | _ -> (
       match uncons st "cat" l with
       | `Nil -> attach acc
@@ -882,6 +1165,11 @@ let rec append st l stop =
         List (List.rev_append acc last, More { elt = e; ends }))
   in
   go 0 [] l
+
+and append_later st l stop =
+  step_later st "cat" [ l; stop ] (function
+    | [ l; stop ] -> append st l stop
+    | _ -> assert false)
 
 let is_char = function
   | Char _ -> Some true
@@ -1036,7 +1324,7 @@ and equal_types st a b =
 and equal_lists st n a b =
   tick st;
   let known = function `Maybe _ -> false | _ -> true in
-  if n > max_walk then (lost st; None)
+  if n > walk st then equal_lists st 0 (summary st "=" a) (summary st "=" b)
   else
     match uncons st "=" a, uncons st "=" b with
     | `Nil, `Nil -> Some true
@@ -1101,7 +1389,6 @@ let unproven_key st keys =
 
 (* ---- environments ---- *)
 
-let no_module = new_module ""
 
 let of_builtin name =
   match Hashtbl.find_opt Eval.builtins name with
@@ -1370,13 +1657,13 @@ and eval_here st env (e : Ast.t) =
     let c = { params; body; env; folds = [] } in
     if st.quiet = 0 && not (Hashtbl.mem st.generic body.pos) then st.fns <- c :: st.fns;
     Fn c
-  | Defer e -> Deferred (suspend_code st e.pos (fun () -> eval st env e))
+  | Defer e -> Deferred (later st env e)
   | Map m -> build_map st env m
   | Import path -> !static_import st env.modul path
   | Import_dyn e ->
     text st "import" (eval st env e);
     (* The file is read when the effect runs, so its content is not known. *)
-    Io (Perform (fun () -> ok Any))
+    Io (Perform (ok Any))
   | From (m, x) ->
     each st (strict st (eval st env m)) (fun v ->
         st.pos <- e.pos;
@@ -1625,9 +1912,15 @@ and keyed st env (m : Ast.map) =
   List.rev (List.fold_left add [] m.pairs)
 
 and build_map st env m =
-  let later (e : Ast.t) = suspend_code st e.pos (fun () -> eval st env e) in
-  let entries = List.map (fun (k, v) -> (k, later v)) (keyed st env m) in
-  Map { entries; default = Option.map later m.default; universe = false }
+  let entries = List.map (fun (k, v) -> (k, later st env v)) (keyed st env m) in
+  Map { entries; default = Option.map (later st env) m.default; universe = false }
+
+and later st env (e : Ast.t) =
+  let f env () = eval st env e in
+  let site = st.site in
+  let rec again env = suspend ~code:(code env) (from_site st site (f env))
+  and code env = { part = Expr e; scope = env; again } in
+  suspend_code st e.pos ~code:(code env) (f env)
 
 (* get(map(...), k) picks a branch without building the map. When k is not
    known exactly, every branch it may pick is evaluated, with what the choice
@@ -1872,9 +2165,14 @@ and enter_fn ?site st c args =
      in
      st.edges <- { caller = caller.fn.body; callee = c.body; relation } :: st.edges);
   let nested = List.length (List.filter (fun a -> a.fn.body == c.body) st.active) in
-  if nested > max_unroll + 20 then (lost st; Any)
+  let unroll = unroll st in
+  if nested > max_unroll + 40 then (lost st; Any)
   else
-    let args = if nested >= max_unroll then List.map (widen 4) args else args in
+    let args =
+      if nested < unroll then args
+      else if nested < unroll + 10 then List.map (widen 4) args
+      else List.map coarse args
+    in
     let vars = List.combine c.params args in
     let matches fn arg = same_fn fn c && same_vars arg vars in
     match List.find_opt (fun a -> matches a.fn a.arg) st.active with
@@ -1914,8 +2212,8 @@ and enter_fn ?site st c args =
                     | None -> widen 4 r
                     | Some g -> widen 4 (join_all [ g; r ])
                   in
-                  if n > 6 then (lost st; Any)
-                  else if a.guess <> None && same next (Option.get a.guess) then next
+                  let next = if n > 6 then Any else next in
+                  if a.guess <> None && same next (Option.get a.guess) then next
                   else (a.guess <- Some next; settle (n + 1))
               in
               Fun.protect ~finally:(fun () -> looped := a.looped) (fun () -> settle 0))
@@ -2416,7 +2714,7 @@ and boolean st who v =
 and is_list_of st a v =
   let rec go n l =
     tick st;
-    if n > max_walk then (lost st; None)
+    if n > walk st then go 0 (summary st "List" l)
     else
       match pure st l with
       | List ([], End) -> Some true
@@ -2491,7 +2789,10 @@ and take st n l =
   let rec go acc n l =
     tick st;
     if n = 0 then (List (List.rev acc, End), l)
-    else if List.length acc > max_walk then (lost st; (some_list Any, Any))
+    else if List.length acc > walk st then
+      match summary st "take" l with
+      | List (_, More m) as l -> (List (List.rev acc, More { m with ends = true }), l)
+      | _ -> assert false
     else
       match uncons st "take" l with
       | `Cell (c, rest) -> go (c :: acc) (n - 1) rest
@@ -2505,7 +2806,7 @@ and lmap st f l =
   | `Nil -> nil
   | `Cell (h, rest) ->
     let head = apply st f h in
-    List ([ head ], Later (suspend (placed st (fun () -> lmap st f rest))))
+    List ([ head ], Later (lmap_later st f rest))
   | `Maybe (e, l) ->
     let ends = match l with List (_, More m) -> m.ends | _ -> false in
     let some () =
@@ -2514,16 +2815,22 @@ and lmap st f l =
     in
     branches st [ (fun () -> nil); some ]
 
+and lmap_later st f l =
+  step_later st "lmap" [ f; l ] (function [ f; l ] -> lmap st f l | _ -> assert false)
+
+and filter_later st f l =
+  step_later st "filter" [ f; l ] (function [ f; l ] -> filter st f l | _ -> assert false)
+
 and filter st f l =
   let rec go n l =
     tick st;
-    if n > max_walk then (lost st; some_list Any)
+    if n > walk st then go 0 (summary st "filter" l)
     else
       match uncons st "filter" l with
       | `Nil -> nil
       | `Cell (h, rest) -> (
         match boolean st "filter" (strict st (apply st f h)) with
-        | Some true -> List ([ h ], Later (suspend (placed st (fun () -> filter st f rest))))
+        | Some true -> List ([ h ], Later (filter_later st f rest))
         | Some false -> go (n + 1) rest
         | None ->
           (* Which elements stay is not known, but f gets all of them. *)
@@ -2538,9 +2845,9 @@ and filter st f l =
           some_list (join_all (h :: others)))
       | `Maybe (e, l) ->
         let ends = match l with List (_, More m) -> m.ends | _ -> false in
-        branches st
-          [ (fun () -> nil);
-            (fun () -> ignore (boolean st "filter" (strict st (apply st f e))); some_list ~ends e) ]
+        let test () = ignore (boolean st "filter" (strict st (apply st f e))); nil in
+        ignore (branches st [ (fun () -> nil); test ]);
+        some_list ~ends e
   in
   go 0 l
 
@@ -2548,7 +2855,7 @@ and filter st f l =
 and fold ?(see = ignore) st op acc xs =
   let rec go n acc l =
     tick st;
-    if n > max_walk then (lost st; Any)
+    if n > walk st then go 0 acc (summary st "fold" l)
     else
       match uncons st "fold" l with
       | `Nil -> acc
@@ -2560,7 +2867,8 @@ and fold ?(see = ignore) st op acc xs =
             branches st [ (fun () -> acc); (fun () -> apply st op (Tuple [ acc; e ])) ]
           in
           let next = widen 4 (join_all [ acc; next ]) in
-          if same next acc then acc else if n > 6 then (lost st; Any) else settle (n + 1) next
+          let next = if n > 6 then Any else next in
+          if same next acc then acc else settle (n + 1) next
         in
         settle 0 (widen 4 acc)
   in
@@ -2900,7 +3208,7 @@ and run_builtin st name args =
     end
   | "force", [ v ] -> each st v (force_effect st)
   | "fix", [ f ] ->
-    let rec t = { label = ""; unheard = None; state = Pending (fun () -> apply st f self) }
+    let rec t = { label = ""; unheard = None; code = None; state = Pending (fun () -> apply st f self) }
     and self = Deferred t in
     force st t
   | "tag", [ v ] ->
@@ -2917,16 +3225,16 @@ and run_builtin st name args =
             | r -> apply st r (Sym t)
           in
           apply st h x)
-  | "read", [ p ] -> text st "read" p; Io (Perform (fun () -> ok string_))
+  | "read", [ p ] -> text st "read" p; Io (Perform (ok string_))
   | "write", [ p; x ] ->
     text st "write" p;
     text st "write" x;
-    Io (Perform (fun () -> ok unit))
+    Io (Perform (ok unit))
   | "log", [ v ] ->
     ignore (each st v (fun v -> log_elements st v; unit));
     ignore (text_of st "log" v);
-    Io (Perform (fun () -> ok unit))
-  | "async", [ f; k ] -> Io (Bind (f, placed st (fun x -> apply st k x)))
+    Io (Perform (ok unit))
+  | "async", [ f; k ] -> Io (Bind (f, { fn = k; from = st.site }))
   | "proof", [ a; law ] ->
     let pos = st.pos in
     let a = as_type st "proof" a in
@@ -3208,7 +3516,7 @@ let declare st m stmts =
         | Fn c, (_ :: _ as claims) -> c.folds <- claims; v
         | _ -> v
       in
-      Hashtbl.replace m.binds x { state = Pending f; label = x; unheard = None };
+      Hashtbl.replace m.binds x { (suspend f) with label = x };
       m.names <- m.names @ [ x ];
       acc
   in

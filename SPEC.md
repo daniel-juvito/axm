@@ -920,7 +920,14 @@ What is not proven is a warning, not a rejection, because the program may work. 
 
 Inside `f`, the checker uses that the argument of `on(A, f)` is in `A`. So `on(Positive, fn(x, 1(/)(x)))` never divides by zero, and a call that may pass 0 gets one warning, at the call.
 
-If a program passes, none of these operations fails when it runs. This does not cover modules read by a dynamic `import` and values that depend on them, because the checker cannot see those files. It is not a proof that the program is free of other errors. Where the checker knows nothing about a value, it stays silent about wrong types. When a program is too long to follow, a warning says that the rest is not checked.
+If a program passes, none of these operations fails when it runs. This does not cover modules read by a dynamic `import` and values that depend on them, because the checker cannot see those files. It is not a proof that the program is free of other errors. Where the checker knows nothing about a value, it stays silent about wrong types. A long loop is followed step by step at first, and then with approximate values that cover all the rounds that are left. An error in one of those rounds is a warning, and so is an error after them:
+
+```
+fold(+, 0, range(1, 5000))                          -- passes
+fold(+, 0, cat(range(1, 3000), ["a"]))              -- a warning: `+` expects Number
+```
+
+Where even that is not possible, a warning says that the rest is not checked.
 
 ### Type Checking is Map Lookup
 
