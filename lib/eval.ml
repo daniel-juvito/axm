@@ -42,7 +42,7 @@ let rec append ctx l stop =
   let rec go acc l =
     match l with
     | Deferred { state = Pending _ | Running; _ } when acc <> [] ->
-      let later = suspend (fun () -> append ctx l stop) in
+      let later = suspend (placed ctx (fun () -> append ctx l stop)) in
       rebuild acc (Deferred later)
     | _ -> (
       match list ctx "cat" l with
@@ -158,17 +158,23 @@ let bind ctx c arg =
   let vs = unpack ctx who (List.length c.params) arg in
   { c.env with vars = List.fold_left2 (fun e p v -> (p, v) :: e) c.env.vars c.params vs }
 
+let call_from ctx (pos : Ast.pos) =
+  ctx.pos <- pos;
+  if pos.file = ctx.own then ctx.site <- pos
+
 let rec eval ctx env (e : Ast.t) =
   ctx.depth <- ctx.depth + 1;
   if ctx.depth > max_depth then
     Ast.fail_at e.pos
       "recursion is too deep (over %d nested calls); is a base case missing?"
       max_depth;
+  let site = ctx.site in
   let v = eval_tail ctx env e in
+  ctx.site <- site;
   ctx.depth <- ctx.depth - 1;
   v
 
-and suspend_expr ctx env e = suspend (fun () -> eval ctx env e)
+and suspend_expr ctx env e = suspend (placed ctx (fun () -> eval ctx env e))
 and eval_all ctx env es = List.map (eval ctx env) es
 
 (* Calls in tail position loop here without growing the stack. *)
@@ -208,7 +214,7 @@ and eval_tail ctx env (e : Ast.t) =
     | Some t -> force ctx t
     | None ->
       let k = eval ctx env k in
-      ctx.pos <- e.pos;
+      call_from ctx e.pos;
       apply ctx m k)
   | Call (f, args) -> (
     let f = eval ctx env f in
@@ -228,7 +234,7 @@ and eval_tail ctx env (e : Ast.t) =
     | Some v -> v
     | None -> (
       let arg = pack (eval_all ctx env args) in
-      ctx.pos <- e.pos;
+      call_from ctx e.pos;
       match f, arg with
       | (Deferred _ | Io _ | Seq _), Sym "deferred" -> f
       | _ ->

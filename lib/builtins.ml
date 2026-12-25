@@ -440,14 +440,14 @@ let rec lmap ctx f l =
   match list ctx "lmap" l with
   | Cons c ->
     let head = apply ctx f c.head in
-    let rest = Deferred (suspend (fun () -> lmap ctx f c.rest)) in
+    let rest = Deferred (suspend (placed ctx (fun () -> lmap ctx f c.rest))) in
     Cons { head; rest }
   | l -> l
 
 let rec filter ctx f l =
   match list ctx "filter" l with
   | Cons c when boolean ctx "filter" (strict ctx (apply ctx f c.head)) ->
-    let rest = Deferred (suspend (fun () -> filter ctx f c.rest)) in
+    let rest = Deferred (suspend (placed ctx (fun () -> filter ctx f c.rest))) in
     Cons { c with rest }
   | Cons c -> filter ctx f c.rest
   | l -> l
@@ -669,7 +669,7 @@ let must_be_in domain =
   fun ctx v ->
     List.exists (identical ctx v) !known
     || begin
-      let pos = ctx.pos and depth = ctx.depth and stack = ctx.stack in
+      let pos = ctx.pos and depth = ctx.depth and stack = ctx.stack and site = ctx.site in
       let answer =
         match is_in ctx v with
         | r -> r
@@ -679,6 +679,7 @@ let must_be_in domain =
           `Unknown
       in
       ctx.pos <- pos;
+      ctx.site <- site;
       match answer with
       | `Yes -> true
       | `No why -> fail ctx "%s is not in the domain %s%s" (describe v) (show domain) why
@@ -821,7 +822,7 @@ let functions =
         let s = if is_text ctx v then string ctx "log" v else text_of ctx "log" v in
         Effects.io (fun () -> effectful (Result.map (fun () -> unit) (ctx.rt.log s))));
     fn2 "async" ~strict:false (fun ctx f k ->
-        Io (Bind (f, fun x -> apply ctx k x)));
+        Io (Bind (f, placed ctx (fun x -> apply ctx k x))));
     (* A law that is neither proven nor disproven does not stop the program.
        The checker gives a warning for it. *)
     fn2 "proof" (fun ctx a law ->

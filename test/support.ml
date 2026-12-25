@@ -38,16 +38,22 @@ let recorder files =
 (* `Rejected` must be true: the interpreter fails too. Unless an earlier error
    was possible, it is the same error in the same place. *)
 let rejected = ref 0
+
+(* The message names the same place in a library, or none if there is none. *)
+let same_inside (i : Check.issue) m =
+  match i.inside with
+  | None -> not (contains m "\n  inside ")
+  | Some _ -> String.ends_with ~suffix:(Ast.blame_message Ast.no_pos i.inside "") m
+
+let same_error (i : Check.issue) m =
+  String.starts_with ~prefix:(Ast.error_message i.pos i.stem) m && same_inside i m
+
 let agree src (verdict : Check.verdict) r =
   match verdict with
   | Passed | Warned _ -> ()
   | Rejected i ->
     incr rejected;
-    let same m =
-      let want = Ast.error_message i.pos i.stem in
-      String.length m >= String.length want && String.sub m 0 (String.length want) = want
-    in
-    let ok = match r with Ok _ -> false | Error m -> (not i.exact) || same m in
+    let ok = match r with Ok _ -> false | Error m -> (not i.exact) || same_error i m in
     if not ok then
       check ("rejected for good reason: " ^ src) false (fun () ->
           Printf.sprintf "checker      %s\n     interpreter  %s" (Check.message i)
@@ -62,7 +68,7 @@ let foreseen src (verdict : Check.verdict) r =
   | (Passed | Warned _), Error m when List.exists (contains m) duties ->
     let covers (i : Check.issue) =
       contains i.text "too long to follow"
-      || List.exists (contains i.text) duties && contains m (Ast.error_message i.pos "")
+      || List.exists (contains i.text) duties && contains m (Ast.error_message i.pos "") && same_inside i m
     in
     let ok = match verdict with Warned is -> List.exists covers is | _ -> false in
     check ("foreseen: " ^ src) ok (fun () ->

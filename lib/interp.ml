@@ -64,6 +64,13 @@ let normalize path =
   in
   "/" ^ String.concat "/" (List.rev (List.fold_left step [] (String.split_on_char '/' path)))
 
+(* A path as it stands in messages: without the directory we are in. *)
+let shown path =
+  let here = Sys.getcwd () ^ "/" in
+  let n = String.length here in
+  if String.starts_with ~prefix:here path then String.sub path n (String.length path - n)
+  else path
+
 let read_file path =
   match
     let ic = open_in_bin path in
@@ -112,7 +119,7 @@ let names_of pos file =
       match read_file file with
       | Error msg -> Ast.fail_at pos "cannot load module: %s" msg
       | Ok src ->
-        let stmts = Parser.program file src in
+        let stmts = Parser.program (shown file) src in
         let imports = static_imports ~imports:[] ~bound:(fun _ -> false) stmts in
         let names (s : Ast.stmt) =
           match s with
@@ -216,7 +223,7 @@ let declare ctx m stmts =
       let l = { Ast.pos = p; node = Name x } in
       { acc with claims = (p, l, r, "`" ^ x ^ "` is bound twice: ") :: acc.claims }
     | Bind (_, x, r) ->
-      let value () =
+      let value = from_site ctx Ast.no_pos @@ fun () ->
         let v = eval ctx (env_of m) r in
         match v, List.filter (fun (a : claim) -> a.operation = x) m.claims with
         | Closure c, (_ :: _ as claims) -> c.folds <- claims; v
@@ -281,11 +288,12 @@ let load_with ctx path k =
     | Ok src -> (
       let m = new_module (Filename.dirname id) in
       Hashtbl.replace ctx.modules id m;
-      match
-        let checks = declare ctx m (Parser.program path src) in
+      let run () =
+        let checks = declare ctx m (Parser.program (shown path) src) in
         evaluate ctx m checks;
         k m checks
-      with
+      in
+      match from_site ctx Ast.no_pos run () with
       | () -> m
       | exception e -> Hashtbl.remove ctx.modules id; raise e))
 
@@ -301,6 +309,7 @@ let () =
     let path = module_path m.dir (Builtins.string ctx "import" name) in
     Effects.io (fun () ->
         let depth = ctx.depth and stack = ctx.stack and modules = ctx.modules in
+        let site = ctx.site in
         ctx.modules <- Hashtbl.create 8;
         Fun.protect ~finally:(fun () -> ctx.modules <- modules) @@ fun () ->
         match load ctx path with
@@ -308,23 +317,32 @@ let () =
         | exception Ast.Error (pos, msg) ->
           ctx.depth <- depth;
           ctx.stack <- stack;
+          ctx.site <- site;
           err (Ast.error_message pos msg))
 
 (* ---- entry points ---- *)
 
 let create rt =
   Builtins.register ();
-  { rt; modules = Hashtbl.create 8; pos = Ast.no_pos; depth = 0; stack = [] }
+  { rt; modules = Hashtbl.create 8; pos = Ast.no_pos; own = ""; site = Ast.no_pos; depth = 0;
+    stack = [] }
 
 let guard ctx f =
-  let reset msg = ctx.depth <- 0; ctx.stack <- []; Error msg in
+  let failed pos msg =
+    let pos, inside = Ast.blame ~own:ctx.own ~site:ctx.site pos in
+    ctx.depth <- 0;
+    ctx.stack <- [];
+    Error (Ast.blame_message pos inside msg)
+  in
+  ctx.site <- Ast.no_pos;
   match f () with
   | v -> Ok v
-  | exception Ast.Error (pos, msg) -> reset (Ast.error_message pos msg)
-  | exception Stack_overflow -> reset (Ast.error_message ctx.pos overflow)
+  | exception Ast.Error (pos, msg) -> failed pos msg
+  | exception Stack_overflow -> failed ctx.pos overflow
 
 (* Evaluate a file, print its bare expressions, then run `main` if bound. *)
 let run_file ctx ~print path =
+  ctx.own <- shown path;
   guard ctx (fun () ->
       ctx.pos <- Ast.no_pos;
       let run m checks =
@@ -349,6 +367,9 @@ let run_file ctx ~print path =
       in
       ignore (load_with ctx path run))
 
+(* The name of what is typed, in positions. *)
+let repl = "<repl>"
+
 (* An interactive scope that grows one input at a time. *)
 type session = { ctx : ctx; m : modul }
 
@@ -358,11 +379,12 @@ let session ctx =
 (* Returns the printed form of each bare expression; effects are run. On
    failure the new bindings are dropped so they can be corrected. *)
 let eval_source { ctx; m } src =
+  ctx.own <- repl;
   let before = m.names and operations = m.operations and claims = m.claims in
   let imports = m.imports in
   let r =
     guard ctx (fun () ->
-        let checks = declare ctx m (Parser.program "<repl>" src) in
+        let checks = declare ctx m (Parser.program repl src) in
         evaluate ctx m checks;
         List.map
           (fun e ->

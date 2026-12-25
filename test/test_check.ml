@@ -45,10 +45,7 @@ let rejected ?files src want =
   let ok =
     match v, r with
     | Rejected i, Error m ->
-      let same = Ast.error_message i.pos i.stem in
-      contains i.text want
-      && String.length m >= String.length same
-      && String.sub m 0 (String.length same) = same
+      contains i.text want && same_error i m
     | _ -> false
   in
   check ("rejected: " ^ src) ok (fun () ->
@@ -2255,7 +2252,8 @@ let laws () =
 
 (* Mostly well-typed random programs, with functions, recursion and a file
    whose content the checker does not know. *)
-let random () =
+(* With [library], a part of each program is in a file that it imports. *)
+let random ?(library = false) times () =
   Random.init 7;
   let pick a = a.(Random.int (Array.length a)) in
   let p = Printf.sprintf in
@@ -2351,10 +2349,26 @@ let random () =
     | 3 -> pick [| "neg"; "()"; "(1, 2)"; "nothing"; "_"; "M" |]
     | _ -> num d vars
   in
-  let counts = Array.make 3 0 and fine = ref 0 in
-  for _ = 1 to 30_000 do
+  let counts = Array.make 3 0 and fine = ref 0 and inside = ref 0 in
+  let lib = Filename.temp_file "axm" ".axm" in
+  for _ = 1 to times do
     let vars = [| "n"; "m" |] in
     let src =
+      if library then begin
+        let oc = open_out_bin lib in
+        output_string oc
+          (p "%s\nn = 2\ns = \"xyz\"\nf = fn(n, %s)\ng = fn((h, n), %s)\nlater = fn((h, n), cat([n], defer(later(h, h(n)))))"
+             prelude (num 2 [| "n" |]) (num 1 [| "h(n)"; "n"; "h(f(n))" |]));
+        close_out oc;
+        let own = [| "n"; "f(n)"; "f(0)"; p "g(fn(v, %s), n)" (num 1 [| "v"; "f(v)" |]); "g(f, n)"; "head(tail(later(f, n)))" |] in
+        p "open(import(\"%s\"))\nm = %s\nmain = async(read(\"in\"), fn(s, async(ok(%s), fn(m, effect(log(%s), log(%s))))))"
+          lib
+          (if Random.int 3 = 0 then num 1 own else "3")
+          (num 1 (Array.append own [| "m"; "f(m)"; "f(len(s))" |]))
+          (num 2 [| "m"; "f(m)"; "g(f, m)"; "f(len(s))" |])
+          (any 1 (Array.append own [| "f(m)" |]))
+      end
+      else
       p "%s\nn = 2\ns = \"xyz\"\nm = %s\nf = fn(n, %s)\nmain = async(read(\"in\"), fn(s, async(ok(%s), fn(m, effect(log(%s), log(%s))))))"
         prelude
         (if Random.int 3 = 0 then num 2 [| "n" |] else "3")
@@ -2367,12 +2381,16 @@ let random () =
       let k = match v with Rejected _ -> 0 | Warned _ -> 1 | Passed -> 2 in
       counts.(k) <- counts.(k) + 1;
       agree src v (Result.map (fun _ -> ()) r);
-      foreseen src v (Result.map (fun _ -> ()) r)
+      foreseen src v (Result.map (fun _ -> ()) r);
+      (match r with Error m when contains m "\n  inside " -> incr inside | _ -> ())
     | exception e -> check src false (fun () -> Printexc.to_string e)
   done;
+  Sys.remove lib;
   check "random programs of every kind"
-    (Array.for_all (fun n -> n > 100) counts && !fine > 100)
-    (fun () -> p "%d rejected, %d warned, %d passed, %d ran" counts.(0) counts.(1) counts.(2) !fine)
+    (Array.for_all (fun n -> n > 100) counts && !fine > 100 && (!inside > 100) = library)
+    (fun () ->
+      p "%d rejected, %d warned, %d passed, %d ran, %d failed in the library" counts.(0) counts.(1)
+        counts.(2) !fine !inside)
 
 (* A call that takes too long to run. *)
 exception Endless
@@ -2482,6 +2500,30 @@ let sessions () =
   rejected (Printf.sprintf "open(%s, half)\nhalf(0)" import) "division by zero";
   warned (Printf.sprintf "open(%s, half)\nmain = async(read(\"in\"), fn(s, log(half(len(s)))))" import)
     "division by zero is possible" "";
+  (* A warning about a library comes once for each call. *)
+  let v, _, _ =
+    both (Printf.sprintf "open(%s, half)\nmain = async(read(\"in\"), fn(s, effect(log(half(len(s))), log(half(len(s))))))" import)
+  in
+  (* One of three functions, two of which fail: each at its own call. *)
+  let picked, _, _ =
+    let oc = open_out_bin lib in
+    output_string oc "two = 2\nlen = fn(_, 7)\nhalf = fn(n, 1(/)(n))\npick = fn((h, n), h(n))";
+    close_out oc;
+    both (Printf.sprintf "open(%s, half, pick)\nmain = async(read(\"in\"), fn(s, log(show(pick(if(len(s)(<)(3), fn(v, succ(true)), if(len(s)(<)(5), half, id)), 0)))))" import)
+  in
+  let place = Some { Ast.file = Interp.shown lib; line = 3; col = 14 } in
+  check "a warning for each call to a library"
+    (match v with
+     | Warned [ a; b ] -> a.pos.line = 2 && b.pos.line = 2 && a.pos <> b.pos && a.inside = place && b.inside = place
+     | _ -> false)
+    (fun () -> shown v);
+  check "each alternative of a library function has its own call"
+    (match picked with
+     | Warned is ->
+       let calls = List.map (fun (i : Check.issue) -> (i.pos.col, i.inside)) is in
+       calls = [ (41, place); (69, None) ]
+     | _ -> false)
+    (fun () -> shown picked);
   let s = Check.session () in
   let step src want =
     let got = match Check.source s src with Rejected _ -> "rejected" | Warned _ -> "warned" | Passed -> "passed" in
@@ -2499,6 +2541,6 @@ let sessions () =
   Sys.remove lib
 
 let () =
-  fixtures (); ranges (); proofs (); subtypes (); laws_of_types (); membership (); polynomials (); comparisons (); integers (); solutions (); claims (); categories (); functions (); axm (); restrictions (); inverses (); all_structures (); all_rings (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); random ();
+  fixtures (); ranges (); proofs (); subtypes (); laws_of_types (); membership (); polynomials (); comparisons (); integers (); solutions (); claims (); categories (); functions (); axm (); restrictions (); inverses (); all_structures (); all_rings (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); random 30_000 (); random ~library:true 6_000 ();
   Sys.remove temp;
   finish "check"

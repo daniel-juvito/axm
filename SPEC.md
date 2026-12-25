@@ -1678,6 +1678,25 @@ The names have to be known before the program runs. So `open(M)` without a list 
 
 A definition replaces something built in with the same name, and so does an opened name. With `open(M)` that name is not visible in the file, and a new version of `M` could add one. The checker therefore gives a warning if `open(M)` replaces something built in, unless the file also binds that name itself, as in `open(M, len)`.
 
+### An Error in a Module
+
+If something fails inside an imported file, the message starts with the call in the program that led there. The place in the module follows on a second line:
+
+```
+open(import("lib/prelude"))
+max(1, "a")
+
+a.axm:2:1: `>` is not defined for Number 1 and List "a"
+  inside lib/prelude.axm:14:23
+```
+
+- The program is the file that is run, or what is typed in a session. Every imported file is a module.
+- The call is the last one in the program before the error. Calls from one function of a module to another are not listed.
+- If a module calls a function of the program and that fails, the place is in the program already, and there is no second line. The same holds for a module that fails while it is loaded.
+- A value that is computed later, such as the tail of a list, belongs to the call that made it, and not to the place where it is used.
+
+Warnings of the checker are written in the same way, once for each call. This is only about messages, and changes no value.
+
 ### Two Kinds of Import
 
 ```

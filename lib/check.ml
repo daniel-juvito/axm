@@ -93,7 +93,8 @@ and modul = {
 
 (* [stem] is the message up to the first part that depends on an unknown
    value; the interpreter's message for the same error starts with it. *)
-type issue = { pos : Ast.pos; text : string; stem : string; exact : bool }
+(* [inside]: see Ast.blame. *)
+type issue = { pos : Ast.pos; inside : Ast.pos option; text : string; stem : string; exact : bool }
 
 exception Fail of issue
 
@@ -120,6 +121,8 @@ type state_ = {
   ctx : Value.ctx;  (* for running builtins on exact numbers *)
   modules : (string, modul) Hashtbl.t;
   mutable pos : Ast.pos;
+  mutable own : string;  (* as in Value.ctx *)
+  mutable site : Ast.pos;
   mutable steps : int;
   mutable spare : int;  (* steps left for questions about types *)
   mutable level : int;
@@ -127,7 +130,9 @@ type state_ = {
   mutable stack : thunk list;
   mutable active : call list;
   mutable edges : edge list;  (* calls from one function to another, newest first *)
-  mutable finished : (closure * (string * v) list * (v, exn) result * Ast.pos) list;
+  mutable finished : (closure * Ast.pos option * (string * v) list * (v, exn) result * Ast.pos) list;
+      (* a library function is checked again for another call to the library, so
+         that each of them gets its own messages *)
   mutable finished_size : int;
   mutable may_fail : bool;  (* an earlier error is possible *)
   mutable may_escape : bool;  (* the program may run forever, or end early *)
@@ -135,7 +140,7 @@ type state_ = {
   mutable asking : bool;  (* whether a map is a set, see is_set *)
   mutable assumed : bool;  (* looking at code the run did not reach *)
   mutable warnings : issue list;
-  mutable folded : (Ast.pos * [ `Call | `Sum ] * claim list * v list) list;
+  mutable folded : (Ast.pos * Ast.pos * [ `Call | `Sum ] * claim list * v list) list;
       (* f(x, y, z) and sum(f, [x, ...]) for a user's f, to be judged when all
          claims are checked *)
   mutable fns : closure list;  (* created, to be checked for any argument *)
@@ -208,11 +213,26 @@ let new_module dir =
 
 let suspend f = { state = Pending f; label = ""; unheard = None }
 
+(* As in Value. Here the program goes on after an error, if it is only a
+   possible one, so the site is always restored. *)
+let from_site st site f x =
+  let now = st.site in
+  st.site <- site;
+  match f x with
+  | v -> st.site <- now; v
+  | exception e -> st.site <- now; raise e
+
+let placed st f = from_site st st.site f
+
+let call_from st (pos : Ast.pos) =
+  st.pos <- pos;
+  if pos.file = st.own then st.site <- pos
+
 (* Suspended code from the program itself, as opposed to the inside of a
    builtin, is looked at even if nothing asks for it. A few times each:
    infinite lists keep producing more. *)
 let suspend_code st pos f =
-  let t = suspend f in
+  let t = suspend (placed st f) in
   let seen = Option.value (Hashtbl.find_opt st.suspended pos) ~default:0 in
   if st.quiet = 0 && seen < 5 then begin
     Hashtbl.replace st.suspended pos (seen + 1);
@@ -332,13 +352,14 @@ let describe v =
 
 let issue st pos s =
   let stem = match String.index_opt s '\000' with Some i -> String.sub s 0 i | None -> s in
-  { pos; text = plain s; stem; exact = not st.may_fail }
+  let pos, inside = Ast.blame ~own:st.own ~site:st.site pos in
+  { pos; inside; text = plain s; stem; exact = not st.may_fail }
 
 let fail_at st pos fmt = Printf.ksprintf (fun s -> raise (Fail (issue st pos s))) fmt
 let fail st fmt = fail_at st st.pos fmt
 
 let warn st (i : issue) =
-  if st.quiet = 0 && not (List.exists (fun (w : issue) -> w.pos = i.pos && w.text = i.text) st.warnings)
+  if st.quiet = 0 && not (List.exists (fun (w : issue) -> w.pos = i.pos && w.inside = i.inside && w.text = i.text) st.warnings)
   then st.warnings <- i :: st.warnings
 
 (* This operation is only safe if something holds that does not follow from
@@ -660,7 +681,7 @@ let open_literal st v =
     match entry m "compute", entry m "continue" with
     | Some f, Some k ->
       let k = force st k in
-      Io (Bind (force st f, fun x -> !apply_hook st k x))
+      Io (Bind (force st f, placed st (fun x -> !apply_hook st k x)))
     | _ -> body)
   | body -> enter st body
 
@@ -844,7 +865,7 @@ let rec append st l stop =
     tick st;
     match l with
     | Deferred { state = Pending _ | Running _; _ } when acc <> [] ->
-      List (List.rev acc, Later (suspend (fun () -> append st l stop)))
+      List (List.rev acc, Later (suspend (placed st (fun () -> append st l stop))))
     | _ when n > max_walk -> lost st; some_list Any
     | _ -> (
       match uncons st "cat" l with
@@ -1144,8 +1165,8 @@ let rec describe_value = function
       let result =
         match t.state with
         | Done v -> ready (describe_value v)
-        | Failed (Ast.Error (pos, text)) ->
-          { (ready Any) with state = Failed (Fail { pos; text; stem = text; exact = false }) }
+        | Failed (Ast.Error (pos, text), _) ->
+          { (ready Any) with state = Failed (Fail { pos; inside = None; text; stem = text; exact = false }) }
         | _ -> ready Any
       in
       (describe_value k, result)
@@ -1322,7 +1343,9 @@ let compare_sizes (caller : call) e env es : Descent.arc list =
     List.concat (List.mapi (fun j e -> List.concat_map (arcs j e) params) es)
   else []
 
-let rec eval st env (e : Ast.t) =
+let rec eval st env e = from_site st st.site (eval_here st env) e
+
+and eval_here st env (e : Ast.t) =
   tick st;
   st.pos <- e.pos;
   match e.node with
@@ -1367,7 +1390,7 @@ let rec eval st env (e : Ast.t) =
         | Some t -> force st t
         | None ->
           let k = eval st env k in
-          st.pos <- e.pos;
+          call_from st e.pos;
           apply st m k)
   | Call (f, args) -> (
     let v = each st (eval st env f) (fun f -> call st env e f args) in
@@ -1397,7 +1420,7 @@ and call st env (e : Ast.t) f args =
     if b = Some (o = "or") then Bool b
     else begin
       let v = eval st env e in
-      st.pos <- pos;
+      call_from st pos;
       apply st f v
     end
   | Seed (_, Op ("and" | "or")), [ _ ] -> unsure st; Bool None
@@ -1406,7 +1429,7 @@ and call st env (e : Ast.t) f args =
     | Some v -> v
     | None -> (
       let arg = pack (eval_all st env args) in
-      st.pos <- pos;
+      call_from st pos;
       match f, arg with
       | (Deferred _ | Io _ | Seq _), Sym "deferred" -> f
       | _ ->
@@ -1635,7 +1658,7 @@ and select st env pos m (k : Ast.t) =
       in
       go [] pairs
     in
-    let values () = List.map (fun (k, v) -> (k, suspend (fun () -> eval st env v))) pairs in
+    let values () = List.map (fun (k, v) -> (k, suspend (placed st (fun () -> eval st env v)))) pairs in
     let points = List.filter_map (function Num (Is q), _ -> Some q | _ -> None) pairs in
     let alts = alternatives kv in
     let same_choice a b =
@@ -1784,7 +1807,7 @@ and apply st f arg =
 (* A fold is only as good as the claims about its operation. *)
 and judge_later st how claims args =
   if st.quiet = 0 && not st.assumed then
-    st.folded <- (st.pos, how, claims, args) :: st.folded
+    st.folded <- (st.pos, st.site, how, claims, args) :: st.folded
 
 and has_identity c = List.exists (fun a -> a.neutral <> None) c.folds
 
@@ -1862,8 +1885,9 @@ and enter_fn ?site st c args =
       unsure st;
       match a.guess with None -> raise Diverges | Some v -> v)
     | None -> (
-      match List.find_opt (fun (fn, arg, _, _) -> matches fn arg) st.finished with
-      | Some (_, _, r, pos) -> st.pos <- pos; get r
+      let site = if c.body.pos.file = st.own then None else Some st.site in
+      match List.find_opt (fun (fn, s, arg, _, _) -> s = site && matches fn arg) st.finished with
+      | Some (_, _, _, r, pos) -> st.pos <- pos; get r
       | None ->
         let shadowed (e, _) = List.exists (fun x -> Subtype.mentions x e) c.params in
         let env =
@@ -1904,7 +1928,7 @@ and enter_fn ?site st c args =
             st.finished <- List.filteri (fun i _ -> i < 30) st.finished;
             st.finished_size <- 31
           end;
-          st.finished <- (c, vars, r, st.pos) :: st.finished
+          st.finished <- (c, site, vars, r, st.pos) :: st.finished
         end;
         get r)
 
@@ -2348,7 +2372,7 @@ and really st name args =
   match b.run st.ctx (List.map (fun q -> Value.Num q) args) with
   | v -> back v
   | exception Ast.Error (pos, text) ->
-    raise (Fail { pos; text; stem = text; exact = not st.may_fail })
+    raise (Fail (issue st pos text))
 
 and arithmetic st name args =
   (* The interpreter looks at the right side of - and / first. *)
@@ -2481,7 +2505,7 @@ and lmap st f l =
   | `Nil -> nil
   | `Cell (h, rest) ->
     let head = apply st f h in
-    List ([ head ], Later (suspend (fun () -> lmap st f rest)))
+    List ([ head ], Later (suspend (placed st (fun () -> lmap st f rest))))
   | `Maybe (e, l) ->
     let ends = match l with List (_, More m) -> m.ends | _ -> false in
     let some () =
@@ -2499,7 +2523,7 @@ and filter st f l =
       | `Nil -> nil
       | `Cell (h, rest) -> (
         match boolean st "filter" (strict st (apply st f h)) with
-        | Some true -> List ([ h ], Later (suspend (fun () -> filter st f rest)))
+        | Some true -> List ([ h ], Later (suspend (placed st (fun () -> filter st f rest))))
         | Some false -> go (n + 1) rest
         | None ->
           (* Which elements stay is not known, but f gets all of them. *)
@@ -2902,7 +2926,7 @@ and run_builtin st name args =
     ignore (each st v (fun v -> log_elements st v; unit));
     ignore (text_of st "log" v);
     Io (Perform (fun () -> ok unit))
-  | "async", [ f; k ] -> Io (Bind (f, fun x -> apply st k x))
+  | "async", [ f; k ] -> Io (Bind (f, placed st (fun x -> apply st k x)))
   | "proof", [ a; law ] ->
     let pos = st.pos in
     let a = as_type st "proof" a in
@@ -3178,7 +3202,7 @@ let declare st m stmts =
       let l = { Ast.pos = p; node = Name x } in
       { acc with claims = (p, l, r, "`" ^ x ^ "` is bound twice: ") :: acc.claims }
     | Bind (_, x, r) ->
-      let f () =
+      let f = from_site st Ast.no_pos @@ fun () ->
         let v = eval st { modul = m; vars = []; known = [] } r in
         match v, List.filter (fun a -> a.operation = x) m.claims with
         | Fn c, (_ :: _ as claims) -> c.folds <- claims; v
@@ -3226,7 +3250,8 @@ let check_folds st =
     | _ | (exception (Fail _ | Diverges)) -> false
   in
   List.iter
-    (fun (pos, how, claims, args) ->
+    (fun (pos, site, how, claims, args) ->
+      st.site <- site;
       let proven = List.filter_map (fun a -> a.proven_for) claims in
       st.quiet <- 1;
       let ok = List.exists (fun t -> List.for_all (has t) args) proven in
@@ -3288,9 +3313,12 @@ let load_with st path k =
     | Ok src ->
       let m = new_module (Filename.dirname id) in
       Hashtbl.replace st.modules id m;
-      let todo = declare st m (Parser.program path src) in
-      evaluate st m todo;
-      k m todo;
+      let run () =
+        let todo = declare st m (Parser.program (Interp.shown path) src) in
+        evaluate st m todo;
+        k m todo
+      in
+      from_site st Ast.no_pos run ();
       m)
 
 let () =
@@ -3301,13 +3329,14 @@ let () =
 
 type verdict = Rejected of issue | Warned of issue list | Passed
 
-let message (i : issue) = Ast.error_message i.pos i.text
+let message (i : issue) = Ast.blame_message i.pos i.inside i.text
 
 let nothing : Value.runtime =
   { read = (fun _ -> Error ""); write = (fun _ _ -> Error ""); log = (fun _ -> Error "") }
 
 let create ~effects_may_err =
   { ctx = Interp.create nothing; modules = Hashtbl.create 8; pos = Ast.no_pos;
+    own = ""; site = Ast.no_pos;
     steps = 0; spare = max_spare; level = 0; lowest = max_int; stack = []; active = []; edges = []; finished = [];
     finished_size = 0; may_fail = false; may_escape = false; quiet = 0; asking = false; assumed = false;
     warnings = []; folded = []; fns = []; thunks = []; members = []; generic = Hashtbl.create 64; suspended = Hashtbl.create 64;
@@ -3315,6 +3344,7 @@ let create ~effects_may_err =
 
 (* Start on new work with a clean slate, whatever interrupted the last. *)
 let reset st =
+  st.site <- Ast.no_pos;
   st.steps <- 0;
   st.spare <- max_spare;
   st.level <- 0;
@@ -3369,14 +3399,14 @@ let check st f =
     | () -> None
     | exception Diverges -> None
     | exception (Tired | Stack_overflow) ->
-      let pos = st.pos in
+      let i = issue st st.pos too_long in
       reset st;
-      warn st (issue st pos too_long);
+      warn st i;
       None
     | exception Fail i ->
       if st.may_escape then (reset st; warn st i; None) else Some i
     | exception Ast.Error (pos, text) ->
-      let i = { pos; text; stem = text; exact = not st.may_fail } in
+      let i = { pos; inside = None; text; stem = text; exact = not st.may_fail } in
       if st.may_escape then (reset st; warn st i; None) else Some i
   with
   | Some i -> Rejected i
@@ -3397,6 +3427,7 @@ let check st f =
 (* Follow Interp.run_file. *)
 let file path =
   let st = create ~effects_may_err:false in
+  st.own <- Interp.shown path;
   check st (fun () ->
       let run m todo =
         List.iter
@@ -3434,7 +3465,7 @@ let file path =
 type session = { st : state_; m : modul }
 
 let session () =
-  { st = create ~effects_may_err:true;
+  { st = { (create ~effects_may_err:true) with own = Interp.repl };
     m = new_module (Sys.getcwd ()) }
 
 (* Drop what an input that did not make it has added. *)
@@ -3452,7 +3483,7 @@ let source ({ st; m } as s) src =
   let before = save s in
   let v =
     check st (fun () ->
-        let todo = declare st m (Parser.program "<repl>" src) in
+        let todo = declare st m (Parser.program Interp.repl src) in
         evaluate st m todo;
         List.iter
           (fun e ->
