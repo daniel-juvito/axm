@@ -63,7 +63,7 @@ There is no infix notation and no precedence. `1(+)(2)(*)(3)` is a chain of call
 These look like calls but do not evaluate all their arguments first, so the parser recognises them by name:
 
 ```ebnf
-form     = function | map | set | "defer" "(" expr ")"
+form     = function | let | map | set | "defer" "(" expr ")"
          | "if" "(" expr "," expr "," expr ")"
          | "get" "(" expr "," expr ")"
          | "import" "(" expr ")" ;
@@ -71,6 +71,9 @@ form     = function | map | set | "defer" "(" expr ")"
 function = "fn" "(" pattern "," expr ")" ;
 pattern  = param | "(" ")" | "(" param "," param { "," param } ")" ;
 param    = name | "_" ;                                           (* [D9] *)
+
+let      = "let" "(" local { "," local } "," expr ")" ;           (* [D13] *)
+local    = pattern "," expr ;                 (* a name and its value *)
 
 map      = "map" "(" [ entry { "," entry } ] ")" ;
 entry    = key "," expr ;
@@ -81,10 +84,11 @@ set      = "set" "(" [ args ] ")" ;           (* same as { ... } *)
 ```
 
 - `fn(...)` is always a function and `map(...)` is always data. **[D11]**
+- `let(p, value, body)` is read as `fn(p, body)(value)`. With more names it is nested: `let(p, v, q, w, body)` is `let(p, v, let(q, w, body))`. **[D13]**
 - `{a, b}` and `set(a, b)` are the same form.
 - `and` and `or` are not forms. They are ordinary values whose evaluation stops early (section 2 of `SPEC.md`), so the parser does not know about them.
 - `import("literal")` is resolved before the program runs. `import(expr)` with anything else is an effect.
-- `fn map set defer if get import true false _` are reserved and cannot be bound. **[D12]**
+- `fn let map set defer if get import true false _` are reserved and cannot be bound. **[D12]**
 
 ## Decisions
 
@@ -102,6 +106,7 @@ set      = "set" "(" [ args ] ")" ;           (* same as { ... } *)
 | D10 | **Decided.** A bare name in key position is the name itself, not the value of a variable, in `map(...)`, `set(...)` and `{...}` alike. Use `(k)` to evaluate it. `M(name)` and `get(M, name)` try the name first and then the variable. | `map(double, ...)`, `map(ok, x)` and `Math(double)` need this. | - |
 | D11 | **Decided.** Functions are written `fn(x, e)`; `map(...)` is data only. No arrow syntax. | `map(x, e)` used to mean both. | - |
 | D12 | **Decided.** The reserved words listed above, `fn` included. `if` and `get` stay special forms, because as ordinary functions they break tests: `if` would evaluate both branches, and `get(M, name)` could not look up a bare name (D10). `get` would also lose tail calls in its branches. | They do not evaluate all their arguments first. | - |
+| D13 | **Decided.** `let(x, value, body)` names a value inside an expression. It is only notation for `fn(x, body)(value)`, so the value is evaluated first and does not see its own name. | `fn(x, body)(value)` puts the value after everything that uses it. | A block of bindings such as `do(x = value, body)`, but `=` inside an expression is a comparison. |
 
 ## Notation in the spec that is not accepted
 
