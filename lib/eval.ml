@@ -2,9 +2,14 @@
 open Value
 include Effects
 
-(* Bounds nested, non-tail evaluation so runaway recursion is an ordinary
-   error rather than a stack overflow. *)
+(* Bounds how deep evaluation nests in the stack of the interpreter, so that
+   running out of it is an ordinary error. *)
 let max_depth = 10_000
+
+(* Bounds the calls of the program that wait for another call, so that runaway
+   recursion ends. They are not on that stack, see [rest]. Questions about types
+   try many arguments, and are not worth that much work. *)
+let max_waiting = 1_000_000
 
 (* Filled in by Builtins and Interp, which depend on this module. *)
 let symbols : (string, t) Hashtbl.t = Hashtbl.create 16
@@ -162,23 +167,48 @@ let call_from ctx (pos : Ast.pos) =
   ctx.pos <- pos;
   if pos.file = ctx.own then ctx.site <- pos
 
+(* What is left to do when a call inside another one gives its value. This is
+   the stack of the program, kept on the heap, so that it can be much deeper
+   than the stack of the interpreter. Each entry has the site to go back to. *)
+type rest =
+  | Done
+  | Callee of { site : Ast.pos; env : env; call : Ast.t; args : Ast.t list; rest : rest }
+  | Args of
+      { site : Ast.pos; env : env; call : Ast.t; f : t; ready : t list; next : Ast.t list; rest : rest }
+  | Items of
+      { site : Ast.pos; env : env; make : t list -> t; ready : t list; next : Ast.t list; rest : rest }
+  | Decide of { site : Ast.pos; env : env; o : operator; next : Ast.t list; rest : rest }
+  | Pick of
+      { site : Ast.pos; env : env; at : Ast.pos; map : Ast.map; pairs : (t * Ast.t) list; key : Ast.t;
+        rest : rest }
+
+let too_deep (e : Ast.t) limit =
+  Ast.fail_at e.pos "recursion is too deep (over %d nested calls); is a base case missing?" limit
+
+(* Something that waited goes on, at its own site. *)
+let back ctx site =
+  ctx.site <- site;
+  ctx.waiting <- ctx.waiting - 1
+
+(* A value that needs no call inside it, so nothing has to wait for it. *)
+let is_atom (e : Ast.t) =
+  match e.node with
+  | Num _ | Chr _ | Str _ | Bool _ | Wild | Op _ | Name _ | Fn _ | Defer _ -> true
+  | _ -> false
+
+(* Evaluate from inside the interpreter, as built-in functions do. *)
 let rec eval ctx env (e : Ast.t) =
   ctx.depth <- ctx.depth + 1;
-  if ctx.depth > max_depth then
-    Ast.fail_at e.pos
-      "recursion is too deep (over %d nested calls); is a base case missing?"
-      max_depth;
+  if ctx.depth > max_depth then too_deep e max_depth;
   let site = ctx.site in
-  let v = eval_tail ctx env e in
+  let v = run ctx env e Done in
   ctx.site <- site;
   ctx.depth <- ctx.depth - 1;
   v
 
 and suspend_expr ctx env e = suspend (placed ctx (fun () -> eval ctx env e))
-and eval_all ctx env es = List.map (eval ctx env) es
 
-(* Calls in tail position loop here without growing the stack. *)
-and eval_tail ctx env (e : Ast.t) =
+and atom ctx env (e : Ast.t) =
   ctx.pos <- e.pos;
   match e.node with
   | Num q -> Value.Num q
@@ -191,74 +221,140 @@ and eval_tail ctx env (e : Ast.t) =
     match lookup env x with
     | Some t -> force ctx t
     | None -> fail ctx "`%s` is not bound" x)
-  | Paren e -> eval_tail ctx env e
-  | Tuple es -> Value.Tuple (eval_all ctx env es)
-  | List es -> of_list (eval_all ctx env es)
   | Fn (params, body) -> Closure { params; body; env; folds = [] }
   | Defer e -> Deferred (suspend_expr ctx env e)
-  | Map m -> build_map ctx env m
-  | Import path -> !static_import ctx env.modul path
-  | Import_dyn e -> !dynamic_import ctx env.modul (eval ctx env e)
+  | _ -> assert false
+
+(* Evaluate e, and then do the rest. Every call here is a tail call, and so is
+   every call in [finish] and the functions between them. A call in tail
+   position of the program adds nothing to the rest. *)
+and run ctx env (e : Ast.t) rest =
+  ctx.pos <- e.pos;
+  match e.node with
+  | Num _ | Chr _ | Str _ | Bool _ | Wild | Op _ | Name _ | Fn _ | Defer _ ->
+    finish ctx (atom ctx env e) rest
+  | Paren e -> run ctx env e rest
+  | Tuple es -> items_from ctx env (fun vs -> Value.Tuple vs) [] es rest
+  | List es -> items_from ctx env of_list [] es rest
+  | Map m -> finish ctx (build_map ctx env m) rest
+  | Import path -> finish ctx (!static_import ctx env.modul path) rest
+  | Import_dyn e -> finish ctx (!dynamic_import ctx env.modul (eval ctx env e)) rest
   | From (m, x) -> (
     let v = strict ctx (eval ctx env m) in
     ctx.pos <- e.pos;
     match v with
-    | Map _ -> apply ctx v (Sym x)
+    | Map _ -> finish ctx (apply ctx v (Sym x)) rest
     | v -> fail ctx "`open` expects a module, got %s" (describe v))
   (* Matching on a map written in place picks a branch without building the
      map, which keeps the branch in tail position. *)
-  | Get ({ node = Map m; _ }, k) -> eval_tail ctx env (select ctx env e.pos m k)
+  | Get ({ node = Map map; _ }, key) -> (
+    let pairs = keyed ctx env map in
+    let by_name =
+      match key.node with
+      | Name x -> List.find_opt (function Sym s, _ -> s = x | _ -> false) pairs
+      | _ -> None
+    in
+    match by_name with
+    | Some (_, v) -> run ctx env v rest
+    | None ->
+      if is_atom key then run ctx env (pick ctx env e.pos map pairs key (atom ctx env key)) rest
+      else inside ctx env key (Pick { site = ctx.site; env; at = e.pos; map; pairs; key; rest }))
   | Get (m, k) -> (
     let m = strict ctx (eval ctx env m) in
     match named_key m k with
-    | Some t -> force ctx t
+    | Some t -> finish ctx (force ctx t) rest
     | None ->
       let k = eval ctx env k in
       call_from ctx e.pos;
-      apply ctx m k)
-  | Call (f, args) -> (
-    let f = eval ctx env f in
-    let es = match args with [ { node = Tuple es; _ } ] -> es | es -> es in
-    let many = List.length es > 1 in
-    match f, args with
-    (* and, or: an argument after the deciding one is never evaluated. A
-       tuple written in place is the argument list itself. *)
-    | Operator ({ stop = Some _; _ } as o), _ when many ->
-      decide ctx o (List.map (fun a () -> eval ctx env a) es)
-    | Seed (x, Operator ({ stop = Some _; _ } as o)), _ when many ->
-      decide ctx o ((fun () -> x) :: List.map (fun a () -> eval ctx env a) es)
-    | Seed (x, Operator ({ stop = Some b; _ } as o)), [ _ ]
-      when truth ctx o x = b -> Value.Bool b
-    | _ ->
+      finish ctx (apply ctx m k) rest)
+  | Call (f, args) ->
+    if is_atom f then called ctx env e (atom ctx env f) args rest
+    else inside ctx env f (Callee { site = ctx.site; env; call = e; args; rest })
+
+(* Evaluate e, for which something has to wait. *)
+and inside ctx env e rest =
+  ctx.waiting <- ctx.waiting + 1;
+  let limit = if !asking then max_depth else max_waiting in
+  if ctx.waiting > limit then too_deep e limit;
+  run ctx env e rest
+
+(* v is what the rest was waiting for. *)
+and finish ctx v rest =
+  match rest with
+  | Done -> v
+  | Callee { site; env; call; args; rest } -> back ctx site; called ctx env call v args rest
+  | Args { site; env; call; f; ready; next; rest } ->
+    back ctx site;
+    args_from ctx env call f (v :: ready) next rest
+  | Items { site; env; make; ready; next; rest } ->
+    back ctx site;
+    items_from ctx env make (v :: ready) next rest
+  | Decide { site; env; o; next; rest } ->
+    back ctx site;
+    decided ctx env o v next rest
+  | Pick { site; env; at; map; pairs; key; rest } ->
+    back ctx site;
+    run ctx env (pick ctx env at map pairs key v) rest
+
+and items_from ctx env make ready next rest =
+  match next with
+  | [] -> finish ctx (make (List.rev ready)) rest
+  | e :: next when is_atom e -> items_from ctx env make (atom ctx env e :: ready) next rest
+  | e :: next -> inside ctx env e (Items { site = ctx.site; env; make; ready; next; rest })
+
+and args_from ctx env call f ready next rest =
+  match next with
+  | [] -> applied ctx call f (pack (List.rev ready)) rest
+  | e :: next when is_atom e -> args_from ctx env call f (atom ctx env e :: ready) next rest
+  | e :: next -> inside ctx env e (Args { site = ctx.site; env; call; f; ready; next; rest })
+
+(* and, or: look at the arguments from the left until one of them settles the result. *)
+and decide_from ctx env o next rest =
+  match next with
+  | [] -> finish ctx (Value.Bool (not (Option.get o.stop))) rest
+  | e :: next when is_atom e -> decided ctx env o (atom ctx env e) next rest
+  | e :: next -> inside ctx env e (Decide { site = ctx.site; env; o; next; rest })
+
+and decided ctx env o v next rest =
+  let stop = Option.get o.stop in
+  if truth ctx o v = stop then finish ctx (Value.Bool stop) rest
+  else decide_from ctx env o next rest
+
+and called ctx env (e : Ast.t) f args rest =
+  let es = match args with [ { node = Tuple es; _ } ] -> es | es -> es in
+  let many = match es with _ :: _ :: _ -> true | _ -> false in
+  match f, args with
+  (* and, or: an argument after the deciding one is never evaluated. A
+     tuple written in place is the argument list itself. *)
+  | Operator ({ stop = Some _; _ } as o), _ when many -> decide_from ctx env o es rest
+  | Seed (x, Operator ({ stop = Some _; _ } as o)), _ when many ->
+    decided ctx env o x es rest
+  | Seed (x, Operator ({ stop = Some b; _ } as o)), [ _ ] when truth ctx o x = b ->
+    finish ctx (Value.Bool b) rest
+  | _ -> (
     match by_name ctx env f args with
-    | Some v -> v
-    | None -> (
-      let arg = pack (eval_all ctx env args) in
-      call_from ctx e.pos;
-      match f, arg with
-      | (Deferred _ | Io _ | Seq _), Sym "deferred" -> f
-      | _ ->
-        let rec call f =
-          match pure ctx f with
-          | Closure c when is_fold ctx c arg -> fold_closure ctx c arg
-          | Closure c when is_identity ctx c arg -> claimed_identity ctx c
-          | Closure c -> eval_tail ctx (bind ctx c arg) c.body
-          | Builtin { made = Restricted r; _ } -> r.check ctx arg; call r.inside
-          | f -> apply ctx f arg
-        in
-        call f))
+    | Some v -> finish ctx v rest
+    | None -> args_from ctx env e f [] args rest)
+
+and applied ctx (e : Ast.t) f arg rest =
+  call_from ctx e.pos;
+  match f, arg with
+  | (Deferred _ | Io _ | Seq _), Sym "deferred" -> finish ctx f rest
+  | _ ->
+    let rec call f =
+      match pure ctx f with
+      | Closure c when is_fold ctx c arg -> finish ctx (fold_closure ctx c arg) rest
+      | Closure c when is_identity ctx c arg -> finish ctx (claimed_identity ctx c) rest
+      | Closure c -> run ctx (bind ctx c arg) c.body rest
+      | Builtin { made = Restricted r; _ } -> r.check ctx arg; call r.inside
+      | f -> finish ctx (apply ctx f arg) rest
+    in
+    call f
 
 and truth ctx o v =
   match strict ctx v with
   | Value.Bool b -> b
   | v -> fail ctx "`%s` expects Boolean, got %s" o.op (describe v)
-
-(* Look at arguments from the left until one of them settles the result. *)
-and decide ctx o args =
-  let stop = Option.get o.stop in
-  Value.Bool
-    (if List.exists (fun arg -> truth ctx o (arg ()) = stop) args then stop
-     else not stop)
 
 (* f(name), when f has the bare name as a key. defer(x) stands for
    map(deferred, x), so asking it for `deferred` gives the suspended
@@ -301,24 +397,15 @@ and build_map ctx env m =
   let default = Option.map (suspend_expr ctx env) m.default in
   Map (make_map ?default entries)
 
-and select ctx env pos m (k : Ast.t) =
-  let pairs = keyed ctx env m in
-  let by_name =
-    match k.node with
-    | Name x ->
-      List.find_opt (function Sym s, _ -> s = x | _ -> false) pairs
-    | _ -> None
-  in
-  match by_name with
-  | Some (_, v) -> v
-  | None -> (
-    let kv = pure ctx (eval ctx env k) in
-    let matches (k, _) = kind k = kind kv && equal ctx k kv in
-    match List.find_opt matches pairs, m.default with
-    | Some (_, v), _ | None, Some v -> v
-    | None, None ->
-      let entries = List.map (fun (k, v) -> (k, suspend_expr ctx env v)) pairs in
-      if is_set ctx entries then { k with node = Ast.Bool false } else missing pos kv)
+(* The branch of a map written in place for the key k, which has the value v. *)
+and pick ctx env pos (m : Ast.map) pairs (k : Ast.t) v =
+  let kv = pure ctx v in
+  let matches (k, _) = kind k = kind kv && equal ctx k kv in
+  match List.find_opt matches pairs, m.default with
+  | Some (_, v), _ | None, Some v -> v
+  | None, None ->
+    let entries = List.map (fun (k, v) -> (k, suspend_expr ctx env v)) pairs in
+    if is_set ctx entries then { k with node = Ast.Bool false } else missing pos kv
 
 (* A map is a set if all its values are true. It answers `false` for what is
    not in it. With a bare name as a key it is a record, or a tagged value such
@@ -380,7 +467,8 @@ and apply_builtin ctx b arg =
 
 and apply_operator ctx o args =
   if o.stop <> None && args != [] then
-    decide ctx o (List.map (fun v () -> v) args)
+    let stop = Option.get o.stop in
+    Value.Bool (if List.exists (fun v -> truth ctx o v = stop) args then stop else not stop)
   else
   let args = if o.op_strict then List.map (strict ctx) args else args in
   List.iter (o.check ctx) args;

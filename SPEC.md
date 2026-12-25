@@ -1311,6 +1311,17 @@ fact  =  fix(fn(self, fn(n, get(map(
          ), n))))
 ```
 
+### How Deep
+
+A call in tail position can repeat without a limit. Any other call waits until the call inside it gives a value, and a million calls may wait at the same time:
+
+```
+sum_to  =  fn(n, if(=(n, 0), 0, n(+)(sum_to(pred(n)))))
+sum_to(100000)  =  5000050000
+```
+
+More than that is an error, because the usual cause is a missing base case.
+
 ### Recursion that Ends
 
 An error after a call is only certain if the call ends. The checker proves this when some argument gets smaller with every call and cannot do so forever:

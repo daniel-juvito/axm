@@ -252,7 +252,7 @@ let evaluate ctx m checks =
       | Some (name, args) -> (
         (* Neither proven nor broken: the checker has given a warning. *)
         let arity = Structure.arity name in
-        let arg = pack (eval_all ctx env args) in
+        let arg = pack (List.map (eval ctx env) args) in
         ctx.pos <- l.pos;
         let args = unpack ctx (fun () -> "`" ^ name ^ "`") arity arg in
         match Builtins.structure ctx name (List.map (strict ctx) args) with
@@ -308,14 +308,15 @@ let () =
   dynamic_import := fun ctx m name ->
     let path = module_path m.dir (Builtins.string ctx "import" name) in
     Effects.io (fun () ->
-        let depth = ctx.depth and stack = ctx.stack and modules = ctx.modules in
-        let site = ctx.site in
+        let depth = ctx.depth and waiting = ctx.waiting and stack = ctx.stack in
+        let modules = ctx.modules and site = ctx.site in
         ctx.modules <- Hashtbl.create 8;
         Fun.protect ~finally:(fun () -> ctx.modules <- modules) @@ fun () ->
         match load ctx path with
         | m -> ok (module_value m)
         | exception Ast.Error (pos, msg) ->
           ctx.depth <- depth;
+          ctx.waiting <- waiting;
           ctx.stack <- stack;
           ctx.site <- site;
           err (Ast.error_message pos msg))
@@ -324,13 +325,14 @@ let () =
 
 let create rt =
   Builtins.register ();
-  { rt; modules = Hashtbl.create 8; pos = Ast.no_pos; own = ""; site = Ast.no_pos; depth = 0;
+  { rt; modules = Hashtbl.create 8; pos = Ast.no_pos; own = ""; site = Ast.no_pos; depth = 0; waiting = 0;
     stack = [] }
 
 let guard ctx f =
   let failed pos msg =
     let pos, inside = Ast.blame ~own:ctx.own ~site:ctx.site pos in
     ctx.depth <- 0;
+    ctx.waiting <- 0;
     ctx.stack <- [];
     Error (Ast.blame_message pos inside msg)
   in

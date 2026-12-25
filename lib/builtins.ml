@@ -62,17 +62,19 @@ let rec is_text ctx v =
 (* The text of a value, as it is written in a program. Equal values have the
    same text, so what can be written in several ways, as a function or a map,
    has none. *)
-let rec text_of ctx who v =
-  let commas vs = String.concat ", " (List.map (text_of ctx who) vs) in
+let text_of ctx who =
+  write @@ fun v ->
   match strict ctx v with
-  | Num q -> Q.to_string q
-  | Char c -> show_char c
-  | Bool b -> string_of_bool b
-  | Tuple vs -> "(" ^ commas vs ^ ")"
-  | Nil -> "[]"
+  | Num q -> [ Text (Q.to_string q) ]
+  | Char c -> [ Text (show_char c) ]
+  | Bool b -> [ Text (string_of_bool b) ]
+  | Tuple vs -> (Text "(" :: all_inside vs) @ [ Text ")" ]
+  | Nil -> [ Text "[]" ]
   | Cons _ as l -> (
     let vs = List.map (pure ctx) (slice ctx who l) in
-    match all_chars vs with Some cs -> show_string cs | None -> "[" ^ commas vs ^ "]")
+    match all_chars vs with
+    | Some cs -> [ Text (show_string cs) ]
+    | None -> (Text "[" :: all_inside vs) @ [ Text "]" ])
   | v ->
     fail ctx "`%s` expects a number, a Char, a Boolean, or a tuple or list of these, got %s" who
       (describe v)
@@ -669,12 +671,14 @@ let must_be_in domain =
   fun ctx v ->
     List.exists (identical ctx v) !known
     || begin
-      let pos = ctx.pos and depth = ctx.depth and stack = ctx.stack and site = ctx.site in
+      let pos = ctx.pos and depth = ctx.depth and waiting = ctx.waiting in
+      let stack = ctx.stack and site = ctx.site in
       let answer =
         match is_in ctx v with
         | r -> r
         | exception Ast.Error (_, text) when is_undecided text ->
           ctx.depth <- depth;
+          ctx.waiting <- waiting;
           ctx.stack <- stack;
           `Unknown
       in

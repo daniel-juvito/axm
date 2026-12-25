@@ -112,7 +112,10 @@ let ask f =
 (* Run f without disturbing the interpreter if it fails. [real]: the program
    itself would do the same here. *)
 let attempt ?(real = false) (ctx : Value.ctx) f =
-  let pos = ctx.pos and depth = ctx.depth and stack = ctx.stack and site = ctx.site in
+  let pos = ctx.pos and depth = ctx.depth and waiting = ctx.waiting in
+  let stack = ctx.stack and site = ctx.site in
+  (* A question gets the same answer however deep the program is. *)
+  if not (real || !Value.asking) then ctx.waiting <- 0;
   let r =
     match if real then f () else ask f with
     | v -> Ok v
@@ -121,6 +124,7 @@ let attempt ?(real = false) (ctx : Value.ctx) f =
   ctx.pos <- pos;
   ctx.site <- site;
   ctx.depth <- depth;
+  ctx.waiting <- waiting;
   ctx.stack <- stack;
   r
 
