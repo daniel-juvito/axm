@@ -19,11 +19,12 @@ type v =
   | Any  (* nothing is known *)
   | Kind of string  (* some value of this Value.kind *)
   | Num of Range.t
+  | Char of int option
   | Bool of bool option
   | Wild
   | Sym of string
   | Tuple of v list
-  | List of (v * bool) list * tail  (* known cells; the flag is Value.char *)
+  | List of v list * tail  (* the known elements *)
   | Map of map
   | Fn of closure
   | Builtin of { name : string; arg : v option }  (* arg: split(2), List(a) *)
@@ -178,16 +179,21 @@ let nil = List ([], End)
 let some_list ?(ends = false) elt = List ([], More { elt; ends })
 let number_ = Num Range.any
 
-(* Text from outside: code points. *)
-let string_ =
-  let q n = Some (Q.of_int n, false) in
-  some_list ~ends:true (Num (Range.between ~whole:true (q 0) (q 0x10ffff)))
+(* The codes of all characters, and those without the surrogates in between. *)
+let codes, scalar_values =
+  let between a b =
+    Range.between ~whole:true (Some (Q.of_int a, false)) (Some (Q.of_int b, false))
+  in
+  (between 0 0x10ffff, [ between 0 0xd7ff; between 0xe000 0x10ffff ])
+
+(* Text from outside. *)
+let string_ = some_list ~ends:true (Char None)
 let ready v = { state = Done v; label = ""; unheard = None }
 let unit = Tuple []
 
 let of_string s =
   let cs = Option.value (Lexer.decode s) ~default:[] in
-  List (List.map (fun c -> (Num (Is (Q.of_int c)), true)) cs, End)
+  List (List.map (fun c -> Char (Some c)) cs, End)
 
 let tagged t v =
   Map { entries = [ (Sym t, ready v) ]; default = None; universe = false }
@@ -219,6 +225,7 @@ let kind = function
   | Any -> "value"
   | Kind k -> k
   | Num _ -> "Number"
+  | Char _ -> "Char"
   | Bool _ -> "Boolean"
   | Wild -> "wildcard"
   | Sym _ -> "name"
@@ -246,6 +253,12 @@ let builtin_name name show = function
   | Some (Tuple _ as ts) when name = "inverse" -> name ^ show ts
   | Some a -> name ^ "(" ^ show a ^ ")"
 
+(* The characters, if this is all there is and each is known. *)
+let known_chars vs =
+  let char = function Char c -> c | _ -> None in
+  let cs = List.filter_map char vs in
+  if List.compare_lengths cs vs = 0 then Some cs else None
+
 (* [see] is what to show of map values: all of them, the evaluated ones, or
    none. The interpreter does the same in the same places. *)
 let rec show see v =
@@ -256,6 +269,8 @@ let rec show see v =
   | Kind k -> hole k
   | Num (In _) -> hole "Number"
   | Bool None -> hole "Boolean"
+  | Char None -> hole "Char"
+  | Char (Some c) -> show_char c
   | Num (Is q) -> Q.to_string q
   | Bool (Some b) -> string_of_bool b
   | Wild -> "_"
@@ -274,15 +289,9 @@ let rec show see v =
     | [], `Whole -> "[]"
     | _, `Unknown elt ->
       hole ("List(" ^ plain (show elt) ^ ")")
-    | cells, `Whole when List.for_all snd cells
-        && List.for_all (function Num (Is _), _ -> true | _ -> false) cells ->
-      let char = function
-        | Num (Is q), _ -> { head = Value.Num q; rest = Nil; char = true }
-        | _ -> assert false
-      in
-      "\"" ^ String.concat "" (List.map (fun c -> show_char (char c)) cells) ^ "\""
+    | cells, `Whole when known_chars cells <> None -> show_string (Option.get (known_chars cells))
     | cells, whole ->
-      "[" ^ commas (List.map fst cells)
+      "[" ^ commas cells
       ^ if whole = `Whole then "]" else ", ...]")
   | Map { universe = true; _ } -> "U"
   | Map m ->
@@ -316,7 +325,7 @@ let cut s =
 let describe v =
   match v with
   | Any | Union _ -> hole (plain (show `Done v))
-  | Num (In _) | Bool None -> kind v ^ hole ""
+  | Num (In _) | Char None | Bool None -> kind v ^ hole ""
   | Kind k -> k ^ hole ""
   | _ -> kind v ^ " " ^ cut (show `Done v)
 
@@ -358,11 +367,11 @@ let rec same a b =
   | Any, Any | Wild, Wild -> true
   | Kind x, Kind y | Sym x, Sym y | Op x, Op y -> x = y
   | Num x, Num y -> Range.equal x y
+  | Char x, Char y -> x = y
   | Bool x, Bool y -> x = y
   | Tuple x, Tuple y | Composite x, Composite y -> same_all x y
   | List (x, t), List (y, u) ->
-    List.compare_lengths x y = 0
-    && List.for_all2 (fun (a, _) (b, _) -> same a b) x y
+    same_all x y
     && (match t, u with
         | End, End -> true
         | More x, More y -> x.ends = y.ends && same x.elt y.elt
@@ -403,9 +412,10 @@ let rec widen depth v =
     let go = widen (depth - 1) in
     match v with
     | Num n -> Num (Range.widen n)
+    | Char _ -> Char None
     | List ([], End) -> v
     | List (cells, tail) ->
-      let elts = List.map (fun (v, _) -> go v) cells in
+      let elts = List.map go cells in
       let elts, ends =
         match tail with
         | End -> (elts, true)
@@ -414,7 +424,7 @@ let rec widen depth v =
       in
       let elt = join_all elts in
       (* Whether it is empty matters more than how long it is. *)
-      List ((if cells = [] then [] else [ (elt, false) ]), More { elt; ends })
+      List ((if cells = [] then [] else [ elt ]), More { elt; ends })
     | Tuple vs -> Tuple (List.map go vs)
     | Map { entries = [ ((Sym _ as k), { state = Done p; _ }) ]; default = None; universe } ->
       Map { entries = [ (k, ready (go p)) ]; default = None; universe }
@@ -439,6 +449,11 @@ and join_all ?(soft = false) vs =
       in
       Num all :: List.filter (fun v -> not (inside v)) vs
   in
+  let vs =
+    if List.mem (Char None) (List.filter (function Char _ -> true | _ -> false) vs) then
+      List.filter (function Char _ -> false | _ -> true) vs @ [ Char None ]
+    else vs
+  in
   if List.mem Any (List.filter (function Any -> true | _ -> false) vs) then Any
   else
     (* Keep a few exact alternatives; merge the rest by shape. *)
@@ -447,17 +462,18 @@ and join_all ?(soft = false) vs =
       else
         let lists, rest = List.partition (function List _ -> true | _ -> false) vs in
         let nums, rest = List.partition (function Num _ -> true | _ -> false) rest in
+        let chars, rest = List.partition (function Char _ -> true | _ -> false) rest in
+        let chars = match chars with [] | [ _ ] -> chars | _ -> [ Char None ] in
         let list =
           match lists with
           | [] | [ _ ] -> lists
           | _ ->
             let part = function
               | List (cells, tail) -> (
-                let c = List.map fst cells in
                 match tail with
-                | End -> (c, true)
-                | More m -> (m.elt :: c, m.ends)
-                | Later _ -> (Any :: c, false))
+                | End -> (cells, true)
+                | More m -> (m.elt :: cells, m.ends)
+                | Later _ -> (Any :: cells, false))
               | _ -> ([], true)
             in
             let ps = List.map part lists in
@@ -466,7 +482,7 @@ and join_all ?(soft = false) vs =
         (match List.filter_map (function Num n -> Some n | _ -> None) nums with
          | [] -> []
          | n :: ns -> [ Num (List.fold_left Range.join n ns) ])
-        @ list @ rest
+        @ chars @ list @ rest
     in
     match vs with
     | [] -> Any
@@ -479,11 +495,11 @@ and join_all ?(soft = false) vs =
 let rec split_up v =
   match v with
   | Any ->
-    [ number_; Bool (Some true); Bool (Some false); Wild; Kind "name"; unit;
-      Kind "tuple"; nil; List ([ (Any, false) ], More { elt = Any; ends = false });
+    [ number_; Char None; Bool (Some true); Bool (Some false); Wild; Kind "name"; unit;
+      Kind "tuple"; nil; List ([ Any ], More { elt = Any; ends = false });
       Kind "Map"; Kind "function"; Kind "deferred" ]
   | Bool None -> [ Bool (Some true); Bool (Some false) ]
-  | List ([], (More m as t)) -> [ nil; List ([ (m.elt, false) ], t) ]
+  | List ([], (More m as t)) -> [ nil; List ([ m.elt ], t) ]
   | Union u -> List.concat_map split_up u.members
   | v -> [ v ]
 
@@ -521,7 +537,9 @@ let branches ?(soft = false) st fs =
     if !failed <> [] then unsure st;
     match vs, List.rev !failed with
     | [], _ when !stuck -> raise Diverges
-    | [], i :: _ -> raise (Fail { i with exact = false })
+    | [], i :: others ->
+      if not soft then List.iter (warn st) others;
+      raise (Fail { i with exact = false })
     | [], [] -> raise Diverges
     | vs, failed ->
       if not soft then List.iter (warn st) failed;
@@ -761,13 +779,13 @@ let rest cells tail =
 (* Take a list apart. `Maybe: it is either empty or this cell. *)
 let rec uncons st who v =
   match strict st v with
-  | List ((h, c) :: cells, tail) -> `Cell ((h, c), rest cells tail)
+  | List (h :: cells, tail) -> `Cell (h, rest cells tail)
   | List ([], End) -> `Nil
   | List ([], Later t) -> uncons st who (Deferred t)
   | List ([], More m) as l ->
     if not m.ends then st.may_escape <- true;
-    `Maybe ((m.elt, false), l)
-  | Any | Kind "List" -> unsure st; `Maybe ((Any, false), some_list Any)
+    `Maybe (m.elt, l)
+  | Any | Kind "List" -> unsure st; `Maybe (Any, some_list Any)
   | Union _ as v -> (
     (* Merge the alternatives; the ones that are no lists are errors. *)
     let empty = ref false and only_empty = ref true and ends = ref true in
@@ -786,7 +804,7 @@ let rec uncons st who v =
     else
       let rec elts = function
         | List (c, t) ->
-          List.map fst c @ (match t with More m -> [ m.elt ] | Later _ -> [ Any ] | End -> [])
+          c @ (match t with More m -> [ m.elt ] | Later _ -> [ Any ] | End -> [])
         | Union u -> List.concat_map elts u.members
         | _ -> [ Any ]
       in
@@ -794,7 +812,7 @@ let rec uncons st who v =
       let l = some_list ~ends:!ends e in
       unsure st;
       if not !ends then st.may_escape <- true;
-      if !empty then `Maybe ((e, false), l) else `Cell ((e, false), l))
+      if !empty then `Maybe (e, l) else `Cell (e, l))
   | v -> not_list st who v
 
 let check_list st who v = ignore (uncons st who v)
@@ -808,7 +826,7 @@ let elements ?(limit = max_walk) st who v =
       match uncons st who v with
       | `Nil -> (List.rev acc, None)
       | `Cell (c, rest) -> go (n + 1) (c :: acc) rest
-      | `Maybe ((e, _), _) -> (List.rev acc, Some e)
+      | `Maybe (e, _) -> (List.rev acc, Some e)
   in
   go 0 [] v
 
@@ -831,23 +849,21 @@ let rec append st l stop =
       match uncons st "cat" l with
       | `Nil -> attach acc
       | `Cell (c, rest) -> go (n + 1) (c :: acc) rest
-      | `Maybe ((e, _), _) ->
+      | `Maybe (e, _) ->
         let e, ends =
           match stop with
-          | List (c, End) -> (join_all (e :: List.map fst c), true)
-          | List (c, More m) -> (join_all (e :: m.elt :: List.map fst c), m.ends)
+          | List (c, End) -> (join_all (e :: c), true)
+          | List (c, More m) -> (join_all (e :: m.elt :: c), m.ends)
           | _ -> (Any, false)
         in
-        let last = match stop with List (_ :: _, _) -> [ (e, false) ] | _ -> [] in
+        let last = match stop with List (_ :: _, _) -> [ e ] | _ -> [] in
         List (List.rev_append acc last, More { elt = e; ends }))
   in
   go 0 [] l
 
-let codepoint = function
-  | Num (Is q) -> Some (Value.codepoint (Value.Num q) <> None)
-  | Num n when Range.(meet n (between (Some (Q.zero, false)) (Some (Q.of_int 0x10ffff, false)))) = None ->
-    Some false
-  | Num (In _) | Any | Union _ -> None
+let is_char = function
+  | Char _ -> Some true
+  | Any | Union _ -> None
   | _ -> Some false
 
 (* Is it a String? None when it is not known. *)
@@ -855,7 +871,7 @@ let is_text st v =
   match strict st v with
   | List _ as l -> (
     let cells, more = elements st "text" l in
-    let cs = List.map (fun (c, _) -> codepoint (strict st c)) cells in
+    let cs = List.map (fun c -> is_char (strict st c)) cells in
     if List.mem (Some false) cs then Some false
     else if more <> None || List.mem None cs then None
     else Some true)
@@ -878,9 +894,9 @@ let rec log_elements ?(n = 0) st v =
     | List _ as l -> (
       match uncons st "log" l with
       | `Nil | `Maybe _ -> ()
-      | `Cell ((c, _), rest) -> (
+      | `Cell (c, rest) -> (
         let more () = log_elements ~n:(n + 1) st rest in
-        match codepoint (pure st c) with
+        match is_char (pure st c) with
         | Some true -> more ()
         | Some false -> ()
         | None -> ignore (branches st [ (fun () -> unit); (fun () -> more (); unit) ])))
@@ -895,14 +911,19 @@ let rec text_of st who v =
   in
   match strict st v with
   | Num (Is q) -> Some (Q.to_string q)
-  | Num (In _) | Bool None -> None
+  | Char (Some c) -> Some (show_char c)
+  | Num (In _) | Char None | Bool None -> None
   | Bool (Some b) -> Some (string_of_bool b)
   | Tuple vs -> Option.map (fun s -> "(" ^ s ^ ")") (all vs)
   | List _ as l -> (
     let cells, more = elements st who l in
-    let known = all (List.map fst cells) in
+    let cells = List.map (pure st) cells in
+    let known = all cells in
     match more with
-    | None -> Option.map (fun s -> "[" ^ s ^ "]") known
+    | None -> (
+      match known_chars cells with
+      | Some (_ :: _ as cs) -> Some (show_string cs)
+      | _ -> Option.map (fun s -> "[" ^ s ^ "]") known)
     | Some elt ->
       ignore (branches st [ (fun () -> unit); (fun () -> ignore (text_of st who elt); unit) ]);
       None)
@@ -911,7 +932,7 @@ let rec text_of st who v =
     ignore (each st v (fun v -> ignore (text_of st who v); unit));
     None
   | v ->
-    fail st "`%s` expects a number, a Boolean, or a tuple or list of these, got %s" who
+    fail st "`%s` expects a number, a Char, a Boolean, or a tuple or list of these, got %s" who
       (describe v)
 
 (* ---- equality and maps ---- *)
@@ -946,6 +967,7 @@ let rec equal st a b =
   | Bool (Some x), Bool (Some y) -> Some (x = y)
   | Num x, Num y -> Range.same x y
   | Bool _, Bool _ -> None
+  | Char x, Char y -> if x = None || y = None then None else Some (x = y)
   | Sym x, Sym y -> Some (x = y)
   | Wild, Wild -> Some true
   | Tuple x, Tuple y ->
@@ -996,7 +1018,7 @@ and equal_lists st n a b =
   else
     match uncons st "=" a, uncons st "=" b with
     | `Nil, `Nil -> Some true
-    | `Cell ((x, _), r), `Cell ((y, _), s) -> (
+    | `Cell (x, r), `Cell (y, s) -> (
       match equal st x y with
       | Some false -> Some false
       | e -> (
@@ -1107,13 +1129,14 @@ let unpack st who want arg =
 (* A value, as the checker describes it. *)
 let rec describe_value = function
   | Value.Num q -> Num (Is q)
+  | Char c -> Char (Some c)
   | Bool b -> Bool (Some b)
   | Sym s -> Sym s
   | Tuple vs -> Tuple (List.map describe_value vs)
   | Nil -> nil
   | Cons c -> (
     match describe_value c.rest with
-    | List (cells, t) -> List ((describe_value c.head, c.char) :: cells, t)
+    | List (cells, t) -> List (describe_value c.head :: cells, t)
     | _ -> Any)
   | Map m ->
     let entry (k, (t : Value.thunk)) =
@@ -1138,7 +1161,7 @@ let rec describe_value = function
 let rec free (e : Ast.t) =
   match e.node with
   | Name x -> [ x ]
-  | Num _ | Str _ | Bool _ | Wild | Op _ | Import _ | Fn _ -> []
+  | Num _ | Chr _ | Str _ | Bool _ | Wild | Op _ | Import _ | Fn _ -> []
   | Paren e | Defer e | Import_dyn e -> free e
   | Call (f, es) -> List.concat_map free (f :: es)
   | Tuple es | List es -> List.concat_map free es
@@ -1154,6 +1177,7 @@ let rec same_ast (a : Ast.t) (b : Ast.t) =
   | Paren a, _ -> same_ast a b
   | _, Paren b -> same_ast a b
   | Num x, Num y -> Q.equal x y
+  | Chr x, Chr y -> x = y
   | Str x, Str y | Op x, Op y | Name x, Name y -> x = y
   | Bool x, Bool y -> x = y
   | Wild, Wild -> true
@@ -1302,6 +1326,7 @@ let rec eval st env (e : Ast.t) =
   st.pos <- e.pos;
   match e.node with
   | Num q -> Num (Is q)
+  | Chr c -> Char (Some c)
   | Str s -> of_string s
   | Bool b -> Bool (Some b)
   | Wild -> Wild
@@ -1316,7 +1341,7 @@ let rec eval st env (e : Ast.t) =
     | None -> fail st "`%s` is not bound" x)
   | Paren e -> eval st env e
   | Tuple es -> Tuple (eval_all st env es)
-  | List es -> List (List.map (fun v -> (v, false)) (eval_all st env es), End)
+  | List es -> List (eval_all st env es, End)
   | Fn (params, body) ->
     let c = { params; body; env; folds = [] } in
     if st.quiet = 0 && not (Hashtbl.mem st.generic body.pos) then st.fns <- c :: st.fns;
@@ -1495,7 +1520,7 @@ and narrow ?(points = []) st env (e : Ast.t) test =
       else List.map (fun n -> Num n) (Range.glue pieces kept)
     | List (cells, More m) as l -> (
       (* By length: each short one, and all that are longer. *)
-      let more n = cells @ List.init n (fun _ -> (m.elt, false)) in
+      let more n = cells @ List.init n (fun _ -> m.elt) in
       let pieces =
         List.init longest (fun n -> List (more n, End)) @ [ List (more longest, More m) ]
       in
@@ -2040,7 +2065,7 @@ and is_type = function
 and settle st = function
   | Tuple vs -> List.iter (settle st) vs
   | List (cells, tail) ->
-    List.iter (fun (v, _) -> settle st v) cells;
+    List.iter (settle st) cells;
     (match tail with Later t -> settle st (strict st (force st t)) | _ -> ())
   | Map m -> List.iter (fun (_, t) -> settle st (force st t)) m.entries
   | _ -> ()
@@ -2051,7 +2076,7 @@ and as_type st who v =
   | Map ({ default = None; _ } as m) ->
     let rec has_function = function
       | Tuple vs -> List.exists has_function vs
-      | List (cells, _) -> List.exists (fun (v, _) -> has_function v) cells
+      | List (cells, _) -> List.exists has_function cells
       | Map { entries; default = None; _ } ->
         List.exists
           (function _, { state = Done v; _ } -> has_function v | _ -> false) entries
@@ -2370,7 +2395,7 @@ and is_list_of st a v =
         match branches st [ (fun () -> Bool (Some true)); (fun () -> Bool (holds m.elt)) ] with
         | Bool b -> b
         | _ -> None)
-      | List ((h, _) :: cells, tail) -> (
+      | List (h :: cells, tail) -> (
         match holds h with
         | Some false -> Some false
         | Some true -> go (n + 1) (rest cells tail)
@@ -2440,21 +2465,21 @@ and take st n l =
       match uncons st "take" l with
       | `Cell (c, rest) -> go (c :: acc) (n - 1) rest
       | `Nil -> (List (List.rev acc, End), nil)
-      | `Maybe ((e, _), l) -> (List (List.rev acc, More { elt = e; ends = true }), l)
+      | `Maybe (e, l) -> (List (List.rev acc, More { elt = e; ends = true }), l)
   in
   go [] n l
 
 and lmap st f l =
   match uncons st "lmap" l with
   | `Nil -> nil
-  | `Cell ((h, _), rest) ->
+  | `Cell (h, rest) ->
     let head = apply st f h in
-    List ([ (head, false) ], Later (suspend (fun () -> lmap st f rest)))
-  | `Maybe ((e, _), l) ->
+    List ([ head ], Later (suspend (fun () -> lmap st f rest)))
+  | `Maybe (e, l) ->
     let ends = match l with List (_, More m) -> m.ends | _ -> false in
     let some () =
       let elt = apply st f e in
-      List ([ (elt, false) ], More { elt; ends })
+      List ([ elt ], More { elt; ends })
     in
     branches st [ (fun () -> nil); some ]
 
@@ -2465,22 +2490,22 @@ and filter st f l =
     else
       match uncons st "filter" l with
       | `Nil -> nil
-      | `Cell ((h, c), rest) -> (
+      | `Cell (h, rest) -> (
         match boolean st "filter" (strict st (apply st f h)) with
-        | Some true -> List ([ (h, c) ], Later (suspend (fun () -> filter st f rest)))
+        | Some true -> List ([ h ], Later (suspend (fun () -> filter st f rest)))
         | Some false -> go (n + 1) rest
         | None ->
           (* Which elements stay is not known, but f gets all of them. *)
           let cells, more = elements ~limit:100 st "filter" rest in
-          let test (v, _) =
+          let test v =
             let f () = ignore (boolean st "filter" (strict st (apply st f v))); nil in
             ignore (branches st [ (fun () -> nil); f ])
           in
-          let others = cells @ List.map (fun e -> (e, false)) (Option.to_list more) in
+          let others = cells @ Option.to_list more in
           List.iter test others;
           give_up st;
-          some_list (join_all (h :: List.map fst others)))
-      | `Maybe ((e, _), l) ->
+          some_list (join_all (h :: others)))
+      | `Maybe (e, l) ->
         let ends = match l with List (_, More m) -> m.ends | _ -> false in
         branches st
           [ (fun () -> nil);
@@ -2496,8 +2521,8 @@ and fold ?(see = ignore) st op acc xs =
     else
       match uncons st "fold" l with
       | `Nil -> acc
-      | `Cell ((h, _), rest) -> see h; go (n + 1) (apply st op (Tuple [ acc; h ])) rest
-      | `Maybe ((e, _), _) ->
+      | `Cell (h, rest) -> see h; go (n + 1) (apply st op (Tuple [ acc; h ])) rest
+      | `Maybe (e, _) ->
         see e;
         let rec settle n acc =
           let next =
@@ -2559,10 +2584,11 @@ and exact st v : Value.t option =
   in
   match v with
   | Num (Is q) -> Some (Num q)
+  | Char (Some c) -> Some (Char c)
   | Bool (Some b) -> Some (Bool b)
   | Sym s -> Some (Sym s)
   | Tuple vs -> Option.map (fun vs -> Value.Tuple vs) (all vs)
-  | List (cells, End) -> Option.map Value.of_list (all (List.map fst cells))
+  | List (cells, End) -> Option.map Value.of_list (all cells)
   | List (cells, Later { state = Done (List (more, tail)); _ }) ->
     exact st (List (cells @ more, tail))
   | Map { entries; default = None; _ } ->
@@ -2612,6 +2638,7 @@ and predicates st : v Subtype.world =
          && List.compare_lengths x.env.vars y.env.vars = 0
          && List.for_all2 (fun (k, v) (l, w) -> k = l && same (n - 1) v w) x.env.vars y.env.vars
     | Num (Is x), Num (Is y) -> Q.equal x y
+    | Char (Some x), Char (Some y) -> x = y
     | Bool (Some x), Bool (Some y) -> x = y
     | List ([], End), List ([], End) -> true
     | Op x, Op y -> x = y
@@ -2739,17 +2766,35 @@ and run_builtin st name args =
     in
     match uncons st who l with
     | `Nil -> fail st "`%s` of an empty list" who
-    | `Cell ((h, _), rest) -> pick h rest
-    | `Maybe ((h, _), rest) ->
+    | `Cell (h, rest) -> pick h rest
+    | `Maybe (h, rest) ->
       unproven st "`%s` of an empty list" who;
       pick h rest)
   | "show", [ v ] -> (
     match text_of st "show" v with
     | Some s -> of_string s
     | None ->
-      let q c = Some (Q.of_int (Char.code c), false) in
-      let char = Num (Range.between ~whole:true (q ' ') (q 'z')) in
-      List ([ (char, false) ], More { elt = char; ends = true }))
+      List ([ Char None ], More { elt = Char None; ends = true }))
+  | "code", [ v ] ->
+    each st v (function
+      | Char (Some c) -> Num (Is (Q.of_int c))
+      | Char None -> Num codes
+      | Any -> unsure st; Num codes
+      | v -> fail st "`code` expects Char, got %s" (describe v))
+  | "char", [ v ] ->
+    each st v (function
+      | Num (Is q) -> (
+        match scalar_value (Value.Num q) with
+        | Some c -> Char (Some c)
+        | None -> fail st "%s" (no_char (Value.Num q)))
+      | Num n when List.for_all (fun r -> Range.meet r n = None) scalar_values ->
+        fail st "no character has the code %s" (hole "Number")
+      | Num n ->
+        if not (Range.whole n && List.exists (fun r -> Range.covers r n) scalar_values) then
+          unproven st "%s" "a number that is the code of no character";
+        Char None
+      | Any -> unsure st; Char None
+      | v -> fail st "`char` expects Number, got %s" (describe v))
   | "len", [ l ] -> (
     match elements st "len" l with
     | cells, None -> Num (Is (Q.of_int (List.length cells)))
@@ -2932,7 +2977,7 @@ and run_builtin st name args =
   | "Char", [ v ] ->
     each st (pure st v) (function
       | Any -> Bool None
-      | v -> Bool (codepoint v))
+      | v -> Bool (is_char v))
   | "String", [ v ] -> is_list_of st (Builtin { name = "Char"; arg = None }) v
   | "List", [ (Map { default = None; _ } as a) ] ->
     Builtin { name; arg = Some (Option.value (as_type st "List" a) ~default:(Kind "function")) }
@@ -3042,7 +3087,7 @@ and force_all st v =
       | Deferred t when budget > 0 -> go (budget - 1) acc (force st t)
       | _ -> acc
     in
-    List.iter (fun (v, _) -> force_all st v)
+    List.iter (force_all st)
       (List.rev (go Value.print_limit [] (List (cells, tail))))
   | Map { universe = true; _ } -> ()
   | Map m ->

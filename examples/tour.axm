@@ -27,8 +27,8 @@ get(map(1,2), 1)  =  2
 
 -- 7. Everything is a map
 {1, 2, 3}  =  map(1,true, 2,true, 3,true)
-'a'  =  97
-"abc"  =  [97, 98, 99]
+code('a')  =  97
+"abc"  =  ['a', 'b', 'c']
 ""  =  []
 
 -- 8. Types are maps to Boolean

@@ -18,7 +18,7 @@ let rec resolve ~bound ~import scope (e : Ast.t) =
   (* A position where a bare name may stand for itself. *)
   let key (e : Ast.t) = match e.node with Name _ -> () | _ -> go e in
   match e.node with
-  | Num _ | Str _ | Bool _ | Wild | Op _ -> ()
+  | Num _ | Chr _ | Str _ | Bool _ | Wild | Op _ -> ()
   | Name x ->
     if not (List.mem x scope || bound x || Hashtbl.mem builtins x)
     then

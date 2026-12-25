@@ -117,7 +117,7 @@ and primary s =
     match t with
     | Number q -> Num q
     | String x -> Str x
-    | Char c -> Num (Q.of_int c)
+    | Char c -> Chr c
     | Operator o -> Op o
     | Ident "true" -> Bool true
     | Ident "false" -> Bool false

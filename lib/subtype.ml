@@ -63,7 +63,7 @@ let holds w f v =
 (* Can `=` compare this with any value? Functions and effects cannot be
    compared. What is inside a map must have been evaluated. *)
 let rec comparable = function
-  | Value.Num _ | Bool _ | Sym _ | Nil -> true
+  | Value.Num _ | Char _ | Bool _ | Sym _ | Nil -> true
   | Tuple vs -> List.for_all comparable vs
   | Cons { head; rest; _ } -> comparable head && comparable rest
   | Map { entries; default = None; _ } ->
@@ -77,6 +77,7 @@ let rec comparable = function
 let rec equal (a : Value.t) (b : Value.t) =
   match a, b with
   | Num x, Num y -> Q.equal x y
+  | Char x, Char y -> x = y
   | Bool x, Bool y -> x = y
   | Sym x, Sym y -> x = y
   | Nil, Nil -> true
@@ -152,7 +153,7 @@ let rec mentions x (e : Ast.t) =
   let any = List.exists (mentions x) in
   match e.node with
   | Name y -> x = y
-  | Num _ | Str _ | Bool _ | Wild | Op _ | Import _ -> false
+  | Num _ | Chr _ | Str _ | Bool _ | Wild | Op _ | Import _ -> false
   | Paren e | Defer e | Import_dyn e -> mentions x e
   | Call (f, es) -> any (f :: es)
   | Tuple es | List es -> any es
@@ -278,6 +279,7 @@ type 'f facts = {
   is_list : bool;
   length : Range.t;  (* if it is a list *)
   is_tagged : bool;
+  is_char : bool;
   size : int option;  (* if it is a tuple: the number of parts *)
   value : Value.t option;  (* the value itself, if it is comparable *)
   impossible : bool;  (* there is no such value *)
@@ -285,16 +287,17 @@ type 'f facts = {
 
 let nothing =
   { is = []; is_not = []; is_number = false; range = Range.any; is_list = false;
-    length = Range.at_least 0; is_tagged = false; size = None; value = None; impossible = false }
+    length = Range.at_least 0; is_tagged = false; is_char = false; size = None; value = None; impossible = false }
 
 let both a b =
   let range = Range.meet a.range b.range and length = Range.meet a.length b.length in
   let is_number = a.is_number || b.is_number
   and is_list = a.is_list || b.is_list
   and is_tagged = a.is_tagged || b.is_tagged
+  and is_char = a.is_char || b.is_char
   and size = if a.size = None then b.size else a.size in
-  let kinds = List.filter Fun.id [ is_number; is_list; is_tagged; size <> None ] in
-  { is = a.is @ b.is; is_not = a.is_not @ b.is_not; is_number; is_list; is_tagged; size;
+  let kinds = List.filter Fun.id [ is_number; is_list; is_tagged; is_char; size <> None ] in
+  { is = a.is @ b.is; is_not = a.is_not @ b.is_not; is_number; is_list; is_tagged; is_char; size;
     value = (if a.value = None then b.value else a.value);
     range = Option.value range ~default:Range.any;
     length = Option.value length ~default:(Range.at_least 0);
@@ -305,14 +308,15 @@ let both a b =
       || (b.size <> None && b.size <> size)
       || (is_number && range = None) || (is_list && length = None) }
 
-let not_number f = f.is_list || f.is_tagged || f.size <> None
-let not_list f = f.is_number || f.is_tagged || f.size <> None
+let not_number f = f.is_list || f.is_tagged || f.is_char || f.size <> None
+let not_list f = f.is_number || f.is_tagged || f.is_char || f.size <> None
 
 let exactly (v : Value.t) =
   let f = { nothing with value = Some v } in
   let rec length = function Value.Cons c -> 1 + length c.rest | _ -> 0 in
   match v with
   | Num q -> { f with is_number = true; range = Is q }
+  | Char _ -> { f with is_char = true }
   | Nil | Cons _ -> { f with is_list = true; length = Is (Q.of_int (length v)) }
   | Map { entries = [ (Sym _, _) ]; _ } -> { f with is_tagged = true }
   | Tuple vs -> { f with size = Some (List.length vs) }
@@ -355,10 +359,7 @@ let rec cases w fuel ps =
           | Prim "Number" -> [ { nothing with is_number = true } ]
           | Prim "Integer" ->
             [ { nothing with is_number = true; range = Range.between ~whole:true None None } ]
-          | Prim "Char" ->
-            let q n = Some (Q.of_int n, false) in
-            [ { nothing with is_number = true;
-                range = Range.between ~whole:true (q 0) (q 0x10ffff) } ]
+          | Prim "Char" -> [ { nothing with is_char = true } ]
           | Prim _ -> [ { nothing with is_tagged = true } ]
           | Elem _ -> [ { nothing with is_list = true } ]
           | Product ts ->
@@ -410,7 +411,7 @@ let rec has w fuel f b =
              w.same a b
              ||
              match w.view a, w.view b with
-             | Prim x, Prim y -> x = y || List.mem (x, y) [ ("Char", "Integer"); ("Char", "Number"); ("Integer", "Number") ]
+             | Prim x, Prim y -> x = y || (x, y) = ("Integer", "Number")
              | Elem x, Elem y -> proves (inside w) (fuel - 1) x y
              | Arrow (x, y), Arrow (x', y') ->
                (* A function is not larger than its results, so what is being
@@ -423,6 +424,7 @@ let rec has w fuel f b =
       (match w.view b with
        | Prim "Number" -> f.is_number
        | Prim "Integer" -> f.is_number && Range.whole f.range
+       | Prim "Char" -> f.is_char
        | Product ts -> has_parts w (fuel - 1) f ts
        | Rule (x, body, eval) -> List.for_all (fits w (fuel - 1) f) (parts w x body eval)
        | Table (entries, default) -> in_table w f entries default true
@@ -471,9 +473,10 @@ and in_table w f entries default yes =
       | Num q -> not_number f || not (Range.mem q f.range)
       | Nil -> not_list f || not (Range.mem Q.zero f.length)
       | Tuple vs ->
-        f.is_number || f.is_list || f.is_tagged
+        f.is_number || f.is_list || f.is_tagged || f.is_char
         || (f.size <> None && f.size <> Some (List.length vs))
-      | _ -> f.is_number || f.size <> None
+      | Char _ -> f.is_number || f.is_list || f.is_tagged || f.size <> None
+      | _ -> f.is_number || f.is_char || f.size <> None
     in
     default = yes && List.for_all (fun (v, b) -> b = yes || excluded v) entries
 
@@ -541,9 +544,8 @@ let candidates =
   let open Value in
   let half = Num (Q.of_ints 1 2) in
   let tag name v = Map (make_map [ (Sym name, ready v) ]) in
-  [ of_list [ int 0xd800 ];  (* a surrogate: a Number but not a Char *)
-    int 0; int 1; int 2; int 3; int (-1); int (-2); half; int 97; int 0xd800;
-    int 0x110000; Bool true; Bool false; Nil; of_string "a"; of_string "ab";
+  [ of_list [ int 0 ]; int 0; int 1; int 2; int 3; int (-1); int (-2); half; int 97; int 0xd800; int 0x110000;
+    Char 97; Char 98; Bool true; Bool false; Nil; of_string "a"; of_string "ab";
     of_list [ int 1; int 2 ]; of_list [ int (-1) ]; of_list [ half ];
     of_list [ Bool true ]; of_list [ Nil ]; of_list [ of_string "a" ];
     of_list [ unit ]; unit; Tuple [ int 1; int 2 ]; ok (int 1); ok (int 2);
@@ -642,6 +644,7 @@ and samples_of w fuel t f =
     @ (match elements with a :: b :: _ -> [ Value.of_list [ a; b ] ] | _ -> [])
   in
   if f.is_number then numbers
+  else if f.is_char then List.map (fun c -> Value.Char c) [ 97; 98; 48; 32; 0; 0x10ffff ]
   else if f.is_list then lists
   else if f.size <> None then
     match List.find_map (fun a -> match w.view a with Product ts -> Some ts | _ -> None) f.is with
@@ -973,16 +976,7 @@ let run_law ?(assume = false) ?(result = ignore) w { type_of; integer; ask; quot
     | Prim "Number", (Parts _ | Truth _) -> Some false
     | Prim "Integer", Poly p -> is_whole p
     | Prim "Integer", (Parts _ | Truth _) -> Some false
-    | Prim "Char", Poly p ->
-      let at_least n p = Option.map not (negative (Poly.sub p (Poly.constant (Q.of_int n)))) in
-      all
-        [ (fun () -> is_whole p); (fun () -> at_least 0 p);
-          (fun () -> at_least (-0x10ffff) (Poly.neg p));
-          (fun () ->
-            match at_least 0xd800 p with
-            | Some true -> at_least 0xe000 p
-            | Some false -> Some true
-            | None -> None) ]
+    | Prim "Char", (Poly _ | Parts _ | Truth _) -> Some false
     | (Prim "Tagged" | Elem _ | Product _), Poly _ -> Some false
     | Table (entries, default), _ when List.compare_length_with entries max_cases <= 0 -> (
       match belongs_by_type t arg with
