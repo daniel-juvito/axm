@@ -121,11 +121,7 @@ let predicates ctx : t Subtype.world =
          | _ -> false)
     | Closure x, Closure y ->
       x == y
-      || n > 0 && x.body == y.body && x.env.modul == y.env.modul
-         && List.compare_lengths x.env.vars y.env.vars = 0
-         && List.for_all2
-              (fun (k, v) (l, w) -> k = l && (v == w || same (n - 1) v w))
-              x.env.vars y.env.vars
+      || n > 0 && x.body == y.body && same_env (n - 1) x.env y.env
     | Num x, Num y -> Q.equal x y
     | Char x, Char y -> x = y
     | Bool x, Bool y -> x = y
@@ -133,6 +129,16 @@ let predicates ctx : t Subtype.world =
     | Operator x, Operator y -> x == y
     | Map x, Map y -> x == y || Subtype.same_set x y
     | _ -> false
+  (* The names of one let have the same values if everything around it is the
+     same. *)
+  and same_env n a b =
+    (a.modul == b.modul
+     ||
+     match a.modul.inside, b.modul.inside with
+     | Some (x, a), Some (y, b) -> x == y && n > 0 && same_env (n - 1) a b
+     | _ -> false)
+    && List.compare_lengths a.vars b.vars = 0
+    && List.for_all2 (fun (k, v) (l, w) -> k = l && (v == w || same n v w)) a.vars b.vars
   in
   let inside env e = Option.map opened (Subtype.quietly ctx (fun () -> eval ctx env e)) in
   { assumed = []; pending = [];

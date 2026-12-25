@@ -48,14 +48,51 @@ and node =
   | Get of t * t
   | Import of string  (* static path *)
   | Import_dyn of t
+  | Let of block
   | From of t * string  (* what this name is in a module, see [Open] *)
 
 and map = { pairs : (t * t) list; default : t option }
 
-type stmt =
+(* let(x, 1, y, x(+)(1), body), when a value uses a name that is not bound
+   before it, or the let has claims or `open`. Interp.resolve expands `open`. *)
+and block = { mutable items : stmt list; body : t }
+
+and stmt =
   | Bind of pos * string * t
   | Claim of pos * t * t  (* [lhs = rhs] where lhs is not a plain name *)
   (* [open(module, a, b)], or [open(module)] for all its names. Interp.expand
      turns it into bindings. *)
   | Open of pos * t * (pos * string) list
   | Expr of t
+  | Unpack of pos * string list * t  (* (x, y), value in a let *)
+
+(* The names that a let writes on the left, or takes with open(M, x). *)
+let names_of_let items =
+  List.concat_map
+    (function
+      | Bind (_, x, _) -> [ x ]
+      | Unpack (_, xs, _) -> List.filter (( <> ) "_") xs
+      | Open (_, _, xs) -> List.map snd xs
+      | Claim _ | Expr _ -> [])
+    items
+
+let pattern = function [ x ] -> x | xs -> "(" ^ String.concat ", " xs ^ ")"
+
+let rec mentions x (e : t) =
+  let any = List.exists (mentions x) in
+  match e.node with
+  | Name y -> x = y
+  | Num _ | Chr _ | Str _ | Bool _ | Wild | Op _ | Import _ -> false
+  | Paren e | Defer e | Import_dyn e | From (e, _) -> mentions x e
+  | Call (f, es) -> any (f :: es)
+  | Tuple es | List es -> any es
+  | Get (a, b) -> any [ a; b ]
+  | Fn (ps, body) -> (not (List.mem x ps)) && mentions x body
+  | Map { pairs; default } ->
+    any (List.concat_map (fun (k, v) -> [ k; v ]) pairs @ Option.to_list default)
+  | Let { items; body } ->
+    let item = function
+      | Bind (_, _, e) | Unpack (_, _, e) | Open (_, e, _) | Expr e -> [ e ]
+      | Claim (_, l, r) -> [ l; r ]
+    in
+    (not (List.mem x (names_of_let items))) && any (body :: List.concat_map item items)

@@ -53,14 +53,6 @@ let map_form pos args =
   in
   pairs [] None args
 
-(* let(x, value, body) is fn(x, body)(value). With more names, each is seen by
-   what comes after it. *)
-let rec let_form pos = function
-  | [ p; value; body ] -> Call ({ pos; node = Fn (params "let" p, body) }, [ value ])
-  | p :: value :: (_ :: _ :: _ as rest) ->
-    let_form pos [ p; value; { pos; node = let_form pos rest } ]
-  | _ -> fail_at pos "`let` takes names with their values and then a body, as in let(x, 1, x)"
-
 (* Calls whose arguments are not evaluated eagerly. *)
 let call fn args =
   let pos = fn.pos in
@@ -71,7 +63,6 @@ let call fn args =
     match fn.node, args with
     | Name "fn", [ p; body ] -> Fn (params "fn" p, body)
     | Name "fn", _ -> wrong "fn" 2
-    | Name "let", _ -> let_form pos args
     | Name "map", _ -> map_form pos args
     | Name "set", _ -> set_of args
     | Name "defer", [ e ] -> Defer e
@@ -87,20 +78,106 @@ let call fn args =
     | Name "import", [ e ] -> Import_dyn e
     | Name "import", _ -> wrong "import" 1
     | Name "open", _ ->
-      fail_at pos "`open` is a statement: it stands on a line of its own, outside every function"
+      fail_at pos "`open` stands on a line of its own, or among the names of a `let`"
     | _ -> Call (fn, args)
   in
   { pos; node }
+
+let open_form pos = function
+  | [] -> fail_at pos "`open` takes a module, as in open(P) or open(P, x, y)"
+  | m :: names ->
+    let add seen = function
+      | { node = Name x; pos } ->
+        if List.mem x reserved then fail_at pos "`%s` is reserved" x;
+        if List.exists (fun (_, y) -> x = y) seen then
+          fail_at pos "`%s` appears twice in one `open`" x;
+        (pos, x) :: seen
+      | { pos; _ } -> fail_at pos "after its module, `open` takes names"
+    in
+    Open (pos, m, List.rev (List.fold_left add [] names))
+
+(* The entries of a let in pairs, and its body. A name on the left is bound, and
+   so are the names of a tuple. Anything else on the left makes a claim. *)
+let entries pos parts =
+  let rec go acc = function
+    | [ `Expr body ] when acc <> [] -> (List.rev acc, body)
+    | `Open o :: rest -> go (o :: acc) rest
+    | `Expr l :: `Expr r :: rest ->
+      let names = function { node = Name _ | Wild; _ } -> true | _ -> false in
+      let item =
+        match l.node with
+        | Name x when List.mem x reserved -> fail_at l.pos "`%s` is reserved" x
+        | Name x -> Bind (l.pos, x, r)
+        | Wild -> Unpack (l.pos, [ "_" ], r)
+        | Tuple es when List.for_all names es -> Unpack (l.pos, params "let" l, r)
+        | _ -> Claim (l.pos, l, r)
+      in
+      go (item :: acc) rest
+    | _ -> fail_at pos "`let` takes names with their values and then a body, as in let(x, 1, x)"
+  in
+  go [] parts
+
+(* If every value only uses names that are bound before it, let(x, value, body)
+   is fn(x, body)(value), and more names are one let inside another. *)
+let let_form pos parts =
+  let items, body = entries pos parts in
+  let names = names_of_let items in
+  let rec twice = function
+    | [] -> ()
+    | Unpack (pos, xs, _) :: rest ->
+      List.iter
+        (fun x ->
+          if x <> "_" && List.length (List.filter (( = ) x) names) > 1 then
+            fail_at pos "`%s` is bound twice in one `let`" x)
+        xs;
+      twice rest
+    | _ :: rest -> twice rest
+  in
+  twice items;
+  let rec ordered = function
+    | [] -> true
+    | ((Bind (_, _, e) | Unpack (_, _, e)) :: rest) as items ->
+      let later = names_of_let items in
+      List.length (List.sort_uniq compare later) = List.length later
+      && (not (List.exists (fun x -> mentions x e) later))
+      && ordered rest
+    | _ -> false
+  in
+  let nest item body =
+    match item with
+    | Bind (_, x, e) -> { pos; node = Call ({ pos; node = Fn ([ x ], body) }, [ e ]) }
+    | Unpack (_, xs, e) -> { pos; node = Call ({ pos; node = Fn (xs, body) }, [ e ]) }
+    | Claim _ | Open _ | Expr _ -> assert false
+  in
+  if ordered items then List.fold_right nest items body else { pos; node = Let { items; body } }
 
 let rec expr s =
   let rec postfix e =
     if is s (Punct "(") then begin
       ignore (next s);
-      postfix (call e (list s ")"))
+      postfix (match e.node with Name "let" -> let_form e.pos (let_parts s) | _ -> call e (list s ")"))
     end
     else e
   in
   postfix (primary s)
+
+(* As [list], but open(M, x) may stand among the entries of a let. *)
+and let_parts s =
+  let part () =
+    match s.toks with
+    | (Ident "open", pos) :: (Punct "(", _) :: rest ->
+      s.toks <- rest;
+      `Open (open_form pos (list s ")"))
+    | _ -> `Expr (expr s)
+  in
+  if is s (Punct ")") then (ignore (next s); [])
+  else
+    let rec go acc =
+      let acc = part () :: acc in
+      if is s (Punct ",") then (ignore (next s); go acc)
+      else (expect s (Punct ")"); List.rev acc)
+    in
+    go []
 
 (* Comma-separated expressions up to and including the closer. *)
 and list s close =
@@ -133,19 +210,6 @@ and primary s =
     | _ -> fail_at pos "expected an expression, found %s" (Lexer.show t)
   in
   { pos; node }
-
-let open_form pos = function
-  | [] -> fail_at pos "`open` takes a module, as in open(P) or open(P, x, y)"
-  | m :: names ->
-    let add seen = function
-      | { node = Name x; pos } ->
-        if List.mem x reserved then fail_at pos "`%s` is reserved" x;
-        if List.exists (fun (_, y) -> x = y) seen then
-          fail_at pos "`%s` appears twice in one `open`" x;
-        (pos, x) :: seen
-      | { pos; _ } -> fail_at pos "after its module, `open` takes names"
-    in
-    Open (pos, m, List.rev (List.fold_left add [] names))
 
 let stmt s =
   match s.toks with

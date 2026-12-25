@@ -170,7 +170,20 @@ let () =
   holds "let(x, defer(1(/)(0)), 5)";
   derived "let(x, defer(1(/)(0)), 5) = 5";
   rejects "let(x, 1(/)(0), 5)" "division by zero";
-  holds "let(x, 1, x, x(+)(1), x) = 2";
+  holds "let(y, x(+)(1), x, 2, y)                =  3";
+  rejects "let(x, x(+)(1), x)" "circular dependency without a base case";
+  rejects "let(x, 1, x, 2, x)" "unification of 1 and 2 fails";
+  holds {|let(
+  even,  fn(n, if(=(n, 0), true, odd(n(-)(1)))),
+  odd,   fn(n, if(=(n, 0), false, even(n(-)(1)))),
+  even(10)
+)|};
+  holds {|let(
+  max,                     fn((x,y), if(x(>)(y), x, y)),
+  Semigroup(Number, max),  true,
+  max(1, 3),               3,
+  max(1, 3, 2)
+)|};
 
   (* 6. Built-in functions *)
   holds "duplicate(2, 3)  =  (3, 3)";

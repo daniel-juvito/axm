@@ -238,7 +238,10 @@ let proofs () =
   proven "let(n, len(s), m, n(+)(1), 1(/)(m))";
   proven "let((q, r), divmod(len(s), 10), 1(/)(r(+)(1))(+)(q))";
   proven "let(n, len(s), if(mod(n, 3)(>)(0), let(k, n(+)(1), 1(/)(mod(n, 3))), 0))";
-  proven "if(len(s)(>)(3), let(s, tail(s), head(s)), 0)";
+  proven "if(len(s)(>)(3), let(t, tail(s), head(t)), 0)";
+  proven "let(m, n(+)(1), n, len(s), 1(/)(m))";
+  proven "let(m, r(+)(1), (q, r), divmod(len(s), 10), 1(/)(m)(+)(q))";
+  proven "fn(k, if(k(>)(0), let(b, a, a, 1, b(/)(k)), 0))(len(s))";
   proven "1(/)(len(cat(s, [1])))";
   proven {|get(map(0, "a", 1, "b"), mod(len(s), 2))|};
   proven {|=(tag(safe_div(10, len(s))), ok)|}
@@ -260,7 +263,9 @@ t = map(1, "a", 2, "b")|};
   unproven "let(n, len(s), 1(/)(n))" "division by zero is possible";
   (* The inner n is another number, so what is known about mod(n, 3) no longer
      holds. *)
-  unproven "let(n, len(s), if(mod(n, 3)(>)(0), let(n, n(+)(1), 1(/)(mod(n, 3))), 0))"
+  unproven "let(n, len(s), if(mod(n, 3)(>)(0), let(m, n, let(n, m(+)(1), 1(/)(mod(n, 3)))), 0))"
+    "division by zero is possible";
+  unproven "let(n, len(s), if(mod(n, 3)(>)(0), let(m, n, let(n, k(+)(1), k, m, 1(/)(mod(n, 3)))), 0))"
     "division by zero is possible";
   unproven "mod(1, len(s)(-)(1))" "division by zero is possible";
   unproven "mean(lmap(code, s))" "division by zero"
