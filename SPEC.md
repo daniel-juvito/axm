@@ -1426,12 +1426,13 @@ write(path, x)  =  defer(fn((), runtime_write(path, x)))
 log(msg)        =  defer(fn((), runtime_log(msg)))
 ```
 
-`log` writes a String as it is. Any other value is written as in a program, so `log(12)` writes `12` and `log(["ab", "c"])` writes `["ab", "c"]`. What decides is the value, not how it was made:
+`log` writes a String as it is. For any other value `x` it writes `show(x)`, so `log(12)` writes `12`, and `log` of a function or a map is an error, as with `show`. What decides is the value, not how it was made:
 
 ```
 log("Hi")             -- Hi
 log([72, 105])        -- Hi, because it is the same value
 log(show([72, 105]))  -- [72, 105]
+log(["ab", "c"])      -- [[97, 98], [99]], as log([[97, 98], [99]])
 log("")               -- an empty line
 ```
 
