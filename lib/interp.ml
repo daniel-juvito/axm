@@ -18,7 +18,8 @@ let rec resolve ~bound ~import scope (e : Ast.t) =
   (* A position where a bare name may stand for itself. *)
   let key (e : Ast.t) = match e.node with Name _ -> () | _ -> go e in
   match e.node with
-  | Num _ | Chr _ | Str _ | Bool _ | Wild | Op _ -> ()
+  | Wild -> Ast.fail_at e.pos "`_` is not a value; it only stands for anything as a key of a map or as a parameter"
+  | Num _ | Chr _ | Str _ | Bool _ | Op _ -> ()
   | Name x ->
     if not (List.mem x scope || bound x || Hashtbl.mem builtins x)
     then
@@ -262,16 +263,13 @@ let evaluate ctx m checks =
         let l = strict ctx (eval ctx env l) in
         let r = strict ctx (eval ctx env r) in
         ctx.pos <- pos;
-        match l, r with
-        | Wild, _ | _, Wild -> ()
-        | _ ->
-          let same =
-            try equal ctx l r
-            with Ast.Error (p, msg) when what <> "" -> Ast.fail_at p "%s%s" what msg
-          in
-          if not same then
-            Ast.fail_at pos "%sunification of %s and %s fails" what
-              (show_value ctx l) (show_value ctx r)))
+        let same =
+          try equal ctx l r
+          with Ast.Error (p, msg) when what <> "" -> Ast.fail_at p "%s%s" what msg
+        in
+        if not same then
+          Ast.fail_at pos "%sunification of %s and %s fails" what
+            (show_value ctx l) (show_value ctx r)))
     checks.claims
 
 (* ---- loading ---- *)

@@ -2285,34 +2285,26 @@ and apply_operator st o args =
         let unit, f = if o = "+" then (Q.zero, Range.add) else (Q.one, Range.mul) in
         Num (List.fold_left f (Is unit) ns))
   | "=" -> (
-    if args = [] then Wild
-    else if List.length args = 1 then List.hd args
-    else
-      match List.filter (function Wild -> false | _ -> true) (List.map (pure st) args) with
-      | [] -> Wild
-      | [ x ] -> x
-      | vs when List.exists (function Union u -> List.exists (function Wild -> true | _ -> false) u.members | _ -> false) vs ->
-        spread st vs (apply_operator st "=")
-      | vs when List.exists (function Any -> true | _ -> false) vs ->
-        unsure st;
-        (* `_` is possible, and gives the other argument back. *)
-        if List.exists (function Any -> true | _ -> false) vs && List.length vs = 2 then
-          join_all ~soft:true (Bool None :: List.filter (function Any -> false | _ -> true) vs)
-        else Any
-      | x :: rest ->
-        let rec all = function
-          | [] -> Some true
-          | y :: ys -> (
-            match equal st x y with
+    match List.map (pure st) args with
+    | [] -> Bool (Some true)
+    | [ Any ] -> unsure st; Bool (Some true)
+    | vs when List.exists (function Any -> true | _ -> false) vs ->
+      unsure st;
+      Bool None
+    | x :: rest ->
+      let rec all = function
+        | [] -> Some true
+        | y :: ys -> (
+          match equal st x y with
+          | Some false -> Some false
+          | Some true -> all ys
+          | None -> (
+            match all ys with
             | Some false -> Some false
-            | Some true -> all ys
-            | None -> (
-              match all ys with
-              | Some false -> Some false
-              | _ -> None
-              | exception Fail _ -> unsure st; None))
-        in
-        Bool (all rest))
+            | _ -> None
+            | exception Fail _ -> unsure st; None))
+      in
+      Bool (all rest))
   | "." | ".." -> (
     let args = List.map (strict st) args in
     spread st args (fun args ->
@@ -3593,22 +3585,19 @@ let evaluate st m todo =
         let l = strict st (eval st env l) in
         let r = strict st (eval st env r) in
         st.pos <- pos;
-        match l, r with
-        | Wild, _ | _, Wild -> ()
-        | _ -> (
-          let same =
-            try equal st l r
-            with Fail i when what <> "" ->
-              raise (Fail { i with text = what ^ i.text; stem = what ^ i.stem })
-          in
-          match same with
-          | Some true -> ()
-          | None -> unsure st
-          | Some false ->
-            force_all st r;
-            force_all st l;
-            fail_at st pos "%sunification of %s and %s fails" what (show `All l)
-              (show `All r))))
+        let same =
+          try equal st l r
+          with Fail i when what <> "" ->
+            raise (Fail { i with text = what ^ i.text; stem = what ^ i.stem })
+        in
+        match same with
+        | Some true -> ()
+        | None -> unsure st
+        | Some false ->
+          force_all st r;
+          force_all st l;
+          fail_at st pos "%sunification of %s and %s fails" what (show `All l)
+            (show `All r)))
     todo.claims
 
 let load_with st path k =

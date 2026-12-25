@@ -147,10 +147,10 @@ let () =
   rejects "x  =  1\nx  =  2" "unification of 1 and 2 fails";
   holds "=(neg, neg)    =  true";
   rejects "=(neg, abs)" "cannot decide whether two functions are equal";
-  prints "=()" "_";
-  prints "=(5)" "5";
-  prints "=(_, 5)" "5";
-  prints "=(_, _)" "_";
+  prints "=()" "true";
+  prints "=(5)" "true";
+  prints "=(false)" "true";
+  rejects "=(_, 10)" "`_` is not a value";
   holds "fn((_, y), y)";
   derived "fn((_, y), y)(1, 2) = 2";
   (* `show` *)
@@ -311,7 +311,7 @@ let () =
           check (t ^ "(" ^ v ^ ") is total")
             ((r = Ok "true" || r = Ok "false") && r = r' && trace = "")
             (fun () -> show r ^ " / " ^ show r' ^ " [" ^ trace ^ "]"))
-        [ "0"; "-3"; "1(/)(2)"; "true"; {|"a"|}; "[]"; "[1, true]"; "()"; "(1, 2)"; "_";
+        [ "0"; "-3"; "1(/)(2)"; "true"; {|"a"|}; "[]"; "[1, true]"; "()"; "(1, 2)";
           "map()"; "{1}"; "map(1, 2, 3, 4)"; "map(_, 1)"; "map(k, 1)"; "union"; "neg"; "=";
           "Even"; "fn((a, b), a)"; "1(+)"; "..(neg, abs)"; "ok(1)"; "err(1)"; "just(neg)";
           "nothing"; "left(())"; "right([2])"; "ok(ok(1))"; "defer(5)"; "defer(ok(1))";
@@ -492,7 +492,6 @@ let () =
       "[]      =  cat()"; "∅       =  union()"; "id      =  .()" ];
   derived "id(3) = 3";
   prints "id(+)" "+";
-  prints "=()" "_";
 
   let countdown = {|countdown  =  fn(n, if(=(n, 0),
                 ok(()),

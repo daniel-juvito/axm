@@ -92,6 +92,12 @@ let fixtures () =
   rejected "sum(-, [1])" "`sum` needs a monoid";
   passed "fst(divmod(7, 2))" "3";
   passed "and(false, 1(+)(true))" "false";
+  (* `=` gives a Boolean, also for values that are not known. *)
+  passed "same = fn((x, y), if(=(x, y), 1, 2))\nsame(1, 3)" "2";
+  passed "one = fn(x, and(=(x), =()))\none(false)" "true";
+  passed "main = async(read(\"in\"), fn(s, log(show(and(=(head(cat(s, \"x\")), 'd'), true)))))" "";
+  rejected "=(1, 2)(+)(1)" "`+` expects Number, got Boolean false";
+  rejected "=(_, 10)" "`_` is not a value";
   passed "if(true, 1, 1(+)(true))" "1";
   passed "+(head([1, true]), 1)" "2";
 
@@ -2347,7 +2353,7 @@ let random ?(library = false) times () =
     | 0 -> bool d vars
     | 1 -> list d vars
     | 2 -> tag d vars
-    | 3 -> pick [| "neg"; "()"; "(1, 2)"; "nothing"; "_"; "M" |]
+    | 3 -> pick [| "neg"; "()"; "(1, 2)"; "nothing"; "M" |]
     | _ -> num d vars
   in
   let counts = Array.make 3 0 and fine = ref 0 and inside = ref 0 in

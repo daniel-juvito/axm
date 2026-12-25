@@ -16,13 +16,13 @@ Places where the spec disagrees with itself. `SPEC-v0.md` is the original text; 
 | 4 | `+(x) = x`, but `.(+, neg)` was an arity error | Composition has no arity rule: `.(f, g)(x)` is valid exactly when `f(g(x))` is (sections 4 and 8). The old example `.(+, split(2))` became `.(cat, split(2))`, because `+` cannot add two lists |
 | 6 | `Number = fn(x, true)` contained everything | `Number` is primitive (section 8) |
 | 8 | Section 12 used a deferred value without `force` | A pure deferred value is forced when its value is needed; I/O never is (section 2) |
-| 9 | `_` was "only for unification", but also a map key | `_` matches anything, wherever a pattern is written (section 5) |
+| 9 | `_` was "only for unification", but also a map key | `_` matches anything, wherever a pattern is written. It is not a value (section 5) |
 | 10 | `async` claimed to run in parallel, `effect` is sequential | `effect` is sequential. Parallel effects get their own operation in Stage 5 (sections 13 and 18) |
 | 11 | Every operator was a monoid, but `-` and `<` are not | `- / < > ≠` are binary functions, not operators (section 3) |
 | 12 | `id` was both the identity function and "identity element of" | `id` is only `fn(x, x)`. The identity element is `op()` (sections 3, 10, 15 to 17) |
 | 13 | Matching on a tag returned the handler without applying it | `match(handlers, r)` applies it. The error example, `fmap_Maybe` and `fmap_Effect` use it (sections 13 and 16) |
 | 14 | The `split` formula had one list too many | The formula now agrees with the example (section 6) |
-| 23 | `=` was in the table of monoids but is not associative | `=` is a relation: still variadic, `=()` is still `_`, but `sum(=, xs)` is an error (sections 3, 5 and 15) |
+| 23 | `=` was in the table of monoids but is not associative | `=` is a relation: still variadic, `=()` is `true`, but `sum(=, xs)` is an error (sections 3, 5 and 15) |
 | 17 | Type rules used `type(x)`, which does not exist | `x : T` means `T(x) = true`. Overloading and the type rules are stated with `x : A` (sections 3 and 8) |
 | 18 | `Maybe(a) = map(nothing, (), just, a)` was called a type, but is not a map to Boolean | Every type is a predicate. That map lists the constructors; `Maybe`, `Either` and `Effect` are predicates defined with `match` (sections 8 and 13) |
 | 24 | A type predicate could fail outside its domain instead of answering | Every type predicate is total: outside its domain it is `false`. `x : T` is exactly `T(x) = true`. For this, `and` and `or` stop evaluating at the deciding argument, and `Number`, `Tagged` and `List(a)` are primitive (sections 2, 8, 9 and 13) |
@@ -78,6 +78,6 @@ The spec was silent on these. All but N6 are now in `SPEC.md`.
 | N8 | Operators do not accept a list in place of arguments. `sum` is defined with `fold` | 12, 15 |
 | N9 | Comparing two different functions is an error | 5 |
 
-**Known limit.** The built-in `sum` checks that its operator is a monoid. The definition in section 15 cannot check that by itself, because `=()` is `_` and not an error. A program that binds its own `sum` to that definition gets `false` from `sum(=, [2, 2, 2])` until Stage 2 or later checks the requirement.
+**Known limit.** The built-in `sum` checks that its operator is a monoid. The definition in section 15 cannot check that by itself, because `=()` is `true` and not an error. A program that binds its own `sum` to that definition gets `false` from `sum(=, [2, 2, 2])` until Stage 2 or later checks the requirement.
 
 **Total, except for lists without an end.** `List(a)` answers `false` at the first element that is not an `a`. If there is none and the list is infinite, it never answers.
