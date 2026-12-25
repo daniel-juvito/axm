@@ -68,7 +68,7 @@ zip      =  fn((xs, ys), if(or(=(xs, []), =(ys, [])),
              ))
 take_while  =  fn((p, xs), if(=(xs, []),
                   [],
-                  let(x, head(xs), if(p(x), cat([x], defer(take_while(p, tail(xs)))), []))
+                  let((x, head(xs)), if(p(x), cat([x], defer(take_while(p, tail(xs)))), []))
                 ))
 
 -- ---- algorithms over a structure ----
@@ -96,11 +96,11 @@ join  =  fn((sep, parts), if(=(parts, []),
 
 -- The parts of a text between the places where c is
 split_on  =  fn((c, text), let(
-                (part, parts), foldr(
-                  fn((x, found), let((part, parts), found, if(=(x, c),
+                ((part, parts), foldr(
+                  fn((x, found), let(((part, parts), found), if(=(x, c),
                     ("", cat([part], parts)),
                     (cat([x], part), parts)
                   ))),
-                  ("", []), text),
+                  ("", []), text)),
                 cat([part], parts)
               ))

@@ -45,7 +45,7 @@ and closure = {
 }
 
 (* Semigroup(T, f) = true, or Monoid(T, f, e) = true with an identity. *)
-and claim = { operation : string; neutral : thunk option }
+and claim = { at : Ast.pos; operation : string; neutral : thunk option }
 
 and builtin = {
   name : string;

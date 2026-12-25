@@ -97,7 +97,8 @@ let rec equal ctx a b =
            | None, None -> true
            | Some t, Some u -> same t u
            | _ -> false)
-  | Closure x, Closure y when x == y -> true
+  (* With or without the mark of a claim it is the same function. *)
+  | Closure x, Closure y when x == y || (x.body == y.body && x.env == y.env) -> true
   | Builtin x, Builtin y when x == y -> true
   | Operator x, Operator y when x == y -> true
   | Composite x, Composite y when x == y -> true

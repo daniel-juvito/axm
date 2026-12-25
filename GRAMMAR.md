@@ -64,7 +64,7 @@ There is no infix notation and no precedence. `1(+)(2)(*)(3)` is a chain of call
 These look like calls but do not evaluate all their arguments first, so the parser recognises them by name:
 
 ```ebnf
-form     = function | let | map | set | "defer" "(" expr ")"
+form     = function | let | claims | map | set | "defer" "(" expr ")"
          | "if" "(" expr "," expr "," expr ")"
          | "get" "(" expr "," expr ")"
          | "import" "(" expr ")" ;
@@ -74,10 +74,9 @@ pattern  = param | "(" ")" | "(" param "," param { "," param } ")" ;
 param    = name | "_" ;                                           (* [D9] *)
 
 let      = "let" "(" local { "," local } "," expr ")" ;           (* [D13] *)
-local    = pattern "," expr                   (* names and their value *)
-         | "=" "(" [ args ] ")"               (* a claim *)
-         | "proof" "(" args ")"
+local    = "(" pattern "," expr ")"           (* names and their value *)
          | open ;
+claims   = "claim" "(" args "," expr ")" ;    (* what must hold, and the body *)
 
 map      = "map" "(" [ entry { "," entry } ] ")" ;
 entry    = key "," expr ;
@@ -88,12 +87,13 @@ set      = "set" "(" [ args ] ")" ;           (* same as { ... } *)
 ```
 
 - `fn(...)` is always a function and `map(...)` is always data. **[D11]**
-- In `let(p, v, q, w, body)` all names see each other, in any order. If no value uses its own name or a later one, it is read as `fn(p, fn(q, body)(w))(v)`. An entry `=(a, b)` or `proof(T, law)` without a name is a claim, unless it is the last one, the body. **[D13]**
+- In `let((p, v), (q, w), body)` all names see each other, in any order. If no value uses its own name or a later one, it is read as `fn(p, fn(q, body)(w))(v)`. **[D13]**
+- `claim(c, d, body)` rejects the program unless `c` and `d` are true, and is `body` otherwise. **[D13]**
 - `{a, b}` and `set(a, b)` are the same form.
 - `and` and `or` are not forms. They are ordinary values whose evaluation stops early (section 2 of `SPEC.md`), so the parser does not know about them.
 - `open(M, x, y)` is read as the bindings `x = M(x)` and `y = M(y)`, and `open(M)` as one for every name of `M`. It is a statement or an entry of a `let`, not an expression. **[D14]**
 - `import("literal")` is resolved before the program runs. `import(expr)` with anything else is an effect.
-- `fn let map set defer if get import open true false _` are reserved and cannot be bound. **[D12]**
+- `fn let claim map set defer if get import open true false _` are reserved and cannot be bound. **[D12]**
 
 ## Decisions
 
@@ -111,7 +111,7 @@ set      = "set" "(" [ args ] ")" ;           (* same as { ... } *)
 | D10 | **Decided.** A bare name in key position is the name itself, not the value of a variable, in `map(...)`, `set(...)` and `{...}` alike. Use `(k)` to evaluate it. `M(name)` and `get(M, name)` try the name first and then the variable. | `map(double, ...)`, `map(ok, x)` and `Math(double)` need this. | - |
 | D11 | **Decided.** Functions are written `fn(x, e)`; `map(...)` is data only. No arrow syntax. | `map(x, e)` used to mean both. | - |
 | D12 | **Decided.** The reserved words listed above, `fn` included. `if` and `get` stay special forms, because as ordinary functions they break tests: `if` would evaluate both branches, and `get(M, name)` could not look up a bare name (D10). `get` would also lose tail calls in its branches. | They do not evaluate all their arguments first. | - |
-| D13 | **Decided.** `let(x, value, body)` is the only way to name a value inside an expression; `fn` never names one. The names of one `let` see each other, so functions can be recursive. Only names stand on the left. `=(a, b)` without a name is a claim, and with a name it is a value that may be `false`. | A `let` then says the same as the lines of a module, so that a file can become one expression. | `x := value` inside `let`; it needs a new symbol. A claim as a pair `a, b`; then a mistyped name is a claim. Every named `=(a, b)` as a claim; then a comparison could not be named. |
+| D13 | **Decided.** `let((x, value), body)` is the only way to name a value inside an expression; `fn` never names one. The names of one `let` see each other, so functions can be recursive. `claim(c, body)` is the only way to make a claim inside one. Both take any number of entries and then a body. | A `let` then says the same as the lines of a module, so that a file can become one expression. Pairs show which value belongs to which name. | `x := value` inside `let`; it needs a new symbol. `let(x, value, body)`; commas have to be counted. Claims among the names; then it does not show where they hold. `assume`; it says that nothing is checked. |
 | D14 | **Decided.** `open(M, x, y)` and `open(M)` bind names of a module. They are only notation for `x = M(x)`, so a name that is bound twice has to have equal values. Without a list, `M` is an `import("literal")` or a name bound to one, because the names have to be known before the program runs. | Every imported name needed a line of its own, with the name written twice. | `(x, y) = (M(x), M(y))`, but that is a claim, and still has each name twice. |
 
 ## Notation in the spec that is not accepted

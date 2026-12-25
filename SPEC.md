@@ -274,11 +274,17 @@ The other forms need no claim. `op(x, y)` is a plain call, and `x(op)(y)(op)(z)`
 
 **`op()`** is the identity `e` that a claim such as `Monoid(T, op, e) = true` gives, just as `+()` is 0. Without such a claim it is an error, because `op` takes two arguments. An operation can be a monoid on several types. If the claims then give different identities, `op()` is an error, because it does not say which type is meant. A function of one parameter takes `()` like any other value, so there `op()` stays a plain call.
 
-**How a run knows the claim.** A claim stands next to the definition of `op`: at the top level of a module, or in the same `let`. The interpreter reads the claims of a module before it evaluates anything else in it, and marks the function. The checker does the same, so both reject the same calls with the same error. `Monoid`, `Group` and `Abelian` include the claim of a semigroup, so they do the same, and so do the structures with more operations, for each operation that they name. Three rules keep this predictable:
+**How a run knows the claim.** A claim stands next to the definition of `op` at the top level of a module, or in `claim(..., body)` (section 7). The interpreter reads the claims of a module before it evaluates anything else in it, and marks the function. The checker does the same, so both reject the same calls with the same error. `Monoid`, `Group` and `Abelian` include the claim of a semigroup, so they do the same, and so do the structures with more operations, for each operation that they name. Three rules keep this predictable in a module:
 
-- The claim must be in the module or the `let` that defines `op`, and name it. There `op` must be a function that is written out, `op = fn((x, y), ...)`. Another module cannot change what a call to `op` does. A claim about any other function is checked, but does not make it fold.
+- The claim must be in the module that defines `op`, and name it. There `op` must be a function that is written out, `op = fn((x, y), ...)`. Another module cannot change what a call to `op` does. A claim about any other function is checked, but does not make it fold.
 - The mark belongs to the function and not to its name. `op` can be passed on or imported, and still folds.
 - A claim only turns an error into a result. It never changes a result, because calls that work without it do not look at it.
+
+`claim(Semigroup(T, op), body)` gives the mark to `op` in the body only. The function itself stays as it is, so the claim can be about any function that has a name there, also a parameter or an import:
+
+```
+fold3  =  fn((T, op), claim(Semigroup(T, op), op(1, 3, 2)))
+```
 
 **Example — `max`** has no identity on `Number`, because no number is less than all others. So `(Number, max)` is a semigroup and not a monoid:
 
@@ -574,19 +580,19 @@ fn((), body)           -- function of no arguments
 `fn` makes a function and gives it no name. `let` gives names to values inside an expression, and then the expression they are for:
 
 ```
-let(x, 5, x(*)(x))                      =  25
-let(x, 2, y, x(+)(1), x(*)(y))          =  6
-let((q, r), divmod(27, 10), q(+)(r))    =  9       -- a tuple, taken apart
+let((x, 5), x(*)(x))                        =  25
+let((x, 2), (y, x(+)(1)), x(*)(y))          =  6
+let(((q, r), divmod(27, 10)), q(+)(r))    =  9       -- a tuple, taken apart
 ```
 
 All names of one `let` see each other, as in a module (section 5). They are simultaneous facts, so their order does not matter, and functions can call themselves and each other:
 
 ```
-let(y, x(+)(1), x, 2, y)                =  3
+let((y, x(+)(1)), (x, 2), y)                =  3
 
 let(
-  even,  fn(n, if(=(n, 0), true, odd(n(-)(1)))),
-  odd,   fn(n, if(=(n, 0), false, even(n(-)(1)))),
+  (even,  fn(n, if(=(n, 0), true, odd(n(-)(1))))),
+  (odd,   fn(n, if(=(n, 0), false, even(n(-)(1))))),
   even(10)
 )
 ```
@@ -594,34 +600,40 @@ let(
 If no value uses a name that comes later, or its own name, `let` is the same as calling a function:
 
 ```
-let(x, value, body)  =  fn(x, body)(value)
+let((x, value), body)  =  fn(x, body)(value)
 ```
 
-`=` between names and their values makes a claim, if it stands there without a name. It is checked, and a claim that is false rejects the program, as a line `a = b` in a module does. `proof(T, law)` can stand there in the same way:
-
-```
-let(
-  max,  fn((x,y), if(x(>)(y), x, y)),
-  =(Semigroup(Number, max), true),
-  =(max(1, 3), 3),
-  max(1, 3, 2)
-)
-```
-
-With a name, `=(a, b)` is an ordinary value. It may be `false`, and nothing is claimed:
-
-```
-first  =  fn(xs, let(none, =(xs, []), if(none, 0, head(xs))))
-```
-
-`open(M, x, y)` and `open(M)` may stand among the entries too (section 14).
+`open(M, x, y)` and `open(M)` may stand among the pairs too (section 14).
 
 The rules are those of a module:
 
-- Every value is evaluated once, before the body, even if the body does not use it. `let(x, 1(/)(0), 5)` is an error. `let(x, defer(1(/)(0)), 5)` is `5`. The claims are checked after that.
-- A value that needs itself is an error: `let(x, x(+)(1), x)` is a circular dependency, also if there is an `x` outside.
-- A name that is bound twice needs equal values, so `let(x, 1, x, 2, x)` is an error. A name from a tuple can be bound only once.
+- Every value is evaluated once, before the body, even if the body does not use it. `let((x, 1(/)(0)), 5)` is an error. `let((x, defer(1(/)(0))), 5)` is `5`.
+- A value that needs itself is an error: `let((x, x(+)(1)), x)` is a circular dependency, also if there is an `x` outside.
+- A name that is bound twice needs equal values, so `let((x, 1), (x, 2), x)` is an error. A name from a tuple can be bound only once.
 - The names exist only inside the `let`. There they hide the same names from outside.
+
+### `claim` States What Must Hold
+
+`claim(a, b, body)` checks that `a` and `b` are true, and then is `body`. A claim that is false rejects the program, as a line `a = b` in a module does:
+
+```
+let(
+  (max, fn((x,y), if(x(>)(y), x, y))),
+  claim(
+    Semigroup(Number, max),
+    =(max(1, 3), 3),
+    max(1, 3, 2)
+  )
+)
+```
+
+- A claim is an expression that has to be `true`. For an equality it is `=(a, b)`. `proof(T, law)` can stand there too.
+- What is claimed about a function holds in the body, and in the other claims next to it. There `max` may take more than two arguments (section 3). Outside `claim` it may not.
+- A comparison that may be `false` is an ordinary value, and needs no `claim`:
+
+```
+first  =  fn(xs, let((none, =(xs, [])), if(none, 0, head(xs))))
+```
 
 ### Special Cases
 
@@ -704,7 +716,7 @@ Char("a")      =  false    -- a List; 'a' is a Char
 `char(-1)` and `char(55296)` are errors, because no character has that number. There is no arithmetic and no order on Chars themselves; go through `code`:
 
 ```
-upper  =  fn(c, let(n, code(c), if(and(n(>)(96), n(<)(123)), char(n(-)(32)), c)))
+upper  =  fn(c, let((n, code(c)), if(and(n(>)(96), n(<)(123)), char(n(-)(32)), c)))
 
 lmap(upper, "Hi!")  =  "HI!"
 ```
