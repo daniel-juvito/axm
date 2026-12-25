@@ -40,7 +40,7 @@ No contradiction known so far stands in the way of Stage 2. The open ones in `SP
 Limits of this stage:
 
 - Only certain failures are rejected (issue 28 in `SPEC-ISSUES.md`). Nothing is said about values the checker knows nothing about.
-- Exact values are followed for a limited number of steps. After a loop that is too long to follow, errors are reported as warnings, because the program might never get there. Stage 3 proves for some recursion that it ends.
+- Exact values are followed for a limited number of steps: 2,000 cells of a list, 300 steps of an effect, 40 nested calls, and less when the whole program takes much work. After that a loop is followed with approximate values, and errors are reported as warnings, because the program might never get there. Stage 3 proves for some recursion that it ends. An effect loop that leaves more to do after every round, as in `effect(defer(loop(n)), step)`, is too long to follow, and a warning says so.
 - A module imported at run time, `import(expr)`, is not checked.
 - `sub` and `<` prove what follows from the definitions of the types. Anything else needs a witness, or is an error.
 

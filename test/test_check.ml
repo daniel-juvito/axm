@@ -268,9 +268,10 @@ t = map(1, "a", 2, "b")|};
   unproven {|get(map(3, "a", 4, "b"), len(s))|} "is not in the domain of the map";
   (* A function may count on its callers. *)
   passed "ratio = fn((x, y), x(/)(y))\nfirst = fn(xs, head(xs))\nratio(1, 2)" "1/2";
-  (* Where the checker stops following, it says so. *)
+  (* Where the checker stops following, it says so. What is left to do grows here
+     with every round. *)
   warned {|main = effect(loop(400), async(ok([]), fn(xs, log(xs))))
-loop = fn(n, if(=(n, 0), ok(()), effect(ok(n), defer(loop(n(-)(1))))))|}
+loop = fn(n, if(=(n, 0), ok(()), effect(defer(loop(n(-)(1))), ok(n))))|}
     "too long to follow" "";
   (* Issue 15 *)
   passed
@@ -2540,7 +2541,129 @@ let sessions () =
   step "open(L)" "passed";
   Sys.remove lib
 
+(* Loops of more steps than the checker follows one by one. *)
+let library =
+  {|max      = fn((x, y), if(x(>)(y), x, y))
+reverse  = fn(xs, fold(fn((done, x), cat([x], done)), [], xs))
+foldr    = fn((f, e, xs), fold(fn((acc, x), f(x, acc)), e, reverse(xs)))
+all      = fn((p, xs), fold(and, true, lmap(p, xs)))
+any      = fn((p, xs), fold(or, false, lmap(p, xs)))
+range    = fn((a, b), if(a(>)(b), [], cat([a], defer(range(a(+)(1), b)))))
+iterate  = fn((f, x), cat([x], defer(iterate(f, f(x)))))
+fst      = fn((x, _), x)
+zip      = fn((xs, ys), if(or(=(xs, []), =(ys, [])), [], cat([(head(xs), head(ys))], defer(zip(tail(xs), tail(ys))))))
+take_while = fn((p, xs), if(=(xs, []), [], let(x, head(xs), if(p(x), cat([x], defer(take_while(p, tail(xs)))), []))))
+|}
+
+let long_loops () =
+  let passed src = passed (library ^ src) and warned src = warned (library ^ src) in
+  let rejected src = rejected (library ^ src) in
+  let fails src want =
+    let v, r, _ = both (prelude ^ "\n" ^ library ^ src) in
+    let covers (i : Check.issue) = contains i.text want in
+    check ("warned, and fails: " ^ src)
+      (match v, r with
+       | Warned is, Error m -> List.exists covers is && contains m want
+       | Rejected i, Error m -> covers i && contains m want
+       | _ -> false)
+      (fun () -> shown v ^ "\n     interpreter: " ^ show r)
+  in
+  (* Lists *)
+  passed "fold(+, 0, range(1, 5000))" "12502500";
+  passed "fold(+, 0, lmap(fn(x, 1(/)(x)), range(1, 5000)))(<)(100)" "true";
+  passed "len(reverse(range(1, 20000)))" "20000";
+  passed "len(filter(fn(x, =(mod(x, 2), 0)), range(1, 5000)))" "2500";
+  passed "len(zip(range(1, 5000), iterate(succ, 1)))" "5000";
+  passed "fold(+, 0, take_while(fn(x, x(<)(4000)), iterate(succ, 1)))" "7998000";
+  passed "len(take(3000, iterate(succ, 1)))" "3000";
+  passed "=(range(1, 3000), range(1, 3000))" "true";
+  passed "List(Number)(range(1, 3000))" "true";
+  passed "any(fn(x, =(x, 4000)), range(1, 5000))" "true";
+  passed "foldr(+, 0, range(1, 5000))" "12502500";
+  passed "len(fold(cat, [], lmap(fn(n, range(1, n)), range(1, 100))))" "5050";
+  fails "fold(+, 0, range(1, 5000))\n1(+)(true)" "`+` expects Number, got Boolean true";
+  fails "fold(+, 0, lmap(fn(x, 1(/)(x(-)(4000))), range(1, 5000)))" "division by zero";
+  warned "fold(max, 0, lmap(fn(x, 1(/)(x(-)(6000))), range(1, 5000)))" "division by zero is possible" "0";
+  (* What comes at the end is seen, however long that takes. *)
+  fails {|fold(+, 0, cat(range(1, 3000), ["a"]))|} {|`+` expects Number, got List "a"|};
+  fails "len(lmap(succ, cat(range(1, 3000), [true])))" "`succ` expects Number, got Boolean true";
+  fails "all(fn(x, x(<)(9)), cat(reverse(range(1, 3000)), [true]))" "`<` is not defined for Boolean true";
+  rejected "len(lmap(succ, cat(range(1, 300), [true])))" "`succ` expects Number, got Boolean true";
+  (* Recursion *)
+  let steps = "steps = fn(n, if(=(n, 1), 0, 1(+)(steps(if(=(mod(n, 2), 0), n(/)(2), n(*)(3)(+)(1))))))\n" in
+  passed (steps ^ "fold(max, 0, lmap(steps, range(1, 1000)))") "178";
+  fails "f = fn(n, if(=(n, 0), 1(/)(0), f(pred(n))))\nf(100)" "division by zero";
+  (* Effects *)
+  let loop last step = Printf.sprintf "loop = fn(n, if(=(n, 0), %s, effect(%s, defer(loop(pred(n))))))\n" last step in
+  passed (loop "ok(())" "log(show(n))" ^ "main = loop(1000)") "";
+  passed (loop "ok(())" "ok(1(/)(n))" ^ "main = loop(1000)") "";
+  passed (loop "ok(())" "log(show(n))" ^ {|main = async(read("in"), fn(s, loop(len(s))))|}) "";
+  passed "loop = fn(n, if(=(n, 0), ok(()), async(ok(n), fn(x, loop(pred(x))))))\nmain = loop(1000)" "";
+  passed (loop "ok(5)" "ok(())" ^ {|main = async(loop(1000), fn(x, log(show(1(/)(x)))))|}) "";
+  fails (loop "ok(0)" "ok(())" ^ {|main = async(loop(1000), fn(x, log(show(1(/)(x)))))|}) "division by zero";
+  fails (loop "log(show(1(/)(0)))" "log(show(n))" ^ "main = loop(1000)") "division by zero";
+  fails (loop "ok(())" "log(show(1(/)(n(-)(5))))" ^ "main = loop(1000)") "division by zero";
+  (* The 0 gets to the first argument after three rounds. *)
+  fails
+    ("loop = fn((n, a, b, c), if(=(n, 0), ok(()), effect(ok(1(/)(a)), defer(loop(pred(n), b, c, if(=(n, 500), 0, 1))))))\n"
+     ^ "main = loop(1000, 1, 1, 1)")
+    "division by zero";
+  (* An error right where the checker stops following each step. *)
+  List.iter
+    (fun n ->
+      fails (Printf.sprintf "f = fn(n, if(=(n, %d), 1(/)(0), cat([n], defer(f(succ(n))))))\nlen(f(0))" n)
+        "division by zero")
+    [ 1999; 2000; 2001; 2002; 2003 ];
+  for n = 97 to 103 do
+    fails (loop "1(/)(0)" "ok(n)" ^ Printf.sprintf "main = loop(%d)" n) "division by zero"
+  done;
+  fails (loop {|err("end")|} "ok(n)" ^ "main = loop(1000)") "end";
+  fails (loop "5" "ok(n)" ^ "main = loop(1000)") "expected ok, err or deferred, got Number 5"
+
+(* Lists made in several steps, some longer than what is followed, with an error
+   for one of the elements now and then. *)
+let random_loops n =
+  Random.init 41;
+  let pick l = List.nth l (Random.int (List.length l)) in
+  let p = Printf.sprintf in
+  let rec list depth =
+    let n = pick [ 5; 100; 2100; 3000 ] and k = pick [ 0; 3; 50; 2050; 2900 ] in
+    if depth = 0 then pick [ p "range(1, %d)" n; p "take(%d, iterate(succ, 1))" n; p "reverse(range(0, %d))" n ]
+    else
+      let l = list (depth - 1) in
+      let test () =
+        pick [ p "fn(x, x(<)(%d))" k; p "fn(x, x(>)(%d))" k; "fn(x, =(mod(x, 2), 0))"; p "fn(x, not(=(x, %d)))" k ]
+      in
+      match Random.int 9 with
+      | 0 | 1 | 2 ->
+        let f =
+          pick
+            [ "succ"; p "fn(x, 1(/)(x(-)(%d)))" k; p {|fn(x, if(=(x, %d), "a", x))|} k; "fn(x, 1(/)(x))"; "fn(x, [x])" ]
+        in
+        p "lmap(%s, %s)" f l
+      | 3 -> p "filter(%s, %s)" (test ()) l
+      | 4 -> p "take_while(%s, %s)" (test ()) l
+      | 5 -> p "take(%d, %s)" n l
+      | 6 -> p "cat(%s, %s)" l (pick [ "[1]"; "[true]"; "range(1, 10)" ])
+      | 7 -> p "lmap(fst, zip(%s, %s))" l (list 0)
+      | _ -> p "reverse(%s)" l
+  in
+  for _ = 1 to n do
+    let use =
+      pick
+        [ "fold(+, 0, "; "fold(max, 0, "; "len("; "head("; "List(Number)("; "foldr(+, 0, "; "=([1], ";
+          "all(fn(x, x(<)(9)), "; "fold(fn((a, b), 1(/)(b)), 0, " ]
+    in
+    let src = library ^ use ^ list (Random.int 4) ^ ")" in
+    let v, r, _ = both src in
+    agree src v r;
+    foreseen src v r;
+    check ("followed to the end: " ^ src)
+      (not (contains (shown v) "too long to follow"))
+      (fun () -> shown v)
+  done
+
 let () =
-  fixtures (); ranges (); proofs (); subtypes (); laws_of_types (); membership (); polynomials (); comparisons (); integers (); solutions (); claims (); categories (); functions (); axm (); restrictions (); inverses (); all_structures (); all_rings (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); random 30_000 (); random ~library:true 6_000 ();
+  fixtures (); ranges (); proofs (); subtypes (); laws_of_types (); membership (); polynomials (); comparisons (); integers (); solutions (); claims (); categories (); functions (); axm (); restrictions (); inverses (); all_structures (); all_rings (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); long_loops (); random_loops 250; random 30_000 (); random ~library:true 6_000 ();
   Sys.remove temp;
   finish "check"
