@@ -3,7 +3,7 @@ open Ast
 
 (* Names that are syntax and cannot be bound. *)
 let reserved =
-  [ "fn"; "let"; "map"; "set"; "defer"; "if"; "get"; "import"; "true"; "false"; "_" ]
+  [ "fn"; "let"; "map"; "set"; "defer"; "if"; "get"; "import"; "open"; "true"; "false"; "_" ]
 
 type state = { mutable toks : (Lexer.token * pos) list }
 
@@ -86,6 +86,8 @@ let call fn args =
     | Name "import", [ { node = Str p; _ } ] -> Import p
     | Name "import", [ e ] -> Import_dyn e
     | Name "import", _ -> wrong "import" 1
+    | Name "open", _ ->
+      fail_at pos "`open` is a statement: it stands on a line of its own, outside every function"
     | _ -> Call (fn, args)
   in
   { pos; node }
@@ -132,7 +134,25 @@ and primary s =
   in
   { pos; node }
 
+let open_form pos = function
+  | [] -> fail_at pos "`open` takes a module, as in open(P) or open(P, x, y)"
+  | m :: names ->
+    let add seen = function
+      | { node = Name x; pos } ->
+        if List.mem x reserved then fail_at pos "`%s` is reserved" x;
+        if List.exists (fun (_, y) -> x = y) seen then
+          fail_at pos "`%s` appears twice in one `open`" x;
+        (pos, x) :: seen
+      | { pos; _ } -> fail_at pos "after its module, `open` takes names"
+    in
+    Open (pos, m, List.rev (List.fold_left add [] names))
+
 let stmt s =
+  match s.toks with
+  | (Ident "open", pos) :: (Punct "(", _) :: rest ->
+    s.toks <- rest;
+    open_form pos (list s ")")
+  | _ ->
   let lhs = expr s in
   if not (is s (Operator "=")) then Expr lhs
   else begin

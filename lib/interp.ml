@@ -25,7 +25,7 @@ let rec resolve ~bound ~import scope (e : Ast.t) =
       if List.mem x Parser.reserved then
         Ast.fail_at e.pos "`%s` is syntax and must be called" x
       else Ast.fail_at e.pos "`%s` is not bound" x
-  | Paren e | Defer e | Import_dyn e -> go e
+  | Paren e | Defer e | Import_dyn e | From (e, _) -> go e
   | Tuple es | List es -> List.iter go es
   | Map { pairs; default } ->
     List.iter (fun (k, v) -> key k; go v) pairs;
@@ -42,8 +42,124 @@ let resolve_stmts ~bound ~import stmts =
     (fun (s : Ast.stmt) ->
       match s with
       | Expr e | Bind (_, _, e) -> go e
-      | Claim (_, l, r) -> go l; go r)
+      | Claim (_, l, r) -> go l; go r
+      | Open (_, m, _) -> go m)
     stmts
+
+(* ---- files ---- *)
+
+let module_path dir name =
+  let name = if Filename.check_suffix name ".axm" then name else name ^ ".axm" in
+  if Filename.is_relative name then Filename.concat dir name else name
+
+(* Resolve `.` and `..` so one file has one identity however it is reached. *)
+let normalize path =
+  let path =
+    if Filename.is_relative path then Filename.concat (Sys.getcwd ()) path else path
+  in
+  let step acc = function
+    | "" | "." -> acc
+    | ".." -> (match acc with _ :: t -> t | [] -> [])
+    | s -> s :: acc
+  in
+  "/" ^ String.concat "/" (List.rev (List.fold_left step [] (String.split_on_char '/' path)))
+
+let read_file path =
+  match
+    let ic = open_in_bin path in
+    Fun.protect ~finally:(fun () -> close_in ic) (fun () ->
+        really_input_string ic (in_channel_length ic))
+  with
+  | s -> Ok s
+  | exception Sys_error msg -> Error msg
+  | exception End_of_file -> Error (path ^ ": unexpected end of file")
+
+(* ---- open ---- *)
+
+(* The names in this file that are bound to import("path"). If one is bound
+   twice, the first binding counts, as everywhere. *)
+let static_imports ~imports ~bound stmts =
+  let add (imports, seen) (s : Ast.stmt) =
+    match s with
+    | Bind (_, x, _) when bound x || List.mem x seen -> (imports, seen)
+    | Bind (_, x, { node = Import path; _ }) -> ((x, path) :: imports, x :: seen)
+    | Bind (_, x, _) -> (imports, x :: seen)
+    | _ -> (imports, seen)
+  in
+  fst (List.fold_left add (imports, []) stmts)
+
+(* The file whose names `open(m)` takes. *)
+let opened_file dir imports (m : Ast.t) =
+  let file path = normalize (module_path dir path) in
+  match (Subtype.strip m).node with
+  | Import path -> file path
+  | Name x when List.mem_assoc x imports -> file (List.assoc x imports)
+  | _ ->
+    Ast.fail_at m.pos
+      "`open` can only take all names of an import(\"...\"), or of a name bound to one; \
+       list the names, as in open(P, x, y)"
+
+(* All names of a file, each with how many files lie between it and a file that
+   binds the name itself. They are read from the code, because they have to be
+   known before anything runs. Files may open each other, so these are the
+   names of every file that is reached, the nearest first. *)
+let names_of pos file =
+  let seen = Hashtbl.create 8 in
+  let read (pos, file) =
+    if Hashtbl.mem seen file then ([], [])
+    else begin
+      Hashtbl.replace seen file ();
+      match read_file file with
+      | Error msg -> Ast.fail_at pos "cannot load module: %s" msg
+      | Ok src ->
+        let stmts = Parser.program file src in
+        let imports = static_imports ~imports:[] ~bound:(fun _ -> false) stmts in
+        let names (s : Ast.stmt) =
+          match s with
+          | Bind (_, x, _) -> [ x ]
+          | Open (_, _, xs) -> List.map snd xs
+          | Claim _ | Expr _ -> []
+        in
+        let opened (s : Ast.stmt) =
+          match s with
+          | Open (_, m, []) -> Some (m.pos, opened_file (Filename.dirname file) imports m)
+          | _ -> None
+        in
+        (List.concat_map names stmts, List.filter_map opened stmts)
+    end
+  in
+  let rec visit far found files =
+    let names, next = List.split (List.map read files) in
+    let add found x = if List.mem_assoc x found then found else (x, far) :: found in
+    let found = List.fold_left add found (List.concat names) in
+    match List.concat next with [] -> List.rev found | next -> visit (far + 1) found next
+  in
+  visit 0 [] [ (pos, file) ]
+
+(* open(m, x, y) is x = m(x) and y = m(y), and open(m) is that for all names of
+   m. The latter come last, so that the first binding of a name is the one that
+   is nearest to its value. This keeps files that open each other from going
+   round in circles. Also gives the names that came from an open without a
+   list. *)
+let expand ~dir ~imports ~bound stmts =
+  let imports = static_imports ~imports ~bound stmts in
+  let take m (pos, x) = Ast.Bind (pos, x, { pos; node = From (m, x) }) in
+  let written (s : Ast.stmt) =
+    match s with
+    | Open (_, m, names) -> List.map (take m) names
+    | s -> [ s ]
+  in
+  let whole (s : Ast.stmt) =
+    match s with
+    | Open (pos, m, []) -> Some (pos, m, names_of m.pos (opened_file dir imports m))
+    | _ -> None
+  in
+  let whole = List.filter_map whole stmts in
+  let taken = List.concat_map (fun (pos, m, xs) -> List.map (fun (x, far) -> (far, take m (pos, x))) xs) whole in
+  let taken = List.stable_sort (fun (a, _) (b, _) -> compare a b) taken in
+  ( List.concat_map written stmts @ List.map snd taken,
+    List.map (fun (pos, _, xs) -> (pos, List.map fst xs)) whole,
+    imports )
 
 (* The function bound to x folds if it is claimed to be associative. The mark
    is on the function, so it stays when the function is passed on. *)
@@ -78,6 +194,8 @@ let read_claims ~bound ~operations stmts =
 (* Declare statements without evaluating them, so bindings may refer to each
    other in any order, across files too. *)
 let declare ctx m stmts =
+  let stmts, _, imports = expand ~dir:m.dir ~imports:m.imports ~bound:(Hashtbl.mem m.binds) stmts in
+  m.imports <- imports;
   let operations, claims =
     read_claims ~bound:(Hashtbl.mem m.binds) ~operations:m.operations stmts
   in
@@ -91,6 +209,7 @@ let declare ctx m stmts =
   m.claims <- claims @ m.claims;
   let add acc (s : Ast.stmt) =
     match s with
+    | Open _ -> acc
     | Expr e -> { acc with exprs = e :: acc.exprs }
     | Claim (p, l, r) -> { acc with claims = (p, l, r, "") :: acc.claims }
     | Bind (p, x, r) when Hashtbl.mem m.binds x ->
@@ -139,38 +258,16 @@ let evaluate ctx m checks =
         match l, r with
         | Wild, _ | _, Wild -> ()
         | _ ->
-          if not (equal ctx l r) then
+          let same =
+            try equal ctx l r
+            with Ast.Error (p, msg) when what <> "" -> Ast.fail_at p "%s%s" what msg
+          in
+          if not same then
             Ast.fail_at pos "%sunification of %s and %s fails" what
               (show_value ctx l) (show_value ctx r)))
     checks.claims
 
-(* ---- files ---- *)
-
-let module_path dir name =
-  let name = if Filename.check_suffix name ".axm" then name else name ^ ".axm" in
-  if Filename.is_relative name then Filename.concat dir name else name
-
-(* Resolve `.` and `..` so one file has one identity however it is reached. *)
-let normalize path =
-  let path =
-    if Filename.is_relative path then Filename.concat (Sys.getcwd ()) path else path
-  in
-  let step acc = function
-    | "" | "." -> acc
-    | ".." -> (match acc with _ :: t -> t | [] -> [])
-    | s -> s :: acc
-  in
-  "/" ^ String.concat "/" (List.rev (List.fold_left step [] (String.split_on_char '/' path)))
-
-let read_file path =
-  match
-    let ic = open_in_bin path in
-    Fun.protect ~finally:(fun () -> close_in ic) (fun () ->
-        really_input_string ic (in_channel_length ic))
-  with
-  | s -> Ok s
-  | exception Sys_error msg -> Error msg
-  | exception End_of_file -> Error (path ^ ": unexpected end of file")
+(* ---- loading ---- *)
 
 (* A module that is already being loaded is returned as is, which is what
    makes circular imports work. *)
@@ -262,6 +359,7 @@ let session ctx =
    failure the new bindings are dropped so they can be corrected. *)
 let eval_source { ctx; m } src =
   let before = m.names and operations = m.operations and claims = m.claims in
+  let imports = m.imports in
   let r =
     guard ctx (fun () ->
         let checks = declare ctx m (Parser.program "<repl>" src) in
@@ -280,6 +378,7 @@ let eval_source { ctx; m } src =
     m.names <- before;
     m.operations <- operations;
     m.claims <- claims;
+    m.imports <- imports;
     List.iter (mark m) operations
   end;
   r

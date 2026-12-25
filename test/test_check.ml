@@ -2467,7 +2467,36 @@ let sessions () =
   step "f(1) = 3" "passed";
   step "f(1) = 4" "rejected";
   (* In a session an effect that fails is an answer, not an error. *)
-  step {|async(read("in"), fn(s, s(+)(1)))|} "warned"
+  step {|async(read("in"), fn(s, s(+)(1)))|} "warned";
+  let lib = Filename.temp_file "axm" ".axm" in
+  let oc = open_out_bin lib in
+  output_string oc "two = 2\nlen = fn(_, 7)\nhalf = fn(n, 1(/)(n))";
+  close_out oc;
+  (* An `open` without a list says when it hides something built in. *)
+  let import = Printf.sprintf "import(\"%s\")" lib in
+  let hides = "this `open` replaces the built-in `len`" in
+  warned (Printf.sprintf "open(%s)\nlen([])" import) hides "7";
+  passed (Printf.sprintf "open(%s, len)\nlen([])" import) "7";
+  passed (Printf.sprintf "open(%s)\nopen(%s, len)\nlen([])" import import) "7";
+  passed (Printf.sprintf "L = %s\nopen(L)\nlen = L(len)\nlen([])" import) "7";
+  rejected (Printf.sprintf "open(%s, half)\nhalf(0)" import) "division by zero";
+  warned (Printf.sprintf "open(%s, half)\nmain = async(read(\"in\"), fn(s, log(half(len(s)))))" import)
+    "division by zero is possible" "";
+  let s = Check.session () in
+  let step src want =
+    let got = match Check.source s src with Rejected _ -> "rejected" | Warned _ -> "warned" | Passed -> "passed" in
+    check ("session: " ^ src) (got = want) (fun () -> got)
+  in
+  step "open(L)" "rejected";
+  step ("L = " ^ import ^ "\ntwo = 3\nopen(L)") "rejected";
+  (* The binding of L is gone, and with it what is known about its names. *)
+  let v = Check.source s "open(L)" in
+  check "session: open after a rejected import" (contains (shown v) "can only take all names") (fun () -> shown v);
+  step ("L = " ^ import) "passed";
+  step "open(L)" "warned";
+  step "two(+)(len([])) = 9" "passed";
+  step "open(L)" "passed";
+  Sys.remove lib
 
 let () =
   fixtures (); ranges (); proofs (); subtypes (); laws_of_types (); membership (); polynomials (); comparisons (); integers (); solutions (); claims (); categories (); functions (); axm (); restrictions (); inverses (); all_structures (); all_rings (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); random ();

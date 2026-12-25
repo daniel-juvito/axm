@@ -96,6 +96,7 @@ and modul = {
   mutable names : string list;  (* in declaration order *)
   mutable operations : string list;  (* see Structure.is_operation *)
   mutable claims : claim list;
+  mutable imports : (string * string) list;  (* the names bound to import("path") *)
 }
 
 (* The effects a program can ask for. The only door to the world. *)
@@ -144,7 +145,7 @@ let is_function = function
   | _ -> false
 
 let new_module dir =
-  { dir; binds = Hashtbl.create 16; names = []; operations = []; claims = [] }
+  { dir; binds = Hashtbl.create 16; names = []; operations = []; claims = []; imports = [] }
 
 let int n = Num (Q.of_int n)
 let unit = Tuple []

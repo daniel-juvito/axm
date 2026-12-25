@@ -193,6 +193,12 @@ and eval_tail ctx env (e : Ast.t) =
   | Map m -> build_map ctx env m
   | Import path -> !static_import ctx env.modul path
   | Import_dyn e -> !dynamic_import ctx env.modul (eval ctx env e)
+  | From (m, x) -> (
+    let v = strict ctx (eval ctx env m) in
+    ctx.pos <- e.pos;
+    match v with
+    | Map _ -> apply ctx v (Sym x)
+    | v -> fail ctx "`open` expects a module, got %s" (describe v))
   (* Matching on a map written in place picks a branch without building the
      map, which keeps the branch in tail position. *)
   | Get ({ node = Map m; _ }, k) -> eval_tail ctx env (select ctx env e.pos m k)

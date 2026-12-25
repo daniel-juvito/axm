@@ -35,10 +35,14 @@ and node =
   | Get of t * t
   | Import of string  (* static path *)
   | Import_dyn of t
+  | From of t * string  (* what this name is in a module, see [Open] *)
 
 and map = { pairs : (t * t) list; default : t option }
 
 type stmt =
   | Bind of pos * string * t
   | Claim of pos * t * t  (* [lhs = rhs] where lhs is not a plain name *)
+  (* [open(module, a, b)], or [open(module)] for all its names. Interp.expand
+     turns it into bindings. *)
+  | Open of pos * t * (pos * string) list
   | Expr of t

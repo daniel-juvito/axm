@@ -88,6 +88,7 @@ and modul = {
   mutable names : string list;
   mutable operations : string list;  (* as in Value *)
   mutable claims : claim list;
+  mutable imports : (string * string) list;
 }
 
 (* [stem] is the message up to the first part that depends on an unknown
@@ -203,7 +204,7 @@ let err v = tagged "err" v
 let empty_map = { entries = []; default = None; universe = false }
 
 let new_module dir =
-  { dir; binds = Hashtbl.create 16; names = []; operations = []; claims = [] }
+  { dir; binds = Hashtbl.create 16; names = []; operations = []; claims = []; imports = [] }
 
 let suspend f = { state = Pending f; label = ""; unheard = None }
 
@@ -1162,7 +1163,7 @@ let rec free (e : Ast.t) =
   match e.node with
   | Name x -> [ x ]
   | Num _ | Chr _ | Str _ | Bool _ | Wild | Op _ | Import _ | Fn _ -> []
-  | Paren e | Defer e | Import_dyn e -> free e
+  | Paren e | Defer e | Import_dyn e | From (e, _) -> free e
   | Call (f, es) -> List.concat_map free (f :: es)
   | Tuple es | List es -> List.concat_map free es
   | Get (a, b) -> free a @ free b
@@ -1353,6 +1354,12 @@ let rec eval st env (e : Ast.t) =
     text st "import" (eval st env e);
     (* The file is read when the effect runs, so its content is not known. *)
     Io (Perform (fun () -> ok Any))
+  | From (m, x) ->
+    each st (strict st (eval st env m)) (fun v ->
+        st.pos <- e.pos;
+        match v with
+        | Map _ | Any -> apply st v (Sym x)
+        | v -> fail st "`open` expects a module, got %s" (describe v))
   | Get ({ node = Map m; _ }, k) -> select st env e.pos m k
   | Get (m, k) ->
     each st (strict st (eval st env m)) (fun m ->
@@ -3113,7 +3120,41 @@ let mark m x =
   | Done (Fn c) -> c.folds <- List.filter (fun a -> a.operation = x) m.claims
   | _ -> ()
 
+(* A module may get a new name later that a program already uses for something
+   built in. So `open` without a list says when it hides one, unless the file
+   binds that name itself as well. *)
+let hidden_builtins st m stmts whole =
+  let own =
+    List.concat_map
+      (fun (s : Ast.stmt) ->
+        match s with
+        | Bind (_, x, _) -> [ x ]
+        | Open (_, _, names) -> List.map snd names
+        | Claim _ | Expr _ -> [])
+      stmts
+  in
+  let hides x = Hashtbl.mem Eval.builtins x && not (List.mem x own || Hashtbl.mem m.binds x) in
+  List.iter
+    (fun (pos, names) ->
+      match List.filter hides names with
+      | [] -> ()
+      | names ->
+        let list = String.concat ", " in
+        warn st
+          (issue st pos
+             (Printf.sprintf
+                "this `open` replaces the built-in %s; if that is meant, also open %s by name"
+                (list (List.map (fun x -> "`" ^ x ^ "`") names))
+                (match names with [ _ ] -> "it" | _ -> "them"))))
+    whole
+
 let declare st m stmts =
+  let written = stmts in
+  let stmts, whole, imports =
+    Interp.expand ~dir:m.dir ~imports:m.imports ~bound:(Hashtbl.mem m.binds) stmts
+  in
+  hidden_builtins st m written whole;
+  m.imports <- imports;
   let operations, claims =
     Interp.read_claims ~bound:(Hashtbl.mem m.binds) ~operations:m.operations stmts
   in
@@ -3130,6 +3171,7 @@ let declare st m stmts =
   m.claims <- claims @ m.claims;
   let add acc (s : Ast.stmt) =
     match s with
+    | Open _ -> acc
     | Expr e -> { acc with exprs = e :: acc.exprs }
     | Claim (p, l, r) -> { acc with claims = (p, l, r, "") :: acc.claims }
     | Bind (p, x, r) when Hashtbl.mem m.binds x ->
@@ -3221,7 +3263,12 @@ let evaluate st m todo =
         match l, r with
         | Wild, _ | _, Wild -> ()
         | _ -> (
-          match equal st l r with
+          let same =
+            try equal st l r
+            with Fail i when what <> "" ->
+              raise (Fail { i with text = what ^ i.text; stem = what ^ i.stem })
+          in
+          match same with
           | Some true -> ()
           | None -> unsure st
           | Some false ->
@@ -3391,13 +3438,14 @@ let session () =
     m = new_module (Sys.getcwd ()) }
 
 (* Drop what an input that did not make it has added. *)
-let save { m; _ } = (m.names, m.operations, m.claims)
+let save { m; _ } = (m.names, m.operations, m.claims, m.imports)
 
-let restore { m; _ } (names, operations, claims) =
+let restore { m; _ } (names, operations, claims, imports) =
   List.iter (fun n -> if not (List.mem n names) then Hashtbl.remove m.binds n) m.names;
   m.names <- names;
   m.operations <- operations;
   m.claims <- claims;
+  m.imports <- imports;
   List.iter (mark m) operations
 
 let source ({ st; m } as s) src =

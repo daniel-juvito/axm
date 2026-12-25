@@ -1640,6 +1640,44 @@ Math  =  get(fs, "std/math.axm")
 
 A path is a `String` — which is `List(Char)`. No new type needed.
 
+### `open` Names What is in a Module
+
+`open` binds names of a module, so that they can be used without it:
+
+```
+open(Math, double, square)
+
+double(3)          =  6
+square(double(1))  =  4
+```
+
+It is only notation for one binding for each name:
+
+```
+open(M, x, y)    means    x  =  M(x)    and    y  =  M(y)
+open(M)          means    x  =  M(x)    for every name x in domain(M)
+```
+
+The module may also be written in place, if it needs no name of its own:
+
+```
+open(import("std/math"), double, square)
+open(import("std/math"))
+```
+
+`import` is still an ordinary value here, a map. Only `open` binds names.
+
+Everything else follows from the rules for bindings:
+
+- `open` is a statement, on a line of its own. It cannot stand inside a function.
+- Two bindings of one name have to be equal. So a name may be opened twice, also through two modules, if it is the same value. A name that is opened and also defined as something else is an error.
+- A name that `M` does not have is an error.
+- An opened name is itself a name of this module, as with `x = M(x)`.
+
+The names have to be known before the program runs. So `open(M)` without a list takes an `import("...")` with a fixed path, or a name bound to one. With a list, `M` can be any map with those names. Files may open each other.
+
+A definition replaces something built in with the same name, and so does an opened name. With `open(M)` that name is not visible in the file, and a new version of `M` could add one. The checker therefore gives a warning if `open(M)` replaces something built in, unless the file also binds that name itself, as in `open(M, len)`.
+
 ### Two Kinds of Import
 
 ```
@@ -2238,6 +2276,7 @@ runtime          ≡  map from operations to implementations
 module           ≡  map of names to values
 interface        ≡  set of names
 import           ≡  get on filesystem map
+open             ≡  one binding for each name of a module
 algebraic struct ≡  tuple of a type, its operations and identities
 Category         ≡  tuple of objects, morphisms, composition and identities
 axm itself       ≡  a Category
@@ -2297,6 +2336,7 @@ id      =  .()               -- fn(x, x), and nothing else
 | `runtime` | `map(read,..., write,..., scheduler,...)` |
 | `module` | `map(name,value,...)` |
 | `import(path)` | `get(fs, path)` |
+| `open(M, x)` | `x = M(x)` |
 | monoid | `(S, op, e) : Monoid` |
 | ring | `(S, add, zero, mul, one) : Ring` |
 | vector space | `(G, R, scale) : VectorSpace`, where `R : Field` |

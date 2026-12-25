@@ -1,48 +1,44 @@
 -- What lib/prelude.axm gives. Every line is a claim: if one is false, the
 -- program is rejected.
-P  =  import("lib/prelude")
+-- Every name of the library, such as max, can be used here. To take only some:
+-- open(import("lib/prelude"), max, range)
+open(import("lib/prelude"))
 
--- A name from another module has to be bound here to be used without P.
-max        =  P(max)
-range      =  P(range)
-total      =  P(total)
-power      =  P(power)
+const(1)(2)                           =  1
+flip(-)(1, 5)                         =  4
+curry(+)(1)(2)                        =  3
+uncurry(fn(x, fn(y, x(-)(y))))(5, 3)  =  2
 
-P(const)(1)(2)                                  =  1
-P(flip)(-)(1, 5)                                =  4
-P(curry)(+)(1)(2)                               =  3
-P(uncurry)(fn(x, fn(y, x(-)(y))))(5, 3)         =  2
+max(3, 9, 4)  =  9
+min(3, 9, 4)  =  3
+gcd(12, 18)   =  6
+gcd(-12, 0)   =  12
 
-max(3, 9, 4)                                    =  9
-P(min)(3, 9, 4)                                 =  3
-P(gcd)(12, 18)                                  =  6
-P(gcd)(-12, 0)                                  =  12
+maybe_map(succ)(just(3))                  =  just(4)
+maybe_map(succ)(nothing)                  =  nothing
+maybe_then(just([1, 2]), first)           =  just(1)
+maybe_then(just([]), first)               =  nothing
+or_else(find(fn(x, x(>)(3)), [1, 5]), 0)  =  5
+or_else(find(fn(x, x(>)(9)), [1, 5]), 0)  =  0
 
-P(maybe_map)(succ)(just(3))                     =  just(4)
-P(maybe_map)(succ)(nothing)                     =  nothing
-P(maybe_then)(just([1, 2]), P(first))           =  just(1)
-P(maybe_then)(just([]), P(first))               =  nothing
-P(or_else)(P(find)(fn(x, x(>)(3)), [1, 5]), 0)  =  5
-P(or_else)(P(find)(fn(x, x(>)(9)), [1, 5]), 0)  =  0
+reverse([1, 2, 3])                                       =  [3, 2, 1]
+foldr(-, 0, [1, 2, 3])                                   =  2
+concat(["ab", "cd"])                                     =  "abcd"
+all(Number, [1, 2])                                      =  true
+any(fn(x, x(>)(2)), [1, 2])                              =  false
+drop(2, [1, 2, 3])                                       =  [3]
+zip([1, 2], "abc")                                       =  [(1, 'a'), (2, 'b')]
+take_while(fn(x, x(<)(20)), iterate(fn(x, x(*)(2)), 1))  =  [1, 2, 4, 8, 16]
+total(Number, +, 0)(range(1, 100))                       =  5050
 
-P(reverse)([1, 2, 3])                           =  [3, 2, 1]
-P(foldr)(-, 0, [1, 2, 3])                       =  2
-P(concat)(["ab", "cd"])                         =  "abcd"
-P(all)(Number, [1, 2])                          =  true
-P(any)(fn(x, x(>)(2)), [1, 2])                  =  false
-P(drop)(2, [1, 2, 3])                           =  [3]
-P(zip)([1, 2], "abc")                           =  [(1, 'a'), (2, 'b')]
-P(take_while)(fn(x, x(<)(20)), P(iterate)(fn(x, x(*)(2)), 1))  =  [1, 2, 4, 8, 16]
-total(Number, +, 0)(range(1, 100))              =  5050
+total(Number, *, 1)([2, 3, 4])            =  24
+fold_map(Number, +, 0)(len, ["a", "bc"])  =  3
+power(Number, *, 1)(2, 10)                =  1024
+power(List(Number), cat, [])("ab", 2)     =  "abab"
 
-total(Number, *, 1)([2, 3, 4])                  =  24
-P(fold_map)(Number, +, 0)(len, ["a", "bc"])     =  3
-power(Number, *, 1)(2, 10)                      =  1024
-power(List(Number), cat, [])("ab", 2)           =  "abab"
+join(", ", ["a", "b", "c"])  =  "a, b, c"
+split_on(' ', "to be  or")   =  ["to", "be", "", "or"]
 
-P(join)(", ", ["a", "b", "c"])                  =  "a, b, c"
-P(split_on)(' ', "to be  or")                   =  ["to", "be", "", "or"]
-
-P(join)(" + ", lmap(show, [1, 2, 3]))           =  "1 + 2 + 3"
+join(" + ", lmap(show, [1, 2, 3]))  =  "1 + 2 + 3"
 
 main  =  log(cat("The sum of 1 to 100 is ", show(total(Number, +, 0)(range(1, 100)))))
