@@ -19,7 +19,7 @@ type 'f shape =
   | Rule of string * Ast.t * (Ast.t -> 'f option)
       (* fn(x, body), and how to evaluate a part of body without x *)
   | Table of (Value.t * bool) list * bool
-      (* map(1, true, ..., _, false): the answers, and the one for the rest *)
+      (* map((1, true), ..., (_, false)): the answers, and the one for the rest *)
   | Other
 
 (* `Empty is [], `Start is x(op), and `Chain applies the functions in order.

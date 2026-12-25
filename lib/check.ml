@@ -340,10 +340,11 @@ let rec show see v =
   | Map { universe = true; _ } -> "U"
   | Map m ->
     let entry (k, t) =
-      show k ^ ", "
-      ^ match t.state with
-        | Done v when see <> `None -> show v
-        | _ -> if see = `All then hole "unknown" else "..."
+      "(" ^ show k ^ ", "
+      ^ (match t.state with
+         | Done v when see <> `None -> show v
+         | _ -> if see = `All then hole "unknown" else "...")
+      ^ ")"
     in
     let default = Option.map (fun t -> (Wild, t)) m.default in
     "map(" ^ String.concat ", " (List.map entry (m.entries @ Option.to_list default)) ^ ")"
@@ -1406,7 +1407,7 @@ and find st m k =
 
 let missing st pos k = fail_at st pos "key %s is not in the domain of the map" (show `None k)
 
-(* if(c, x, y) is get(map(true, x, false, y), c), so both are an `if`. *)
+(* if(c, x, y) is get(map((true, x), (false, y)), c), so both are an `if`. *)
 let is_if (m : Ast.map) =
   match m with
   | { pairs = [ ({ node = Bool a; _ }, _); ({ node = Bool b; _ }, _) ]; default = None } -> a <> b

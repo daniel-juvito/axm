@@ -34,30 +34,30 @@ let derived ?(defs = "") src = accept defs src
 
 (* Definitions, themselves quoted from the spec. *)
 let math = {|Math  =  map(
-           double,  fn(x, x(*)(2)),
-           square,  fn(x, x(*)(x)),
-           inc,     fn(x, x(+)(1))
+           (double,  fn(x, x(*)(2))),
+           (square,  fn(x, x(*)(x))),
+           (inc,     fn(x, x(+)(1)))
          )|}
-let max = "max  =  fn((x,y), get(map(true, x, false, y), x(>)(y)))"
+let max = "max  =  fn((x,y), get(map((true, x), (false, y)), x(>)(y)))"
 let naturals = "naturals  =  cat([0], defer(lmap(inc, naturals)))"
 let fact = {|fact  =  fn(n, get(map(
-           0,  1,
-           _,  n(*)(fact(n(-)(1)))
+           (0,  1),
+           (_,  n(*)(fact(n(-)(1))))
          ), n))|}
 let fact_fix = {|fact  =  fix(fn(self, fn(n, get(map(
-           0,  1,
-           _,  n(*)(self(n(-)(1)))
+           (0,  1),
+           (_,  n(*)(self(n(-)(1))))
          ), n))))|}
 let lmap = {|lmap  =  fn((f,xs), get(map(
-           [],  [],
-           _,   cat([f(head(xs))], defer(lmap(f, tail(xs))))
+           ([],  []),
+           (_,   cat([f(head(xs))], defer(lmap(f, tail(xs)))))
          ), xs))|}
 let filter = {|filter  =  fn((f,xs), get(map(
-             [],   [],
-             _,    get(map(
-                     true,   cat([head(xs)], defer(filter(f, tail(xs)))),
-                     false,  filter(f, tail(xs))
-                   ), f(head(xs)))
+             ([],   []),
+             (_,    get(map(
+                     (true,   cat([head(xs)], defer(filter(f, tail(xs))))),
+                     (false,  filter(f, tail(xs)))
+                   ), f(head(xs))))
            ), xs))|}
 
 (* The spec names these functions without a module prefix in places. *)
@@ -91,7 +91,7 @@ let () =
   derived "+(()) = +()";
   derived "=((1, 1)) = =(1, 1)";
   derived "fn((a, b), +(a, b))((1, 2)) = 3";
-  derived "map((0,0), 5, (0,1), 6)((0, 1)) = map((0,0), 5, (0,1), 6)(0, 1)";
+  derived "map(((0,0), 5), ((0,1), 6))((0, 1)) = map(((0,0), 5), ((0,1), 6))(0, 1)";
   derived "1(+)((2, 3)) = 1(+)(2, 3)";
   derived "fn((a, b), +(a, b))(defer((1, 2))) = 3";
   derived "+(defer((1, 2))) = 3";
@@ -103,7 +103,7 @@ let () =
   holds ~defs:(names ^ "\n" ^ naturals) "take(5, naturals)  =  [0,1,2,3,4]";
   (* The same with lmap written in axm, exactly as in section 12. *)
   holds ~defs:(names ^ "\n" ^ lmap ^ "\n" ^ naturals) "take(5, naturals)  =  [0,1,2,3,4]";
-  let m = {|m  =  map(1, "one", 2, 1(/)(0))|} in
+  let m = {|m  =  map((1, "one"), (2, 1(/)(0)))|} in
   holds m;
   holds ~defs:m {|get(m, 1)  =  "one"|};
   rejects ~defs:m "get(m, 2)" "division by zero";
@@ -126,7 +126,7 @@ let () =
   holds "=(=(1, 2), false)    =  true";
   holds "=(1, =(2, false))    =  false";
   fails "{(=)}" "relation = cannot be a map key";
-  holds {|union(map(1, "a"), map(1, "b"))(1)  =  "a"|};
+  holds {|union(map((1, "a")), map((1, "b")))(1)  =  "a"|};
   holds "-(10, 3)       =  7";
   holds "10(-)(3)       =  7";
   holds "10(-)(3, 2)    =  5";
@@ -215,16 +215,16 @@ let () =
         [ "2"; "-2"; "3"; "-0.5"; "0.7" ])
     [ "0"; "7"; "-7"; "6"; "-6"; "2.5"; "-2.5" ];
   derived "swap(1, 2) = (2, 1)";
-  holds "get(map(1,2), 1)   =  2";
-  rejects "get(map(1,2), 3)" "key 3 is not in the domain";
+  holds "get(map((1,2)), 1)   =  2";
+  rejects "get(map((1,2)), 3)" "key 3 is not in the domain";
 
   (* 7. Everything is a map *)
-  holds "{1, 2, 3}  =  map(1,true, 2,true, 3,true)";
+  holds "{1, 2, 3}  =  map((1,true), (2,true), (3,true))";
   holds "code('a')  =  97";
   holds {|"abc"      =  ['a', 'b', 'c']|};
   holds {|""         =  []|};
   derived "map() = ∅";
-  rejects {|map(1, "a", 1, "b")|} "key 1 is bound twice";
+  rejects {|map((1, "a"), (1, "b"))|} "key 1 is bound twice";
   holds "1(/)(3)(*)(3)    =  1";
   holds "0.1(+)(0.2)      =  0.3";
   derived "fn((x,y), +(x, y))(1, 2) = 3";
@@ -248,20 +248,20 @@ let () =
   (* x : T means T(x) = true, for Maybe and the others as well *)
   let unit = {|Unit    =  fn(x, not(≠(x, ())))|} in
   let maybe = {|Maybe   =  fn(a, fn(m, and(Tagged(m), match(map(
-             nothing,  Unit,
-             just,     a,
-             _,        fn(_, false)
+             (nothing,  Unit),
+             (just,     a),
+             (_,        fn(_, false))
            ), m))))|} in
   let either = {|Either  =  fn((e, a), fn(m, and(Tagged(m), match(map(
-             left,     e,
-             right,    a,
-             _,        fn(_, false)
+             (left,     e),
+             (right,    a),
+             (_,        fn(_, false))
            ), m))))|} in
   let effect = {|Effect  =  fn(a, fn(m, and(Tagged(m), match(map(
-             err,      String,
-             ok,       a,
-             deferred, fn(_, true),
-             _,        fn(_, false)
+             (err,      String),
+             (ok,       a),
+             (deferred, fn(_, true)),
+             (_,        fn(_, false))
            ), m))))|} in
   List.iter quoted [ unit; maybe; either; effect ];
   let maybe_type = unit ^ "\n\n" ^ maybe in
@@ -269,7 +269,7 @@ let () =
     String.concat "\n\n" [ even; positive; unit; maybe; either; any;
         "String = List(Char)";
         "Range = fn((a, b), fn(x, and(Number(x), <(a, x), <(x, b))))";
-        "OneOrTwo  =  map(1, true, 2, true, _, false)";
+        "OneOrTwo  =  map((1, true), (2, true), (_, false))";
         "Vec = fn(n, fn(xs, and(List(Any)(xs), =(len(xs), n))))"; effect ]
   in
   holds ~defs "Maybe(Even)(just(2))    =  true";
@@ -330,23 +330,23 @@ let () =
             ((r = Ok "true" || r = Ok "false") && r = r' && trace = "")
             (fun () -> show r ^ " / " ^ show r' ^ " [" ^ trace ^ "]"))
         [ "0"; "-3"; "1(/)(2)"; "true"; {|"a"|}; "[]"; "[1, true]"; "()"; "(1, 2)";
-          "map()"; "{1}"; "map(1, 2, 3, 4)"; "map(_, 1)"; "map(k, 1)"; "union"; "neg"; "=";
+          "map()"; "{1}"; "map((1, 2), (3, 4))"; "map((_, 1))"; "map((k, 1))"; "union"; "neg"; "=";
           "Even"; "fn((a, b), a)"; "1(+)"; "..(neg, abs)"; "ok(1)"; "err(1)"; "just(neg)";
           "nothing"; "left(())"; "right([2])"; "ok(ok(1))"; "defer(5)"; "defer(ok(1))";
           {|log("x")|}; {|read("in")|}; {|effect(log("x"), ok(1))|}; "tag(ok(1))"; "inter()" ])
     [ "Number"; "Tagged"; "Any"; "Even"; "Positive"; "Unit"; "Char"; "String"; "List(Even)";
       "List(Any)"; "Vec(2)"; "Maybe(Even)"; "Maybe(Maybe(Even))"; "Either(Even, String)";
-      "Effect(Even)"; "Effect(Unit)"; "OneOrTwo"; "Range(1, 5)"; "map(1, true, 2, true, _, false)" ];
+      "Effect(Even)"; "Effect(Unit)"; "OneOrTwo"; "Range(1, 5)"; "map((1, true), (2, true), (_, false))" ];
   holds "{1, 2}(1)    =  true";
   rejects "if(5, 1, 2)" "key 5 is not in the domain";
   holds "if(5, true, true)    =  false";
   holds "{1, 2}(5)    =  false";
   holds "{}(5)        =  false";
-  rejects "map(1, \"a\")(5)" "key 5 is not in the domain";
-  rejects "map(1, true, 2, false)(5)" "key 5 is not in the domain";
-  holds "has(map(1, true, 2, false), 5)  =  false";
-  holds "=({1, 2}, map(1, true, 2, true, _, false))  =  false";
-  holds ~defs:"OneOrTwo  =  map(1, true, 2, true, _, false)" "OneOrTwo(5)  =  false";
+  rejects "map((1, \"a\"))(5)" "key 5 is not in the domain";
+  rejects "map((1, true), (2, false))(5)" "key 5 is not in the domain";
+  holds "has(map((1, true), (2, false)), 5)  =  false";
+  holds "=({1, 2}, map((1, true), (2, true), (_, false)))  =  false";
+  holds ~defs:"OneOrTwo  =  map((1, true), (2, true), (_, false))" "OneOrTwo(5)  =  false";
 
   (* Subtyping between predicates *)
   let any_even = even ^ "\n" ^ any in
@@ -355,31 +355,31 @@ let () =
   holds ~defs:any_even "sub(Number, Even)    =  false";
   holds ~defs:any_even "<(String, List(Any)) =  true";
   let types = any ^ "\nVec = fn(n, fn(xs, and(List(Any)(xs), =(len(xs), n))))\n\
-                     OneOrTwo  =  map(1, true, 2, true, _, false)" in
+                     OneOrTwo  =  map((1, true), (2, true), (_, false))" in
   List.iter (holds ~defs:types)
     [ "=(Vec(3), Vec(3))  =  true"; "=(Vec(3), Vec(4))  =  false"; "=(String, List(Char))  =  true";
       "=(OneOrTwo, fn(x, or(=(x, 1), =(x, 2))))  =  false";
-      "=(OneOrTwo, map(1, true, 2, true, 3, false, _, false))  =  false" ];
+      "=(OneOrTwo, map((1, true), (2, true), (3, false), (_, false)))  =  false" ];
   rejects "=(fn(x, and(Number(x), x(>)(0))), fn(x, and(x(>)(0), Number(x))))" "cannot decide";
   let tree = "Tree  =  fn(a, fn(x, or(a(x), List(defer(Tree(a)))(x))))" in
   quoted tree;
   List.iter (holds ~defs:tree)
     [ "sub(Tree(Integer), Tree(Number))  =  true"; "sub(Tree(Number), Tree(Integer))  =  false";
       "sub(List(defer(Number)), List(Number))  =  true" ];
-  quoted {|map(1, "one", 2, 1(+)(true))(1)|};
-  quoted {|map(1, "one", 2, 1(+)(true))(2)|};
+  quoted {|map((1, "one"), (2, 1(+)(true)))(1)|};
+  quoted {|map((1, "one"), (2, 1(+)(true)))(2)|};
   (* Type algebra *)
   derived ~defs:any_even "sub(Even, union(Even, String)) = true";
   holds "diff({1, 2, 3}, {2})  =  {1, 3}";
-  holds ~defs:"OneOrTwo  =  map(1, true, 2, true, _, false)" "inter(Number, OneOrTwo)(3)  =  false";
+  holds ~defs:"OneOrTwo  =  map((1, true), (2, true), (_, false))" "inter(Number, OneOrTwo)(3)  =  false";
   List.iter holds
     [ "inter(Number, {1, 2})(3)  =  false"; "comp({1, 2})(3)  =  true";
-      "union(map(1, false, _, true), {1})(1)  =  true";
-      "union({1}, map(1, false, _, true))(1)  =  true";
-      "union(map(1, false), map(1, true))(1)  =  true";
-      "get(union(map(debug, false), map(debug, true)), debug)  =  false";
-      "inter({1}, map(1, false))(1)  =  false";
-      "diff({1}, map(1, false))  =  {1}";
+      "union(map((1, false), (_, true)), {1})(1)  =  true";
+      "union({1}, map((1, false), (_, true)))(1)  =  true";
+      "union(map((1, false)), map((1, true)))(1)  =  true";
+      "get(union(map((debug, false)), map((debug, true))), debug)  =  false";
+      "inter({1}, map((1, false)))(1)  =  false";
+      "diff({1}, map((1, false)))  =  {1}";
       "has({1, 2}, 5)   =  false"; "has(Number, 5)   =  true";
       "List({1, 2})([1, 2, 1])  =  true"; "<({1}, {1, 2})       =  true";
       "<({1, 2}, Number)    =  true"; "<(Number, {1, 2})    =  false";
@@ -387,10 +387,10 @@ let () =
       "<({}, {})            =  false" ];
   rejects ~defs:any "sub({Number}, Any)" "is a bare name";
   rejects ~defs:any "sub({[Number]}, Any)" "cannot decide";
-  holds ~defs:"OneOrTwo  =  map(1, true, 2, true, _, false)" "sub(OneOrTwo, Number)  =  true";
+  holds ~defs:"OneOrTwo  =  map((1, true), (2, true), (_, false))" "sub(OneOrTwo, Number)  =  true";
   (* Operations that need a proof: checked in test_check.ml *)
   List.iter quoted
-    [ "if(=(len(s), 0), 0, 1(/)(len(s)))"; "get(map([], 0, _, head(s)), s)";
+    [ "if(=(len(s), 0), 0, 1(/)(len(s)))"; "get(map(([], 0), (_, head(s))), s)";
       "1(/)(len(s)(+)(1))"; "1(/)(len(s))" ];
 
   (* 9. Dependent types, as functions returning predicates *)
@@ -429,10 +429,10 @@ let () =
   fails ">(1)" "`>` takes 2 argument(s), got 1";
 
   (* 11. Pattern matching *)
-  derived {|get(map(1, "one", 2, "two", _, "other"), 2) = "two"|};
-  derived {|get(map(1, "one", 2, "two", _, "other"), 9) = "other"|};
-  derived {|get(map([], "empty", _, "non-empty"), []) = "empty"|};
-  derived {|get(map([], "empty", _, "non-empty"), [1]) = "non-empty"|};
+  derived {|get(map((1, "one"), (2, "two"), (_, "other")), 2) = "two"|};
+  derived {|get(map((1, "one"), (2, "two"), (_, "other")), 9) = "other"|};
+  derived {|get(map(([], "empty"), (_, "non-empty")), []) = "empty"|};
+  derived {|get(map(([], "empty"), (_, "non-empty")), [1]) = "non-empty"|};
   derived "fact = fn(n, if(=(n,0), 1, n(*)(fact(n(-)(1)))))\nfact(3) = 6";
 
   (* 12. Recursion *)
@@ -452,8 +452,8 @@ let () =
   holds "+(1, 2, 3, 4)   =  10";
   holds "*(1, 2, 3, 4)   =  24";
   let fold = {|fold  =  fn((op, acc, xs), get(map(
-           [],  acc,
-           _,   fold(op, op(acc, head(xs)), tail(xs))
+           ([],  acc),
+           (_,   fold(op, op(acc, head(xs)), tail(xs)))
          ), xs))|} in
   let sum = "sum   =  fn((op, xs), fold(op, op(), xs))" in
   List.iter quoted [ fold; sum ];
@@ -479,8 +479,8 @@ let () =
   fails "+([1,2,3])" "`+` expects Number, got List";
 
   (* 13. Effects *)
-  derived "ok(1) = map(ok, 1)";
-  derived {|err("no") = map(err, "no")|};
+  derived "ok(1) = map((ok, 1))";
+  derived {|err("no") = map((err, "no"))|};
   derived "effect() = ok(())";
   holds "effect(ok(1), ok(()))      =  ok(1)";
   holds "effect(ok(1), ok(2))       =  ok(2)";
@@ -497,7 +497,7 @@ let () =
   quoted "open(Math, double, square)";
   holds ~defs:opened "double(3)          =  6";
   holds ~defs:opened "square(double(1))  =  4";
-  holds ~defs:(math ^ "\nStdlib = map(Math, Math, Other, 0)") "Stdlib(Math)(double)(3)  =  6";
+  holds ~defs:(math ^ "\nStdlib = map((Math, Math), (Other, 0))") "Stdlib(Math)(double)(3)  =  6";
 
   (* 17. Constants *)
   List.iter
@@ -517,7 +517,7 @@ let () =
               ))|} in
   quoted countdown;
   let r, trace = run (countdown ^ "\ncountdown(3)") in
-  check "countdown(3)" (r = Ok "map(ok, ())" && trace = "log 3;log 2;log 1") (fun () ->
+  check "countdown(3)" (r = Ok "map((ok, ()))" && trace = "log 3;log 2;log 1") (fun () ->
       show r ^ " [" ^ trace ^ "]");
 
   (* 13. Safe division *)
@@ -532,16 +532,16 @@ let () =
   (* 13. match, and the functors of section 16 built on it *)
   let m = "match  =  fn((m, r), m(tag(r))(r(tag(r))))" in
   let maybe = {|fmap_Maybe  =  fn(f, fn(m, match(map(
-                 just,    .(just,f),
-                 nothing, fn((), nothing)
+                 (just,    .(just,f)),
+                 (nothing, fn((), nothing))
                ), m)))|} in
   let eff = {|fmap_Effect  =  fn(f, fn(e, match(map(
-                  ok,       .(ok,f),
-                  err,      err,
-                  deferred, fn(d, async(d, .(ok,f)))
+                  (ok,       .(ok,f)),
+                  (err,      err),
+                  (deferred, fn(d, async(d, .(ok,f))))
                 ), e)))|} in
   List.iter quoted [ m; maybe; eff ];
-  let handlers = {|h = map(ok, fn(v, v(+)(1)), err, fn(m, m), deferred, fn(f, force(f)))|} in
+  let handlers = {|h = map((ok, fn(v, v(+)(1))), (err, fn(m, m)), (deferred, fn(f, force(f))))|} in
   (* Once with the built-in and once with the definition in the spec. *)
   List.iter
     (fun d ->
@@ -550,14 +550,14 @@ let () =
       derived ~defs {|match(h, err("no")) = "no"|};
       derived ~defs "match(h, defer(5)) = 5";
       derived ~defs "d = defer(5)\nt = tag(d)\nh(t)(d(t)) = 5";
-      derived ~defs "match(map(ok, neg, _, fn(x, 0)), left(3)) = 0";
+      derived ~defs "match(map((ok, neg), (_, fn(x, 0))), left(3)) = 0";
       derived ~defs "fmap_Maybe(succ)(just(1)) = just(2)";
       derived ~defs "fmap_Maybe(succ)(nothing) = nothing";
       derived ~defs "fmap_Effect(succ)(ok(1)) = ok(2)";
       derived ~defs {|fmap_Effect(succ)(err("no")) = err("no")|};
-      prints ~defs "fmap_Effect(succ)(defer(1))" "map(ok, 2)";
-      prints ~defs {|fmap_Effect(len)(read("in"))|} "map(ok, 4)";
-      fails ~defs "match(map(ok, neg), nothing)" "key nothing is not in the domain";
+      prints ~defs "fmap_Effect(succ)(defer(1))" "map((ok, 2))";
+      prints ~defs {|fmap_Effect(len)(read("in"))|} "map((ok, 4))";
+      fails ~defs "match(map((ok, neg)), nothing)" "key nothing is not in the domain";
       fails ~defs "match(h, 1)" "expected a tagged value")
     [ ""; m ];
 
@@ -582,7 +582,7 @@ let () =
     [ "→(Number, Number)(neg)                             =  true"; "→(Number, Bool)(neg)                               =  false";
       "→(Number, Number)(fn(x, 1(/)(x)))                  =  false";
       "→(diff(Number, {0}), Number)(fn(x, 1(/)(x)))       =  true";
-      "→(×(Number, Number), Number)(+)                    =  true"; "→({1, 3}, Number)(map(1, 2, 3, 4))  =  true";
+      "→(×(Number, Number), Number)(+)                    =  true"; "→({1, 3}, Number)(map((1, 2), (3, 4)))  =  true";
       "sub(→(Number, Integer), →(Integer, Number))  =  true"; "sub(→(Number, Number), →(Number, Integer))   =  false";
       "proof(×(→(Bool, Bool), Bool), fn((f, x), =(f(f(f(x))), f(x))))" ];
   rejects ~defs:"Bool = {true, false}" "proof(×(→(Bool, Bool), Bool), fn((f, x), =(f(f(x)), x)))" "the law does not hold for";
@@ -620,7 +620,7 @@ let () =
   derived ~defs:(integer ^ "\n" ^ law) "[Integer(1(/)(2)), law(0, 1), law(0, 1(/)(2))] = [false, true, false]";
   holds ~defs:max "max(1, 3)          =  3";
   let extended =
-    [ "NegInf    =  map(neginf, ())"; "Extended  =  union(Number, {(NegInf)})";
+    [ "NegInf    =  map((neginf, ()))"; "Extended  =  union(Number, {(NegInf)})";
       "join      =  fn((x,y), if(=(x, NegInf), y, if(=(y, NegInf), x, max(x, y))))";
       "emax      =  fn(p, if(=(p, ()), NegInf, join(p)))" ]
   in
@@ -735,8 +735,8 @@ let () =
   rejects ~defs:positive "inverted(0)" "Number 0 is not in the domain";
   let total = "total  =  on(Monoid, fn((S, op, e), fn(xs, fold(op, e, xs))))\n\
 power  =  on(Monoid, fn((S, op, e), fn((x, n), get(map(\n\
-\            0,  e,\n\
-\            _,  op(x, power(S, op, e)(x, n(-)(1)))\n\
+\            (0,  e),\n\
+\            (_,  op(x, power(S, op, e)(x, n(-)(1))))\n\
 \          ), n))))" in
   quoted total;
   List.iter (holds ~defs:total)
@@ -890,13 +890,13 @@ natural   =  fn((Obj, Hom, comp, id), fn((Obj2, Hom2, comp2, id2), fn((F, fmap),
       "Functor(Axm, Axm, fn(a, →(Number, a)), fn(f, fn(g, .(f, g))))       =  true";
       "NatTrans(Axm, Axm, same, maybe, fn(a, just))                                    =  true" ];
   rejects ~defs:with_maybe "Functor(Axm, Axm, Maybe, fn(f, fn(m, nothing)))  =  true"
-    "fmap does not keep the identity of Map map(0, true, 1, true)";
+    "fmap does not keep the identity of Map map((0, true), (1, true))";
   rejects ~defs:with_maybe "NatTrans(Axm, Axm, same, maybe, fn(a, fn(x, if(Number(x), nothing, just(x)))))  =  true"
     "η is not natural for";
   let list = "fmap_List   =  fn(f, fn(xs, lmap(f, xs)))" in
   quoted list;
   derived ~defs:list "fmap_List(succ)([1, 2]) = [2, 3]";
-  let eta = "η  =  fn(A, fn(xs, get(map(\n        [],  nothing,\n        _,   just(head(xs))\n      ), xs)))" in
+  let eta = "η  =  fn(A, fn(xs, get(map(\n        ([],  nothing),\n        (_,   just(head(xs)))\n      ), xs)))" in
   quoted eta;
   let pair = "list  =  (List, fmap_List)" in
   quoted pair;

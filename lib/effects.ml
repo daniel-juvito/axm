@@ -92,7 +92,7 @@ let enter ctx = function
   | Closure { params = []; _ } as f -> !apply_hook ctx f unit
   | v -> v
 
-(* The literal form map(deferred, f), as the spec writes it. *)
+(* The literal form map((deferred, f)), as the spec writes it. *)
 let open_literal ctx v =
   match payload ctx v "deferred" with
   | Map m as body -> (

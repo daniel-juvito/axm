@@ -129,7 +129,7 @@ The compiler builds a dependency graph and evaluates in the correct order. Circu
 **Map values are lazy.** Building a map evaluates its keys at once. A value is evaluated the first time it is looked up, then cached:
 
 ```
-m  =  map(1, "one", 2, 1(/)(0))    -- fine: nothing has asked for key 2
+m  =  map((1, "one"), (2, 1(/)(0)))    -- fine: nothing has asked for key 2
 get(m, 1)  =  "one"
 get(m, 2)    -- ERROR: division by zero
 ```
@@ -196,14 +196,14 @@ op(x, y, z) -- fold: op(op(x,y), z)
 `union` and `inter` keep the left value when both maps have a key. This is associative and forces no value. It is commutative on sets, but not on maps in general:
 
 ```
-union(map(1, "a"), map(1, "b"))(1)  =  "a"
+union(map((1, "a")), map((1, "b")))(1)  =  "a"
 ```
 
 A key mapped to `false` is not a member (section 8). So when both values are Boolean, `union` answers with `or` and `inter` with `and`. Under a bare name, as in a record, the left value is always kept:
 
 ```
-union(map(1, false), map(1, true))(1)  =  true
-get(union(map(debug, false), map(debug, true)), debug)  =  false
+union(map((1, false)), map((1, true)))(1)  =  true
+get(union(map((debug, false)), map((debug, true))), debug)  =  false
 ```
 
 ### Binary Functions
@@ -248,7 +248,7 @@ Overloading is a map of domain pairs to implementations. Calling `op(x,y)` uses 
 An ordinary function needs no proof. It can be called, and used in a chain, because a chain is a series of calls from the left:
 
 ```
-max  =  fn((x,y), get(map(true, x, false, y), x(>)(y)))
+max  =  fn((x,y), get(map((true, x), (false, y)), x(>)(y)))
 
 max(1, 3)          =  3
 1(max)(3)(max)(2)  =  3
@@ -298,7 +298,7 @@ max()         -- ERROR: max takes two arguments
 `-∞` is not a Number. Where an identity is needed, make a type that has one, and a function that gives it for `()`:
 
 ```
-NegInf    =  map(neginf, ())
+NegInf    =  map((neginf, ()))
 Extended  =  union(Number, {(NegInf)})
 join      =  fn((x,y), if(=(x, NegInf), y, if(=(y, NegInf), x, max(x, y))))
 emax      =  fn(p, if(=(p, ()), NegInf, join(p)))
@@ -406,7 +406,7 @@ Types are the exception. `=` on two functions that are types is `sub` in both di
 `_` means **matches anything**. It is written in a pattern:
 
 ```
-map(1, "one", _, "other")    -- as a key: matches any other key (section 11)
+map((1, "one"), (_, "other"))    -- as a key: matches any other key (section 11)
 fn((_, y), y)                -- as a parameter: accepts anything, binds nothing
 ```
 
@@ -536,8 +536,8 @@ get  :  (M, k) -> M(k)    where k ∈ domain(M)
 `k` must be in the domain of `M` — passing a key outside that domain is a type error:
 
 ```
-get(map(1,2), 1)   =  2    -- 1 ∈ domain  ✓
-get(map(1,2), 3)   =  ✗    -- TYPE ERROR: 3 ∉ domain
+get(map((1,2)), 1)   =  2    -- 1 ∈ domain  ✓
+get(map((1,2)), 3)   =  ✗    -- TYPE ERROR: 3 ∉ domain
 ```
 
 The checker looks for the proof in the code around the call, and gives a warning when it finds none (section 8).
@@ -550,8 +550,8 @@ A map is the one data structure in axm:
 
 ```
 map()                  =  ∅             -- empty map
-map(k, v)              =  {k -> v}
-map(k1,v1, k2,v2)      =  {k1->v1, k2->v2}
+map((k, v))            =  {k -> v}
+map((k1,v1), (k2,v2))  =  {k1->v1, k2->v2}
 ```
 
 Keys are evaluated when the map is built. Values are evaluated on first lookup and cached (section 2).
@@ -559,7 +559,7 @@ Keys are evaluated when the map is built. Values are evaluated on first lookup a
 A key may appear only once in `map(...)`. A repeated key is an error even if both values are the same, because finding out would force them:
 
 ```
-map(1, "a", 1, "b")    -- ERROR: key 1 is bound twice
+map((1, "a"), (1, "b"))    -- ERROR: key 1 is bound twice
 ```
 
 ### `fn` Writes a Function
@@ -567,13 +567,13 @@ map(1, "a", 1, "b")    -- ERROR: key 1 is bound twice
 A function is a map too, but its entries are given by a rule instead of a list. The two are written differently:
 
 ```
-map(k1,v1, k2,v2)      -- data: the entries are listed
+map((k1,v1), (k2,v2))  -- data: the entries are listed
 fn(x, body)            -- function: body, for every x
 fn((x,y), body)        -- function of two arguments, keyed by pairs
 fn((), body)           -- function of no arguments
 ```
 
-`fn` is only notation. `fn(x, body)` is the map that sends every `x` to `body`, and everything said about maps applies to it. `map(...)` never means a function by rule, so `map(x, 1)` is the one-entry map with key `x`.
+`fn` is only notation. `fn(x, body)` is the map that sends every `x` to `body`, and everything said about maps applies to it. `map(...)` never means a function by rule, so `map((x, 1))` is the one-entry map with key `x`.
 
 ### `let` Names a Value
 
@@ -641,7 +641,7 @@ Everything else is a special case:
 
 ```
 -- Sets are maps to Boolean
-{1, 2, 3}  =  map(1,true, 2,true, 3,true)
+{1, 2, 3}  =  map((1,true), (2,true), (3,true))
 
 -- Strings are List(Char). A Char is a value of its own, not a Number (section 8)
 code('a')  =  97
@@ -652,8 +652,8 @@ code('a')  =  97
 String  <  List(Any)
 
 -- Functions are infinite maps
-neg  =  map(0,0, 1,-1, 2,-2, ...)
-+    =  map((0,0),0, (0,1),1, ...)
+neg  =  map((0,0), (1,-1), (2,-2), ...)
++    =  map(((0,0),0), ((0,1),1), ...)
 
 -- Function application is map lookup
 f(x)  =  get(f, x)
@@ -733,14 +733,14 @@ A finite set is a map in which every value is `true`. Called with a value, it sa
 {}(5)        =  false
 ```
 
-This is about the map and not about how it is written, because `{1, 2}` and `map(1, true, 2, true)` are the same. In every other map, a key that is not there is an error:
+This is about the map and not about how it is written, because `{1, 2}` and `map((1, true), (2, true))` are the same. In every other map, a key that is not there is an error:
 
 ```
-map(1, "a")(5)                -- ERROR: key 5 is not in the domain
-map(1, true, 2, false)(5)     -- ERROR: key 5 is not in the domain
+map((1, "a"))(5)                  -- ERROR: key 5 is not in the domain
+map((1, true), (2, false))(5)     -- ERROR: key 5 is not in the domain
 ```
 
-A map with a bare name as a key is a record or a tagged value, and never answers `false` for a missing key. Otherwise a misspelt field of `map(debug, true)` would be `false`, and `ok(true)` would behave differently from `ok(1)`.
+A map with a bare name as a key is a record or a tagged value, and never answers `false` for a missing key. Otherwise a misspelt field of `map((debug, true))` would be `false`, and `ok(true)` would behave differently from `ok(1)`.
 
 To know that a map is a set, all its values are needed. They are only evaluated when a key is not found, and a value that fails is not `true`.
 
@@ -748,7 +748,7 @@ Where a type is needed, the set stands for its members and nothing else. `has` a
 
 ```
 has({1, 2}, 5)   =  false
-has(map(1, true, 2, false), 5)  =  false
+has(map((1, true), (2, false)), 5)  =  false
 has(Number, 5)   =  true
 List({1, 2})([1, 2, 1])  =  true
 ```
@@ -756,7 +756,7 @@ List({1, 2})([1, 2, 1])  =  true
 So a set `S` is read as `fn(x, has(S, x))` in `List(S)`, `sub`, `<`, `>`, `inter`, `union`, `diff` and `comp`. A map with `_` already answers for every value, and is a type as it is:
 
 ```
-OneOrTwo  =  map(1, true, 2, true, _, false)
+OneOrTwo  =  map((1, true), (2, true), (_, false))
 OneOrTwo(5)  =  false
 ```
 
@@ -808,15 +808,15 @@ comp({1, 2})(3)  =  true
 `union` of maps is a map. If one of them has a `_`, so has the result, and it answers `true` where any of them does:
 
 ```
-union(map(1, false, _, true), {1})(1)  =  true
-union({1}, map(1, false, _, true))(1)  =  true
+union(map((1, false), (_, true)), {1})(1)  =  true
+union({1}, map((1, false), (_, true)))(1)  =  true
 ```
 
 A member mapped to `false` is the same as no member, with or without `_`:
 
 ```
-inter({1}, map(1, false))(1)  =  false
-diff({1}, map(1, false))  =  {1}
+inter({1}, map((1, false)))(1)  =  false
+diff({1}, map((1, false)))  =  {1}
 ```
 
 This holds for answers that are `true` or `false`. For other values and for bare names, `union` and `inter` keep the left value (section 3), and `diff` removes the key.
@@ -894,13 +894,13 @@ Equal values can replace each other: no function gives different results for the
 
 ```
 =(OneOrTwo, fn(x, or(=(x, 1), =(x, 2))))  =  false
-=(OneOrTwo, map(1, true, 2, true, 3, false, _, false))  =  false
+=(OneOrTwo, map((1, true), (2, true), (3, false), (_, false)))  =  false
 ```
 
 A set is not equal to the same set written with `_` either. Both answer the same for every value, but `domain` accepts only the first, and `diff` gives a set for the first and a function for the second:
 
 ```
-=({1, 2}, map(1, true, 2, true, _, false))  =  false
+=({1, 2}, map((1, true), (2, true), (_, false)))  =  false
 ```
 
 **Only for total functions.** A function that gives anything but `true` or `false` is not a type, so `=(neg, abs)` is still an error. So is a comparison with a function that is found to fail for some value. The second one here fails for `"a"`:
@@ -936,8 +936,8 @@ A program is checked before it runs. There are three answers:
 A rejected program really fails: running it anyway gives the same error, unless something else, such as a missing file, fails first. So code that may never run is not a reason to reject:
 
 ```
-map(1, "one", 2, 1(+)(true))(1)    -- warning: key 2 cannot be evaluated, but nobody asks for it
-map(1, "one", 2, 1(+)(true))(2)    -- rejected
+map((1, "one"), (2, 1(+)(true)))(1)    -- warning: key 2 cannot be evaluated, but nobody asks for it
+map((1, "one"), (2, 1(+)(true)))(2)    -- rejected
 ```
 
 There is no syntax for type annotations.
@@ -959,7 +959,7 @@ The checker proves this from the code around the call: from conditions, from the
 
 ```
 if(=(len(s), 0), 0, 1(/)(len(s)))    -- passed: the divisor is not 0 in this branch
-get(map([], 0, _, head(s)), s)       -- passed: s is not [] in this branch
+get(map(([], 0), (_, head(s))), s)       -- passed: s is not [] in this branch
 1(/)(len(s)(+)(1))                   -- passed: len(s) is never negative
 1(/)(len(s))                         -- warning: division by zero is possible
 1(/)(0)                              -- rejected
@@ -1047,7 +1047,7 @@ NonEmpty(T)  =  diff(T, Empty)
 `Vec` itself is a map from Number to Type:
 
 ```
-Vec  =  map(0, Vec(0), 1, Vec(1), 2, Vec(2), ...)
+Vec  =  map((0, Vec(0)), (1, Vec(1)), (2, Vec(2)), ...)
 ```
 
 Type checking remains map lookup:
@@ -1244,7 +1244,7 @@ sub(Pairs(Integer), Pairs(Number))  =  true
 What the function does with other values does not matter. So a function can have many of these types, and a map is a function here too:
 
 ```
-→({1, 3}, Number)(map(1, 2, 3, 4))  =  true
+→({1, 3}, Number)(map((1, 2), (3, 4)))  =  true
 ```
 
 The answer is a claim about every member of `A`, so it is found in the same way as the answer of `sub`: `→(A, B)(f)` asks whether `sub(A, fn(x, B(f(x))))`. If that cannot be decided, it is an error, as for `sub`. `f` has to give a result for every member of `A`, so a function that never ends for some of them is not a member. Whether it ends is not always known.
@@ -1277,9 +1277,9 @@ Pattern matching is `get` with richer keys — no new primitives needed.
 
 ```
 get(map(
-  1,  "one",
-  2,  "two",
-  _,  "other"    -- wildcard default
+  (1,  "one"),
+  (2,  "two"),
+  (_,  "other")    -- wildcard default
 ), x)
 ```
 
@@ -1288,7 +1288,7 @@ get(map(
 `if` is not a primitive. It is a named convenience over `get`:
 
 ```
-if(cond, x, y)  =  get(map(true, x, false, y), cond)
+if(cond, x, y)  =  get(map((true, x), (false, y)), cond)
 ```
 
 So a condition that is not a Boolean is a key that is not there. That is an error, unless both branches are `true`: then the map is the set `{true, false}`, and it answers `false` (section 8). The type checker gives a warning when it cannot prove that the condition is a Boolean, and still rejects what is certain to fail:
@@ -1305,7 +1305,7 @@ Both forms are valid:
 if(=(n,0), 1, n(*)(fact(n(-)(1))))
 
 -- using get/map
-get(map(0, 1, _, n(*)(fact(n(-)(1)))), n)
+get(map((0, 1), (_, n(*)(fact(n(-)(1))))), n)
 ```
 
 ### Structural Match
@@ -1314,7 +1314,7 @@ Match on shape using `get`, then bind sub-parts with `head`, `tail`, and `=`:
 
 ```
 -- match on xs
-get(map([], "empty", _, "non-empty"), xs)
+get(map(([], "empty"), (_, "non-empty")), xs)
 
 -- bind sub-parts
 h  =  head(xs)
@@ -1326,11 +1326,11 @@ t  =  tail(xs)
 ```
 isNum  =  get(Number, x)
 get(map(
-  true,  "it is a number",
-  false, get(map(
-           true,  "it is a string",
-           false, "something else"
-         ), get(String, x))
+  (true,  "it is a number"),
+  (false, get(map(
+           (true,  "it is a string"),
+           (false, "something else")
+         ), get(String, x)))
 ), isNum)
 ```
 
@@ -1358,14 +1358,14 @@ Direct recursive bindings are sugar over `fix`:
 ```
 -- sugar (preferred)
 fact  =  fn(n, get(map(
-           0,  1,
-           _,  n(*)(fact(n(-)(1)))
+           (0,  1),
+           (_,  n(*)(fact(n(-)(1))))
          ), n))
 
 -- desugared
 fact  =  fix(fn(self, fn(n, get(map(
-           0,  1,
-           _,  n(*)(self(n(-)(1)))
+           (0,  1),
+           (_,  n(*)(self(n(-)(1))))
          ), n))))
 ```
 
@@ -1407,25 +1407,25 @@ Recursion for which this is not proven is allowed and gives no warning, because 
 ```
 -- map over a list
 lmap  =  fn((f,xs), get(map(
-           [],  [],
-           _,   cat([f(head(xs))], defer(lmap(f, tail(xs))))
+           ([],  []),
+           (_,   cat([f(head(xs))], defer(lmap(f, tail(xs)))))
          ), xs))
 
 -- the tail is deferred, so lmap and filter also work on infinite lists
 
 -- filter a list
 filter  =  fn((f,xs), get(map(
-             [],   [],
-             _,    get(map(
-                     true,   cat([head(xs)], defer(filter(f, tail(xs)))),
-                     false,  filter(f, tail(xs))
-                   ), f(head(xs)))
+             ([],   []),
+             (_,    get(map(
+                     (true,   cat([head(xs)], defer(filter(f, tail(xs))))),
+                     (false,  filter(f, tail(xs)))
+                   ), f(head(xs))))
            ), xs))
 
 -- fold a list from the left
 fold  =  fn((op, acc, xs), get(map(
-           [],  acc,
-           _,   fold(op, op(acc, head(xs)), tail(xs))
+           ([],  acc),
+           (_,   fold(op, op(acc, head(xs)), tail(xs)))
          ), xs))
 
 -- operators fold their arguments; use fold for a list
@@ -1443,9 +1443,9 @@ All effects — I/O, errors, async, recursion — are modeled uniformly as **tag
 ### The Three Tags
 
 ```
-ok(x)     =  map(ok,       x)    -- success
-err(msg)  =  map(err,      msg)  -- failure
-defer(f)  =  map(deferred, f)    -- suspended computation
+ok(x)     =  map((ok,       x))    -- success
+err(msg)  =  map((err,      msg))  -- failure
+defer(f)  =  map((deferred, f))    -- suspended computation
 ```
 
 | Tag | Meaning | Sequence behavior |
@@ -1461,16 +1461,16 @@ The tag table never grows. All effects are expressed with these three.
 ```
 effect()        =  ok(())
 effect(e1, e2)  =  get(map(
-                     ok,        if(=(e1, ok(())), e2, keep(e1, e2)),
-                     err,       e1,
-                     deferred,  defer(effect(force(e1), e2))
+                     (ok,        if(=(e1, ok(())), e2, keep(e1, e2))),
+                     (err,       e1),
+                     (deferred,  defer(effect(force(e1), e2)))
                    ), tag(e1))
 
 -- e1 is ok(v) with v other than ()
 keep(e1, e2)    =  get(map(
-                     ok,        if(=(e2, ok(())), e1, e2),
-                     err,       e2,
-                     deferred,  defer(effect(e1, force(e2)))
+                     (ok,        if(=(e2, ok(())), e1, e2)),
+                     (err,       e2),
+                     (deferred,  defer(effect(e1, force(e2))))
                    ), tag(e2))
 ```
 
@@ -1524,10 +1524,10 @@ effect(a, a)    -- logs "x" twice
 
 ```
 runtime  =  map(
-              read,      fn(path,     ...),
-              write,     fn((path,x), ...),
-              log,       fn(msg,      ...),
-              scheduler, ...
+              (read,      fn(path,     ...)),
+              (write,     fn((path,x), ...)),
+              (log,       fn(msg,      ...)),
+              (scheduler, ...)
             )
 ```
 
@@ -1555,9 +1555,9 @@ A tagged value is a map with one key, its tag. `ok(1)`, `just(1)` and `nothing` 
 The **constructors** are written as a map from each tag to what it carries. This map is not the type:
 
 ```
-map(nothing, (),     just,  a)    -- constructors of Maybe(a)
-map(left,    e,      right, a)    -- constructors of Either(e,a)
-map(err,     String, ok,    a,  deferred, Effect(a))    -- constructors of Effect(a)
+map((nothing, ()),     (just,  a))    -- constructors of Maybe(a)
+map((left,    e),      (right, a))    -- constructors of Either(e,a)
+map((err,     String), (ok,    a),  (deferred, Effect(a)))    -- constructors of Effect(a)
 ```
 
 The **type** is a predicate, like every type. It holds when the tag is one of the constructors and the content has the right type. `match` says exactly that:
@@ -1566,22 +1566,22 @@ The **type** is a predicate, like every type. It holds when the tag is one of th
 Unit    =  fn(x, not(≠(x, ())))
 
 Maybe   =  fn(a, fn(m, and(Tagged(m), match(map(
-             nothing,  Unit,
-             just,     a,
-             _,        fn(_, false)
+             (nothing,  Unit),
+             (just,     a),
+             (_,        fn(_, false))
            ), m))))
 
 Either  =  fn((e, a), fn(m, and(Tagged(m), match(map(
-             left,     e,
-             right,    a,
-             _,        fn(_, false)
+             (left,     e),
+             (right,    a),
+             (_,        fn(_, false))
            ), m))))
 
 Effect  =  fn(a, fn(m, and(Tagged(m), match(map(
-             err,      String,
-             ok,       a,
-             deferred, fn(_, true),
-             _,        fn(_, false)
+             (err,      String),
+             (ok,       a),
+             (deferred, fn(_, true)),
+             (_,        fn(_, false))
            ), m))))
 ```
 
@@ -1611,9 +1611,9 @@ match  =  fn((m, r), m(tag(r))(r(tag(r))))
 result  =  safe_div(10, 0)
 
 match(map(
-  ok,        fn(v,   v(+)(1)),
-  err,       fn(msg, log(msg)),
-  deferred,  fn(f,   force(f))
+  (ok,        fn(v,   v(+)(1))),
+  (err,       fn(msg, log(msg))),
+  (deferred,  fn(f,   force(f)))
 ), result)
 ```
 
@@ -1626,10 +1626,10 @@ No try/catch. No exceptions.
 Async is `defer` with a continuation — a description of what to do when the value is ready:
 
 ```
-async(f, k)  =  map(deferred, map(
-                  compute,   f,
-                  continue,  k
-                ))
+async(f, k)  =  map((deferred, map(
+                  (compute,   f),
+                  (continue,  k)
+                )))
 ```
 
 `k : a -> Effect(b)` — given the result, produce the next effect.
@@ -1670,9 +1670,9 @@ Where the divisor cannot be zero, use `/`. The proof is asked for there (section
 
 ```
 Math  =  map(
-           double,  fn(x, x(*)(2)),
-           square,  fn(x, x(*)(x)),
-           inc,     fn(x, x(+)(1))
+           (double,  fn(x, x(*)(2))),
+           (square,  fn(x, x(*)(x))),
+           (inc,     fn(x, x(+)(1)))
          )
 ```
 
@@ -1703,7 +1703,7 @@ Stdlib(Math)(double)(3)  =  6
 ### Import is `get` on the Filesystem
 
 ```
-fs    =  map("std/math.axm", Math, "std/list.axm", List, ...)
+fs    =  map(("std/math.axm", Math), ("std/list.axm", List), ...)
 Math  =  get(fs, "std/math.axm")
 ```
 
@@ -1782,8 +1782,8 @@ result =  load("myplugin")    -- might fail
 Bindings are simultaneous truth — circular imports are not a problem as long as there is no infinite recursion without a base case:
 
 ```
-ModuleA  =  map(f, fn(x, ModuleB(g)(x)))
-ModuleB  =  map(g, fn(x, ModuleA(f)(x)))
+ModuleA  =  map((f, fn(x, ModuleB(g)(x))))
+ModuleB  =  map((g, fn(x, ModuleA(f)(x))))
 ```
 
 ---
@@ -1939,8 +1939,8 @@ A generic algorithm is a function from a structure to a function. With `on` (sec
 ```
 total  =  on(Monoid, fn((S, op, e), fn(xs, fold(op, e, xs))))
 power  =  on(Monoid, fn((S, op, e), fn((x, n), get(map(
-            0,  e,
-            _,  op(x, power(S, op, e)(x, n(-)(1)))
+            (0,  e),
+            (_,  op(x, power(S, op, e)(x, n(-)(1))))
           ), n))))
 
 total(Number, +, 0)([1, 2, 3])         =  6
@@ -2226,8 +2226,8 @@ A functor from `Axm` to itself takes types to types and functions to functions. 
 
 ```
 fmap_Maybe  =  fn(f, fn(m, match(map(
-                 just,    .(just,f),
-                 nothing, fn((), nothing)
+                 (just,    .(just,f)),
+                 (nothing, fn((), nothing))
                ), m)))
 
 Functor(Axm, Axm, Maybe, fmap_Maybe)             =  true
@@ -2254,9 +2254,9 @@ Functor(Axm, Axm, List, fn(f, fn(xs, [])))     =  true    -- rejected: fmap does
 
 ```
 fmap_Effect  =  fn(f, fn(e, match(map(
-                  ok,       .(ok,f),
-                  err,      err,
-                  deferred, fn(d, async(d, .(ok,f)))
+                  (ok,       .(ok,f)),
+                  (err,      err),
+                  (deferred, fn(d, async(d, .(ok,f))))
                 ), e)))
 ```
 
@@ -2301,8 +2301,8 @@ Another example — `head` is a natural transformation from `List` to `Maybe`:
 
 ```
 η  =  fn(A, fn(xs, get(map(
-        [],  nothing,
-        _,   just(head(xs))
+        ([],  nothing),
+        (_,   just(head(xs)))
       ), xs)))
 ```
 
@@ -2398,29 +2398,29 @@ id      =  .()               -- fn(x, x), and nothing else
 | `'a'` | `char(97)` |
 | `"abc"` | `['a','b','c']` |
 | `∅` | `union()` |
-| `{1,2,3}` | `map(1,true, 2,true, 3,true)` |
+| `{1,2,3}` | `map((1,true), (2,true), (3,true))` |
 | `String` | `List(Char)` |
 | `Char` | isomorphic to the whole numbers 0..1114111 without the surrogates 55296..57343 |
 | `Integer` | `fn(x, and(Number(x), =(mod(x,1),0)))` |
 | `Even` | `fn(x, and(Number(x), =(mod(x,2),0)))` |
 | `Vec(n)` | `fn(xs, and(List(Any)(xs), =(len(xs),n)))` |
-| `if` | `get(map(true,x, false,y), cond)` |
+| `if` | `get(map((true,x), (false,y)), cond)` |
 | `fix(f)` | `f(defer(fix(f)))` |
 | `∀x ∈ T. P(x)` | `sub(T, P)` |
 | `∃x ∈ T. P(x)` | a value of `inter(T, P)` |
 | `P ∧ Q` | `inter(P,Q)` |
 | `x : T` | `T(x) = true` |
-| `Maybe(a)` | predicate with constructors `map(nothing,(), just,a)` |
-| `Either(e,a)` | predicate with constructors `map(left,e, right,a)` |
-| `Effect(a)` | predicate with constructors `map(err,String, ok,a, deferred,Effect(a))` |
-| `ok(x)` | `map(ok,x)` |
-| `err(msg)` | `map(err,msg)` |
-| `defer(f)` | `map(deferred,f)` |
-| `async(f,k)` | `map(deferred, map(compute,f, continue,k))` |
+| `Maybe(a)` | predicate with constructors `map((nothing,()), (just,a))` |
+| `Either(e,a)` | predicate with constructors `map((left,e), (right,a))` |
+| `Effect(a)` | predicate with constructors `map((err,String), (ok,a), (deferred,Effect(a)))` |
+| `ok(x)` | `map((ok,x))` |
+| `err(msg)` | `map((err,msg))` |
+| `defer(f)` | `map((deferred,f))` |
+| `async(f,k)` | `map((deferred, map((compute,f), (continue,k))))` |
 | `read(path)` | `defer(fn((), runtime_read(path)))` |
 | `write(p,x)` | `defer(fn((), runtime_write(p,x)))` |
-| `runtime` | `map(read,..., write,..., scheduler,...)` |
-| `module` | `map(name,value,...)` |
+| `runtime` | `map((read,...), (write,...), (scheduler,...))` |
+| `module` | `map((name,value),...)` |
 | `import(path)` | `get(fs, path)` |
 | `open(M, x)` | `x = M(x)` |
 | monoid | `(S, op, e) : Monoid` |

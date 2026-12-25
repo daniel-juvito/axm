@@ -305,7 +305,7 @@ let show force =
   | Map { universe = true; _ } -> [ Text "U" ]
   | Map m ->
     let written t = match force t with Some v -> Inside v | None -> Text "..." in
-    let entry (k, t) = [ Inside k; Text ", "; Later (fun () -> written t) ] in
+    let entry (k, t) = [ Text "("; Inside k; Text ", "; Later (fun () -> written t); Text ")" ] in
     let default = Option.map (fun t -> (Wild, t)) m.default in
     let entries = m.entries @ Option.to_list default in
     (Text "map(" :: commas (List.map entry entries)) @ [ Text ")" ]

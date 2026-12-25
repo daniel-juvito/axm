@@ -33,7 +33,7 @@ type 'f term =
       (* lmap(f, xs), and the type of the elements of xs, which is unknown *)
   | Lambda of string list * Ast.t * 'f scope
   | Chain of 'f term list  (* in execution order *)
-  | Record of (string * 'f lazy_term) list * 'f lazy_term option  (* map(just, ..., _, ...) *)
+  | Record of (string * 'f lazy_term) list * 'f lazy_term option  (* map((just, ...), (_, ...)) *)
   | Same of 'f term  (* see Builtins.same_in *)
   | Builtin of string
   | On of 'f term * 'f term

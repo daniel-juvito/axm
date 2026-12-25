@@ -9,8 +9,8 @@ axm ("axiom") is a small functional language derived from one question: what if 
 ..(square, double)(3)   -- 18, given square and double
 
 fact  =  fn(n, get(map(
-           0,  1,
-           _,  n(*)(fact(n(-)(1)))
+           (0,  1),
+           (_,  n(*)(fact(n(-)(1))))
          ), n))
 ```
 
