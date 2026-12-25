@@ -104,9 +104,3 @@ split_on  =  fn((c, text), let(
                   ("", []), text),
                 cat([part], parts)
               ))
-
-digits    =  fn(n, if(n(<)(10),
-                [n(+)('0')],
-                let((q, r), divmod(n, 10), cat(digits(q), [r(+)('0')]))
-              ))
-show_int  =  on(Integer, fn(n, if(n(<)(0), cat("-", digits(neg(n))), digits(n))))

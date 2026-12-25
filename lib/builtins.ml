@@ -52,6 +52,27 @@ let string ctx who v =
   | Some s -> s
   | None -> fail ctx "`%s` expects a String, got %s" who (describe v)
 
+(* Is it a String? Looks no further than the first element that is no Char. *)
+let rec is_text ctx v =
+  match pure ctx v with
+  | Nil -> true
+  | Cons c -> codepoint (pure ctx c.head) <> None && is_text ctx c.rest
+  | _ -> false
+
+(* The text of a value. Equal values have the same text, so a String is shown
+   as the list of numbers that it is, and what can be written in several ways,
+   as a function or a map, has no text. *)
+let rec text_of ctx v =
+  let commas vs = String.concat ", " (List.map (text_of ctx) vs) in
+  match strict ctx v with
+  | Num q -> Q.to_string q
+  | Bool b -> string_of_bool b
+  | Tuple vs -> "(" ^ commas vs ^ ")"
+  | (Nil | Cons _) as l -> "[" ^ commas (slice ctx "show" l) ^ "]"
+  | v ->
+    fail ctx "`show` expects a number, a Boolean, or a tuple or list of these, got %s"
+      (describe v)
+
 (* Two sets compared: a member is a key not mapped to false. *)
 let subset ctx a b =
   let member t = match force ctx t with Bool false -> false | _ -> true in
@@ -712,6 +733,7 @@ let functions =
     number_fn "succ" (Q.add Q.one);
     number_fn "pred" (fun q -> Q.sub q Q.one);
     fn1 "not" (fun ctx a -> Bool (not (boolean ctx "not" a)));
+    fn1 "show" (fun ctx v -> of_string (text_of ctx v));
     divide "divmod" (fun q r -> Tuple [ q; r ]);
     divide "div" (fun q _ -> q);
     divide "mod" (fun _ r -> r);
@@ -786,12 +808,7 @@ let functions =
         Effects.io (fun () ->
             effectful (Result.map (fun () -> unit) (ctx.rt.write path x))));
     fn1 "log" (fun ctx v ->
-        let s =
-          match v with
-          | Cons _ when List.for_all (fun c -> c.char) (fst (list_shape (fun t -> Some (force ctx t)) v)) ->
-            string ctx "log" v
-          | _ -> show_value ctx v
-        in
+        let s = if is_text ctx v then string ctx "log" v else show_value ctx v in
         Effects.io (fun () -> effectful (Result.map (fun () -> unit) (ctx.rt.log s))));
     fn2 "async" ~strict:false (fun ctx f k ->
         Io (Bind (f, fun x -> apply ctx k x)));

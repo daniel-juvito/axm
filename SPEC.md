@@ -428,7 +428,19 @@ pred(x)    =  x - 1
 head(xs)   =  first element of xs
 tail(xs)   =  all but first element
 len(xs)    =  length of xs
+show(x)    =  x as text
 ```
+
+`show` takes a number, a Boolean, or a tuple or list of these, `()` included:
+
+```
+show(27)                      =  "27"
+show(-1(/)(3))                =  "-1/3"
+show([1, 2, 3])               =  "[1, 2, 3]"
+cat("n = ", show(27))         =  "n = 27"
+```
+
+Equal values have the same text. So `show("Hi")` is `"[72, 105]"`, because `"Hi" = [72, 105]`. A function, a map or an effect is an error: the same map can be written in several ways, and for functions it is not always known whether they are the same.
 
 ### Arity 2 → 1
 
@@ -1413,6 +1425,17 @@ read(path)      =  defer(fn((), runtime_read(path)))
 write(path, x)  =  defer(fn((), runtime_write(path, x)))
 log(msg)        =  defer(fn((), runtime_log(msg)))
 ```
+
+`log` writes a String as it is. Any other value is written as in a program, so `log(12)` writes `12` and `log(["ab", "c"])` writes `["ab", "c"]`. What decides is the value, not how it was made:
+
+```
+log("Hi")             -- Hi
+log([72, 105])        -- Hi, because it is the same value
+log(show([72, 105]))  -- [72, 105]
+log("")               -- an empty line
+```
+
+Small whole numbers are Chars too, so a list of them needs `show` to be written as numbers.
 
 axm never touches the world directly. Every I/O is a description — the runtime executes it.
 

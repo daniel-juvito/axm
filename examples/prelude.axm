@@ -5,7 +5,6 @@ P  =  import("lib/prelude")
 -- A name from another module has to be bound here to be used without P.
 max        =  P(max)
 range      =  P(range)
-show_int   =  P(show_int)
 total      =  P(total)
 power      =  P(power)
 
@@ -41,8 +40,9 @@ P(fold_map)(Number, +, 0)(len, ["a", "bc"])     =  3
 power(Number, *, 1)(2, 10)                      =  1024
 power(List(Number), cat, [])("ab", 2)           =  "abab"
 
-show_int(-1024)                                 =  "-1024"
 P(join)(", ", ["a", "b", "c"])                  =  "a, b, c"
 P(split_on)(' ', "to be  or")                   =  ["to", "be", "", "or"]
 
-main  =  log("prelude.axm: every claim holds")
+P(join)(" + ", lmap(show, [1, 2, 3]))           =  "1 + 2 + 3"
+
+main  =  log(cat("The sum of 1 to 100 is ", show(total(Number, +, 0)(range(1, 100)))))

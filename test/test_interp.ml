@@ -27,6 +27,18 @@ let values () =
   prints "1(/)(2)" "1/2";
   prints "0.1(+)(0.2)(=)(0.3)" "true";
   prints "divmod(-7, 2)" "(-4, 1)";
+  prints "show(-1024)" "\"-1024\"";
+  prints "show(6(/)(4))" "\"3/2\"";
+  prints "show(1, true)" "\"(1, true)\"";
+  prints "show()" "\"()\"";
+  prints "show(\"\")" "\"[]\"";
+  prints "show([defer(1(+)(1)), (3, [false])])" "\"[2, (3, [false])]\"";
+  prints "lmap(show, [1, 23])" "[\"1\", \"23\"]";
+  prints "=(show(\"Hi\"), show([72, 105]))" "true";
+  fails "show(_)" "got wildcard _";
+  fails "show(inc)" "`show` expects a number, a Boolean, or a tuple or list of these, got function";
+  fails "show([1, map(1, 2)])" "got Map";
+  fails "show([1, log(\"x\")])" "only a description";
   prints "divmod(7, -2)" "(-3, 1)";
   prints "=(ok(1), map(ok, 1))" "true";
   prints "1(≠)(1)" "false";
@@ -229,6 +241,19 @@ let effects () =
   case {|async(read("gone"), fn(s, log(s)))|} {|map(err, "no such file: gone")|} "read gone";
   case "async(defer(1(+)(1)), fn(n, log(n)))" unit "log 2";
   case {|fst(1, log("a"))|} "1" "";
+  (* `log` looks at the value, not at how it was made. *)
+  case "log([72, 105])" unit "log Hi";
+  case {|log(lmap(fn(c, c(-)(32)), "hi"))|} unit "log HI";
+  case {|log("")|} unit "log ";
+  case "log([defer(72), 105])" unit "log Hi";
+  case {|log(cat("n = ", show(27)))|} unit "log n = 27";
+  case "log(show([72, 105]))" unit "log [72, 105]";
+  case "log([72, 1(/)(2)])" unit "log [72, 1/2]";
+  case "log([55296])" unit "log [55296]";
+  case {|log(["ab", "c"])|} unit {|log ["ab", "c"]|};
+  case {|log((show(5), true))|} unit {|log ("5", true)|};
+  case "nat = fn(n, cat([n], defer(nat(n(+)(1)))))\nlog(take(3, nat(-1)))" unit "log [-1, 0, 1]";
+  case "log([-1, defer(1(/)(0))])" unit "log [-1, defer(...)]";
   (* Effects are never cached; pure values are. *)
   case "a = log(\"a\")\neffect(a, a)" unit "log a;log a";
   case "a = log(\"a\")\neffect(a, a, a)" unit "log a;log a;log a";

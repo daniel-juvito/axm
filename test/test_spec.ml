@@ -153,6 +153,12 @@ let () =
   prints "=(_, _)" "_";
   holds "fn((_, y), y)";
   derived "fn((_, y), y)(1, 2) = 2";
+  (* `show` *)
+  holds "show(27)                      =  \"27\"";
+  holds "show(-1(/)(3))                =  \"-1/3\"";
+  holds "show([1, 2, 3])               =  \"[1, 2, 3]\"";
+  holds "cat(\"n = \", show(27))         =  \"n = 27\"";
+  derived "show(\"Hi\") = \"[72, 105]\"";
   (* `let` *)
   holds "let(x, 5, x(*)(x))                      =  25";
   holds "let((q, r), divmod(27, 10), q(+)(r))    =  9";
