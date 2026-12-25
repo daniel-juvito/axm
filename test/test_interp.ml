@@ -57,7 +57,7 @@ let values () =
   fails "char(57343)" "no character has the code 57343";
   fails "char(\"a\")" "`char` expects Number, got List";
   fails "code(\"a\")" "`code` expects Char, got List";
-  fails "show(_)" "got wildcard _";
+  fails "show(_)" "`_` is not a value";
   fails "show(inc)" "`show` expects a number, a Char, a Boolean, or a tuple or list of these, got function";
   fails "show([1, map(1, 2)])" "got Map";
   fails "log({1, 2})" "`log` expects a number, a Char, a Boolean, or a tuple or list of these, got Map";
@@ -699,7 +699,7 @@ let examples () =
 let random () =
   Random.init 1;
   let atoms =
-    [| "1"; "0"; "-2"; "2"; "true"; "false"; "_"; "\"ab\""; "[]"; "[1,2]"; "()";
+    [| "1"; "0"; "-2"; "2"; "true"; "false"; "\"ab\""; "[]"; "[1,2]"; "()";
        "(1,2)"; "+"; "*"; "-"; "/"; "."; ".."; "<"; ">"; "≠"; "="; "∅"; "{1}";
        "x"; "ok"; "err"; "just"; "nothing"; "tag"; "defer"; "force"; "id"; "cat";
        "union"; "inter"; "and"; "effect"; "fn"; "async"; "log"; "read"; "write"; "neg";
@@ -764,7 +764,42 @@ let substitution () =
     [ ("String", "List(Char)"); ("List({1, 2})", "List(map(1, true, 2, true, _, false))");
       ("union(Number, String)", "union(String, Number)"); ("List(defer(Number))", "List(Number)") ]
 
+(* `=` is reflexive, symmetric and transitive, and always gives a Boolean. *)
+let equality () =
+  let values =
+    [ "0"; "1"; "2(/)(2)"; "true"; "'a'"; "\"a\""; "['a']"; "[]"; "()"; "(1, 2)"; "{1}"; "map(1, true)";
+      "map(1, true, _, false)"; "Number"; "String"; "List(Char)"; "ok(1)"; "defer(1)"; "nothing" ]
+  in
+  let same a b =
+    match run (Printf.sprintf "=(%s, %s)" a b) with
+    | Ok "true", _ -> Some true
+    | Ok "false", _ -> Some false
+    | r, _ -> check (Printf.sprintf "=(%s, %s)" a b) (Result.is_error r) (fun () -> show r); None
+  in
+  let table = List.map (fun a -> (a, List.map (fun b -> (b, same a b)) values)) values in
+  let at a b = List.assoc b (List.assoc a table) in
+  let law name ok = check name ok (fun () -> "the law fails") in
+  List.iter
+    (fun a ->
+      law ("=(x, x) for " ^ a) (at a a = Some true);
+      (* A tuple is read as the list of arguments: =((1, 2)) is =(1, 2). *)
+      if a <> "(1, 2)" then prints (Printf.sprintf "=(%s)" a) "true";
+      List.iter
+        (fun b ->
+          law (Printf.sprintf "= is symmetric for %s and %s" a b) (at a b = at b a);
+          if at a b = Some true then
+            List.iter
+              (fun c -> law (Printf.sprintf "= is transitive for %s, %s and %s" a b c) (at a c = at b c))
+              values)
+        values)
+    values;
+  (* `_` is a pattern, not a value. *)
+  List.iter
+    (fun src -> fails src "`_` is not a value")
+    [ "_"; "=(_, 10)"; "=(_, _)"; "x = _"; "[1, _]"; "(1, _)"; "{_}"; "neg(_)"; "_(1)"; "defer(_)"; "fn(x, _)";
+      "map(1, _)"; "map(_, _)"; "map(1, 2)(_)"; "get(map(1, 2), _)"; "if(true, 1, _)" ]
+
 let () =
-  values (); errors (); grammar (); effects (); effect_laws (); loop_memory (); long_loops (); deep_recursion (); laws (); modules ();
+  values (); equality (); errors (); grammar (); effects (); effect_laws (); loop_memory (); long_loops (); deep_recursion (); laws (); modules ();
   sessions (); examples (); substitution (); random ();
   finish "interp"

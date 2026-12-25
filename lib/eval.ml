@@ -474,7 +474,7 @@ and apply_operator ctx o args =
   List.iter (o.check ctx) args;
   match args with
   | [] -> o.identity ()
-  | [ x ] -> x
+  | [ x ] when o.op <> "=" -> x
   | _ -> o.fold ctx args
 
 (* f(x, y, z) = f(f(x, y), z), if f is claimed to be associative. *)

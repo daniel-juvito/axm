@@ -371,11 +371,13 @@ These three lines are not steps. They are simultaneous facts. Order does not mat
 `=` is a variadic relation (section 3):
 
 ```
-=()        =  _       -- unconstrained wildcard
-=(x)       =  x       -- trivially true
+=()        =  true    -- nothing to compare
+=(x)       =  true    -- trivially true
 =(x, y)    =  x and y are the same
 =(x, y, z) =  x, y, and z are all the same
 ```
+
+The result is always a Boolean, or an error where it cannot be decided (below). `=` is reflexive, symmetric and transitive.
 
 Rebinding is a contradiction — a compile-time unification failure:
 
@@ -395,19 +397,20 @@ Types are the exception. `=` on two functions that are types is `sub` in both di
 
 ### `_` — Wildcard
 
-`_` is what `=` gives when nothing is asked of it: `=()` is `_`. It means **matches anything**:
-
-```
-=(_, x)   =  x    -- _ matches anything, x is bound
-=(_, _)   =  _    -- both sides unconstrained
-```
-
-It means the same wherever a pattern is written:
+`_` means **matches anything**. It is written in a pattern:
 
 ```
 map(1, "one", _, "other")    -- as a key: matches any other key (section 11)
 fn((_, y), y)                -- as a parameter: accepts anything, binds nothing
 ```
+
+`_` is only a pattern and not a value, so it is an error anywhere else:
+
+```
+=(_, 10)     -- ERROR: `_` is not a value
+```
+
+If `_` were a value that equals everything, `=` would not be transitive: 1 would equal `_`, and `_` would equal 2.
 
 `_` is not a sentinel for missing values. Looking up a key that a map does not have is a type error unless the map has a `_` key.
 
@@ -2330,7 +2333,6 @@ false   =  or()
 []      =  cat()
 ""      =  []                -- String = List(Char)
 ∅       =  union()
-_       =  =()               -- matches anything
 id      =  .()               -- fn(x, x), and nothing else
 ```
 
@@ -2348,7 +2350,6 @@ id      =  .()               -- fn(x, x), and nothing else
 | `'a'` | `char(97)` |
 | `"abc"` | `['a','b','c']` |
 | `∅` | `union()` |
-| `_` | `=()` — matches anything |
 | `{1,2,3}` | `map(1,true, 2,true, 3,true)` |
 | `String` | `List(Char)` |
 | `Char` | isomorphic to the whole numbers 0..1114111 without the surrogates 55296..57343 |

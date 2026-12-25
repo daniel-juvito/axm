@@ -3,11 +3,10 @@ open Eval
 
 (* ---- unification ---- *)
 
-(* `=` on two or more values: wildcards match anything, the rest must agree. *)
-let unify ctx args =
-  match List.filter (function Wild -> false | _ -> true) (List.map (pure ctx) args) with
-  | [] -> Wild
-  | [ x ] -> x
+(* `=`: all arguments are the same, which is trivially so for one or none. *)
+let same ctx args =
+  match List.map (pure ctx) args with
+  | [] -> Bool true
   | x :: rest -> Bool (List.for_all (equal ctx x) rest)
 
 (* ---- composition ---- *)
@@ -511,7 +510,7 @@ let operators =
   let id () = !identity in
   [ arith "+" 0 Q.add;
     arith "*" 1 Q.mul;
-    operator "=" ~monoid:false ~strict:false ~identity:(fun () -> Wild) unify;
+    operator "=" ~monoid:false ~strict:false ~identity:(fun () -> Bool true) same;
     operator "." ~identity:id ~check:is_callable (fun _ fs -> compose (List.rev fs));
     operator ".." ~identity:id ~check:is_callable (fun _ fs -> compose fs) ]
 
