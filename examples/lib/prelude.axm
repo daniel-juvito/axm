@@ -27,17 +27,17 @@ gcd  =  fn((a, b), if(=(b, 0), abs(a), gcd(b, mod(a, b))))
 -- ---- Maybe ----
 
 Maybe  =  fn(a, fn(m, and(Tagged(m), match(map(
-             nothing,  fn(x, not(≠(x, ()))),
-             just,     a,
-             _,        fn(_, false)
+             (nothing,  fn(x, not(≠(x, ())))),
+             (just,     a),
+             (_,        fn(_, false))
            ), m))))
 
 maybe_map   =  fn(f, fn(m, match(map(
-                  nothing,  fn((), nothing),
-                  just,     fn(x, just(f(x)))
+                  (nothing,  fn((), nothing)),
+                  (just,     fn(x, just(f(x))))
                 ), m)))
-maybe_then  =  fn((m, f), match(map(nothing, fn((), nothing),  just, f), m))
-or_else     =  fn((m, x), match(map(nothing, fn((), x),  just, id), m))
+maybe_then  =  fn((m, f), match(map((nothing, fn((), nothing)),  (just, f)), m))
+or_else     =  fn((m, x), match(map((nothing, fn((), x)),  (just, id)), m))
 
 Functor(Axm, Axm, Maybe, maybe_map)  =  true
 

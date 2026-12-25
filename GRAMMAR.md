@@ -79,7 +79,7 @@ local    = "(" pattern "," expr ")"           (* names and their value *)
 claims   = "claim" "(" args "," expr ")" ;    (* what must hold, and the body *)
 
 map      = "map" "(" [ entry { "," entry } ] ")" ;
-entry    = key "," expr ;
+entry    = "(" key "," expr ")" ;
 key      = name                               (* the name itself *)  (* [D10] *)
          | "_"                                (* default, at most once *)
          | expr ;                             (* evaluated *)
@@ -108,7 +108,7 @@ set      = "set" "(" [ args ] ")" ;           (* same as { ... } *)
 | D7 | **Decided.** `f(x) = body` does **not** define a function; it is a claim about an existing `f`. Write `f = fn(x, body)`. | The spec writes `if(cond, x, y) = ...` and `Vec(n) = ...` as explanation, but real definitions such as `fact` use `fn`. | Make it sugar for `f = fn(x, body)`. This would conflict with D6. |
 | D8 | **Decided.** No trailing comma. | Not in the spec. | - |
 | D9 | **Decided.** `_` is an ignored parameter, inside a tuple pattern or as the whole pattern: `fn(_, 7)`. It is also the default key of a map. Anywhere else it is an error, because it is a pattern and not a value; this is reported before the program runs, like an unbound name. | It matches anything, as in a map. | - |
-| D10 | **Decided.** A bare name in key position is the name itself, not the value of a variable, in `map(...)`, `set(...)` and `{...}` alike. Use `(k)` to evaluate it. `M(name)` and `get(M, name)` try the name first and then the variable. | `map(double, ...)`, `map(ok, x)` and `Math(double)` need this. | - |
+| D10 | **Decided.** A bare name in key position is the name itself, not the value of a variable, in `map(...)`, `set(...)` and `{...}` alike. Use `(k)` to evaluate it. `M(name)` and `get(M, name)` try the name first and then the variable. | `map((double, ...))`, `map((ok, x))` and `Math(double)` need this. | - |
 | D11 | **Decided.** Functions are written `fn(x, e)`; `map(...)` is data only. No arrow syntax. | `map(x, e)` used to mean both. | - |
 | D12 | **Decided.** The reserved words listed above, `fn` included. `if` and `get` stay special forms, because as ordinary functions they break tests: `if` would evaluate both branches, and `get(M, name)` could not look up a bare name (D10). `get` would also lose tail calls in its branches. | They do not evaluate all their arguments first. | - |
 | D13 | **Decided.** `let((x, value), body)` is the only way to name a value inside an expression; `fn` never names one. The names of one `let` see each other, so functions can be recursive. `claim(c, body)` is the only way to make a claim inside one. Both take any number of entries and then a body. | A `let` then says the same as the lines of a module, so that a file can become one expression. Pairs show which value belongs to which name. | `x := value` inside `let`; it needs a new symbol. `let(x, value, body)`; commas have to be counted. Claims among the names; then it does not show where they hold. `assume`; it says that nothing is checked. |

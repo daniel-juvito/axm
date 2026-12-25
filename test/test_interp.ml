@@ -5,9 +5,9 @@ let defs = {|
 double = fn(x, x(*)(2))
 square = fn(x, x(*)(x))
 inc    = fn(x, x(+)(1))
-max    = fn((x,y), get(map(true, x, false, y), x(>)(y)))
-fact   = fn(n, get(map(0, 1, _, n(*)(fact(n(-)(1)))), n))
-M      = map(double, double, inc, inc)
+max    = fn((x,y), get(map((true, x), (false, y)), x(>)(y)))
+fact   = fn(n, get(map((0, 1), (_, n(*)(fact(n(-)(1))))), n))
+M      = map((double, double), (inc, inc))
 |}
 let prints = prints ~defs
 let fails = fails ~defs
@@ -18,9 +18,9 @@ let values () =
   prints "[1](cat)([2],[3])" "[1, 2, 3]";
   prints "true(and)(false)(or)(true)" "true";
   prints "inter()" "U";
-  prints "inter({1,2}, inter())" "map(1, true, 2, true)";
-  prints "inter({1,2}, {2,3})" "map(2, true)";
-  prints "union({1}, {2})" "map(1, true, 2, true)";
+  prints "inter({1,2}, inter())" "map((1, true), (2, true))";
+  prints "inter({1,2}, {2,3})" "map((2, true))";
+  prints "union({1}, {2})" "map((1, true), (2, true))";
   prints "<({1}, {1,2})" "true";
   prints "<({1}, {1})" "false";
   prints "1(/)(3)(*)(3)" "1";
@@ -43,8 +43,8 @@ let values () =
   prints "lmap(char, [72, 105])" "\"Hi\"";
   prints "lmap(code, \"Hi\")" "[72, 105]";
   prints "=(\"Hi\", [72, 105])" "false";
-  prints "map('a', 1, 97, 2)('a')" "1";
-  prints "map('a', 1, 97, 2)(97)" "2";
+  prints "map(('a', 1), (97, 2))('a')" "1";
+  prints "map(('a', 1), (97, 2))(97)" "2";
   prints "[char(0)(=)(char(0)), code(char(1114111)), code(char(55295)), code(char(57344))]" "[true, 1114111, 55295, 57344]";
   prints "sub(inter(Char, Number), {})" "true";
   prints "sub({'a', 'b'}, Char)" "true";
@@ -59,26 +59,26 @@ let values () =
   fails "code(\"a\")" "`code` expects Char, got List";
   fails "show(_)" "`_` is not a value";
   fails "show(inc)" "`show` expects a number, a Char, a Boolean, or a tuple or list of these, got function";
-  fails "show([1, map(1, 2)])" "got Map";
+  fails "show([1, map((1, 2))])" "got Map";
   fails "log({1, 2})" "`log` expects a number, a Char, a Boolean, or a tuple or list of these, got Map";
   fails "log([97, inc])" "`log` expects a number, a Char, a Boolean, or a tuple or list of these, got function";
   fails "show([1, log(\"x\")])" "only a description";
   prints "divmod(7, -2)" "(-3, 1)";
-  prints "=(ok(1), map(ok, 1))" "true";
+  prints "=(ok(1), map((ok, 1)))" "true";
   prints "1(≠)(1)" "false";
   prints ".(+, duplicate(2))(5)" "10";
   prints ".(cat, split(2))([1,2,3])" "[1, 2, 3]";
   prints ".(max, swap)(1, 2)" "2";
   prints ".(neg, .())(1)" "-1";
   prints ".(fn(p, p), swap)(1, 2)" "(2, 1)";
-  prints "{x}\nx = 1" "map(x, true)";
-  prints "set(x)\nx = 1" "map(x, true)";
+  prints "{x}\nx = 1" "map((x, true))";
+  prints "set(x)\nx = 1" "map((x, true))";
   prints "M(double)(4)" "8";
   prints "get(M, inc)(4)" "5";
   prints "if(true, 1, 1(/)(0))" "1";
-  prints "map((0,0), 5, (0,1), 6)(0, 1)" "6";
-  prints "k = 3\nmap((k), 1)(3)" "1";
-  prints "domain(M)" "map(double, true, inc, true)";
+  prints "map(((0,0), 5), ((0,1), 6))(0, 1)" "6";
+  prints "k = 3\nmap(((k), 1))(3)" "1";
+  prints "domain(M)" "map((double, true), (inc, true))";
   prints {|"a\nb"|} {|"a\nb"|};
   prints {|cat("é", "∘")|} {|"é∘"|};
   prints "η = 1\nη" "1";
@@ -114,18 +114,18 @@ let values () =
   prints "=(log(\"x\"), 1)" "false";
   fails "=(log(\"x\"), log(\"x\"))" "two effects are equal";
   (* Values are lazy and cached, keys are eager. *)
-  prints "map(1, 5, 2, 1(/)(0))(1)" "5";
-  prints "get(map(1, 5, 2, 1(/)(0)), 1)" "5";
-  fails "map(1, 5, 1(/)(0), 6)" "division by zero";
-  fails "get(map(1, 5, 1(/)(0), 6), 1)" "division by zero";
-  fails "get(map(1, 5, 1, 6), 1)" "key 1 is bound twice";
+  prints "map((1, 5), (2, 1(/)(0)))(1)" "5";
+  prints "get(map((1, 5), (2, 1(/)(0))), 1)" "5";
+  fails "map((1, 5), (1(/)(0), 6))" "division by zero";
+  fails "get(map((1, 5), (1(/)(0), 6)), 1)" "division by zero";
+  fails "get(map((1, 5), (1, 6)), 1)" "key 1 is bound twice";
   prints "nat = cat([0], defer(lmap(inc, nat)))\ntake(3, filter(fn(n, =(mod(n,2), 0)), nat))" "[0, 2, 4]";
-  prints "nat = cat([0], defer(lmap(inc, nat)))\nget(map([], 0, _, 1), nat)" "1";
-  prints "count = fn(n, get(map(0, \"done\", _, count(pred(n))), n))\ncount(200000)" {|"done"|};
+  prints "nat = cat([0], defer(lmap(inc, nat)))\nget(map(([], 0), (_, 1)), nat)" "1";
+  prints "count = fn(n, get(map((0, \"done\"), (_, count(pred(n)))), n))\ncount(200000)" {|"done"|};
   prints "count = fn(n, if(=(n, 0), \"done\", count(pred(n))))\ncount(200000)" {|"done"|};
   prints "tag(nothing)" "nothing";
   prints "tag(defer(1))" "deferred";
-  prints "get(map(just, 1, nothing, 0), tag(just(3)))" "1"
+  prints "get(map((just, 1), (nothing, 0)), tag(just(3)))" "1"
 
 let errors () =
   fails "1(+)(1) = 3" "unification of 2 and 3 fails";
@@ -134,7 +134,7 @@ let errors () =
   fails "f = fn(n, cat([n], f(n)))\nf(0)" "recursion is too deep";
   fails "if(true, 1, typo)" "`typo` is not bound";
   fails "M(triple)" "`triple` is not bound";
-  fails "map(1, 2, 1, 3)" "key 1 is bound twice";
+  fails "map((1, 2), (1, 3))" "key 1 is bound twice";
   fails ".(max, neg)(1)" "takes 2 argument(s), got 1";
   fails "max(1, 3, 2)" "takes 2 argument(s), got 3";
   fails "max()" "takes 2 argument(s), got 0";
@@ -152,12 +152,12 @@ let errors () =
   prints "1(+)(2)" "3";
   prints "fn(x, 7)(+)" "7";
   prints "fn(f, fn(g, (f, g)))(.)(3)" "(., 3)";
-  prints "map(1, true, _, false)(<)" "false";
+  prints "map((1, true), (_, false))(<)" "false";
   prints "f = fn(x, if(=(x, 1), 2, fn(y, 5)))\nf(1)(+)(3)" "5";
   fails "neg(.)(abs)" "`neg` expects Number, got operator .";
   fails "{1}(union)({2})" "Boolean false is a value";
   prints "{1}(<)" "false";
-  fails "map(1, 2)(=)(map(1, 2))" "key = is not in the domain of the map";
+  fails "map((1, 2))(=)(map((1, 2)))" "key = is not in the domain of the map";
   prints "get({1}, union)" "false";
   fails "ok(1)(effect)(ok(2))" "key effect is not in the domain of the map";
   fails {|log("x")(effect)(log("y"))|} "key effect is not in the domain of the map";
@@ -173,10 +173,10 @@ let grammar () =
   prints "-1" "-1";
   prints "+(-1, 2)" "1";
   prints "1--1" "1";
-  prints "map(ok, 1)" "map(ok, 1)";
-  prints "x = 9\nmap(x, 1)" "map(x, 1)";
-  prints "x = 9\nmap((x), 1)" "map(9, 1)";
-  prints "map(f, fn(x, x))(f)(3)" "3";
+  prints "map((ok, 1))" "map((ok, 1))";
+  prints "x = 9\nmap((x, 1))" "map((x, 1))";
+  prints "x = 9\nmap(((x), 1))" "map((9, 1))";
+  prints "map((f, fn(x, x)))(f)(3)" "3";
   prints "fn(_, 7)(1)" "7";
   prints "fn((x, y), y)" "fn((x, y), ...)";
   fails "fn(1, 2)" "expects a name";
@@ -197,7 +197,7 @@ let grammar () =
   prints "x = 1\nlet((y, x(+)(1)), (x, 5), y)(+)(x)" "7";
   prints "x = 1\nlet((x, 2), let((x, 3), x)(+)(x))(+)(x)" "6";
   prints "let((x, 1), fn(y, x(+)(y)))(2)" "3";
-  prints "k = 1\nlet((M, map(k, 5)), M(k))" "5";
+  prints "k = 1\nlet((M, map((k, 5))), M(k))" "5";
   prints "let((_, 1), 5)" "5";
   prints "let((x, defer(1(/)(0))), 5)" "5";
   prints "let((x, 2), x(*)(3)) = 6" "";
@@ -212,7 +212,7 @@ let grammar () =
   prints "f = fn(n, let((b, a(-)(1)), (a, n), if(=(n, 0), 0, f(b))))\nf(200000)" "0";
   prints "fn(x, let((y, z(+)(x)), (z, let((w, v(+)(x)), (v, 1), w)), y))(5)" "11";
   prints "let((xs, cat([1], defer(lmap(inc, xs)))), take(3, xs))" "[1, 2, 3]";
-  prints "let((double, inc), (M, map(double, 5)), M(double))" "5";
+  prints "let((double, inc), (M, map((double, 5))), M(double))" "5";
   prints "k = fn(x, let((f, fn(y, g(y))), (g, fn(y, y(+)(x))), f))\n\n(k(1)(1), k(2)(1))" "(2, 3)";
   prints "k = fn(x, let((T, fn(v, U(v))), (U, fn(v, =(v, x))), T))\n\n(=(k(1), k(1)), =(k(1), k(2)))" "(true, false)";
   prints "k = fn(x, let((U, fn(v, =(v, x))), (a, b), (b, 1), let((x, 5), (c, d), (d, 1), fn(v, U(v)))))\n=(k(1), k(2))" "false";
@@ -270,11 +270,11 @@ let grammar () =
   fails "claim = 1" "`claim` is reserved";
   fails "f = claim" "`claim` is syntax";
   (* open *)
-  prints "Box = map(a, 1, b, 2)\nlet(open(Box, a, b), (c, a(+)(b)), c)" "3";
-  prints "let((c, a(+)(b)), open(Box, a, b), (Box, map(a, 1, b, 2)), c)" "3";
-  prints "let((Box, map(a, 1)), open(Box, a), (a, 1), a)" "1";
-  fails "let((Box, map(a, 1)), open(Box, a), (a, 2), a)" "`a` is bound twice: unification of 1 and 2 fails";
-  fails "let((Box, map(a, 1)), open(Box), a)" "`open` can only take all names of an import";
+  prints "Box = map((a, 1), (b, 2))\nlet(open(Box, a, b), (c, a(+)(b)), c)" "3";
+  prints "let((c, a(+)(b)), open(Box, a, b), (Box, map((a, 1), (b, 2))), c)" "3";
+  prints "let((Box, map((a, 1))), open(Box, a), (a, 1), a)" "1";
+  fails "let((Box, map((a, 1))), open(Box, a), (a, 2), a)" "`a` is bound twice: unification of 1 and 2 fails";
+  fails "let((Box, map((a, 1))), open(Box), a)" "`open` can only take all names of an import";
   fails "let(open(P, x))" "`let` takes pairs of a name and its value, and then a body";
   fails "let((x, open(P, x)), x)" "`open` stands on a line of its own";
   fails "let(((a, b), (1, 2, 3)), a)" "takes 2 argument(s), got 3";
@@ -288,16 +288,16 @@ let grammar () =
   List.iter (fun s -> fails s "`let` takes pairs of a name and its value, and then a body")
     [ "let()"; "let(1)"; "let((x, 1))"; "let(x, 1)"; "let(x, 1, x)"; "let((x, 1), y, 2, x)"; "let((x, 1, 2), x)"; "let([x, 1], x)" ];
   (* open; with files in [modules] *)
-  prints "Box = map(a, 1, b, 2)\nopen(Box, a, b)\na(+)(b)" "3";
-  prints "Box = map(a, 1)\nopen(Box, a)\nBox = map(a, 1)\na" "1";
+  prints "Box = map((a, 1), (b, 2))\nopen(Box, a, b)\na(+)(b)" "3";
+  prints "Box = map((a, 1))\nopen(Box, a)\nBox = map((a, 1))\na" "1";
   fails "open()" "`open` takes a module";
-  fails "Box = map(a, 1)\nopen(Box, a, a)" "`a` appears twice in one `open`";
-  fails "Box = map(a, 1)\nopen(Box, 1)" "after its module, `open` takes names";
-  fails "Box = map(a, 1)\nopen(Box, _)" "after its module, `open` takes names";
-  fails "Box = map(a, 1)\nopen(Box, map)" "`map` is reserved";
-  fails "Box = map(a, 1)\nopen(Box, a) = 1" "expected end of line";
-  fails "Box = map(a, 1)\nf = fn(x, open(Box, a))" "`open` stands on a line of its own, or among the names of a `let`";
-  fails "Box = map(a, 1)\nx = open(Box, a)" "`open` stands on a line of its own, or among the names of a `let`";
+  fails "Box = map((a, 1))\nopen(Box, a, a)" "`a` appears twice in one `open`";
+  fails "Box = map((a, 1))\nopen(Box, 1)" "after its module, `open` takes names";
+  fails "Box = map((a, 1))\nopen(Box, _)" "after its module, `open` takes names";
+  fails "Box = map((a, 1))\nopen(Box, map)" "`map` is reserved";
+  fails "Box = map((a, 1))\nopen(Box, a) = 1" "expected end of line";
+  fails "Box = map((a, 1))\nf = fn(x, open(Box, a))" "`open` stands on a line of its own, or among the names of a `let`";
+  fails "Box = map((a, 1))\nx = open(Box, a)" "`open` stands on a line of its own, or among the names of a `let`";
   fails "open(Box, a)" "`Box` is not bound";
   fails "open = 1" "`open` is reserved";
   fails "f = open" "`open` is syntax";
@@ -331,8 +331,11 @@ let grammar () =
   fails "map = 1" "`map` is reserved";
   fails "true = 1" "reserved";
   fails "+ = 1" "cannot be redefined";
-  fails "map(1, 2, 3)" "key/value pairs";
-  fails "map(_, 1, _, 2)" "appears twice";
+  List.iter (fun s -> fails s "`map` takes pairs of a key and its value")
+    [ "map(1, 2)"; "map((1, 2), 3)"; "map((1, 2, 3))"; "map([1, 2])"; "map(())"; "p = (1, 2)\nmap(p)" ];
+  prints "map(((1, 2), 3), (_, map((1, 2))))" "map(((1, 2), 3), (_, map((1, 2))))";
+  prints "k = 1\n[map((k, 2)), map(((k), 2))]" "[map((k, 2)), map((1, 2))]";
+  fails "map((_, 1), (_, 2))" "appears twice";
   fails "fn((x, x), x)" "parameter `x` appears twice";
   fails "g(x) = x" "`g` is not bound";
   fails "1 + 2" "expected end of line";
@@ -344,12 +347,12 @@ let effects () =
     check src (r = Ok want && t = trace) (fun () ->
         Printf.sprintf "got  %s [%s]\n     want %s [%s]" (show r) t want trace)
   in
-  let unit = "map(ok, ())" in
+  let unit = "map((ok, ()))" in
   case {|effect(log("a"), log("b"))|} unit "log a;log b";
   case {|effect(log("a"), log("b"))|} unit "log a;log b";
   case {|async(read("in"), fn(s, write("out", cat(s, "!"))))|} unit "read in;write out data!";
-  case {|effect(read("gone"), log("b"))|} {|map(err, "no such file: gone")|} "read gone";
-  case {|async(read("gone"), fn(s, log(s)))|} {|map(err, "no such file: gone")|} "read gone";
+  case {|effect(read("gone"), log("b"))|} {|map((err, "no such file: gone"))|} "read gone";
+  case {|async(read("gone"), fn(s, log(s)))|} {|map((err, "no such file: gone"))|} "read gone";
   case "async(defer(1(+)(1)), fn(n, log(n)))" unit "log 2";
   case {|fst(1, log("a"))|} "1" "";
   (* `log` looks at the value, not at how it was made. *)
@@ -374,11 +377,11 @@ let effects () =
   case "a = defer(log(\"a\"))\nasync(effect(a, a), ok)" unit "log a;log a";
   case "a = effect(log(\"a\"), log(\"b\"))\neffect(a, a)" unit "log a;log b;log a;log b";
   case "a = async(read(\"in\"), fn(s, log(s)))\neffect(a, a)" unit "read in;log data;read in;log data";
-  case "m = map(k, log(\"a\"))\neffect(m(k), m(k))" unit "log a;log a";
+  case "m = map((k, log(\"a\")))\neffect(m(k), m(k))" unit "log a;log a";
   case ".(fn(e, effect(e, e)), log)(\"a\")" unit "log a;log a";
-  case "a = read(\"gone\")\neffect(a, a)" {|map(err, "no such file: gone")|} "read gone";
+  case "a = read(\"gone\")\neffect(a, a)" {|map((err, "no such file: gone"))|} "read gone";
   case "loop = fn(n, if(=(n,0), ok(n), effect(log(n), defer(loop(pred(n))))))\neffect(loop(2), ok(()))"
-    "map(ok, 0)" "log 2;log 1"
+    "map((ok, 0))" "log 2;log 1"
 
 (* effect is a monoid over effects that are ok, err, deferred or I/O. Two
    effects are the same when running them gives the same result and the same
@@ -404,7 +407,7 @@ let effect_laws () =
   let vs =
     [ "named"; "ok(())"; "ok(1)"; "ok(2)"; {|err("a")|}; {|err("b")|};
       "defer(ok(()))"; "defer(ok(3))"; {|defer(err("c"))|}; "ok(defer(()))";
-      "defer(ok(1(/)(0)))"; "defer(1(/)(0))"; "map(deferred, ok(4))";
+      "defer(ok(1(/)(0)))"; "defer(1(/)(0))"; "map((deferred, ok(4)))";
       "defer(defer(ok(5)))"; {|log("x")|}; {|read("in")|}; {|read("gone")|};
       {|defer(log("y"))|} ]
   in
@@ -427,13 +430,13 @@ let effect_laws () =
     let r, t = outcome src in
     check src (r = Ok want && t = trace) (fun () -> show r ^ " [" ^ t ^ "]")
   in
-  gives "effect(named, named)" {|map(ok, "data")|} "log n;read in;log n;read in";
-  gives {|effect(ok(1), log("x"))|} "map(ok, 1)" "log x";
-  gives {|effect(read("in"), log("x"))|} {|map(ok, "data")|} "read in;log x";
-  gives {|effect(log("x"), err("a"), log("y"))|} {|map(err, "a")|} "log x";
-  gives {|effect(err("a"), log("x"), err("b"))|} {|map(err, "a")|} "";
+  gives "effect(named, named)" {|map((ok, "data"))|} "log n;read in;log n;read in";
+  gives {|effect(ok(1), log("x"))|} "map((ok, 1))" "log x";
+  gives {|effect(read("in"), log("x"))|} {|map((ok, "data"))|} "read in;log x";
+  gives {|effect(log("x"), err("a"), log("y"))|} {|map((err, "a"))|} "log x";
+  gives {|effect(err("a"), log("x"), err("b"))|} {|map((err, "a"))|} "";
   (* An err on the left stops a broken deferred part, in either grouping. *)
-  gives {|effect(err("a"), effect(defer(1(/)(0)), ok(1)))|} {|map(err, "a")|} ""
+  gives {|effect(err("a"), effect(defer(1(/)(0)), ok(1)))|} {|map((err, "a"))|} ""
 
 (* ...and in constant memory. The first step stays reachable through the name
    `head` for the whole run, so any link from one step to the next would show. *)
@@ -473,12 +476,12 @@ let long_loops () =
   in
   let step = "async(ok(n), ok)" and next = "defer(loop(pred(n)))" in
   let until last body = Printf.sprintf "if(=(n,0), %s, %s)" last body in
-  gives "each with a value" (until "ok(())" ("effect(" ^ step ^ ", " ^ next ^ ")")) "map(ok, 1)";
-  gives "each with ()" (until "ok(7)" ("effect(async(ok(n), fn(x, ok(()))), " ^ next ^ ")")) "map(ok, 7)";
-  gives "ending in err" (until {|err("end")|} ("effect(" ^ step ^ ", " ^ next ^ ")")) {|map(err, "end")|};
-  gives "through async" (until "ok(7)" "async(ok(n), fn(x, loop(pred(x))))") "map(ok, 7)";
-  gives "without I/O" (until "ok(())" ("effect(ok(n), " ^ next ^ ")")) "map(ok, 1)";
-  gives "nested on the left" (until "ok(7)" ("effect(" ^ next ^ ", " ^ step ^ ")")) "map(ok, 1000000)";
+  gives "each with a value" (until "ok(())" ("effect(" ^ step ^ ", " ^ next ^ ")")) "map((ok, 1))";
+  gives "each with ()" (until "ok(7)" ("effect(async(ok(n), fn(x, ok(()))), " ^ next ^ ")")) "map((ok, 7))";
+  gives "ending in err" (until {|err("end")|} ("effect(" ^ step ^ ", " ^ next ^ ")")) {|map((err, "end"))|};
+  gives "through async" (until "ok(7)" "async(ok(n), fn(x, loop(pred(x))))") "map((ok, 7))";
+  gives "without I/O" (until "ok(())" ("effect(ok(n), " ^ next ^ ")")) "map((ok, 1))";
+  gives "nested on the left" (until "ok(7)" ("effect(" ^ next ^ ", " ^ step ^ ")")) "map((ok, 1000000))";
   (* Pure code can wait for a long pure sequence too. *)
   let r, _ = run "loop = fn(n, if(=(n,0), ok(()), effect(ok(n), defer(loop(pred(n))))))\n\n=(loop(1000000), ok(1))" in
   check "a million steps, compared with =" (r = Ok "true") (fun () -> show r)
@@ -507,7 +510,7 @@ let deep_recursion () =
   check "a value nested 300,000 deep is written"
     (match r with Ok s -> String.length s = 1_500_001 | Error _ -> false)
     (fun () -> match r with Ok s -> string_of_int (String.length s) | Error m -> m);
-  fails "x = map(1, x)\nx" "recursion is too deep";
+  fails "x = map((1, x))\nx" "recursion is too deep";
   (* Questions about types are answered the same however deep the program is. *)
   let small = "small = fn(x, <(succ(x), 5))\n" in
   prints (small ^ down "sub({1,2}, small), and(true, f(pred(n)))" ^ "f(100000)") "true";
@@ -527,7 +530,7 @@ let deep_recursion () =
   ends "and" "f = fn(n, and(true, f(n)))\nf(0)" "1:21" 1_000_000;
   ends "with a question in every call" (small ^ "f = fn(n, and(sub({1,2}, small), f(succ(n))))\nf(0)") "2:19" 1_000_000;
   (* Through the entries of a map, the interpreter itself is recursive. *)
-  ends "an entry" "f = fn(n, succ(map(1, f(n))(1)))\nf(0)" "1:20" 10_000;
+  ends "an entry" "f = fn(n, succ(map((1, f(n)))(1)))\nf(0)" "1:21" 10_000;
   ends "fix" "fix(fn(self, fn(n, succ(self(n)))))(0)" "1:25" 1_000_000;
   (* An error leaves nothing behind that waits. *)
   let session = Interp.session (Interp.create (fst (recorder []))) in
@@ -559,7 +562,7 @@ let laws () =
     [ ("+", [ "0"; "1"; "-2" ]); ("*", [ "0"; "1"; "3" ]);
       ("and", [ "true"; "false" ]); ("or", [ "true"; "false" ]);
       ("cat", [ "[]"; "[1]"; {|"ab"|} ]);
-      ("union", [ "{}"; "{1}"; "map(1, 2, 3, 4)" ]);
+      ("union", [ "{}"; "{1}"; "map((1, 2), (3, 4))" ]);
       ("inter", [ "{1,2}"; "{2}"; "{}" ]) ]
 
 let modules () =
@@ -662,15 +665,15 @@ let modules () =
   opens "before the import" "open(L)\ninc(two)\nL = import(\"lib\")" "3";
   opens "an import in place" "open(import(\"lib\"), two)\ntwo\nlen([1])" "2;1";
   opens "all names of an import in place" "open(import(\"lib\"))\ninc(two)" "3";
-  opens "any map, if the names are listed" "m = map(a, 1, b, 2)\nopen(m, b, a)\na(-)(b)" "-1";
-  opens "a default" "open(map(a, 1, _, 5), a, b)\n[a, b]" "[1, 5]";
+  opens "any map, if the names are listed" "m = map((a, 1), (b, 2))\nopen(m, b, a)\na(-)(b)" "-1";
+  opens "a default" "open(map((a, 1), (_, 5)), a, b)\n[a, b]" "[1, 5]";
   opens "the same name twice" "L = import(\"lib\")\nopen(L)\nopen(L, inc)\ninc = L(inc)\ntwo = 2\ninc(two)" "3";
   closed "another value" "open(import(\"lib\"), two)\ntwo = 3" "main.axm:2:1: `two` is bound twice: unification of 2 and 3 fails";
   closed "another function" "inc = fn(x, x)\nopen(import(\"lib\"))"
     "main.axm:2:1: `inc` is bound twice: cannot decide whether two functions are equal";
   closed "a name that is not there" "open(import(\"lib\"), tow)" "main.axm:1:21: key tow is not in the domain";
   closed "a module that is not there" "open(import(\"gone\"))" "main.axm:1:6: cannot load module";
-  closed "a map without a list" "m = map(a, 1)\nopen(m)" "main.axm:2:6: `open` can only take all names of an import";
+  closed "a map without a list" "m = map((a, 1))\nopen(m)" "main.axm:2:6: `open` can only take all names of an import";
   closed "the first binding counts" "L = 1\nL = import(\"lib\")\nopen(L)" "main.axm:3:6: `open` can only take all names";
   closed "not a module" "open(3, a)" "main.axm:1:9: `open` expects a module, got Number 3";
   good "open: names go on through a module that opens another"
@@ -694,7 +697,7 @@ let modules () =
         later = fn((h, n), cat([n], defer(later(h, h(n)))))\n\
         two = fn(x, fn(y, x(/)(y)))\n\
         try = fn((h, n), if(sub({1}, fn(v, h(v)(>)(0))), half(n), 0))\n\
-        record = fn(n, map(a, half(n)))\n\
+        record = fn(n, map((a, half(n))))\n\
         assumes = fn(m, let((x, proof(Number, fn(v, m(2)))), m(2)))\n\
         limited = fn((h, n), on(fn(v, h(v)), half)(n))\n\
         find = fn((m, k), m(k))\n\
@@ -727,11 +730,11 @@ let modules () =
   blames "a continuation" "main = async(ok(0), half)" "2:8" "1:14";
   blames "a claim" "half(0) = 1" "2:1" "1:14";
   blames "after a domain that cannot be decided" "limited(fn(v, =(fn(x, 1), fn(x, 2))), 0)" "2:1" "1:14";
-  let r, _, _ = project (("main.axm", "open(import(\"lib\"))\nfind(map(1, fn(n, half(n))(0)), 5)") :: lib) in
+  let r, _, _ = project (("main.axm", "open(import(\"lib\"))\nfind(map((1, fn(n, half(n))(0))), 5)") :: lib) in
   check "blame: after a value that is tried and fails"
     (match r with Error e -> contains e "/main.axm:2:1: key 5 is not in the domain of the map\n  inside " | _ -> false)
     (fun () -> shown r);
-  blames "a value that failed before" "assumes(map(1, true, 2, half(0)))" "2:25" "1:14";
+  blames "a value that failed before" "assumes(map((1, true), (2, half(0))))" "2:28" "1:14";
   let stays name files want =
     let r, _, _ = project files in
     check ("blame: " ^ name)
@@ -898,8 +901,8 @@ let substitution () =
   let names table = List.of_seq (Hashtbl.to_seq_keys table) in
   let functions = List.sort_uniq compare (names Eval.builtins @ names Eval.symbols) in
   let others =
-    [ "1"; "[]"; "[1, 2]"; "(1, 2)"; "{1, 2}"; {|map(2, "x")|}; "map(2, true, _, false)";
-      "map(a, true)"; "Number"; "neg"; "fn(x, x(2))" ]
+    [ "1"; "[]"; "[1, 2]"; "(1, 2)"; "{1, 2}"; {|map((2, "x"))|}; "map((2, true), (_, false))";
+      "map((a, true))"; "Number"; "neg"; "fn(x, x(2))" ]
   in
   let result m src =
     let r = Interp.eval_source (Interp.session (Interp.create (fst (recorder [])))) ("A = " ^ m ^ "\n" ^ src) in
@@ -930,14 +933,14 @@ let substitution () =
                 [ Printf.sprintf "%s(A, %s)" f o; Printf.sprintf "%s(%s, A)" f o ])
             others)
         functions)
-    [ ("String", "List(Char)"); ("List({1, 2})", "List(map(1, true, 2, true, _, false))");
+    [ ("String", "List(Char)"); ("List({1, 2})", "List(map((1, true), (2, true), (_, false)))");
       ("union(Number, String)", "union(String, Number)"); ("List(defer(Number))", "List(Number)") ]
 
 (* `=` is reflexive, symmetric and transitive, and always gives a Boolean. *)
 let equality () =
   let values =
-    [ "0"; "1"; "2(/)(2)"; "true"; "'a'"; "\"a\""; "['a']"; "[]"; "()"; "(1, 2)"; "{1}"; "map(1, true)";
-      "map(1, true, _, false)"; "Number"; "String"; "List(Char)"; "ok(1)"; "defer(1)"; "nothing" ]
+    [ "0"; "1"; "2(/)(2)"; "true"; "'a'"; "\"a\""; "['a']"; "[]"; "()"; "(1, 2)"; "{1}"; "map((1, true))";
+      "map((1, true), (_, false))"; "Number"; "String"; "List(Char)"; "ok(1)"; "defer(1)"; "nothing" ]
   in
   let same a b =
     match run (Printf.sprintf "=(%s, %s)" a b) with
@@ -966,7 +969,7 @@ let equality () =
   List.iter
     (fun src -> fails src "`_` is not a value")
     [ "_"; "=(_, 10)"; "=(_, _)"; "x = _"; "[1, _]"; "(1, _)"; "{_}"; "neg(_)"; "_(1)"; "defer(_)"; "fn(x, _)";
-      "map(1, _)"; "map(_, _)"; "map(1, 2)(_)"; "get(map(1, 2), _)"; "if(true, 1, _)" ]
+      "map((1, _))"; "map((_, _))"; "map((1, 2))(_)"; "get(map((1, 2)), _)"; "if(true, 1, _)" ]
 
 let () =
   values (); equality (); errors (); grammar (); effects (); effect_laws (); loop_memory (); long_loops (); deep_recursion (); laws (); modules ();

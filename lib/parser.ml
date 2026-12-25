@@ -40,16 +40,15 @@ let params form n =
   in
   match n.node with Tuple es -> go [] es | _ -> go [] [ n ]
 
-let map_form pos args =
+let map_form args =
   let rec pairs acc default = function
     | [] -> Map { pairs = List.rev acc; default }
-    | { node = Wild; pos } :: v :: rest ->
+    | { node = Tuple [ { node = Wild; pos }; v ]; _ } :: rest ->
       if default <> None then fail_at pos "`_` appears twice in one map";
       pairs acc (Some v) rest
-    | k :: v :: rest -> pairs ((k, v) :: acc) default rest
-    | [ _ ] ->
-      fail_at pos "`map` takes key/value pairs, got %d arguments"
-        (List.length args)
+    | { node = Tuple [ k; v ]; _ } :: rest -> pairs ((k, v) :: acc) default rest
+    | { pos; _ } :: _ ->
+      fail_at pos "`map` takes pairs of a key and its value, as in map((1, x), (_, y))"
   in
   pairs [] None args
 
@@ -78,7 +77,7 @@ let call fn args =
     | Name "fn", [ p; body ] -> Fn (params "fn" p, body)
     | Name "fn", _ -> wrong "fn" 2
     | Name "claim", _ -> claim_form pos args
-    | Name "map", _ -> map_form pos args
+    | Name "map", _ -> map_form args
     | Name "set", _ -> set_of args
     | Name "defer", [ e ] -> Defer e
     | Name "defer", _ -> wrong "defer" 1

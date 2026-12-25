@@ -23,10 +23,10 @@ take(5, naturals)  =  [0,1,2,3,4]
 -- 6. Built-in functions
 duplicate(2, 3)  =  (3, 3)
 split([1,2,3,4], 2)  =  ([1,2], [3,4])
-get(map(1,2), 1)  =  2
+get(map((1,2)), 1)  =  2
 
 -- 7. Everything is a map
-{1, 2, 3}  =  map(1,true, 2,true, 3,true)
+{1, 2, 3}  =  map((1,true), (2,true), (3,true))
 code('a')  =  97
 "abc"  =  ['a', 'b', 'c']
 ""  =  []
@@ -47,12 +47,12 @@ get(Vec(3), [1,2])  =  false
 
 -- 12. Recursion
 fact  =  fn(n, get(map(
-           0,  1,
-           _,  n(*)(fact(n(-)(1)))
+           (0,  1),
+           (_,  n(*)(fact(n(-)(1))))
          ), n))
 fact2  =  fix(fn(self, fn(n, get(map(
-           0,  1,
-           _,  n(*)(self(n(-)(1)))
+           (0,  1),
+           (_,  n(*)(self(n(-)(1))))
          ), n))))
 fact(5)  =  120
 fact2(5)  =  120
@@ -61,7 +61,7 @@ fold(+, 0, [1, 2, 3, 4])  =  10
 *(1, 2, 3, 4)  =  24
 
 -- 13. Handling tagged values
-match(map(ok, fn(v, v(+)(1)), err, fn(m, m)), ok(1))  =  2
+match(map((ok, fn(v, v(+)(1))), (err, fn(m, m))), ok(1))  =  2
 
 -- 14. Modules
 Math  =  import("lib/math")

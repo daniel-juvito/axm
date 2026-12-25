@@ -362,7 +362,7 @@ and truth ctx o v =
   | v -> fail ctx "`%s` expects Boolean, got %s" o.op (describe v)
 
 (* f(name), when f has the bare name as a key. defer(x) stands for
-   map(deferred, x), so asking it for `deferred` gives the suspended
+   map((deferred, x)), so asking it for `deferred` gives the suspended
    computation without running it. *)
 and by_name ctx env f args =
   match f, args with
@@ -439,7 +439,7 @@ and apply ctx f arg =
     | Composite fs -> List.fold_left (fun v g -> apply ctx g v) arg fs
     | Seed (x, op) -> fold_from ctx x op (items arg)
     | Map m -> apply_map ctx m arg
-    (* An effect stands for map(deferred, ...), so this is a lookup too. *)
+    (* An effect stands for map((deferred, ...)), so this is a lookup too. *)
     | Io _ | Seq _ -> missing ctx.pos (pure ctx arg)
     | v ->
       (* Everything else is a plain value, and v(op) starts a fold. For a
