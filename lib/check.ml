@@ -3620,7 +3620,11 @@ let load_with st path k =
 
 let () =
   static_import := fun st m name ->
-    module_value (load_with st (Interp.module_path m.dir name) (fun _ _ -> ()))
+    module_value
+      (load_with st (Interp.module_path m.dir name) (fun m todo ->
+           List.iter
+             (fun e -> ignore (eval st { modul = m; vars = []; known = [] } e))
+             (Interp.proofs ~bound:(Hashtbl.mem m.binds) todo.exprs)))
 
 (* ---- entry points ---- *)
 

@@ -538,6 +538,29 @@ let modules () =
       ("a.axm", "B = import(\"b\")\nx = B(y)");
       ("b.axm", "A = import(\"a\")\ny = A(x)") ]
     "circular dependency" "";
+  (* A proof in a module is checked on import, as a claim is. *)
+  let wrong = "proof(Number, fn(x, =(x(*)(x), x)))" in
+  bad "a false proof in a module"
+    [ ("main.axm", "L = import(\"lib\")\nmain = log(\"no\")"); ("lib.axm", "a = 1\n" ^ wrong) ]
+    "lib.axm:2:1: the law does not hold for Number" "";
+  bad "a false proof behind another module"
+    [ ("main.axm", "open(import(\"a\"))\nmain = log(\"no\")"); ("a.axm", "B = import(\"b\")"); ("b.axm", "(" ^ wrong ^ ")") ]
+    "b.axm:1:2: the law does not hold for Number" "";
+  bad "a false proof about a function of the module"
+    [ ("main.axm", "L = import(\"lib\")"); ("lib.axm", "proof(Number, fn(x, =(f(x), x)))\nf = fn(x, x(+)(1))") ]
+    "lib.axm:1:1: the law does not hold for Number" "";
+  good "a proof that holds, and one that is not proven"
+    [ ("main.axm", "L = import(\"lib\")\nL(a)");
+      ("lib.axm", "a = 1\nproof(Number, fn(x, =(x(+)(a), a(+)(x))))\nproof(Integer, fn(x, x(*)(x)(*)(x)(≠)(x(+)(1))))") ]
+    "1";
+  good "other bare expressions of a module are not computed"
+    [ ("main.axm", "L = import(\"lib\")\nL(a)"); ("lib.axm", "a = 1\n5\n1(/)(0)") ] "1";
+  good "a function of the module that is called proof"
+    [ ("main.axm", "L = import(\"lib\")\nL(a)"); ("lib.axm", "a = 1\nproof = fn((x, y), 1(/)(0))\n" ^ wrong) ]
+    "1";
+  bad "a false proof in a module read at run time"
+    [ ("main.axm", "main = async(import(cat(\"li\", \"b\")), fn(m, log(\"no\")))"); ("lib.axm", wrong) ]
+    "the law does not hold for Number" "";
   bad "a missing static import is found in a branch that never runs"
     [ ("main.axm", "if(true, 1, import(\"gone\"))") ]
     "main.axm:1:13: cannot load module" "";
