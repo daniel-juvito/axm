@@ -154,18 +154,7 @@ let failure text =
 
 let rec strip (e : Ast.t) = match e.node with Paren e -> strip e | _ -> e
 
-let rec mentions x (e : Ast.t) =
-  let any = List.exists (mentions x) in
-  match e.node with
-  | Name y -> x = y
-  | Num _ | Chr _ | Str _ | Bool _ | Wild | Op _ | Import _ -> false
-  | Paren e | Defer e | Import_dyn e | From (e, _) -> mentions x e
-  | Call (f, es) -> any (f :: es)
-  | Tuple es | List es -> any es
-  | Get (a, b) -> any [ a; b ]
-  | Fn (ps, body) -> (not (List.mem x ps)) && mentions x body
-  | Map { pairs; default } ->
-    any (List.concat_map (fun (k, v) -> [ k; v ]) pairs @ Option.to_list default)
+let mentions = Ast.mentions
 
 (* ---- type algebra ---- *)
 

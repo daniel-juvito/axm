@@ -148,7 +148,7 @@ let lookup env name =
   match List.assoc_opt name env.vars with
   | Some v -> Some (ready v)
   | None -> (
-    match Hashtbl.find_opt env.modul.binds name with
+    match find_binding env.modul name with
     | Some t -> Some t
     | None -> Option.map ready (Hashtbl.find_opt builtins name))
 
@@ -196,6 +196,9 @@ let is_atom (e : Ast.t) =
   | Num _ | Chr _ | Str _ | Bool _ | Wild | Op _ | Name _ | Fn _ | Defer _ -> true
   | _ -> false
 
+(* The names of a let, and what they stand for. Filled in by Interp. *)
+let enter_let : (ctx -> env -> Ast.block -> env) ref = ref (fun _ _ _ -> assert false)
+
 (* Evaluate from inside the interpreter, as built-in functions do. *)
 let rec eval ctx env (e : Ast.t) =
   ctx.depth <- ctx.depth + 1;
@@ -238,6 +241,7 @@ and run ctx env (e : Ast.t) rest =
   | List es -> items_from ctx env of_list [] es rest
   | Map m -> finish ctx (build_map ctx env m) rest
   | Import path -> finish ctx (!static_import ctx env.modul path) rest
+  | Let b -> run ctx (!enter_let ctx env b) b.body rest
   | Import_dyn e -> finish ctx (!dynamic_import ctx env.modul (eval ctx env e)) rest
   | From (m, x) -> (
     let v = strict ctx (eval ctx env m) in

@@ -99,6 +99,7 @@ and modul = {
   mutable operations : string list;  (* as in Value *)
   mutable claims : claim list;
   mutable imports : (string * string) list;
+  inside : (Ast.block * env) option;  (* for the names of a let: what is around it *)
 }
 
 (* [stem] is the message up to the first part that depends on an unknown
@@ -223,8 +224,13 @@ let ok v = tagged "ok" v
 let err v = tagged "err" v
 let empty_map = { entries = []; default = None; universe = false }
 
-let new_module dir =
-  { dir; binds = Hashtbl.create 16; names = []; operations = []; claims = []; imports = [] }
+let new_module ?inside dir =
+  { inside; dir; binds = Hashtbl.create 16; names = []; operations = []; claims = []; imports = [] }
+
+let rec find_binding m x =
+  match Hashtbl.find_opt m.binds x, m.inside with
+  | None, Some (_, outer) -> find_binding outer.modul x
+  | t, _ -> t
 
 let suspend ?code f = { state = Pending f; label = ""; unheard = None; code }
 
@@ -436,8 +442,17 @@ and same_thunk t u =
 
 and same_fn x y =
   x == y
-  || x.body == y.body && x.env.modul == y.env.modul && same_vars x.env.vars y.env.vars
+  || x.body == y.body && same_module x.env.modul y.env.modul && same_vars x.env.vars y.env.vars
      && List.equal (fun (e, v) (f, w) -> e == f && same v w) x.env.known y.env.known
+
+(* The names of one let have the same values if everything around it is the
+   same. *)
+and same_module a b =
+  a == b
+  ||
+  match a.inside, b.inside with
+  | Some (x, a), Some (y, b) -> x == y && same_module a.modul b.modul && same_vars a.vars b.vars
+  | _ -> false
 
 and same_vars x y =
   x == y
@@ -637,7 +652,7 @@ and same_part c d =
 
 and general_env depth x y =
   if x == y then Some x
-  else if x.modul != y.modul then None
+  else if not (same_module x.modul y.modul) then None
   else
     let go ((n, a) as v) (_, b) =
       let a' = general depth a b in
@@ -1411,7 +1426,7 @@ let lookup env name =
   match List.assoc_opt name env.vars with
   | Some v -> Some (ready v)
   | None -> (
-    match Hashtbl.find_opt env.modul.binds name with
+    match find_binding env.modul name with
     | Some t -> Some t
     | None -> Option.map ready (of_builtin name))
 
@@ -1419,6 +1434,8 @@ let named_key f (arg : Ast.t) =
   match f, arg.node with Map m, Name x -> entry m x | _ -> None
 
 let pack = function [ v ] -> v | vs -> Tuple vs
+(* The names of a let, and what they stand for. Filled in below. *)
+let enter_let : (state_ -> env -> Ast.block -> env) ref = ref (fun _ _ _ -> assert false)
 let static_import : (state_ -> modul -> string -> v) ref = ref (fun _ _ _ -> assert false)
 
 (* ---- calls ---- *)
@@ -1470,7 +1487,7 @@ let rec describe_value = function
 let rec free (e : Ast.t) =
   match e.node with
   | Name x -> [ x ]
-  | Num _ | Chr _ | Str _ | Bool _ | Wild | Op _ | Import _ | Fn _ -> []
+  | Num _ | Chr _ | Str _ | Bool _ | Wild | Op _ | Import _ | Fn _ | Let _ -> []
   | Paren e | Defer e | Import_dyn e | From (e, _) -> free e
   | Call (f, es) -> List.concat_map free (f :: es)
   | Tuple es | List es -> List.concat_map free es
@@ -1659,6 +1676,7 @@ and eval_here st env (e : Ast.t) =
     Fn c
   | Defer e -> Deferred (later st env e)
   | Map m -> build_map st env m
+  | Let b -> eval st (!enter_let st env b) b.body
   | Import path -> !static_import st env.modul path
   | Import_dyn e ->
     text st "import" (eval st env e);
@@ -2965,7 +2983,7 @@ and predicates st : v Subtype.world =
       n > 0 && List.compare_lengths a b = 0 && List.for_all2 (same (n - 1)) a b
     | Fn x, Fn y ->
       x == y
-      || n > 0 && x.body == y.body && x.env.modul == y.env.modul
+      || n > 0 && x.body == y.body && same_module x.env.modul y.env.modul
          && List.compare_lengths x.env.vars y.env.vars = 0
          && List.for_all2 (fun (k, v) (l, w) -> k = l && same (n - 1) v w) x.env.vars y.env.vars
     | Num (Is x), Num (Is y) -> Q.equal x y
@@ -3437,7 +3455,7 @@ let () =
 let module_value m =
   Map { empty_map with entries = List.map (fun n -> (Sym n, Hashtbl.find m.binds n)) m.names }
 
-type todo = { claims : (Ast.pos * Ast.t * Ast.t * string) list; exprs : Ast.t list }
+type todo = { claims : (Ast.pos * Ast.t * Ast.t * string) list; exprs : Ast.t list; parts : thunk list }
 
 let mark m x =
   match (Hashtbl.find m.binds x).state with
@@ -3447,17 +3465,18 @@ let mark m x =
 (* A module may get a new name later that a program already uses for something
    built in. So `open` without a list says when it hides one, unless the file
    binds that name itself as well. *)
-let hidden_builtins st m stmts whole =
+let hidden_builtins st ~bound stmts whole =
   let own =
     List.concat_map
       (fun (s : Ast.stmt) ->
         match s with
         | Bind (_, x, _) -> [ x ]
         | Open (_, _, names) -> List.map snd names
+        | Unpack (_, xs, _) -> xs
         | Claim _ | Expr _ -> [])
       stmts
   in
-  let hides x = Hashtbl.mem Eval.builtins x && not (List.mem x own || Hashtbl.mem m.binds x) in
+  let hides x = Hashtbl.mem Eval.builtins x && not (List.mem x own || bound x) in
   List.iter
     (fun (pos, names) ->
       match List.filter hides names with
@@ -3472,19 +3491,17 @@ let hidden_builtins st m stmts whole =
                 (match names with [ _ ] -> "it" | _ -> "them"))))
     whole
 
-let declare st m stmts =
-  let written = stmts in
-  let stmts, whole, imports =
-    Interp.expand ~dir:m.dir ~imports:m.imports ~bound:(Hashtbl.mem m.binds) stmts
-  in
-  hidden_builtins st m written whole;
-  m.imports <- imports;
+let is_bound env x = List.mem_assoc x env.vars || find_binding env.modul x <> None
+
+let bind_names st env ~site stmts =
+  let m = env.modul in
   let operations, claims =
-    Interp.read_claims ~bound:(Hashtbl.mem m.binds) ~operations:m.operations stmts
+    Interp.read_claims ~known:(Hashtbl.mem m.binds) ~bound:(is_bound env) ~operations:m.operations
+      stmts
   in
   m.operations <- operations;
   let suspended (e : Ast.t) =
-    suspend_code st e.pos (fun () -> eval st { modul = m; vars = []; known = [] } e)
+    suspend_code st e.pos (fun () -> eval st env e)
   in
   let claims =
     List.map
@@ -3502,8 +3519,8 @@ let declare st m stmts =
       let l = { Ast.pos = p; node = Name x } in
       { acc with claims = (p, l, r, "`" ^ x ^ "` is bound twice: ") :: acc.claims }
     | Bind (_, x, r) ->
-      let f = from_site st Ast.no_pos @@ fun () ->
-        let v = eval st { modul = m; vars = []; known = [] } r in
+      let f = from_site st site @@ fun () ->
+        let v = eval st env r in
         match v, List.filter (fun a -> a.operation = x) m.claims with
         | Fn c, (_ :: _ as claims) -> c.folds <- claims; v
         | _ -> v
@@ -3511,14 +3528,44 @@ let declare st m stmts =
       Hashtbl.replace m.binds x { (suspend f) with label = x };
       m.names <- m.names @ [ x ];
       acc
+    | Unpack (pos, xs, r) ->
+      let name = Ast.pattern xs in
+      let value =
+        from_site st site (fun () ->
+            let v = eval st env r in
+            each st (strict st v) (fun v ->
+                st.pos <- pos;
+                Tuple (unpack st (fun () -> name) (List.length xs) v)))
+      in
+      let parts = { (suspend value) with label = name } in
+      let part i () =
+        each st (force st parts) (function Tuple vs -> List.nth vs i | _ -> Any)
+      in
+      List.iteri
+        (fun i x -> if x <> "_" then Hashtbl.replace m.binds x { (suspend (part i)) with label = x })
+        xs;
+      { acc with parts = parts :: acc.parts }
   in
-  let todo = List.fold_left add { claims = []; exprs = [] } stmts in
+  let todo = List.fold_left add { claims = []; exprs = []; parts = [] } stmts in
   List.iter (fun a -> mark m a.operation) claims;
-  Interp.resolve_stmts stmts ~bound:(Hashtbl.mem m.binds)
+  { claims = List.rev todo.claims; exprs = List.rev todo.exprs; parts = List.rev todo.parts }
+
+let env_of modul = { modul; vars = []; known = [] }
+
+let declare st m stmts =
+  let written = stmts in
+  let stmts, whole, imports =
+    Interp.expand ~dir:m.dir ~imports:m.imports ~bound:(Hashtbl.mem m.binds) stmts
+  in
+  hidden_builtins st ~bound:(Hashtbl.mem m.binds) written whole;
+  m.imports <- imports;
+  let todo = bind_names st (env_of m) ~site:Ast.no_pos stmts in
+  Interp.resolve_stmts stmts ~dir:m.dir ~imports ~opened:(hidden_builtins st)
+    ~bound:(Hashtbl.mem m.binds)
     ~import:(fun pos path ->
       st.pos <- pos;
       ignore (!static_import st m path));
-  { claims = List.rev todo.claims; exprs = List.rev todo.exprs }
+  todo
 
 let check_claim st env pos name args =
   let arity = Structure.arity name in
@@ -3574,12 +3621,13 @@ let check_folds st =
                 "`sum` needs a monoid, but the elements are not proven to be in the type of the claim")))
     (List.rev st.folded)
 
-let evaluate st m todo =
+let evaluate st env todo =
+  let m = env.modul in
+  List.iter (fun t -> ignore (force st t)) todo.parts;
   List.iter (fun n -> ignore (force st (Hashtbl.find m.binds n))) m.names;
-  let env = { modul = m; vars = []; known = [] } in
   List.iter
     (fun (pos, l, r, what) ->
-      match Structure.claimed ~bound:(Hashtbl.mem m.binds) l r with
+      match Structure.claimed ~bound:(is_bound env) l r with
       | Some (name, args) -> check_claim st env l.pos name args
       | None -> (
         let l = strict st (eval st env l) in
@@ -3600,6 +3648,18 @@ let evaluate st m todo =
             (show `All r)))
     todo.claims
 
+let () =
+  enter_let := fun st outer b ->
+    let names = Ast.names_of_let b.items in
+    let m = new_module ~inside:(b, outer) outer.modul.dir in
+    let hidden (e, _) = List.exists (fun x -> Ast.mentions x e) names in
+    let env =
+      { modul = m; vars = List.filter (fun (x, _) -> not (List.mem x names)) outer.vars;
+        known = List.filter (fun k -> not (hidden k)) outer.known }
+    in
+    evaluate st env (bind_names st env ~site:st.site b.items);
+    env
+
 let load_with st path k =
   let id = Interp.normalize path in
   match Hashtbl.find_opt st.modules id with
@@ -3612,7 +3672,7 @@ let load_with st path k =
       Hashtbl.replace st.modules id m;
       let run () =
         let todo = declare st m (Parser.program (Interp.shown path) src) in
-        evaluate st m todo;
+        evaluate st (env_of m) todo;
         k m todo
       in
       from_site st Ast.no_pos run ();
@@ -3623,7 +3683,7 @@ let () =
     module_value
       (load_with st (Interp.module_path m.dir name) (fun m todo ->
            List.iter
-             (fun e -> ignore (eval st { modul = m; vars = []; known = [] } e))
+             (fun e -> ignore (eval st (env_of m) e))
              (Interp.proofs ~bound:(Hashtbl.mem m.binds) todo.exprs)))
 
 (* ---- entry points ---- *)
@@ -3732,7 +3792,7 @@ let file path =
   check st (fun () ->
       let run m todo =
         List.iter
-          (fun e -> force_all st (eval st { modul = m; vars = []; known = [] } e))
+          (fun e -> force_all st (eval st (env_of m) e))
           todo.exprs;
         match Hashtbl.find_opt m.binds "main" with
         | None -> ()
@@ -3785,10 +3845,10 @@ let source ({ st; m } as s) src =
   let v =
     check st (fun () ->
         let todo = declare st m (Parser.program Interp.repl src) in
-        evaluate st m todo;
+        evaluate st (env_of m) todo;
         List.iter
           (fun e ->
-            match eval st { modul = m; vars = []; known = [] } e with
+            match eval st (env_of m) e with
             | (Io _ | Seq _) as v -> (
               let v = go st ~io:true 0 v [] in
               match tag v with `None -> not_effect st v | _ -> force_all st v)

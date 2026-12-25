@@ -184,7 +184,8 @@ let grammar () =
   fails "fn = 1" "`fn` is reserved";
   fails "fn(map, 1)" "`map` is reserved";
   prints "fn((_, y), y)(1, 2)" "2";
-  (* let(p, value, body) is fn(p, body)(value). *)
+  (* If its value uses nothing that comes later, let(p, value, body) is
+     fn(p, body)(value). *)
   prints "let(x, 5, x(*)(x))" "25";
   prints "let((q, r), divmod(27, 10), q(+)(r))" "9";
   prints "let(x, 2, y, x(+)(1), x(*)(y))" "6";
@@ -193,8 +194,8 @@ let grammar () =
   prints "let((), (), 5)" "5";
   prints "let(x, 1, x)(+)(3)" "4";
   prints "let(f, inc, f)(1)" "2";
-  prints "x = 1\nlet(x, x(+)(1), x)(+)(x)" "3";
-  prints "let(x, 1, x, x(+)(1), x)" "2";
+  prints "x = 1\nlet(y, x(+)(1), x, 5, y)(+)(x)" "7";
+  prints "x = 1\nlet(x, 2, let(x, 3, x)(+)(x))(+)(x)" "6";
   prints "let(x, 1, fn(y, x(+)(y)))(2)" "3";
   prints "k = 1\nlet(M, map(k, 5), M(k))" "5";
   prints "let(_, 1, 5)" "5";
@@ -202,11 +203,52 @@ let grammar () =
   prints "let(x, 2, x(*)(3)) = 6" "";
   prints "f = fn(n, let(m, n(-)(1), if(=(n, 0), 0, f(m))))\nf(200000)" "0";
   fails "let(_, 1(/)(0), 5)" "division by zero";
-  fails "let(x, x(+)(1), x)" "`x` is not bound";
-  fails "let(x, 1, y, y, x)" "`y` is not bound";
+  (* All names of one let see each other. *)
+  prints "let(y, x(+)(1), x, 2, y)" "3";
+  prints "let(a, q(+)(r), (q, r), divmod(27, 10), a)" "9";
+  prints "let(fact, fn(n, if(=(n, 0), 1, n(*)(fact(n(-)(1))))), fact(5))" "120";
+  prints "let(even, fn(n, if(=(n, 0), true, odd(n(-)(1)))), odd, fn(n, if(=(n, 0), false, even(n(-)(1)))), even(100001))" "false";
+  prints "f = fn(n, let(go, fn((k, acc), if(=(k, 0), acc, go(k(-)(1), acc(+)(k)))), go(n, 0)))\n\n(f(10), f(100000))" "(55, 5000050000)";
+  prints "f = fn(n, let(b, a(-)(1), a, n, if(=(n, 0), 0, f(b))))\nf(200000)" "0";
+  prints "fn(x, let(y, z(+)(x), z, let(w, v(+)(x), v, 1, w), y))(5)" "11";
+  prints "let(xs, cat([1], defer(lmap(inc, xs))), take(3, xs))" "[1, 2, 3]";
+  prints "let(double, inc, M, map(double, 5), M(double))" "5";
+  prints "k = fn(x, let(f, fn(y, g(y)), g, fn(y, y(+)(x)), f))\n\n(k(1)(1), k(2)(1))" "(2, 3)";
+  prints "k = fn(x, let(T, fn(v, U(v)), U, fn(v, =(v, x)), T))\n\n(=(k(1), k(1)), =(k(1), k(2)))" "(true, false)";
+  prints "k = fn(x, let(U, fn(v, =(v, x)), a, b, b, 1, let(x, 5, c, d, d, 1, fn(v, U(v)))))\n=(k(1), k(2))" "false";
+  fails "let(x, x(+)(1), x)" "circular dependency without a base case: x -> x";
+  fails "x = 1\nlet(x, x(+)(1), x)" "circular dependency without a base case: x -> x";
+  fails "let(x, 1, y, y, x)" "circular dependency without a base case: y -> y";
+  fails "let(x, 1, y, z, x)" "`z` is not bound";
+  fails "let(y, x, x, 1(/)(0), 5)" "division by zero";
+  fails "let(x, 1, x, x(+)(1), x)" "`x` is bound twice: unification of 1 and 2 fails";
+  prints "let(x, 1, x, 1, x)" "1";
+  fails "let(x, 1, (x, y), (1, 2), x)" "`x` is bound twice in one `let`";
+  fails "let(c, a, (a, b), (1, 2, 3), c)" "(a, b) takes 2 argument(s), got 3";
+  (* Anything but names on the left is a claim. *)
+  let max = "max, fn((x, y), if(x(>)(y), x, y))" in
+  prints ("let(" ^ max ^ ", max(1, 3), 3, max(2, 1))") "2";
+  fails ("let(" ^ max ^ ", max(1, 3), 1, max(2, 1))") "unification of 3 and 1 fails";
+  fails ("let(" ^ max ^ ", max(1, 2, 3))") "takes 2 argument(s), got 3";
+  prints ("let(" ^ max ^ ", Semigroup(Number, max), true, max(1, 2, 3))") "3";
+  prints ("let(Semigroup(Number, max), true, " ^ max ^ ", let(m, max, m(1, 2, 3)))") "3";
+  fails ("let(" ^ max ^ ", let(Semigroup(Number, max), true, max(1, 2, 3)))") "takes 2 argument(s), got 3";
+  fails "let(s, fn((x, y), x(-)(y)), Semigroup(Number, s), true, 1)" "the claim Semigroup is false";
+  prints "let(f, fn(x, x(+)(x)), proof(Number, fn(x, =(f(x), x(*)(2)))), (), f(4))" "8";
+  fails "let(proof(Number, fn(x, =(x(*)(x), x))), (), 4)" "the law does not hold for Number";
+  prints "f = fn(n, let(n(>)(0), true, n))\nf(1)" "1";
+  fails "f = fn(n, let(n(>)(0), true, n))\nf(0)" "unification of false and true fails";
+  (* open *)
+  prints "Box = map(a, 1, b, 2)\nlet(open(Box, a, b), c, a(+)(b), c)" "3";
+  prints "let(c, a(+)(b), open(Box, a, b), Box, map(a, 1, b, 2), c)" "3";
+  prints "let(Box, map(a, 1), open(Box, a), a, 1, a)" "1";
+  fails "let(Box, map(a, 1), open(Box, a), a, 2, a)" "`a` is bound twice: unification of 1 and 2 fails";
+  fails "let(Box, map(a, 1), open(Box), a)" "`open` can only take all names of an import";
+  fails "let(open(P, x))" "`let` takes names with their values and then a body";
+  fails "let(x, open(P, x), x)" "`let` takes names with their values and then a body";
   fails "let((a, b), (1, 2, 3), a)" "takes 2 argument(s), got 3";
   fails "let((x, x), (1, 2), x)" "parameter `x` appears twice";
-  fails "let(1, 2, 3)" "`let` expects a name";
+  fails "let(1, 2, 3)" "unification of 1 and 2 fails";
   fails "let(map, 2, 3)" "`map` is reserved";
   fails "let(x, 1, let, 2, 3)" "`let` is reserved";
   fails "let = 1" "`let` is reserved";
@@ -223,8 +265,8 @@ let grammar () =
   fails "Box = map(a, 1)\nopen(Box, _)" "after its module, `open` takes names";
   fails "Box = map(a, 1)\nopen(Box, map)" "`map` is reserved";
   fails "Box = map(a, 1)\nopen(Box, a) = 1" "expected end of line";
-  fails "Box = map(a, 1)\nf = fn(x, open(Box, a))" "`open` is a statement";
-  fails "Box = map(a, 1)\nx = open(Box, a)" "`open` is a statement";
+  fails "Box = map(a, 1)\nf = fn(x, open(Box, a))" "`open` stands on a line of its own, or among the names of a `let`";
+  fails "Box = map(a, 1)\nx = open(Box, a)" "`open` stands on a line of its own, or among the names of a `let`";
   fails "open(Box, a)" "`Box` is not bound";
   fails "open = 1" "`open` is reserved";
   fails "f = open" "`open` is syntax";
@@ -561,6 +603,22 @@ let modules () =
   bad "a false proof in a module read at run time"
     [ ("main.axm", "main = async(import(cat(\"li\", \"b\")), fn(m, log(\"no\")))"); ("lib.axm", wrong) ]
     "the law does not hold for Number" "";
+  (* open in a let *)
+  let lib = [ ("lib.axm", "two = 2\ninc = fn(x, x(+)(1))\nhalf = fn(n, 1(/)(n))") ] in
+  good "let: all names of an import"
+    (("main.axm", "let(x, inc(two), open(L), L, import(\"lib\"), x)\nL = import(\"lib\")\nfn(two, let(open(L), a, two, (a, inc(a))))(7)") :: lib)
+    "3;(2, 3)";
+  bad "let: an L from around it that is no import"
+    (("main.axm", "L = import(\"lib\")\nfn(L, let(open(L), two))(1)") :: lib)
+    "`open` can only take all names of an import" "";
+  bad "let: an error in a library"
+    (("main.axm", "open(import(\"lib\"), half)\n\nlet(b, half(a), a, 0, b)") :: lib)
+    "main.axm:3:8: division by zero\n  inside " "";
+  good "let: files that import each other"
+    [ ("main.axm", "A = import(\"a\")\nA(f)(1)");
+      ("a.axm", "f = fn(x, let(y, two, open(import(\"b\")), y(+)(x)))\ng = fn(x, let(z, w, w, x, z))");
+      ("b.axm", "A = import(\"a\")\ntwo = A(g)(2)") ]
+    "3";
   bad "a missing static import is found in a branch that never runs"
     [ ("main.axm", "if(true, 1, import(\"gone\"))") ]
     "main.axm:1:13: cannot load module" "";
@@ -680,6 +738,60 @@ let modules () =
   let r = Interp.run_file (Interp.create rt) ~print:ignore (file "main.axm") in
   check "import is read again" (r = Ok () && trace () = "log 1;log 2") (fun () ->
       shown r ^ " / " ^ trace ())
+
+(* The names of a let mean the same as those of a file, in any order. *)
+let random_lets () =
+  Random.init 23;
+  let pick a = a.(Random.int (Array.length a)) in
+  let p = Printf.sprintf in
+  let numbers = [| "a"; "b"; "c" |] and functions = [| "f"; "g" |] in
+  (* A function only calls one with a smaller number, so that all runs end. *)
+  let rec num ?(calls = true) ?(numbers = numbers) d own =
+    let num = num ~calls ~numbers in
+    if d = 0 || Random.int 4 = 0 then
+      if Random.int 3 = 0 then string_of_int (Random.int 4) else pick (Array.append own numbers)
+    else
+      match Random.int 7 with
+      | 0 | 1 -> p "%s(%s)(%s)" (num (d - 1) own) (pick [| "+"; "-"; "*" |]) (num (d - 1) own)
+      | 2 -> p "if(=(%s, %s), %s, %s)" (num 0 own) (num 0 own) (num (d - 1) own) (num (d - 1) own)
+      | 3 | 4 when calls -> p "%s(%s)" (pick functions) (num (d - 1) own)
+      | 5 -> p "let(u, w(+)(1), w, %s, u)" (num (d - 1) own)
+      | _ -> p "6(/)(%s)" (num (d - 1) own)
+  in
+  let shuffle l = List.map snd (List.sort compare (List.map (fun x -> (Random.bits (), x)) l)) in
+  let fine = ref 0 and wrong = ref 0 in
+  for _ = 1 to 1_000 do
+    let func name =
+      let num d = num ~calls:false d [| "n" |] in
+      (name, p "fn(n, if(n(<)(1), %s, %s))" (num 1)
+         (if Random.bool () then p "%s(n(-)(1))" (pick functions) else num 2))
+    in
+    let claim = if Random.int 4 = 0 then [ (num 1 [||] ^ "(+)(0)", num 1 [||]) ] else [] in
+    (* Any number may use any other, or only one with a later name. *)
+    let free = Random.int 4 = 0 in
+    let own =
+      List.mapi
+        (fun i x -> (x, num ~numbers:(if free then numbers else Array.append [| "1" |] (Array.sub numbers (i + 1) (2 - i))) 2 [||]))
+        (Array.to_list numbers)
+    in
+    let entries = List.map func (Array.to_list functions) @ own @ claim in
+    let body = num 2 [||] in
+    let file =
+      String.concat "\n" (List.map (fun (l, r) -> l ^ " = " ^ r) (shuffle entries)) ^ "\n" ^ body
+    in
+    let entries = String.concat ", " (List.map (fun (l, r) -> l ^ ", " ^ r) (shuffle entries)) in
+    let a, _ = run file in
+    let same src =
+      let b, _ = run src in
+      let ok = match a, b with Ok x, Ok y -> x = y | Error _, Error _ -> true | _ -> false in
+      check ("a let as a file: " ^ src) ok (fun () -> p "file %s\n     let  %s" (show a) (show b))
+    in
+    same (p "let(%s, %s)" entries body);
+    same (p "fn(a, let(%s, %s))(9)" entries body);
+    incr (if Result.is_ok a then fine else wrong)
+  done;
+  check "random lets: both outcomes are common" (!fine > 100 && !wrong > 100) (fun () ->
+      p "%d fine, %d wrong" !fine !wrong)
 
 let sessions () =
   let rt, _ = recorder [] in
@@ -824,5 +936,6 @@ let equality () =
 
 let () =
   values (); equality (); errors (); grammar (); effects (); effect_laws (); loop_memory (); long_loops (); deep_recursion (); laws (); modules ();
+  random_lets ();
   sessions (); examples (); substitution (); random ();
   finish "interp"

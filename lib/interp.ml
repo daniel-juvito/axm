@@ -2,50 +2,14 @@
 open Value
 open Eval
 
-type checks = { claims : (Ast.pos * Ast.t * Ast.t * string) list; exprs : Ast.t list }
+type checks = { claims : (Ast.pos * Ast.t * Ast.t * string) list; exprs : Ast.t list; parts : thunk list }
 
 let module_value m =
   Map (make_map (List.map (fun n -> (Sym n, Hashtbl.find m.binds n)) m.names))
 
 let env_of modul = { modul; vars = [] }
 
-(* ---- static pass ---- *)
-
-(* Reject unbound names and load static imports before anything runs, so a
-   mistake in a branch that is never taken is still reported. *)
-let rec resolve ~bound ~import scope (e : Ast.t) =
-  let go = resolve ~bound ~import scope in
-  (* A position where a bare name may stand for itself. *)
-  let key (e : Ast.t) = match e.node with Name _ -> () | _ -> go e in
-  match e.node with
-  | Wild -> Ast.fail_at e.pos "`_` is not a value; it only stands for anything as a key of a map or as a parameter"
-  | Num _ | Chr _ | Str _ | Bool _ | Op _ -> ()
-  | Name x ->
-    if not (List.mem x scope || bound x || Hashtbl.mem builtins x)
-    then
-      if List.mem x Parser.reserved then
-        Ast.fail_at e.pos "`%s` is syntax and must be called" x
-      else Ast.fail_at e.pos "`%s` is not bound" x
-  | Paren e | Defer e | Import_dyn e | From (e, _) -> go e
-  | Tuple es | List es -> List.iter go es
-  | Map { pairs; default } ->
-    List.iter (fun (k, v) -> key k; go v) pairs;
-    Option.iter go default
-  | Fn (ps, body) -> resolve ~bound ~import (ps @ scope) body
-  | Get (f, k) -> go f; key k
-  | Call (f, [ a ]) -> go f; key a
-  | Call (f, args) -> go f; List.iter go args
-  | Import path -> import e.pos path
-
-let resolve_stmts ~bound ~import stmts =
-  let go = resolve ~bound ~import [] in
-  List.iter
-    (fun (s : Ast.stmt) ->
-      match s with
-      | Expr e | Bind (_, _, e) -> go e
-      | Claim (_, l, r) -> go l; go r
-      | Open (_, m, _) -> go m)
-    stmts
+let is_bound env x = List.mem_assoc x env.vars || find_binding env.modul x <> None
 
 (* ---- files ---- *)
 
@@ -126,7 +90,7 @@ let names_of pos file =
           match s with
           | Bind (_, x, _) -> [ x ]
           | Open (_, _, xs) -> List.map snd xs
-          | Claim _ | Expr _ -> []
+          | Claim _ | Expr _ | Unpack _ -> []
         in
         let opened (s : Ast.stmt) =
           match s with
@@ -169,6 +133,61 @@ let expand ~dir ~imports ~bound stmts =
     List.map (fun (pos, _, xs) -> (pos, List.map fst xs)) whole,
     imports )
 
+(* ---- static pass ---- *)
+
+(* Reject unbound names and load static imports before anything runs, so a
+   mistake in a branch that is never taken is still reported. *)
+let rec resolve ~dir ~imports ~opened ~bound ~import scope (e : Ast.t) =
+  let within ?(imports = imports) names =
+    let imports = List.filter (fun (x, _) -> not (List.mem x names)) imports in
+    resolve ~dir ~imports ~opened ~bound ~import (names @ scope)
+  in
+  let go = within [] in
+  (* A position where a bare name may stand for itself. *)
+  let key (e : Ast.t) = match e.node with Name _ -> () | _ -> go e in
+  match e.node with
+  | Wild -> Ast.fail_at e.pos "`_` is not a value; it only stands for anything as a key of a map or as a parameter"
+  | Num _ | Chr _ | Str _ | Bool _ | Op _ -> ()
+  | Name x ->
+    if not (List.mem x scope || bound x || Hashtbl.mem builtins x)
+    then
+      if List.mem x Parser.reserved then
+        Ast.fail_at e.pos "`%s` is syntax and must be called" x
+      else Ast.fail_at e.pos "`%s` is not bound" x
+  | Paren e | Defer e | Import_dyn e | From (e, _) -> go e
+  | Tuple es | List es -> List.iter go es
+  | Map { pairs; default } ->
+    List.iter (fun (k, v) -> key k; go v) pairs;
+    Option.iter go default
+  | Fn (ps, body) -> within ps body
+  | Get (f, k) -> go f; key k
+  | Call (f, [ a ]) -> go f; key a
+  | Call (f, args) -> go f; List.iter go args
+  | Import path -> import e.pos path
+  | Let b ->
+    let own = Ast.names_of_let b.items in
+    let imports = List.filter (fun (x, _) -> not (List.mem x own)) imports in
+    let items, whole, imports = expand ~dir ~imports ~bound:(fun _ -> false) b.items in
+    opened ~bound:(fun x -> List.mem x scope || bound x) b.items whole;
+    b.items <- items;
+    let go = within ~imports (Ast.names_of_let items) in
+    List.iter (resolve_stmt go) items;
+    go b.body
+
+and resolve_stmt go (s : Ast.stmt) =
+  match s with
+  | Expr e | Bind (_, _, e) | Unpack (_, _, e) -> go e
+  | Claim (_, l, r) -> go l; go r
+  | Open (_, m, _) -> go m
+
+(* The files are loaded last. One that imports this file in turn can then use
+   it. *)
+let resolve_stmts ~dir ~imports ~opened ~bound ~import stmts =
+  let files = ref [] in
+  let later pos path = files := (pos, path) :: !files in
+  List.iter (resolve_stmt (resolve ~dir ~imports ~opened ~bound ~import:later [])) stmts;
+  List.iter (fun (pos, path) -> import pos path) (List.rev !files)
+
 (* The function bound to x folds if it is claimed to be associative. The mark
    is on the function, so it stays when the function is passed on. *)
 let mark m x =
@@ -178,11 +197,13 @@ let mark m x =
 
 (* The names that these statements bind to an operation, and the claims that
    one of them is associative. This only reads the code, so it is known before
-   anything runs. *)
-let read_claims ~bound ~operations stmts =
+   anything runs. [known] is for names that are already in this scope, and
+   [bound] also for those around it. *)
+let read_claims ~known ~bound ~operations stmts =
   let own (operations, all) (s : Ast.stmt) =
     match s with
-    | Bind (_, x, e) when not (bound x || List.mem x all) ->
+    | Unpack (_, xs, _) -> (operations, xs @ all)
+    | Bind (_, x, e) when not (known x || List.mem x all) ->
       ((if Structure.is_operation e then x :: operations else operations), x :: all)
     | _ -> (operations, all)
   in
@@ -199,18 +220,17 @@ let read_claims ~bound ~operations stmts =
   in
   (operations, List.concat_map claim stmts)
 
-(* Declare statements without evaluating them, so bindings may refer to each
-   other in any order, across files too. *)
-let declare ctx m stmts =
-  let stmts, _, imports = expand ~dir:m.dir ~imports:m.imports ~bound:(Hashtbl.mem m.binds) stmts in
-  m.imports <- imports;
+(* Bind the names of statements in the module of env, without evaluating them,
+   so bindings may refer to each other in any order. *)
+let bind_names ctx env ~site stmts =
+  let m = env.modul in
   let operations, claims =
-    read_claims ~bound:(Hashtbl.mem m.binds) ~operations:m.operations stmts
+    read_claims ~known:(Hashtbl.mem m.binds) ~bound:(is_bound env) ~operations:m.operations stmts
   in
   let claims =
     List.map
       (fun (_, { Structure.operation; identity; _ }) ->
-        { operation; neutral = Option.map (suspend_expr ctx (env_of m)) identity })
+        { operation; neutral = Option.map (suspend_expr ctx env) identity })
       claims
   in
   m.operations <- operations;
@@ -224,8 +244,8 @@ let declare ctx m stmts =
       let l = { Ast.pos = p; node = Name x } in
       { acc with claims = (p, l, r, "`" ^ x ^ "` is bound twice: ") :: acc.claims }
     | Bind (_, x, r) ->
-      let value = from_site ctx Ast.no_pos @@ fun () ->
-        let v = eval ctx (env_of m) r in
+      let value = from_site ctx site @@ fun () ->
+        let v = eval ctx env r in
         match v, List.filter (fun (a : claim) -> a.operation = x) m.claims with
         | Closure c, (_ :: _ as claims) -> c.folds <- claims; v
         | _ -> v
@@ -233,23 +253,47 @@ let declare ctx m stmts =
       Hashtbl.replace m.binds x (suspend ~label:x value);
       m.names <- m.names @ [ x ];
       acc
+    | Unpack (pos, xs, r) ->
+      let name = Ast.pattern xs in
+      let parts =
+        suspend ~label:name
+          (from_site ctx site (fun () ->
+               let v = eval ctx env r in
+               ctx.pos <- pos;
+               Tuple (unpack ctx (fun () -> name) (List.length xs) v)))
+      in
+      let part i () = match force ctx parts with Tuple vs -> List.nth vs i | _ -> assert false in
+      List.iteri
+        (fun i x -> if x <> "_" then Hashtbl.replace m.binds x (suspend ~label:x (part i)))
+        xs;
+      { acc with parts = parts :: acc.parts }
   in
-  let checks = List.fold_left add { claims = []; exprs = [] } stmts in
+  let checks = List.fold_left add { claims = []; exprs = []; parts = [] } stmts in
   List.iter (fun (a : claim) -> mark m a.operation) claims;
-  resolve_stmts stmts ~bound:(Hashtbl.mem m.binds)
+  { claims = List.rev checks.claims; exprs = List.rev checks.exprs; parts = List.rev checks.parts }
+
+(* Declare the statements of a file. They may refer to each other across files
+   too. *)
+let declare ctx m stmts =
+  let stmts, _, imports = expand ~dir:m.dir ~imports:m.imports ~bound:(Hashtbl.mem m.binds) stmts in
+  m.imports <- imports;
+  let checks = bind_names ctx (env_of m) ~site:Ast.no_pos stmts in
+  resolve_stmts stmts ~dir:m.dir ~imports ~opened:(fun ~bound:_ _ _ -> ())
+    ~bound:(Hashtbl.mem m.binds)
     ~import:(fun pos path ->
       ctx.pos <- pos;
       ignore (!static_import ctx m path));
-  { claims = List.rev checks.claims; exprs = List.rev checks.exprs }
+  checks
 
 (* Force every binding, which visits them in dependency order, then verify
    every claim. *)
-let evaluate ctx m checks =
+let evaluate ctx env checks =
+  let m = env.modul in
+  List.iter (fun t -> ignore (force ctx t)) checks.parts;
   List.iter (fun n -> ignore (force ctx (Hashtbl.find m.binds n))) m.names;
-  let env = env_of m in
   List.iter
     (fun (pos, l, r, what) ->
-      match Structure.claimed ~bound:(Hashtbl.mem m.binds) l r with
+      match Structure.claimed ~bound:(is_bound env) l r with
       | Some (name, args) -> (
         (* Neither proven nor broken: the checker has given a warning. *)
         let arity = Structure.arity name in
@@ -272,6 +316,14 @@ let evaluate ctx m checks =
             (show_value ctx l) (show_value ctx r)))
     checks.claims
 
+let () =
+  enter_let := fun ctx outer b ->
+    let names = Ast.names_of_let b.items in
+    let m = new_module ~inside:(b, outer) outer.modul.dir in
+    let env = { modul = m; vars = List.filter (fun (x, _) -> not (List.mem x names)) outer.vars } in
+    evaluate ctx env (bind_names ctx env ~site:ctx.site b.items);
+    env
+
 (* ---- loading ---- *)
 
 (* A module that is already being loaded is returned as is, which is what
@@ -288,7 +340,7 @@ let load_with ctx path k =
       Hashtbl.replace ctx.modules id m;
       let run () =
         let checks = declare ctx m (Parser.program (shown path) src) in
-        evaluate ctx m checks;
+        evaluate ctx (env_of m) checks;
         k m checks
       in
       match from_site ctx Ast.no_pos run () with
@@ -400,7 +452,7 @@ let eval_source { ctx; m } src =
   let r =
     guard ctx (fun () ->
         let checks = declare ctx m (Parser.program repl src) in
-        evaluate ctx m checks;
+        evaluate ctx (env_of m) checks;
         List.map
           (fun e ->
             match eval ctx (env_of m) e with

@@ -97,6 +97,7 @@ and modul = {
   mutable operations : string list;  (* see Structure.is_operation *)
   mutable claims : claim list;
   mutable imports : (string * string) list;  (* the names bound to import("path") *)
+  inside : (Ast.block * env) option;  (* for the names of a let: what is around it *)
 }
 
 (* The effects a program can ask for. The only door to the world. *)
@@ -147,8 +148,13 @@ let is_function = function
   | Closure _ | Builtin _ | Operator _ | Composite _ | Seed _ -> true
   | _ -> false
 
-let new_module dir =
-  { dir; binds = Hashtbl.create 16; names = []; operations = []; claims = []; imports = [] }
+let new_module ?inside dir =
+  { inside; dir; binds = Hashtbl.create 16; names = []; operations = []; claims = []; imports = [] }
+
+let rec find_binding m x =
+  match Hashtbl.find_opt m.binds x, m.inside with
+  | None, Some (_, outer) -> find_binding outer.modul x
+  | t, _ -> t
 
 let int n = Num (Q.of_int n)
 let unit = Tuple []

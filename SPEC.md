@@ -274,9 +274,9 @@ The other forms need no claim. `op(x, y)` is a plain call, and `x(op)(y)(op)(z)`
 
 **`op()`** is the identity `e` that a claim such as `Monoid(T, op, e) = true` gives, just as `+()` is 0. Without such a claim it is an error, because `op` takes two arguments. An operation can be a monoid on several types. If the claims then give different identities, `op()` is an error, because it does not say which type is meant. A function of one parameter takes `()` like any other value, so there `op()` stays a plain call.
 
-**How a run knows the claim.** A claim is a statement at the top level of a module, next to the definition of `op`. The interpreter reads the claims of a module before it evaluates anything else in it, and marks the function. The checker does the same, so both reject the same calls with the same error. `Monoid`, `Group` and `Abelian` include the claim of a semigroup, so they do the same, and so do the structures with more operations, for each operation that they name. Three rules keep this predictable:
+**How a run knows the claim.** A claim stands next to the definition of `op`: at the top level of a module, or in the same `let`. The interpreter reads the claims of a module before it evaluates anything else in it, and marks the function. The checker does the same, so both reject the same calls with the same error. `Monoid`, `Group` and `Abelian` include the claim of a semigroup, so they do the same, and so do the structures with more operations, for each operation that they name. Three rules keep this predictable:
 
-- The claim must be in the module that defines `op`, and name it. There `op` must be a function that is written out, `op = fn((x, y), ...)`. Another module cannot change what a call to `op` does. A claim about any other function is checked, but does not make it fold.
+- The claim must be in the module or the `let` that defines `op`, and name it. There `op` must be a function that is written out, `op = fn((x, y), ...)`. Another module cannot change what a call to `op` does. A claim about any other function is checked, but does not make it fold.
 - The mark belongs to the function and not to its name. `op` can be passed on or imported, and still folds.
 - A claim only turns an error into a result. It never changes a result, because calls that work without it do not look at it.
 
@@ -571,23 +571,51 @@ fn((), body)           -- function of no arguments
 
 ### `let` Names a Value
 
-`let` gives a value a name inside an expression. It is only notation for calling a function:
+`fn` makes a function and gives it no name. `let` gives names to values inside an expression, and then the expression they are for:
+
+```
+let(x, 5, x(*)(x))                      =  25
+let(x, 2, y, x(+)(1), x(*)(y))          =  6
+let((q, r), divmod(27, 10), q(+)(r))    =  9       -- a tuple, taken apart
+```
+
+All names of one `let` see each other, as in a module (section 5). They are simultaneous facts, so their order does not matter, and functions can call themselves and each other:
+
+```
+let(y, x(+)(1), x, 2, y)                =  3
+
+let(
+  even,  fn(n, if(=(n, 0), true, odd(n(-)(1)))),
+  odd,   fn(n, if(=(n, 0), false, even(n(-)(1)))),
+  even(10)
+)
+```
+
+If no value uses a name that comes later, or its own name, `let` is the same as calling a function:
 
 ```
 let(x, value, body)  =  fn(x, body)(value)
-
-let(x, 5, x(*)(x))                      =  25
-let((q, r), divmod(27, 10), q(+)(r))    =  9       -- a tuple, taken apart
-let(x, 2, y, x(+)(1), x(*)(y))          =  6       -- y may use x
 ```
 
-Several names are the same as one `let` inside another: `let(x, 2, y, x(+)(1), x(*)(y))` is `let(x, 2, let(y, x(+)(1), x(*)(y)))`.
+The entries of a `let` are pairs, a left side and a right side, that say that the two are equal. As with `=` in a module, a name on the left is bound, and so are the names in a tuple. Anything else on the left makes the pair a claim. A claim can be `Semigroup(T, op)` with `true`, or `proof(T, law)` with its value `()`:
 
-Everything else follows from the rules for functions:
+```
+let(
+  max,                     fn((x,y), if(x(>)(y), x, y)),
+  Semigroup(Number, max),  true,
+  max(1, 3),               3,
+  max(1, 3, 2)
+)
+```
 
-- The value is evaluated first, once, even if the body does not use it. `let(x, 1(/)(0), 5)` is an error. `let(x, defer(1(/)(0)), 5)` is `5`.
-- The name exists only in what comes after its value. `let(x, x(+)(1), x)` means an `x` from outside. A function that calls itself needs a name of its own in the module, or `fix`.
-- A name from outside may be used again: `let(x, 1, x, x(+)(1), x) = 2`.
+`open(M, x, y)` and `open(M)` may stand among the pairs, and count as one entry each (section 14).
+
+The rules are those of a module:
+
+- Every value is evaluated once, before the body, even if the body does not use it. `let(x, 1(/)(0), 5)` is an error. `let(x, defer(1(/)(0)), 5)` is `5`. The claims are checked after that.
+- A value that needs itself is an error: `let(x, x(+)(1), x)` is a circular dependency, also if there is an `x` outside.
+- A name that is bound twice needs equal values, so `let(x, 1, x, 2, x)` is an error. A name from a tuple can be bound only once.
+- The names exist only inside the `let`. There they hide the same names from outside.
 
 ### Special Cases
 
@@ -1692,7 +1720,7 @@ open(import("std/math"))
 
 Everything else follows from the rules for bindings:
 
-- `open` is a statement, on a line of its own. It cannot stand inside a function.
+- `open` stands on a line of its own, or among the names of a `let`. It is not an expression, so it has no value.
 - Two bindings of one name have to be equal. So a name may be opened twice, also through two modules, if it is the same value. A name that is opened and also defined as something else is an error.
 - A name that `M` does not have is an error.
 - An opened name is itself a name of this module, as with `x = M(x)`.
