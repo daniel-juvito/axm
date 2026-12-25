@@ -225,19 +225,27 @@ let grammar () =
   prints "let(x, 1, x, 1, x)" "1";
   fails "let(x, 1, (x, y), (1, 2), x)" "`x` is bound twice in one `let`";
   fails "let(c, a, (a, b), (1, 2, 3), c)" "(a, b) takes 2 argument(s), got 3";
-  (* Anything but names on the left is a claim. *)
+  (* =(a, b) and proof(T, law) without a name are claims. *)
   let max = "max, fn((x, y), if(x(>)(y), x, y))" in
-  prints ("let(" ^ max ^ ", max(1, 3), 3, max(2, 1))") "2";
-  fails ("let(" ^ max ^ ", max(1, 3), 1, max(2, 1))") "unification of 3 and 1 fails";
+  prints ("let(" ^ max ^ ", =(max(1, 3), 3), max(2, 1))") "2";
+  fails ("let(" ^ max ^ ", =(max(1, 3), 1), max(2, 1))") "unification of 3 and 1 fails";
   fails ("let(" ^ max ^ ", max(1, 2, 3))") "takes 2 argument(s), got 3";
-  prints ("let(" ^ max ^ ", Semigroup(Number, max), true, max(1, 2, 3))") "3";
-  prints ("let(Semigroup(Number, max), true, " ^ max ^ ", let(m, max, m(1, 2, 3)))") "3";
-  fails ("let(" ^ max ^ ", let(Semigroup(Number, max), true, max(1, 2, 3)))") "takes 2 argument(s), got 3";
-  fails "let(s, fn((x, y), x(-)(y)), Semigroup(Number, s), true, 1)" "the claim Semigroup is false";
-  prints "let(f, fn(x, x(+)(x)), proof(Number, fn(x, =(f(x), x(*)(2)))), (), f(4))" "8";
-  fails "let(proof(Number, fn(x, =(x(*)(x), x))), (), 4)" "the law does not hold for Number";
-  prints "f = fn(n, let(n(>)(0), true, n))\nf(1)" "1";
-  fails "f = fn(n, let(n(>)(0), true, n))\nf(0)" "unification of false and true fails";
+  prints ("let(" ^ max ^ ", =(Semigroup(Number, max), true), max(1, 2, 3))") "3";
+  prints ("let(=(Semigroup(Number, max), true), " ^ max ^ ", let(m, max, m(1, 2, 3)))") "3";
+  fails ("let(" ^ max ^ ", let(=(Semigroup(Number, max), true), max(1, 2, 3)))") "takes 2 argument(s), got 3";
+  fails "let(s, fn((x, y), x(-)(y)), =(Semigroup(Number, s), true), 1)" "the claim Semigroup is false";
+  prints "let(f, fn(x, x(+)(x)), proof(Number, fn(x, =(f(x), x(*)(2)))), f(4))" "8";
+  fails "let(proof(Number, fn(x, =(x(*)(x), x))), 4)" "the law does not hold for Number";
+  prints "f = fn(n, let(=(n(>)(0), true), n))\nf(1)" "1";
+  fails "f = fn(n, let(=(n(>)(0), true), n))\nf(0)" "unification of false and true fails";
+  prints "let(a, 1, =(a, 1, 1), =(a), =(), a)" "1";
+  fails "let(a, 1, =(a, 1, 2), a)" "unification of 1 and 2 fails";
+  (* With a name it is a value, which may be false. As the last entry it is the body. *)
+  prints "let(same, =(1, 2), same)" "false";
+  prints "let(a, 1, =(a, 2))" "false";
+  prints "let(first, fn(xs, let(none, =(xs, []), if(none, 0, head(xs)))), [first([7, 8]), first([])])" "[7, 0]";
+  fails "let(a, 1, a(+)(1), 2, a)" "`let` expects a name here; a claim is written as =(a, b)";
+  fails "let((a, 1), (1, 1), a)" "`let` expects a name here";
   (* open *)
   prints "Box = map(a, 1, b, 2)\nlet(open(Box, a, b), c, a(+)(b), c)" "3";
   prints "let(c, a(+)(b), open(Box, a, b), Box, map(a, 1, b, 2), c)" "3";
@@ -248,7 +256,7 @@ let grammar () =
   fails "let(x, open(P, x), x)" "`let` takes names with their values and then a body";
   fails "let((a, b), (1, 2, 3), a)" "takes 2 argument(s), got 3";
   fails "let((x, x), (1, 2), x)" "parameter `x` appears twice";
-  fails "let(1, 2, 3)" "unification of 1 and 2 fails";
+  fails "let(1, 2, 3)" "`let` expects a name here";
   fails "let(map, 2, 3)" "`map` is reserved";
   fails "let(x, 1, let, 2, 3)" "`let` is reserved";
   fails "let = 1" "`let` is reserved";
@@ -779,7 +787,10 @@ let random_lets () =
     let file =
       String.concat "\n" (List.map (fun (l, r) -> l ^ " = " ^ r) (shuffle entries)) ^ "\n" ^ body
     in
-    let entries = String.concat ", " (List.map (fun (l, r) -> l ^ ", " ^ r) (shuffle entries)) in
+    let entry (l, r) =
+      if List.mem_assoc l claim then p "=(%s, %s)" l r else p "%s, %s" l r
+    in
+    let entries = String.concat ", " (List.map entry (shuffle entries)) in
     let a, _ = run file in
     let same src =
       let b, _ = run src in

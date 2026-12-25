@@ -96,12 +96,23 @@ let open_form pos = function
     in
     Open (pos, m, List.rev (List.fold_left add [] names))
 
-(* The entries of a let in pairs, and its body. A name on the left is bound, and
-   so are the names of a tuple. Anything else on the left makes a claim. *)
+(* What =(a, b) or proof(T, law) claims if it stands in a let without a name. *)
+let claims e =
+  let claim r l = Claim (l.pos, l, r) in
+  match e.node with
+  | Call ({ node = Op "="; _ }, a :: (_ :: _ as others)) ->
+    Some (List.map (fun b -> Claim (e.pos, a, b)) others)
+  | Call ({ node = Op "="; _ }, _) -> Some [ claim { e with node = Bool true } e ]
+  | Call ({ node = Name "proof"; _ }, _) -> Some [ claim { e with node = Tuple [] } e ]
+  | _ -> None
+
+(* The entries of a let, and its body. An entry is a name or a tuple of names
+   with its value, a claim, or an open. *)
 let entries pos parts =
   let rec go acc = function
     | [ `Expr body ] when acc <> [] -> (List.rev acc, body)
     | `Open o :: rest -> go (o :: acc) rest
+    | `Expr e :: rest when claims e <> None -> go (List.rev_append (Option.get (claims e)) acc) rest
     | `Expr l :: `Expr r :: rest ->
       let names = function { node = Name _ | Wild; _ } -> true | _ -> false in
       let item =
@@ -110,7 +121,7 @@ let entries pos parts =
         | Name x -> Bind (l.pos, x, r)
         | Wild -> Unpack (l.pos, [ "_" ], r)
         | Tuple es when List.for_all names es -> Unpack (l.pos, params "let" l, r)
-        | _ -> Claim (l.pos, l, r)
+        | _ -> fail_at l.pos "`let` expects a name here; a claim is written as =(a, b)"
       in
       go (item :: acc) rest
     | _ -> fail_at pos "`let` takes names with their values and then a body, as in let(x, 1, x)"

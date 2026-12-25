@@ -171,6 +171,7 @@ let () =
   derived "let(x, defer(1(/)(0)), 5) = 5";
   rejects "let(x, 1(/)(0), 5)" "division by zero";
   holds "let(y, x(+)(1), x, 2, y)                =  3";
+  accept "" "first  =  fn(xs, let(none, =(xs, []), if(none, 0, head(xs))))\nfirst([7, 8]) = 7\nfirst([]) = 0";
   rejects "let(x, x(+)(1), x)" "circular dependency without a base case";
   rejects "let(x, 1, x, 2, x)" "unification of 1 and 2 fails";
   holds {|let(
@@ -179,9 +180,9 @@ let () =
   even(10)
 )|};
   holds {|let(
-  max,                     fn((x,y), if(x(>)(y), x, y)),
-  Semigroup(Number, max),  true,
-  max(1, 3),               3,
+  max,  fn((x,y), if(x(>)(y), x, y)),
+  =(Semigroup(Number, max), true),
+  =(max(1, 3), 3),
   max(1, 3, 2)
 )|};
 
