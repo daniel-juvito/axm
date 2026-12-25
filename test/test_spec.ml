@@ -475,6 +475,10 @@ let () =
   holds ~defs:math "Math(square)(4)    =  16";
   holds ~defs:(math ^ "\nMathInterface  =  set(double, square, inc)")
     "sub(MathInterface, domain(Math))  =  true";
+  let opened = math ^ "\nopen(Math, double, square)" in
+  quoted "open(Math, double, square)";
+  holds ~defs:opened "double(3)          =  6";
+  holds ~defs:opened "square(double(1))  =  4";
   holds ~defs:(math ^ "\nStdlib = map(Math, Math, Other, 0)") "Stdlib(Math)(double)(3)  =  6";
 
   (* 17. Constants *)

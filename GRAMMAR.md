@@ -30,9 +30,10 @@ A `symbol` is a value like any other. `+ * . ..` are operators, `=` is a relatio
 ```ebnf
 program   = { newline | blank } [ statement { separator statement } ] { newline | blank } ;
 separator = ( newline | blank ) { newline | blank } ;             (* [D5] *)
-statement = binding | claim | expr ;
+statement = binding | claim | open | expr ;
 binding   = name "=" { newline | blank } expr ;
 claim     = expr "=" { newline | blank } expr ;                           (* [D6] *)
+open      = "open" "(" expr { "," name } ")" ;                    (* [D14] *)
 ```
 
 A statement that starts with `(` must be the first one or have a `blank` in the `separator` before it.
@@ -87,8 +88,9 @@ set      = "set" "(" [ args ] ")" ;           (* same as { ... } *)
 - `let(p, value, body)` is read as `fn(p, body)(value)`. With more names it is nested: `let(p, v, q, w, body)` is `let(p, v, let(q, w, body))`. **[D13]**
 - `{a, b}` and `set(a, b)` are the same form.
 - `and` and `or` are not forms. They are ordinary values whose evaluation stops early (section 2 of `SPEC.md`), so the parser does not know about them.
+- `open(M, x, y)` is read as the bindings `x = M(x)` and `y = M(y)`, and `open(M)` as one for every name of `M`. It is a statement, not an expression. **[D14]**
 - `import("literal")` is resolved before the program runs. `import(expr)` with anything else is an effect.
-- `fn let map set defer if get import true false _` are reserved and cannot be bound. **[D12]**
+- `fn let map set defer if get import open true false _` are reserved and cannot be bound. **[D12]**
 
 ## Decisions
 
@@ -107,6 +109,7 @@ set      = "set" "(" [ args ] ")" ;           (* same as { ... } *)
 | D11 | **Decided.** Functions are written `fn(x, e)`; `map(...)` is data only. No arrow syntax. | `map(x, e)` used to mean both. | - |
 | D12 | **Decided.** The reserved words listed above, `fn` included. `if` and `get` stay special forms, because as ordinary functions they break tests: `if` would evaluate both branches, and `get(M, name)` could not look up a bare name (D10). `get` would also lose tail calls in its branches. | They do not evaluate all their arguments first. | - |
 | D13 | **Decided.** `let(x, value, body)` names a value inside an expression. It is only notation for `fn(x, body)(value)`, so the value is evaluated first and does not see its own name. | `fn(x, body)(value)` puts the value after everything that uses it. | A block of bindings such as `do(x = value, body)`, but `=` inside an expression is a comparison. |
+| D14 | **Decided.** `open(M, x, y)` and `open(M)` bind names of a module. They are only notation for `x = M(x)`, so a name that is bound twice has to have equal values. Without a list, `M` is an `import("literal")` or a name bound to one, because the names have to be known before the program runs. | Every imported name needed a line of its own, with the name written twice. | `(x, y) = (M(x), M(y))`, but that is a claim, and still has each name twice. |
 
 ## Notation in the spec that is not accepted
 

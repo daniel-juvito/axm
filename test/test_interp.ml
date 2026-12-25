@@ -214,6 +214,20 @@ let grammar () =
   fails "f = let" "`let` is syntax";
   List.iter (fun s -> fails s "`let` takes names with their values and then a body")
     [ "let()"; "let(1)"; "let(x, 1)"; "let(x, 1, y, 2)"; "let(x, 1, y, 2, z, 3)" ];
+  (* open; with files in [modules] *)
+  prints "Box = map(a, 1, b, 2)\nopen(Box, a, b)\na(+)(b)" "3";
+  prints "Box = map(a, 1)\nopen(Box, a)\nBox = map(a, 1)\na" "1";
+  fails "open()" "`open` takes a module";
+  fails "Box = map(a, 1)\nopen(Box, a, a)" "`a` appears twice in one `open`";
+  fails "Box = map(a, 1)\nopen(Box, 1)" "after its module, `open` takes names";
+  fails "Box = map(a, 1)\nopen(Box, _)" "after its module, `open` takes names";
+  fails "Box = map(a, 1)\nopen(Box, map)" "`map` is reserved";
+  fails "Box = map(a, 1)\nopen(Box, a) = 1" "expected end of line";
+  fails "Box = map(a, 1)\nf = fn(x, open(Box, a))" "`open` is a statement";
+  fails "Box = map(a, 1)\nx = open(Box, a)" "`open` is a statement";
+  fails "open(Box, a)" "`Box` is not bound";
+  fails "open = 1" "`open` is reserved";
+  fails "f = open" "`open` is syntax";
   prints "{}" "map()";
   prints "((1))" "1";
   (* D5: a line that starts with `(` is never taken for a call, or for a new
@@ -361,9 +375,12 @@ let loop_memory () =
            ^ "))\nhead = loop(1000000)\nasync(head, ok)")
     in
     Gc.delete_alarm alarm;
+    (* The alarm only rings after a major collection, and a run that needs
+       little memory may have none. *)
+    peak := max !peak (heap ());
     let grown = !peak - before in
     check ("memory of a million steps, " ^ name)
-      (Result.is_ok r && !peak > 0 && grown < 8192)
+      (Result.is_ok r && grown < 8192)
       (fun () -> Printf.sprintf "%s, grew by %d KB" (show r) grown)
   in
   let next = "defer(loop(pred(n)))" in
@@ -469,6 +486,37 @@ let modules () =
   bad "a missing static import is found in a branch that never runs"
     [ ("main.axm", "if(true, 1, import(\"gone\"))") ]
     "main.axm:1:13: cannot load module" "";
+  (* open *)
+  let lib = [ ("lib.axm", "two = 2\ninc = fn(x, x(+)(1))\nlen = fn(_, 7)") ] in
+  let opens name src want = good ("open: " ^ name) (("main.axm", src) :: lib) want in
+  let closed name src want = bad ("open: " ^ name) (("main.axm", src) :: lib) want "" in
+  opens "listed names" "L = import(\"lib\")\nopen(L, two, inc)\ninc(two)\nlen([1])" "3;1";
+  opens "all names" "L = import(\"lib\")\nopen(L)\ninc(two)\nlen([1])" "3;7";
+  opens "before the import" "open(L)\ninc(two)\nL = import(\"lib\")" "3";
+  opens "an import in place" "open(import(\"lib\"), two)\ntwo\nlen([1])" "2;1";
+  opens "all names of an import in place" "open(import(\"lib\"))\ninc(two)" "3";
+  opens "any map, if the names are listed" "m = map(a, 1, b, 2)\nopen(m, b, a)\na(-)(b)" "-1";
+  opens "a default" "open(map(a, 1, _, 5), a, b)\n[a, b]" "[1, 5]";
+  opens "the same name twice" "L = import(\"lib\")\nopen(L)\nopen(L, inc)\ninc = L(inc)\ntwo = 2\ninc(two)" "3";
+  closed "another value" "open(import(\"lib\"), two)\ntwo = 3" "main.axm:2:1: `two` is bound twice: unification of 2 and 3 fails";
+  closed "another function" "inc = fn(x, x)\nopen(import(\"lib\"))"
+    "main.axm:2:1: `inc` is bound twice: cannot decide whether two functions are equal";
+  closed "a name that is not there" "open(import(\"lib\"), tow)" "main.axm:1:21: key tow is not in the domain";
+  closed "a module that is not there" "open(import(\"gone\"))" "main.axm:1:6: cannot load module";
+  closed "a map without a list" "m = map(a, 1)\nopen(m)" "main.axm:2:6: `open` can only take all names of an import";
+  closed "the first binding counts" "L = 1\nL = import(\"lib\")\nopen(L)" "main.axm:3:6: `open` can only take all names";
+  closed "not a module" "open(3, a)" "main.axm:1:9: `open` expects a module, got Number 3";
+  good "open: names go on through a module that opens another"
+    [ ("main.axm", "open(import(\"a\"))\nx(+)(y)"); ("a.axm", "open(import(\"b\"))\ny = 1"); ("b.axm", "x = 2") ]
+    "3";
+  good "open: files that open each other"
+    [ ("main.axm", "open(import(\"a\"))\nf(1)\ng(1)");
+      ("a.axm", "open(import(\"b\"))\nf = fn(x, x(+)(1))"); ("b.axm", "open(import(\"a\"))\ng = fn(x, f(f(x)))") ]
+    "2;3";
+  good "open: the way to a value is the shortest one"
+    [ ("main.axm", "open(import(\"a\"))\ng(+)(h)"); ("a.axm", "open(import(\"b\"))\nopen(import(\"c\"))");
+      ("b.axm", "open(import(\"a\"))\nh = 6"); ("c.axm", "g = 5") ]
+    "11";
   bad "a dynamic import is an effect"
     [ ("main.axm",
        "load = fn(n, import(cat(\"p/\", n)))\n\

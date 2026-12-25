@@ -65,13 +65,12 @@ match(map(ok, fn(v, v(+)(1)), err, fn(m, m)), ok(1))  =  2
 
 -- 14. Modules
 Math  =  import("lib/math")
-double  =  Math(double)
-square  =  Math(square)
-inc  =  Math(inc)
+open(Math, double, square, inc)
 MathInterface  =  set(double, square, inc)
 sub(MathInterface, domain(Math))  =  true
 Math(double)(3)  =  6
 Math(square)(4)  =  16
+square(double(1))  =  4
 
 -- 17. Constants are identities
 +()  =  0

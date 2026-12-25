@@ -154,7 +154,7 @@ let rec mentions x (e : Ast.t) =
   match e.node with
   | Name y -> x = y
   | Num _ | Chr _ | Str _ | Bool _ | Wild | Op _ | Import _ -> false
-  | Paren e | Defer e | Import_dyn e -> mentions x e
+  | Paren e | Defer e | Import_dyn e | From (e, _) -> mentions x e
   | Call (f, es) -> any (f :: es)
   | Tuple es | List es -> any es
   | Get (a, b) -> any [ a; b ]
