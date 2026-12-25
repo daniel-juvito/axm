@@ -597,18 +597,24 @@ If no value uses a name that comes later, or its own name, `let` is the same as 
 let(x, value, body)  =  fn(x, body)(value)
 ```
 
-The entries of a `let` are pairs, a left side and a right side, that say that the two are equal. As with `=` in a module, a name on the left is bound, and so are the names in a tuple. Anything else on the left makes the pair a claim. A claim can be `Semigroup(T, op)` with `true`, or `proof(T, law)` with its value `()`:
+`=` between names and their values makes a claim, if it stands there without a name. It is checked, and a claim that is false rejects the program, as a line `a = b` in a module does. `proof(T, law)` can stand there in the same way:
 
 ```
 let(
-  max,                     fn((x,y), if(x(>)(y), x, y)),
-  Semigroup(Number, max),  true,
-  max(1, 3),               3,
+  max,  fn((x,y), if(x(>)(y), x, y)),
+  =(Semigroup(Number, max), true),
+  =(max(1, 3), 3),
   max(1, 3, 2)
 )
 ```
 
-`open(M, x, y)` and `open(M)` may stand among the pairs, and count as one entry each (section 14).
+With a name, `=(a, b)` is an ordinary value. It may be `false`, and nothing is claimed:
+
+```
+first  =  fn(xs, let(none, =(xs, []), if(none, 0, head(xs))))
+```
+
+`open(M, x, y)` and `open(M)` may stand among the entries too (section 14).
 
 The rules are those of a module:
 
