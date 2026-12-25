@@ -20,7 +20,7 @@ Limits of this stage:
 
 - Mistakes in types are reported when the code runs, unless the Stage 2 checker finds them first. Unbound names and missing static imports are reported before anything runs.
 - Effects run one at a time. An effect loop runs in constant stack space and constant memory, unless work is left to do after the recursive call, as in `effect(defer(loop(n)), step)`.
-- Evaluation may nest 10,000 calls deep. Calls in tail position do not count.
+- A million calls may wait for another call, as in `n(+)(sum_to(pred(n)))`. Calls in tail position do not wait. Recursion through a built-in function, an entry of a map or a deferred value may nest 10,000 deep.
 
 No contradiction known so far stands in the way of Stage 2. The open ones in `SPEC-ISSUES.md` belong to Stages 3 and 4.
 

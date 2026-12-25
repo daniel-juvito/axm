@@ -410,6 +410,61 @@ let long_loops () =
   let r, _ = run "loop = fn(n, if(=(n,0), ok(()), effect(ok(n), defer(loop(pred(n))))))\n\n=(loop(1000000), ok(1))" in
   check "a million steps, compared with =" (r = Ok "true") (fun () -> show r)
 
+(* Calls that wait for another one are not on the stack of the interpreter. *)
+let deep_recursion () =
+  let down body = "f = fn(n, if(=(n, 0), " ^ body ^ "))\n" in
+  prints (down "0, n(+)(f(pred(n)))" ^ "f(990000)") "490050495000";
+  prints (down "[], cat([n], f(pred(n)))" ^ "len(f(100000))") "100000";
+  prints (down "true, and(true, f(pred(n)))" ^ "f(100000)") "true";
+  prints (down "true, and((true, f(pred(n))))" ^ "f(100000)") "true";
+  prints (down "false, or(false, false, f(pred(n)))" ^ "f(100000)") "false";
+  prints (down "false, false(or)(f(pred(n)))" ^ "f(100000)") "false";
+  prints (down "true, if(f(pred(n)), true, false)" ^ "f(100000)") "true";
+  prints (down "succ, f(pred(n))" ^ "g = fn(n, if(=(n, 0), 7, f(0)(g(pred(n)))))\ng(100000)") "100007";
+  prints (down "fn(x, x), fn(x, succ(f(pred(n))(x)))" ^ "f(100000)(5)") "100005";
+  prints (down "0, max(f(pred(n)), n)" ^ "f(100000)") "100000";
+  prints "fix(fn(self, fn(n, if(=(n, 0), 0, succ(self(pred(n)))))))(100000)" "100000";
+  (* Several calls that wait, one after another. *)
+  prints (down "0, 1(+)(1(+)(f(pred(n))))(+)(f(0))" ^ "f(100000)") "200000";
+  prints "fib = fn(n, if(<(n, 2), n, fib(pred(n))(+)(fib(n(-)(2)))))\nfib(15)" "610";
+  (* What is written can be nested as deep. *)
+  prints (down "0, (1, f(pred(n)))" ^ "len(show(f(100000)))") "500001";
+  prints (down "0, [f(pred(n))]" ^ "len(show(f(100000)))") "200001";
+  let r, _ = run (down "0, (1, f(pred(n)))" ^ "f(300000)") in
+  check "a value nested 300,000 deep is written"
+    (match r with Ok s -> String.length s = 1_500_001 | Error _ -> false)
+    (fun () -> match r with Ok s -> string_of_int (String.length s) | Error m -> m);
+  fails "x = map(1, x)\nx" "recursion is too deep";
+  (* Questions about types are answered the same however deep the program is. *)
+  let small = "small = fn(x, <(succ(x), 5))\n" in
+  prints (small ^ down "sub({1,2}, small), and(true, f(pred(n)))" ^ "f(100000)") "true";
+  prints (small ^ down "sub({1,7}, small), or(false, f(pred(n)))" ^ "f(100000)") "false";
+  (* A missing base case still ends, and says where. *)
+  let ends name src where limit =
+    let r, _ = run src in
+    let want = Printf.sprintf "%s: recursion is too deep (over %d nested calls)" where limit in
+    check ("recursion without an end, " ^ name)
+      (match r with Error m -> contains m want | Ok _ -> false)
+      (fun () -> show r)
+  in
+  ends "an argument" "f = fn(n, n(+)(f(succ(n))))\nf(0)" "1:18" 1_000_000;
+  ends "a function" "f = fn(n, f(n)(0))\nf(0)" "1:11" 1_000_000;
+  ends "a condition" "f = fn(n, if(f(n), 1, 2))\nf(0)" "1:14" 1_000_000;
+  ends "a list" "f = fn(n, [n, f(n)])\nf(0)" "1:15" 1_000_000;
+  ends "and" "f = fn(n, and(true, f(n)))\nf(0)" "1:21" 1_000_000;
+  ends "with a question in every call" (small ^ "f = fn(n, and(sub({1,2}, small), f(succ(n))))\nf(0)") "2:19" 1_000_000;
+  (* Through the entries of a map, the interpreter itself is recursive. *)
+  ends "an entry" "f = fn(n, succ(map(1, f(n))(1)))\nf(0)" "1:20" 10_000;
+  ends "fix" "fix(fn(self, fn(n, succ(self(n)))))(0)" "1:25" 1_000_000;
+  (* An error leaves nothing behind that waits. *)
+  let session = Interp.session (Interp.create (fst (recorder []))) in
+  let enter src = Interp.eval_source session src in
+  ignore (enter "f = fn(n, succ(f(n)))\ng = fn(n, if(=(n, 0), 0, succ(g(pred(n)))))\n");
+  let first = enter "f(0)\n" in
+  let after = enter "g(900000)\n" in
+  check "deep calls after an error in the REPL" (Result.is_error first && after = Ok [ "900000" ])
+    (fun () -> match after with Ok _ -> "no error at first" | Error m -> m)
+
 let laws () =
   let holds src =
     let r, _ = run src in
@@ -549,6 +604,9 @@ let modules () =
   blames "a call in a function that the library calls" "each(fn(n, half(n)), 0)" "2:12" "1:14";
   blames "after a function from here has returned" "after(fn(v, succ(v)), 0)" "2:1" "1:14";
   blames "a built-in that calls the library" "head(lmap(half, [1, 0]))\n\nhead(tail(lmap(half, [1, 0])))" "4:11" "1:14";
+  blames "after deep calls" "f = fn(n, if(=(n, 0), 0, succ(f(pred(n)))))\n\nhalf(mod(f(20000), 2))" "4:1" "1:14";
+  blames "inside deep calls" "f = fn(n, if(=(n, 0), half(0), succ(f(pred(n)))))\n\nf(20000)" "2:23" "1:14";
+  blames "after an argument" "f = fn(n, if(=(n, 0), 0, succ(f(pred(n)))))\nd = after(fn(v, half(f(v))), 0)\n\n1" "3:5" "1:14";
   blames "a value that is computed later" "xs = later(half, 10)\n\nhead(tail(xs))\nn = head(tail(tail(xs)))\n\nk = 1\nhead(tail(later(half, 0)))" "8:11" "1:14";
   blames "a deferred value" "x = defer(half(0))\nx(+)(1)" "2:11" "1:14";
   blames "a value in a map" "r = record(0)\n\nr(a)" "2:5" "1:14";
@@ -707,6 +765,6 @@ let substitution () =
       ("union(Number, String)", "union(String, Number)"); ("List(defer(Number))", "List(Number)") ]
 
 let () =
-  values (); errors (); grammar (); effects (); effect_laws (); loop_memory (); long_loops (); laws (); modules ();
+  values (); errors (); grammar (); effects (); effect_laws (); loop_memory (); long_loops (); deep_recursion (); laws (); modules ();
   sessions (); examples (); substitution (); random ();
   finish "interp"

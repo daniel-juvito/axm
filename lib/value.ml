@@ -112,7 +112,8 @@ and ctx = {
   mutable pos : Ast.pos;
   mutable own : string;  (* the file that is run, as opposed to a library *)
   mutable site : Ast.pos;  (* the last call in that file, see Ast.blame *)
-  mutable depth : int;
+  mutable depth : int;  (* see Eval.max_depth *)
+  mutable waiting : int;  (* see Eval.max_waiting *)
   mutable stack : thunk list;
 }
 
@@ -249,45 +250,70 @@ let all_chars vs =
   let cs = List.filter_map char vs in
   if List.compare_lengths cs vs = 0 then Some cs else None
 
+(* What a value is written as: text, and values inside it. *)
+type piece = Text of string | Inside of t | Later of (unit -> piece)
+
+let commas ps =
+  let add ps rest = Text ", " :: List.rev_append (List.rev ps) rest in
+  match List.fold_right add ps [] with [] -> [] | _ :: ps -> ps
+
+let all_inside vs = commas (List.map (fun v -> [ Inside v ]) vs)
+
+(* A value inside itself has no end. *)
+let max_nesting = 1_000_000
+
+(* A value can be nested deeper than the stack, so what is left to write is a list, with the
+   depth of each part. *)
+let write pieces v =
+  let out = Buffer.create 64 in
+  let rec go = function
+    | [] -> Buffer.contents out
+    | (_, []) :: rest -> go rest
+    | (depth, p :: ps) :: rest -> (
+      let rest = (depth, ps) :: rest in
+      match p with
+      | Text s -> Buffer.add_string out s; go rest
+      | Later p -> go ((depth, [ p () ]) :: rest)
+      | Inside _ when depth = max_nesting -> raise Stack_overflow
+      | Inside v -> go ((depth + 1, pieces v) :: rest))
+  in
+  go [ (0, [ Inside v ]) ]
+
 (* [force] evaluates map entries and deferred lists; error messages pass a function that does
    not, so describing a value never runs code. *)
-let rec show force v =
-  let commas vs = String.concat ", " (List.map (show force) vs) in
-  match v with
-  | Num q -> Q.to_string q
-  | Char c -> show_char c
-  | Bool b -> string_of_bool b
-  | Wild -> "_"
-  | Sym s -> s
-  | Tuple vs -> "(" ^ commas vs ^ ")"
-  | Nil -> "[]"
-  | Cons _ -> (
+let show force =
+  write @@ function
+  | Num q -> [ Text (Q.to_string q) ]
+  | Char c -> [ Text (show_char c) ]
+  | Bool b -> [ Text (string_of_bool b) ]
+  | Wild -> [ Text "_" ]
+  | Sym s -> [ Text s ]
+  | Tuple vs -> (Text "(" :: all_inside vs) @ [ Text ")" ]
+  | Nil -> [ Text "[]" ]
+  | Cons _ as v -> (
     let cells, complete = list_shape force v in
-    match all_chars (List.map (fun c -> c.head) cells) with
-    | Some cs when complete -> show_string cs
-    | _ ->
-      "[" ^ commas (List.map (fun c -> c.head) cells)
-      ^ if complete then "]" else ", ...]")
-  | Map { universe = true; _ } -> "U"
+    let vs = List.map (fun c -> c.head) cells in
+    match all_chars vs with
+    | Some cs when complete -> [ Text (show_string cs) ]
+    | _ -> (Text "[" :: all_inside vs) @ [ Text (if complete then "]" else ", ...]") ])
+  | Map { universe = true; _ } -> [ Text "U" ]
   | Map m ->
-    let entry (k, t) =
-      show force k ^ ", "
-      ^ match force t with Some v -> show force v | None -> "..."
-    in
+    let written t = match force t with Some v -> Inside v | None -> Text "..." in
+    let entry (k, t) = [ Inside k; Text ", "; Later (fun () -> written t) ] in
     let default = Option.map (fun t -> (Wild, t)) m.default in
-    let all = m.entries @ Option.to_list default in
-    "map(" ^ String.concat ", " (List.map entry all) ^ ")"
+    let entries = m.entries @ Option.to_list default in
+    (Text "map(" :: commas (List.map entry entries)) @ [ Text ")" ]
   | Closure { body; env = { vars = [ (_, v) ]; _ }; _ } when body == constant_body ->
-    "fn(_, " ^ show force v ^ ")"
+    [ Text "fn(_, "; Inside v; Text ")" ]
   | Closure { body; env = { vars = [ (_, Map m) ]; _ }; _ } when body == table_body ->
-    "fn(x, " ^ show force (Map { m with default = None }) ^ "(x))"
-  | Closure { params = [ x ]; _ } -> "fn(" ^ x ^ ", ...)"
-  | Closure c -> "fn((" ^ String.concat ", " c.params ^ "), ...)"
-  | Builtin b -> b.name
-  | Operator o -> o.op
-  | Composite fs -> "..(" ^ commas fs ^ ")"
-  | Seed (x, op) -> show force x ^ "(" ^ show force op ^ ")"
-  | Deferred _ | Io _ | Seq _ -> "defer(...)"
+    [ Text "fn(x, "; Inside (Map { m with default = None }); Text "(x))" ]
+  | Closure { params = [ x ]; _ } -> [ Text ("fn(" ^ x ^ ", ...)") ]
+  | Closure c -> [ Text ("fn((" ^ String.concat ", " c.params ^ "), ...)") ]
+  | Builtin b -> [ Text b.name ]
+  | Operator o -> [ Text o.op ]
+  | Composite fs -> (Text "..(" :: all_inside fs) @ [ Text ")" ]
+  | Seed (x, op) -> [ Inside x; Text "("; Inside op; Text ")" ]
+  | Deferred _ | Io _ | Seq _ -> [ Text "defer(...)" ]
 
 (* For error messages. *)
 let no_char v = "no character has the code " ^ show (fun _ -> None) v
