@@ -38,6 +38,8 @@ let values () =
   fails "show(_)" "got wildcard _";
   fails "show(inc)" "`show` expects a number, a Boolean, or a tuple or list of these, got function";
   fails "show([1, map(1, 2)])" "got Map";
+  fails "log({1, 2})" "`log` expects a number, a Boolean, or a tuple or list of these, got Map";
+  fails "log([97, inc])" "`log` expects a number, a Boolean, or a tuple or list of these, got function";
   fails "show([1, log(\"x\")])" "only a description";
   prints "divmod(7, -2)" "(-3, 1)";
   prints "=(ok(1), map(ok, 1))" "true";
@@ -250,10 +252,12 @@ let effects () =
   case "log(show([72, 105]))" unit "log [72, 105]";
   case "log([72, 1(/)(2)])" unit "log [72, 1/2]";
   case "log([55296])" unit "log [55296]";
-  case {|log(["ab", "c"])|} unit {|log ["ab", "c"]|};
-  case {|log((show(5), true))|} unit {|log ("5", true)|};
+  case {|log(["ab", "c"])|} unit "log [[97, 98], [99]]";
+  case "log([[97, 98], [99]])" unit "log [[97, 98], [99]]";
+  case {|log((show(5), true))|} unit "log ([53], true)";
+  case "log(())" unit "log ()";
   case "nat = fn(n, cat([n], defer(nat(n(+)(1)))))\nlog(take(3, nat(-1)))" unit "log [-1, 0, 1]";
-  case "log([-1, defer(1(/)(0))])" unit "log [-1, defer(...)]";
+  case "log([-1, defer(1(+)(1))])" unit "log [-1, 2]";
   (* Effects are never cached; pure values are. *)
   case "a = log(\"a\")\neffect(a, a)" unit "log a;log a";
   case "a = log(\"a\")\neffect(a, a, a)" unit "log a;log a;log a";

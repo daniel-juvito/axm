@@ -194,10 +194,16 @@ f = fn(xs, if(=(xs, []), 0, f(tail(xs))(+)(1)))|} "`+` expects Number, got Boole
     {|main = async(read("in"), fn(s, log(show(snd(split(lmap(fn(c, id), s), 1))))))|} "`show` expects a number" "";
   warned {|main = async(read("in"), fn(s, log(show(lmap(fn(c, if(c(>)(200), id, 1)), s)))))|} "`show` expects a number" "";
   rejected {|main = async(read("in"), fn(s, log(show(len(s))(+)(1))))|} "`+` expects Number, got List";
-  (* `log` looks at the elements up to the first that is no Char. *)
+  (* `log` writes a String as it is, and show(x) for any other x. *)
   rejected "main = log([97, defer(1(/)(0))])" "division by zero";
-  warned "main = log([-1, defer(1(/)(0))])" "division by zero" "";
-  warned {|main = async(read("in"), fn(s, log([len(s)(-)(50), defer(1(/)(0))])))|} "division by zero" ""
+  rejected {|main = async(read("in"), fn(s, log([len(s)(-)(50), id])))|} "`log` expects a number";
+  warned {|main = async(read("in"), fn(s, log(if(len(s)(>)(9), id, 1))))|} "`log` expects a number" "";
+  passed {|main = async(read("in"), fn(s, log((s, [len(s)]))))|} "";
+  (* Which error comes first depends on whether the first element is a Char. *)
+  rejected "main = log(cat([97, defer(1(/)(0))], defer(head([]))))" "division by zero";
+  rejected {|main = async(read("in"), fn(s, log(cat([len(s)(-)(50), defer(1(/)(0))], defer(head([]))))))|}
+    "`head` of an empty list";
+  rejected "main = log(cat([-1, defer(1(/)(0))], defer(head([]))))" "`head` of an empty list"
 
 (* `/`, `head` and `get` need a proof that they are safe. [s] is the content of
    a file, so nothing is known about its length. *)
@@ -223,7 +229,7 @@ let proofs () =
   proven "if(len(s)(>)(3), let(s, tail(s), head(s)), 0)";
   proven "1(/)(len(cat(s, [1])))";
   proven {|get(map(0, "a", 1, "b"), mod(len(s), 2))|};
-  proven {|safe_div(10, len(s))|}
+  proven {|=(tag(safe_div(10, len(s))), ok)|}
     ~defs:{|safe_div = fn((x, y), if(=(y, 0), err("division by zero"), ok(x(/)(y))))|};
   (* Lists *)
   proven "get(map([], 0, _, head(s)), s)";

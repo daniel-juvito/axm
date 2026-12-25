@@ -868,8 +868,8 @@ let text st who v =
   | None -> unsure st
   | Some false -> fail st "`%s` expects a String, got %s" who (describe v)
 
-(* What `log` evaluates: it looks at the elements up to the first that is no
-   Char. *)
+(* What `log` evaluates to see whether it has a String: the elements up to the
+   first that is no Char. *)
 let rec log_elements ?(n = 0) st v =
   tick st;
   if n > max_walk then give_up st
@@ -887,9 +887,9 @@ let rec log_elements ?(n = 0) st v =
     | _ -> ()
 
 (* The text that `show` gives. None when it is not known. *)
-let rec text_of st v =
+let rec text_of st who v =
   let all vs =
-    let texts = List.map (text_of st) vs in
+    let texts = List.map (text_of st who) vs in
     if List.mem None texts then None
     else Some (String.concat ", " (List.map Option.get texts))
   in
@@ -899,19 +899,19 @@ let rec text_of st v =
   | Bool (Some b) -> Some (string_of_bool b)
   | Tuple vs -> Option.map (fun s -> "(" ^ s ^ ")") (all vs)
   | List _ as l -> (
-    let cells, more = elements st "show" l in
+    let cells, more = elements st who l in
     let known = all (List.map fst cells) in
     match more with
     | None -> Option.map (fun s -> "[" ^ s ^ "]") known
     | Some elt ->
-      ignore (branches st [ (fun () -> unit); (fun () -> ignore (text_of st elt); unit) ]);
+      ignore (branches st [ (fun () -> unit); (fun () -> ignore (text_of st who elt); unit) ]);
       None)
   | Any | Kind ("tuple" | "List" | "value") -> unsure st; None
   | Union _ as v ->
-    ignore (each st v (fun v -> ignore (text_of st v); unit));
+    ignore (each st v (fun v -> ignore (text_of st who v); unit));
     None
   | v ->
-    fail st "`show` expects a number, a Boolean, or a tuple or list of these, got %s"
+    fail st "`%s` expects a number, a Boolean, or a tuple or list of these, got %s" who
       (describe v)
 
 (* ---- equality and maps ---- *)
@@ -2744,7 +2744,7 @@ and run_builtin st name args =
       unproven st "`%s` of an empty list" who;
       pick h rest)
   | "show", [ v ] -> (
-    match text_of st v with
+    match text_of st "show" v with
     | Some s -> of_string s
     | None ->
       let q c = Some (Q.of_int (Char.code c), false) in
@@ -2848,7 +2848,8 @@ and run_builtin st name args =
     Io (Perform (fun () -> ok unit))
   | "log", [ v ] ->
     ignore (each st v (fun v -> log_elements st v; unit));
-    force_all st v; Io (Perform (fun () -> ok unit))
+    ignore (text_of st "log" v);
+    Io (Perform (fun () -> ok unit))
   | "async", [ f; k ] -> Io (Bind (f, fun x -> apply st k x))
   | "proof", [ a; law ] ->
     let pos = st.pos in
