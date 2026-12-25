@@ -83,7 +83,7 @@ So an operator on functions, types, sets or maps is written in front:
 .(neg, abs)(3)     =  -3
 ×(Number, String)
 union({1}, {2})    =  {1, 2}
-<(Char, Number)    =  true
+<(Even, Number)    =  true
 ```
 
 `neg(.)(abs)` is not a composition. It is `neg(.)`, an error because `.` is not a number, and the result would then be called with `abs`. An effect is a map as well (section 13): write `effect(e1, e2)`.
@@ -429,18 +429,22 @@ head(xs)   =  first element of xs
 tail(xs)   =  all but first element
 len(xs)    =  length of xs
 show(x)    =  x as text
+code(c)    =  the number of the character c
+char(n)    =  the character with the number n   (needs a code point, see section 8)
 ```
 
-`show` takes a number, a Boolean, or a tuple or list of these, `()` included:
+`show` takes a number, a Char, a Boolean, or a tuple or list of these, `()` included. The text is what a program would say:
 
 ```
 show(27)                      =  "27"
 show(-1(/)(3))                =  "-1/3"
 show([1, 2, 3])               =  "[1, 2, 3]"
 cat("n = ", show(27))         =  "n = 27"
+show("Hi")                    =  "\"Hi\""
+show(["ab", "c"])             =  "[\"ab\", \"c\"]"
 ```
 
-Equal values have the same text. So `show("Hi")` is `"[72, 105]"`, because `"Hi" = [72, 105]`. A function, a map or an effect is an error: the same map can be written in several ways, and for functions it is not always known whether they are the same.
+Equal values have the same text. So `show("")` is `"[]"`, because `"" = []`. A function, a map or an effect is an error: the same map can be written in several ways, and for functions it is not always known whether they are the same.
 
 ### Arity 2 → 1
 
@@ -590,10 +594,9 @@ Everything else is a special case:
 -- Sets are maps to Boolean
 {1, 2, 3}  =  map(1,true, 2,true, 3,true)
 
--- Strings are List(Char), Char is Number (Unicode codepoint)
-Char       <  Number         -- the exact definition is in section 8
-'a'        =  97
-"abc"      =  [97, 98, 99]
+-- Strings are List(Char). A Char is a value of its own, not a Number (section 8)
+code('a')  =  97
+"abc"      =  ['a', 'b', 'c']
 ""         =  []
 
 -- String is a strict subtype of List(Any)  (section 8)
@@ -631,39 +634,42 @@ A predicate that needs a number therefore asks for one first. `and` stops at the
 
 ```
 Number                       -- primitive: is it a number?
+Char                         -- primitive: is it a character?
 Tagged                       -- primitive: does it have a tag, such as ok(1)? (section 13)
 List(a)                      -- primitive: is it a list whose elements are all of type a?
 Integer   =  fn(x, and(Number(x), =(mod(x,1), 0)))
-Char      =  fn(x, and(
-               Number(x),
-               =(mod(x, 1), 0),                    -- a whole number
-               not(<(x, 0)), not(>(x, 1114111)),   -- 0 to 1114111
-               or(<(x, 55296), >(x, 57343))        -- but not a surrogate
-             ))
 String    =  List(Char)
 Even      =  fn(x, and(Number(x), =(mod(x,2), 0)))
 Positive  =  fn(x, and(Number(x), >(x, 0)))
 Any       =  fn(_, true)
 ```
 
-`Integer`, `Char` and `String` are built in, and mean the same as these definitions. A program can still define such a name itself. Every Char is an Integer, and every Integer is a Number:
+`Integer` and `String` are built in, and mean the same as these definitions. A program can still define such a name itself. Every Integer is a Number, and no Char is:
 
 ```
 Integer(3)              =  true
 Integer(1(/)(2))        =  false
 <(Integer, Number)      =  true
-<(Char, Integer)        =  true
+sub(Char, Number)       =  false
 ```
 
-A Char is a Unicode scalar value, so every Char can be written as text:
+There is one Char for every Unicode scalar value: a whole number from 0 to 1114111 that is not a surrogate (55296 to 57343). `code` and `char` go from one to the other, and each undoes the other. So the two are isomorphic, but not equal:
 
 ```
-Char(0)        =  true
-Char(1114111)  =  true
-Char(55296)    =  false    -- a surrogate
-Char(1114112)  =  false
-Char(-1)       =  false
-Char("a")      =  false    -- a List, not a Number; 'a' is a Char
+code('H')      =  72
+char(72)       =  'H'
+'H'(=)(72)     =  false
+Char('a')      =  true
+Char(97)       =  false
+Char("a")      =  false    -- a List; 'a' is a Char
+```
+
+`char(-1)` and `char(55296)` are errors, because no character has that number. There is no arithmetic and no order on Chars themselves; go through `code`:
+
+```
+upper  =  fn(c, let(n, code(c), if(and(n(>)(96), n(<)(123)), char(n(-)(32)), c)))
+
+lmap(upper, "Hi!")  =  "HI!"
 ```
 
 `List` alone is not a type. It is a function from a type to a type; the type of all lists is `List(Any)`.
@@ -812,11 +818,11 @@ Between finite sets this is decided by looking at the members. Between predicate
 - **`false`** when there is a witness: a value of the first type that is not in the second. `1` is a `Number` but not `Even`.
 - **An error** when neither is found. The question is undecidable in general, just like whether two functions are equal.
 
-`A < B` needs both: a proof that `A ⊆ B`, and a witness that is in `B` but not in `A`. For `String < List(Any)` the witness is `[55296]`:
+`A < B` needs both: a proof that `A ⊆ B`, and a witness that is in `B` but not in `A`. For `String < List(Any)` the witness is `[0]`:
 
 ```
-List(Any)([55296])  =  true
-String([55296])     =  false    -- 55296 is a surrogate, not a Char
+List(Any)([0])  =  true
+String([0])     =  false    -- 0 is a Number, not a Char
 ```
 
 ### Equality of Types
@@ -861,8 +867,8 @@ A type can refer to itself inside a `List`, with or without `defer`:
 ```
 Tree  =  fn(a, fn(x, or(a(x), List(defer(Tree(a)))(x))))
 
-sub(Tree(Char), Tree(Number))  =  true
-sub(Tree(Number), Tree(Char))  =  false
+sub(Tree(Integer), Tree(Number))  =  true
+sub(Tree(Number), Tree(Integer))  =  false
 sub(List(defer(Number)), List(Number))  =  true
 ```
 
@@ -1160,7 +1166,7 @@ It is written in front of its arguments, because `A(×)` calls the type `A` (sec
 Pairs  =  fn(a, fn(x, or(a(x), ×(defer(Pairs(a)), defer(Pairs(a)))(x))))
 
 Pairs(Number)((1, 2), 3)            =  true
-sub(Pairs(Char), Pairs(Number))     =  true
+sub(Pairs(Integer), Pairs(Number))  =  true
 ```
 
 ### The Type of Functions
@@ -1426,17 +1432,15 @@ write(path, x)  =  defer(fn((), runtime_write(path, x)))
 log(msg)        =  defer(fn((), runtime_log(msg)))
 ```
 
-`log` writes a String as it is. For any other value `x` it writes `show(x)`, so `log(12)` writes `12`, and `log` of a function or a map is an error, as with `show`. What decides is the value, not how it was made:
+`log` writes a String as it is. For any other value `x` it writes `show(x)`, so `log(12)` writes `12`, and `log` of a function or a map is an error, as with `show`. So text inside a list is written with its quotes. What decides is the value, not how it was made:
 
 ```
 log("Hi")             -- Hi
-log([72, 105])        -- Hi, because it is the same value
-log(show([72, 105]))  -- [72, 105]
-log(["ab", "c"])      -- [[97, 98], [99]], as log([[97, 98], [99]])
-log("")               -- an empty line
+log(['H', 'i'])       -- Hi, because it is the same value
+log(["ab", "c"])      -- ["ab", "c"]
+log([72, 105])        -- [72, 105]
+log("")               -- an empty line, and so is log([])
 ```
-
-Small whole numbers are Chars too, so a list of them needs `show` to be written as numbers.
 
 axm never touches the world directly. Every I/O is a description — the runtime executes it.
 
@@ -1634,7 +1638,7 @@ fs    =  map("std/math.axm", Math, "std/list.axm", List, ...)
 Math  =  get(fs, "std/math.axm")
 ```
 
-A path is a `String` — which is `List(Char)` — which is `List(Number)`. No new type needed.
+A path is a `String` — which is `List(Char)`. No new type needed.
 
 ### Two Kinds of Import
 
@@ -2265,13 +2269,13 @@ id      =  .()               -- fn(x, x), and nothing else
 | `false` | `or()` |
 | `[]` | `cat()` |
 | `""` | `[]` |
-| `'a'` | `97` |
-| `"abc"` | `[97,98,99]` |
+| `'a'` | `char(97)` |
+| `"abc"` | `['a','b','c']` |
 | `∅` | `union()` |
 | `_` | `=()` — matches anything |
 | `{1,2,3}` | `map(1,true, 2,true, 3,true)` |
 | `String` | `List(Char)` |
-| `Char` | whole number in 0..1114111, except surrogates 55296..57343 |
+| `Char` | isomorphic to the whole numbers 0..1114111 without the surrogates 55296..57343 |
 | `Integer` | `fn(x, and(Number(x), =(mod(x,1),0)))` |
 | `Even` | `fn(x, and(Number(x), =(mod(x,2),0)))` |
 | `Vec(n)` | `fn(xs, and(List(Any)(xs), =(len(xs),n)))` |
@@ -2337,7 +2341,7 @@ id      =  .()               -- fn(x, x), and nothing else
 - Monoid operator domain checking
 - Arity checking for calls, composed or not
 - Overloading dispatch by domain type
-- `String < List(Any)`, `Char < Number` subtyping
+- `String < List(Any)`, `Integer < Number` subtyping
 - `get` domain proof — simple cases (literal keys)
 - Module interface checking
 - Tagged union dispatch — `ok`, `err`, `deferred`

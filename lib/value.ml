@@ -2,6 +2,7 @@ module SMap = Map.Make (String)
 
 type t =
   | Num of Q.t
+  | Char of int  (* a Unicode scalar value: 0..1114111 without the surrogates *)
   | Bool of bool
   | Wild
   | Sym of string  (* a bare name used as a map key *)
@@ -24,10 +25,8 @@ and io =
   | Perform of (unit -> t)
   | Bind of t * (t -> t)  (* async: run the effect, pass its value on *)
 
-(* [rest] is a list or a deferred list, which makes infinite lists possible.
-   [char] marks cells that came from a string literal; it affects printing
-   only, never equality. *)
-and cell = { head : t; rest : t; char : bool }
+(* [rest] is a list or a deferred list, which makes infinite lists possible. *)
+and cell = { head : t; rest : t }
 
 (* [index] covers scalar keys; other keys are found by scanning. *)
 and map = {
@@ -127,6 +126,7 @@ let is_open = function Closure { body; _ } -> body == table_body | _ -> false
 
 let kind = function
   | Num _ -> "Number"
+  | Char _ -> "Char"
   | Bool _ -> "Boolean"
   | Wild -> "wildcard"
   | Sym _ -> "name"
@@ -153,17 +153,17 @@ let suspend ?(label = "") f = { state = Pending f; label }
 
 let of_list vs =
   List.fold_left
-    (fun rest head -> Cons { head; rest; char = false })
+    (fun rest head -> Cons { head; rest })
     Nil (List.rev vs)
 
 let of_string s =
   let cs = Option.value (Lexer.decode s) ~default:[] in
   List.fold_left
-    (fun rest c -> Cons { head = int c; rest; char = true })
+    (fun rest c -> Cons { head = Char c; rest })
     Nil (List.rev cs)
 
-(* A Char is a Unicode scalar value: 0..1114111 without the surrogates. *)
-let codepoint = function
+(* The number of a character, as in char(n). *)
+let scalar_value = function
   | Num q when Z.equal (Q.den q) Z.one && Z.fits_int (Q.num q) ->
     let c = Z.to_int (Q.num q) in
     if Uchar.is_valid c then Some c else None
@@ -178,6 +178,7 @@ let is_undecided text = String.starts_with ~prefix:"cannot decide" text
 
 let scalar = function
   | Num q -> Some ("n" ^ Q.to_string q)
+  | Char c -> Some ("c" ^ string_of_int c)
   | Bool b -> Some (if b then "true" else "false")
   | Sym s -> Some ("s" ^ s)
   | _ -> None
@@ -217,14 +218,22 @@ let list_shape force l =
   in
   go [] print_limit l
 
-let show_char c =
-  match codepoint c.head with
-  | Some 10 -> "\\n"
-  | Some 9 -> "\\t"
-  | Some 34 -> "\\\""
-  | Some 92 -> "\\\\"
-  | Some c -> Lexer.encode c
-  | None -> "?"
+(* A character as it is written inside these quotes. *)
+let in_quotes quote = function
+  | 10 -> "\\n"
+  | 9 -> "\\t"
+  | 92 -> "\\\\"
+  | c when c = Char.code quote -> Printf.sprintf "\\%c" quote
+  | c -> Lexer.encode c
+
+let show_char c = "'" ^ in_quotes '\'' c ^ "'"
+let show_string cs = "\"" ^ String.concat "" (List.map (in_quotes '"') cs) ^ "\""
+
+(* The characters, if there is nothing else in this list. *)
+let all_chars vs =
+  let char = function Char c -> Some c | _ -> None in
+  let cs = List.filter_map char vs in
+  if List.compare_lengths cs vs = 0 then Some cs else None
 
 (* [force] evaluates map entries and deferred lists; error messages pass a function that does
    not, so describing a value never runs code. *)
@@ -232,6 +241,7 @@ let rec show force v =
   let commas vs = String.concat ", " (List.map (show force) vs) in
   match v with
   | Num q -> Q.to_string q
+  | Char c -> show_char c
   | Bool b -> string_of_bool b
   | Wild -> "_"
   | Sym s -> s
@@ -239,9 +249,9 @@ let rec show force v =
   | Nil -> "[]"
   | Cons _ -> (
     let cells, complete = list_shape force v in
-    if complete && List.for_all (fun c -> c.char) cells then
-      "\"" ^ String.concat "" (List.map show_char cells) ^ "\""
-    else
+    match all_chars (List.map (fun c -> c.head) cells) with
+    | Some cs when complete -> show_string cs
+    | _ ->
       "[" ^ commas (List.map (fun c -> c.head) cells)
       ^ if complete then "]" else ", ...]")
   | Map { universe = true; _ } -> "U"
@@ -266,6 +276,8 @@ let rec show force v =
   | Deferred _ | Io _ | Seq _ -> "defer(...)"
 
 (* For error messages. *)
+let no_char v = "no character has the code " ^ show (fun _ -> None) v
+
 let describe v =
   let s = show (fun t -> match t.state with Done v -> Some v | _ -> None) v in
   let s =

@@ -31,7 +31,7 @@ No contradiction known so far stands in the way of Stage 2. The open ones in `SP
 - [x] Monoid operator domain checking
 - [x] Arity checking for calls, composed or not
 - [x] Overloading dispatch by domain type
-- [x] `String < List(Any)`, `Char < Number` subtyping
+- [x] `String < List(Any)`, `Integer < Number` subtyping
 - [x] `get` domain proof — simple cases (literal keys)
 - [x] Module interface checking
 - [x] Tagged union dispatch — `ok`, `err`, `deferred`

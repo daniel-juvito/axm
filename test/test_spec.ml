@@ -158,7 +158,9 @@ let () =
   holds "show(-1(/)(3))                =  \"-1/3\"";
   holds "show([1, 2, 3])               =  \"[1, 2, 3]\"";
   holds "cat(\"n = \", show(27))         =  \"n = 27\"";
-  derived "show(\"Hi\") = \"[72, 105]\"";
+  holds {|show("Hi")                    =  "\"Hi\""|};
+  holds {|show(["ab", "c"])             =  "[\"ab\", \"c\"]"|};
+  derived "show(\"\") = \"[]\"";
   (* `let` *)
   holds "let(x, 5, x(*)(x))                      =  25";
   holds "let((q, r), divmod(27, 10), q(+)(r))    =  9";
@@ -200,8 +202,8 @@ let () =
 
   (* 7. Everything is a map *)
   holds "{1, 2, 3}  =  map(1,true, 2,true, 3,true)";
-  holds "'a'        =  97";
-  holds {|"abc"      =  [97, 98, 99]|};
+  holds "code('a')  =  97";
+  holds {|"abc"      =  ['a', 'b', 'c']|};
   holds {|""         =  []|};
   derived "map() = ∅";
   rejects {|map(1, "a", 1, "b")|} "key 1 is bound twice";
@@ -214,13 +216,6 @@ let () =
   let even = "Even      =  fn(x, and(Number(x), =(mod(x,2), 0)))" in
   let positive = "Positive  =  fn(x, and(Number(x), >(x, 0)))" in
   let any = "Any       =  fn(_, true)" in
-  let char = {|Char      =  fn(x, and(
-               Number(x),
-               =(mod(x, 1), 0),                    -- a whole number
-               not(<(x, 0)), not(>(x, 1114111)),   -- 0 to 1114111
-               or(<(x, 55296), >(x, 57343))        -- but not a surrogate
-             ))|} in
-  quoted char;
   List.iter quoted [ even; positive; any ];
   holds ~defs:even {|Even("a")      =  false|};
   holds ~defs:even "Even(3)        =  false";
@@ -254,7 +249,6 @@ let () =
   let maybe_type = unit ^ "\n\n" ^ maybe in
   let defs =
     String.concat "\n\n" [ even; positive; unit; maybe; either; any;
-        char;
         "String = List(Char)";
         "Range = fn((a, b), fn(x, and(Number(x), <(a, x), <(x, b))))";
         "OneOrTwo  =  map(1, true, 2, true, _, false)";
@@ -277,23 +271,17 @@ let () =
   derived ~defs {|Effect(Even)(read("in")) = true|};
   derived ~defs {|Effect(Even)(effect(log("x"), ok(2))) = true|};
   derived ~defs "Effect(Even)(err(5)) = false";
-  (* Char, as defined in the spec and as built in. *)
-  List.iter
-    (fun defs ->
-      holds ~defs "Char(0)        =  true";
-      holds ~defs "Char(1114111)  =  true";
-      holds ~defs "Char(55296)    =  false";
-      holds ~defs "Char(1114112)  =  false";
-      holds ~defs "Char(-1)       =  false";
-      holds ~defs {|Char("a")      =  false|};
-      derived ~defs "Char('a') = true";
-      derived ~defs "Char(55295) = true";
-      derived ~defs "Char(57343) = false";
-      derived ~defs "Char(57344) = true";
-      derived ~defs "Char(1(/)(2)) = false";
-      derived ~defs "Char(neg) = false";
-      derived ~defs {|List(Char)("a") = true|})
-    [ char; "" ];
+  (* Char *)
+  List.iter holds
+    [ "code('H')      =  72"; "char(72)       =  'H'"; "'H'(=)(72)     =  false"; "Char('a')      =  true";
+      "Char(97)       =  false"; {|Char("a")      =  false|} ];
+  derived "Char(neg) = false";
+  derived {|List(Char)("a") = true|};
+  rejects "char(-1)" "no character has the code -1";
+  rejects "char(55296)" "no character has the code 55296";
+  let upper = "upper  =  fn(c, let(n, code(c), if(and(n(>)(96), n(<)(123)), char(n(-)(32)), c)))" in
+  quoted upper;
+  holds ~defs:upper {|lmap(upper, "Hi!")  =  "HI!"|};
   (* String < List(Any), checked value by value: every String is a list, and
      some list is not a String. Deciding it for all values needs Stage 2. *)
   List.iter
@@ -302,11 +290,11 @@ let () =
         (fun v ->
           derived ~defs:(d ^ "\n" ^ any)
             (Printf.sprintf "or(not(String(%s)), List(Any)(%s)) = true" v v))
-        [ {|"abc"|}; {|""|}; "[97, 98]"; "[55296]"; "[-1]"; "[true]"; "5"; "()"; "neg"; "ok(1)"; {|log("x")|} ];
+        [ {|"abc"|}; {|""|}; "[97, 98]"; "['a', 98]"; "[-1]"; "[true]"; "5"; "()"; "neg"; "ok(1)"; {|log("x")|} ];
       derived ~defs:(d ^ "\n" ^ any) {|String("abc") = List(Any)("abc")|};
-      holds ~defs:(d ^ "\n" ^ any) "String([55296])     =  false";
-      holds ~defs:(d ^ "\n" ^ any) "List(Any)([55296])  =  true")
-    [ char ^ "\nString = List(Char)"; "" ];
+      holds ~defs:(d ^ "\n" ^ any) "String([0])     =  false";
+      holds ~defs:(d ^ "\n" ^ any) "List(Any)([0])  =  true")
+    [ "String = List(Char)"; "" ];
   derived ~defs {|String("abc") = true|};
   derived ~defs "String([-1]) = false";
   derived ~defs "List(Even)([2, 4]) = true";
@@ -358,7 +346,7 @@ let () =
   let tree = "Tree  =  fn(a, fn(x, or(a(x), List(defer(Tree(a)))(x))))" in
   quoted tree;
   List.iter (holds ~defs:tree)
-    [ "sub(Tree(Char), Tree(Number))  =  true"; "sub(Tree(Number), Tree(Char))  =  false";
+    [ "sub(Tree(Integer), Tree(Number))  =  true"; "sub(Tree(Number), Tree(Integer))  =  false";
       "sub(List(defer(Number)), List(Number))  =  true" ];
   quoted {|map(1, "one", 2, 1(+)(true))(1)|};
   quoted {|map(1, "one", 2, 1(+)(true))(2)|};
@@ -564,7 +552,8 @@ let () =
   List.iter quoted [ integer; law ];
   List.iter holds
     [ "[1](cat)([2])  =  [1, 2]"; "Number(×)    =  false"; "fn(x, 7)(+)  =  7";
-      ".(neg, abs)(3)     =  -3"; "union({1}, {2})    =  {1, 2}"; "<(Char, Number)    =  true" ];
+      ".(neg, abs)(3)     =  -3"; "union({1}, {2})    =  {1, 2}" ];
+  holds ~defs:"Even = fn(x, and(Number(x), =(mod(x,2), 0)))" "<(Even, Number)    =  true";
   holds "{1}(union)     =  false";
   holds "=(×, product)  =  true";
   holds "=(→, functions)  =  true";
@@ -584,7 +573,7 @@ let () =
   let pairs = "Pairs  =  fn(a, fn(x, or(a(x), ×(defer(Pairs(a)), defer(Pairs(a)))(x))))" in
   quoted pairs;
   List.iter (holds ~defs:pairs)
-    [ "Pairs(Number)((1, 2), 3)            =  true"; "sub(Pairs(Char), Pairs(Number))     =  true" ];
+    [ "Pairs(Number)((1, 2), 3)            =  true"; "sub(Pairs(Integer), Pairs(Number))  =  true" ];
   holds ~defs:bool "proof(Bool, fn(x, =(or(x, false), x)))";
   rejects ~defs:bool "proof(Bool, fn(x, =(or(x, true), x)))" "the law does not hold for Boolean false";
   let square = "square  =  fn(x, x(*)(x))" in
@@ -599,7 +588,7 @@ let () =
   holds ~defs:(integer ^ "\n" ^ law) "proof(×(Integer, Integer), law)";
   List.iter holds
     [ "Integer(3)              =  true"; "Integer(1(/)(2))        =  false";
-      "<(Integer, Number)      =  true"; "<(Char, Integer)        =  true";
+      "<(Integer, Number)      =  true"; "sub(Char, Number)       =  false";
       "Semigroup(Integer, fn((x,y), mod(x(+)(y), 5)))    =  true" ];
   let odd = "Odd  =  fn(x, and(Number(x), =(mod(x,2), 1)))" in
   let defs = "Even = fn(x, and(Number(x), =(mod(x,2), 0)))\n" ^ odd in

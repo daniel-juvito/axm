@@ -32,9 +32,9 @@ let slice ctx who l =
   in
   go [] l
 
-let rebuild cells rest =
-  (* cells are (head, char), last first *)
-  List.fold_left (fun rest (head, char) -> Cons { head; rest; char }) rest cells
+let rebuild heads rest =
+  (* last first *)
+  List.fold_left (fun rest head -> Cons { head; rest }) rest heads
 
 (* Put [stop] after a list. Once a cell is available, a rest that has not been
    computed yet stays deferred. *)
@@ -46,7 +46,7 @@ let rec append ctx l stop =
       rebuild acc (Deferred later)
     | _ -> (
       match list ctx "cat" l with
-      | Cons c -> go ((c.head, c.char) :: acc) c.rest
+      | Cons c -> go (c.head :: acc) c.rest
       | _ -> rebuild acc stop)
   in
   go [] l
@@ -55,9 +55,8 @@ let rec append ctx l stop =
 let text ctx v =
   match strict ctx v with
   | Nil | Cons _ ->
-    let cs = List.map (fun c -> codepoint (strict ctx c)) (slice ctx "text" v) in
-    if List.mem None cs then None
-    else Some (String.concat "" (List.map (fun c -> Lexer.encode (Option.get c)) cs))
+    let cs = all_chars (List.map (strict ctx) (slice ctx "text" v)) in
+    Option.map (fun cs -> String.concat "" (List.map Lexer.encode cs)) cs
   | _ -> None
 
 (* ---- equality and maps ---- *)
@@ -74,6 +73,7 @@ let rec equal ctx a b =
   let a = pure ctx a and b = pure ctx b in
   match a, b with
   | Num x, Num y -> Q.equal x y
+  | Char x, Char y -> x = y
   | Bool x, Bool y -> x = y
   | Sym x, Sym y -> x = y
   | Wild, Wild | Nil, Nil -> true
@@ -176,6 +176,7 @@ and eval_tail ctx env (e : Ast.t) =
   ctx.pos <- e.pos;
   match e.node with
   | Num q -> Value.Num q
+  | Chr c -> Char c
   | Str s -> of_string s
   | Bool b -> Value.Bool b
   | Wild -> Value.Wild

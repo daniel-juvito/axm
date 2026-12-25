@@ -186,21 +186,30 @@ f = fn(xs, if(=(xs, []), 0, f(tail(xs))(+)(1)))|} "`+` expects Number, got Boole
   passed {|main = async(read("in"), fn(s, log(len(s)(+)(1))))|} "";
   (* The text of an unknown number is not known, but it is never empty. *)
   passed {|main = async(read("in"), fn(s, log(cat("n = ", show(len(s))))))|} "";
+  (* Characters. A number is the code of one if it is in range and no surrogate. *)
+  passed {|main = async(read("in"), fn(s, log(lmap(code, s))))|} "";
+  passed {|main = async(read("in"), fn(s, log(lmap(fn(c, let(n, code(c), if(and(n(>)(96), n(<)(123)), char(n(-)(32)), c))), s))))|} "";
+  passed {|main = async(read("in"), fn(s, log(char(mod(len(s), 10)(+)(48)))))|} "";
+  warned {|main = async(read("in"), fn(s, log(char(len(s)))))|} "not proven safe: a number that is the code of no character" "";
+  warned {|main = async(read("in"), fn(s, log(char(mod(len(s), 1000)(+)(55000)))))|} "not proven safe: a number that is the code of no character" "";
+  rejected {|main = async(read("in"), fn(s, log(char(-1(-)(len(s))))))|} "no character has the code";
+  rejected {|main = async(read("in"), fn(s, log(code(len(s)))))|} "`code` expects Char, got Number";
+  rejected {|main = async(read("in"), fn(s, log(lmap(succ, cat("a", s)))))|} "`succ` expects Number, got Char 'a'";
   passed {|main = async(read("in"), fn(s, log(head(show((s, len(s)(>)(2)))))))|} "";
   rejected {|main = async(read("in"), fn(s, log(show([len(s), id]))))|} "`show` expects a number";
   warned {|main = async(read("in"), fn(s, log(show(if(len(s)(>)(9), id, 1)))))|} "`show` expects a number" "";
   warned {|main = async(read("in"), fn(s, log(show([if(len(s)(>)(9), id, 1)]))))|} "`show` expects a number" "";
   warned ~files:[ ("in", "a") ]
     {|main = async(read("in"), fn(s, log(show(snd(split(lmap(fn(c, id), s), 1))))))|} "`show` expects a number" "";
-  warned {|main = async(read("in"), fn(s, log(show(lmap(fn(c, if(c(>)(200), id, 1)), s)))))|} "`show` expects a number" "";
+  warned {|main = async(read("in"), fn(s, log(show(lmap(fn(c, if(code(c)(>)(200), id, 1)), s)))))|} "`show` expects a number" "";
   rejected {|main = async(read("in"), fn(s, log(show(len(s))(+)(1))))|} "`+` expects Number, got List";
   (* `log` writes a String as it is, and show(x) for any other x. *)
-  rejected "main = log([97, defer(1(/)(0))])" "division by zero";
+  rejected "main = log(['a', defer(1(/)(0))])" "division by zero";
   rejected {|main = async(read("in"), fn(s, log([len(s)(-)(50), id])))|} "`log` expects a number";
   warned {|main = async(read("in"), fn(s, log(if(len(s)(>)(9), id, 1))))|} "`log` expects a number" "";
   passed {|main = async(read("in"), fn(s, log((s, [len(s)]))))|} "";
   (* Which error comes first depends on whether the first element is a Char. *)
-  rejected "main = log(cat([97, defer(1(/)(0))], defer(head([]))))" "division by zero";
+  rejected "main = log(cat(['a', defer(1(/)(0))], defer(head([]))))" "division by zero";
   rejected {|main = async(read("in"), fn(s, log(cat([len(s)(-)(50), defer(1(/)(0))], defer(head([]))))))|}
     "`head` of an empty list";
   rejected "main = log(cat([-1, defer(1(/)(0))], defer(head([]))))" "`head` of an empty list"
@@ -216,7 +225,7 @@ let proofs () =
   proven "if(≠(len(s), 0), 1(/)(len(s)), 0)";
   proven "if(and(Number(len(s)), not(=(len(s), 0))), 1(/)(len(s)), 0)";
   proven "if(or(=(len(s), 0), =(len(s), 1)), 0, 1(/)(len(s)(-)(1)))";
-  proven "if(=(fold(+, 0, s), 0), 0, 1(/)(fold(+, 0, s)))";
+  proven "if(=(fold(+, 0, lmap(code, s)), 0), 0, 1(/)(fold(+, 0, lmap(code, s))))";
   proven "q(len(s))" ~defs:"q = fn(n, if(>(n, 0), 1(/)(n), 0))";
   proven "q(len(s))" ~defs:"q = fn(n, get(map(0, 0, _, 1(/)(n)), n))";
   proven "q(len(s))" ~defs:"q = fn(n, if(=(n, 0), 0, 1(/)(n)(+)(q(n(-)(1)))))";
@@ -236,9 +245,9 @@ let proofs () =
   proven {|if(=(s, ""), 0, head(s))|};
   proven "if(=(len(s), 0), 0, head(s))";
   proven "if(>(len(s), 2), head(tail(tail(s))), 0)";
-  proven "lm(succ, s)"
+  proven "lm(succ, lmap(code, s))"
     ~defs:"lm = fn((f, xs), get(map([], [], _, cat([f(head(xs))], defer(lm(f, tail(xs))))), xs))";
-  proven "fl(+, 0, s)"
+  proven "fl(+, 0, lmap(code, s))"
     ~defs:"fl = fn((op, a, xs), get(map([], a, _, fl(op, op(a, head(xs)), tail(xs))), xs))";
   proven "q(len(s))"
     ~defs:{|q = fn(k, if(sub(set(k), domain(t)), get(t, k), "none"))
@@ -251,8 +260,12 @@ t = map(1, "a", 2, "b")|};
   unproven "let(n, len(s), if(mod(n, 3)(>)(0), let(n, n(+)(1), 1(/)(mod(n, 3))), 0))"
     "division by zero is possible";
   unproven "mod(1, len(s)(-)(1))" "division by zero is possible";
-  unproven "mean(s)" "division by zero is possible"
+  unproven "mean(lmap(code, s))" "division by zero"
     ~defs:"mean = fn(xs, fold(+, 0, xs)(/)(len(xs)))";
+  unproven "if(=(s, []), 0, 1(/)(code(head(s))(-)(60000)))" "division by zero is possible";
+  (* Both ways of the inner `if` fail, and each failure is reported. *)
+  unproven "if(=(len(s), 4), 1, 1(/)(if(=(s, []), true, 0)))" "division by zero";
+  unproven "if(=(len(s), 4), 1, 1(/)(if(=(s, []), true, 0)))" "`/` expects Number, got Boolean true";
   unproven "head(s)" "`head` of an empty list is possible";
   unproven "if(=(len(s), 1), 0, tail(s))" "`tail` of an empty list";
   unproven {|get(map(3, "a", 4, "b"), len(s))|} "is not in the domain of the map";
@@ -344,7 +357,10 @@ let ranges () =
 
 let subtypes () =
   passed "<(String, List(Any))" "true";
-  passed "<(Char, Number)" "true";
+  passed "sub(Char, Number)" "false";
+  passed "sub(inter(Char, Number), {})" "true";
+  passed "sub(Char, comp(Number))" "true";
+  passed "sub(Char, union(String, Number))" "false";
   passed "sub(String, List(Any))" "true";
   passed "sub(Even, Number)" "true";
   passed "sub(Number, Even)" "false";
@@ -366,8 +382,8 @@ let subtypes () =
   let w =
     Subtype.witness (Builtins.predicates ctx) (type_ "List(fn(_, true))") (type_ "String")
   in
-  check "String < List(Any): the witness is [55296]"
-    (match w with Some v -> Eval.show_value ctx v = "[55296]" | None -> false)
+  check "String < List(Any): the witness is [0]"
+    (match w with Some v -> Eval.show_value ctx v = "[0]" | None -> false)
     (fun () -> match w with Some v -> Eval.show_value ctx v | None -> "none");
   (* Types that depend on values: bounds and lengths *)
   let given defs src want = passed (defs ^ "\n" ^ src) want in
@@ -394,7 +410,7 @@ Filled = fn(xs, and(List(Any)(xs), not(=(len(xs), 0))))|} in
   types "sub(Vec(0), Filled)" "false";
   types "sub(VecOf(Positive, 3), VecOf(Number, 3))" "true";
   types "sub(VecOf(Vec(2), 3), VecOf(Vec(3), 3))" "false";
-  types "sub(Char, fn(x, and(Number(x), not(<(x, 0)))))" "true";
+  types "sub(Char, fn(x, not(or(Number(x), List(Any)(x)))))" "true";
   types "sub(fn(x, and(Number(x), x(>)(3))), fn(x, 2(<)(x)))" "true";
   types "sub(fn(x, ≠(x, 0)), Number)" "false";
   (* Type algebra *)
@@ -560,8 +576,8 @@ OneOrTwo = map(1, true, 2, true, _, false)|} in
      A = fn(x, or(Number(x), List(B)(x)))\n\
      B = fn(x, or(Number(x), List(A)(x)))\n"
   in
-  types (trees ^ "sub(Tree(Char), Tree(Number))") "true";
-  types (trees ^ "sub(Tree(Number), Tree(Char))") "false";
+  types (trees ^ "sub(Tree(Integer), Tree(Number))") "true";
+  types (trees ^ "sub(Tree(Number), Tree(Integer))") "false";
   types (trees ^ "sub(Tree(Number), List(Tree(Number)))") "false";
   types (trees ^ "sub(List(Tree(Number)), Tree(Number))") "true";
   types (trees ^ "=(Lists, List(Lists))") "true";
@@ -725,6 +741,7 @@ let laws_of_types () =
   bool (law ^ "proof(×(Integer, Integer), law)") "()";
   bool "proof(×(Even, Even), ×(Number, Number))" "()";
   bool "proof(Number, fn(x, =(x(+)(0), x)))" "()";
+  bool "proof(Number, fn(x, not(Char(x(+)(1)))))" "()";
   wrong "proof(Number, fn(x, ≠(x, 123456)))" "Number 123456";
   (* The law has no answer for 1, so it is not proven. *)
   open_ "proof({1, 2}, fn(x, Number(1(/)(x(-)(1)))))";
@@ -1102,7 +1119,7 @@ let integers () =
   let bool src want = passed ("Odd = fn(x, and(Number(x), =(mod(x, 2), 1)))\nNat = fn(x, and(Integer(x), not(<(x, 0))))\n" ^ src) want in
   bool "[Integer(3), Integer(-3), Integer(1(/)(2)), Integer(\"a\"), Integer((1, 2)), Integer(neg)]"
     "[true, true, false, false, false, false]";
-  bool "[=(Integer, fn(x, and(Number(x), =(mod(x, 1), 0)))), =(Integer, fn(x, and(Number(x), =(0, mod(x, 1))))), <(Integer, Number), <(Char, Integer), <(Even, Integer), <({1, 2}, Integer), sub(Number, Integer), =(Integer, Even)]"
+  bool "[=(Integer, fn(x, and(Number(x), =(mod(x, 1), 0)))), =(Integer, fn(x, and(Number(x), =(0, mod(x, 1))))), <(Integer, Number), <(Nat, Integer), <(Even, Integer), <({1, 2}, Integer), sub(Number, Integer), =(Integer, Even)]"
     "[true, true, true, true, true, true, false, false]";
   bool "[sub(List(Integer), List(Number)), sub(inter(Integer, Even), Nat), sub(Nat, Integer), sub(diff(Number, Integer), Number)]"
     "[true, false, true, true]";
@@ -1121,7 +1138,7 @@ let integers () =
   holds "×(Integer, Integer)" "fn((x, y), =(mod(x(*)(y), 2), mod(mod(x, 2)(*)(mod(y, 2)), 2)))";
   holds "Integer" "fn(x, or(<(x, 11), >(x, 13), =(x, 11), =(x, 12), =(x, 13)))";
   holds "Even" "fn(x, Integer(x(/)(2)))";
-  holds "×(Char, Char)" "fn((x, y), or(not(x(<)(y)), not(y(<)(x(+)(1)))))";
+  holds "×(Nat, Nat)" "fn((x, y), or(not(x(<)(y)), not(y(<)(x(+)(1)))))";
   (* The example of the Omega test: there are fractions, but no whole numbers. *)
   let omega = "fn((x, y), or(<(*(11, x)(+)(*(13, y)), 27), >(*(11, x)(+)(*(13, y)), 45), <(*(7, x)(-)(*(9, y)), -10), >(*(7, x)(-)(*(9, y)), 4)))" in
   holds "×(Integer, Integer)" omega;
@@ -2247,7 +2264,8 @@ let random () =
     else if d = 0 then pick [| "0"; "1"; "2"; "-3"; "7"; "n"; pick vars |]
     else
       let n () = num (d - 1) vars and l () = list (d - 1) vars and b () = bool (d - 1) vars in
-      match Random.int 20 with
+      match Random.int 21 with
+      | 19 -> p "code(%s)" (char (d - 1) vars)
       | 0 | 1 -> p "+(%s, %s)" (n ()) (n ())
       | 2 -> p "%s(*)(%s)" (n ()) (n ())
       | 3 -> p "%s(-)(%s)" (n ()) (n ())
@@ -2299,7 +2317,7 @@ let random () =
       | _ -> p "Number(%s)" (any (d - 1) vars)
   and list d vars =
     if Random.int 25 = 0 then any d vars
-    else if d = 0 then pick [| "[]"; "s"; "\"ab\""; "[1, 2]"; "take(3, nat)" |]
+    else if d = 0 then pick [| "[]"; "s"; "lmap(code, s)"; "\"ab\""; "[1, 2]"; "take(3, nat)" |]
     else
       let n () = num (d - 1) vars and l () = list (d - 1) vars in
       match Random.int 9 with
@@ -2312,13 +2330,21 @@ let random () =
       | 4 -> p "filter(fn(v, %s), %s)" (bool (d - 1) [| "v" |]) (l ())
       | 5 -> p "take(mod(%s, 5), %s)" (n ()) (l ())
       | _ -> p "if(%s, %s, %s)" (bool (d - 1) vars) (l ()) (l ())
+  and char d vars =
+    match Random.int 5 with
+    | 0 -> p "head(%s)" (list d vars)
+    | 1 -> p "char(%s)" (num d vars)
+    | 2 -> p "if(=(%s, 'a'), 'b', %s)" (pick [| "'a'"; "head(s)" |]) (pick [| "'a'"; "'c'"; "1" |])
+    | 3 -> any (max 0 (d - 1)) vars
+    | _ -> pick [| "'a'"; "'0'"; "char(98)" |]
   and tag d vars =
     match Random.int 3 with
     | 0 -> p "ok(%s)" (num d vars)
     | 1 -> p "err(%s)" (list d vars)
     | _ -> p "if(%s, ok(%s), err(\"no\"))" (bool d vars) (num d vars)
   and any d vars =
-    match Random.int 5 with
+    match Random.int 6 with
+    | 4 -> if d = 0 then "'a'" else char (d - 1) vars
     | 0 -> bool d vars
     | 1 -> list d vars
     | 2 -> tag d vars

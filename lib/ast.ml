@@ -17,6 +17,7 @@ type t = { pos : pos; node : node }
 
 and node =
   | Num of Q.t
+  | Chr of int
   | Str of string
   | Bool of bool
   | Wild

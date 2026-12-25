@@ -56,21 +56,25 @@ let string ctx who v =
 let rec is_text ctx v =
   match pure ctx v with
   | Nil -> true
-  | Cons c -> codepoint (pure ctx c.head) <> None && is_text ctx c.rest
+  | Cons c -> (match pure ctx c.head with Char _ -> true | _ -> false) && is_text ctx c.rest
   | _ -> false
 
-(* The text of a value. Equal values have the same text, so a String is shown
-   as the list of numbers that it is, and what can be written in several ways,
-   as a function or a map, has no text. *)
+(* The text of a value, as it is written in a program. Equal values have the
+   same text, so what can be written in several ways, as a function or a map,
+   has none. *)
 let rec text_of ctx who v =
   let commas vs = String.concat ", " (List.map (text_of ctx who) vs) in
   match strict ctx v with
   | Num q -> Q.to_string q
+  | Char c -> show_char c
   | Bool b -> string_of_bool b
   | Tuple vs -> "(" ^ commas vs ^ ")"
-  | (Nil | Cons _) as l -> "[" ^ commas (slice ctx who l) ^ "]"
+  | Nil -> "[]"
+  | Cons _ as l -> (
+    let vs = List.map (pure ctx) (slice ctx who l) in
+    match all_chars vs with Some cs -> show_string cs | None -> "[" ^ commas vs ^ "]")
   | v ->
-    fail ctx "`%s` expects a number, a Boolean, or a tuple or list of these, got %s" who
+    fail ctx "`%s` expects a number, a Char, a Boolean, or a tuple or list of these, got %s" who
       (describe v)
 
 (* Two sets compared: a member is a key not mapped to false. *)
@@ -122,6 +126,7 @@ let predicates ctx : t Subtype.world =
               (fun (k, v) (l, w) -> k = l && (v == w || same (n - 1) v w))
               x.env.vars y.env.vars
     | Num x, Num y -> Q.equal x y
+    | Char x, Char y -> x = y
     | Bool x, Bool y -> x = y
     | Nil, Nil -> true
     | Operator x, Operator y -> x == y
@@ -420,7 +425,7 @@ let take ctx n l =
     if n = 0 then (rebuild acc Nil, l)
     else
       match list ctx "take" l with
-      | Cons c -> go ((c.head, c.char) :: acc) (n - 1) c.rest
+      | Cons c -> go (c.head :: acc) (n - 1) c.rest
       | _ -> (rebuild acc Nil, Nil)
   in
   go [] n l
@@ -436,7 +441,7 @@ let rec lmap ctx f l =
   | Cons c ->
     let head = apply ctx f c.head in
     let rest = Deferred (suspend (fun () -> lmap ctx f c.rest)) in
-    Cons { head; rest; char = false }
+    Cons { head; rest }
   | l -> l
 
 let rec filter ctx f l =
@@ -525,8 +530,7 @@ let is_list_of ctx a v =
   in
   go v
 
-(* The same as the definition in section 8: a Unicode scalar value. *)
-let is_char ctx v = codepoint (pure ctx v) <> None
+let is_char ctx v = match pure ctx v with Char _ -> true | _ -> false
 
 let types =
   [ fn1 "Char" ~strict:false (fun ctx v -> Bool (is_char ctx v));
@@ -733,6 +737,12 @@ let functions =
     number_fn "succ" (Q.add Q.one);
     number_fn "pred" (fun q -> Q.sub q Q.one);
     fn1 "not" (fun ctx a -> Bool (not (boolean ctx "not" a)));
+    fn1 "code" (fun ctx -> function
+      | Char c -> int c
+      | v -> fail ctx "`code` expects Char, got %s" (describe v));
+    fn1 "char" (fun ctx v ->
+        ignore (num ctx "char" v);
+        match scalar_value v with Some c -> Char c | None -> fail ctx "%s" (no_char v));
     fn1 "show" (fun ctx v -> of_string (text_of ctx "show" v));
     divide "divmod" (fun q r -> Tuple [ q; r ]);
     divide "div" (fun q _ -> q);
