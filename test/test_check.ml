@@ -202,6 +202,11 @@ let proofs () =
   proven "q(len(s))" ~defs:"q = fn(n, if(=(n, 0), 0, 1(/)(n)(+)(q(n(-)(1)))))";
   (* No condition needed *)
   proven "1(/)(len(s)(+)(1))";
+  proven "let(n, len(s), if(n(>)(0), 1(/)(n), 0))";
+  proven "let(n, len(s), m, n(+)(1), 1(/)(m))";
+  proven "let((q, r), divmod(len(s), 10), 1(/)(r(+)(1))(+)(q))";
+  proven "let(n, len(s), if(mod(n, 3)(>)(0), let(k, n(+)(1), 1(/)(mod(n, 3))), 0))";
+  proven "if(len(s)(>)(3), let(s, tail(s), head(s)), 0)";
   proven "1(/)(len(cat(s, [1])))";
   proven {|get(map(0, "a", 1, "b"), mod(len(s), 2))|};
   proven {|safe_div(10, len(s))|}
@@ -220,6 +225,11 @@ let proofs () =
 t = map(1, "a", 2, "b")|};
   (* Not proven: a warning, and the program still runs *)
   unproven "1(/)(len(s))" "division by zero is possible";
+  unproven "let(n, len(s), 1(/)(n))" "division by zero is possible";
+  (* The inner n is another number, so what is known about mod(n, 3) no longer
+     holds. *)
+  unproven "let(n, len(s), if(mod(n, 3)(>)(0), let(n, n(+)(1), 1(/)(mod(n, 3))), 0))"
+    "division by zero is possible";
   unproven "mod(1, len(s)(-)(1))" "division by zero is possible";
   unproven "mean(s)" "division by zero is possible"
     ~defs:"mean = fn(xs, fold(+, 0, xs)(/)(len(xs)))";
@@ -745,6 +755,7 @@ let laws_of_types () =
   fails "or(not(x(>)(1000)), not(x(<)(1001)))" "tuple (2001/2, 0)";
   bool "proof(diff(Number, {0}), fn(x, or(x(>)(0), x(<)(0))))" "()";
   bool "proof(Number, fn(x, or(x(<)(1), x(>)(0))))" "()";
+  bool "proof(Number, fn(x, let(y, x(+)(1), =(y(*)(y), x(*)(x)(+)(x(*)(2))(+)(1)))))" "()";
   wrong "k = 2001(/)(2)\nproof(diff(Number, {(k)}), fn(x, or(x(<)(k), not(x(<)(1001)))))" "Number 4003/4";
   wrong "k = 2001(/)(2)\nproof(diff(Number, {(k)}), fn(x, or(x(>)(k), not(x(>)(1000)))))" "Number 4001/4";
   bool "k = 2001(/)(2)\nproof(diff(Number, {(k)}), fn(x, or(x(>)(k), x(<)(k))))" "()";

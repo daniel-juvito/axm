@@ -3,7 +3,7 @@ open Ast
 
 (* Names that are syntax and cannot be bound. *)
 let reserved =
-  [ "fn"; "map"; "set"; "defer"; "if"; "get"; "import"; "true"; "false"; "_" ]
+  [ "fn"; "let"; "map"; "set"; "defer"; "if"; "get"; "import"; "true"; "false"; "_" ]
 
 type state = { mutable toks : (Lexer.token * pos) list }
 
@@ -25,8 +25,8 @@ let set_of elems =
   let entry e = (e, { e with node = Bool true }) in
   Map { pairs = List.map entry elems; default = None }
 
-(* A function pattern: [x], [(x, y)] or [()]. *)
-let params n =
+(* What [form] binds, `fn` or `let`: [x], [(x, y)] or [()]. *)
+let params form n =
   let rec go seen = function
     | [] -> List.rev seen
     | { node = Name x; pos } :: rest ->
@@ -35,7 +35,8 @@ let params n =
       go (x :: seen) rest
     | { node = Wild; _ } :: rest -> go ("_" :: seen) rest
     | { pos; _ } :: _ ->
-      fail_at pos "`fn` expects a name, a tuple of names or () before its body"
+      fail_at pos "`%s` expects a name, a tuple of names or () before its %s" form
+        (if form = "fn" then "body" else "value")
   in
   match n.node with Tuple es -> go [] es | _ -> go [] [ n ]
 
@@ -52,6 +53,14 @@ let map_form pos args =
   in
   pairs [] None args
 
+(* let(x, value, body) is fn(x, body)(value). With more names, each is seen by
+   what comes after it. *)
+let rec let_form pos = function
+  | [ p; value; body ] -> Call ({ pos; node = Fn (params "let" p, body) }, [ value ])
+  | p :: value :: (_ :: _ :: _ as rest) ->
+    let_form pos [ p; value; { pos; node = let_form pos rest } ]
+  | _ -> fail_at pos "`let` takes names with their values and then a body, as in let(x, 1, x)"
+
 (* Calls whose arguments are not evaluated eagerly. *)
 let call fn args =
   let pos = fn.pos in
@@ -60,8 +69,9 @@ let call fn args =
   in
   let node =
     match fn.node, args with
-    | Name "fn", [ p; body ] -> Fn (params p, body)
+    | Name "fn", [ p; body ] -> Fn (params "fn" p, body)
     | Name "fn", _ -> wrong "fn" 2
+    | Name "let", _ -> let_form pos args
     | Name "map", _ -> map_form pos args
     | Name "set", _ -> set_of args
     | Name "defer", [ e ] -> Defer e

@@ -68,7 +68,7 @@ zip      =  fn((xs, ys), if(or(=(xs, []), =(ys, [])),
              ))
 take_while  =  fn((p, xs), if(=(xs, []),
                   [],
-                  if(p(head(xs)), cat([head(xs)], defer(take_while(p, tail(xs)))), [])
+                  let(x, head(xs), if(p(x), cat([x], defer(take_while(p, tail(xs)))), []))
                 ))
 
 -- ---- algorithms over a structure ----
@@ -95,13 +95,18 @@ join  =  fn((sep, parts), if(=(parts, []),
           ))
 
 -- The parts of a text between the places where c is
-split_on  =  fn((c, text), prepend(foldr(
-                fn((x, found), if(=(x, c),
-                  ("", prepend(found)),
-                  (cat([x], fst(found)), snd(found))
-                )),
-                ("", []), text)))
-prepend   =  fn((part, parts), cat([part], parts))
+split_on  =  fn((c, text), let(
+                (part, parts), foldr(
+                  fn((x, found), let((part, parts), found, if(=(x, c),
+                    ("", cat([part], parts)),
+                    (cat([x], part), parts)
+                  ))),
+                  ("", []), text),
+                cat([part], parts)
+              ))
 
-digits     =  fn(n, if(n(<)(10), [n(+)('0')], cat(digits(div(n, 10)), [mod(n, 10)(+)('0')])))
-show_int   =  on(Integer, fn(n, if(n(<)(0), cat("-", digits(neg(n))), digits(n))))
+digits    =  fn(n, if(n(<)(10),
+                [n(+)('0')],
+                let((q, r), divmod(n, 10), cat(digits(q), [r(+)('0')]))
+              ))
+show_int  =  on(Integer, fn(n, if(n(<)(0), cat("-", digits(neg(n))), digits(n))))

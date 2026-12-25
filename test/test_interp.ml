@@ -148,6 +148,36 @@ let grammar () =
   fails "fn = 1" "`fn` is reserved";
   fails "fn(map, 1)" "`map` is reserved";
   prints "fn((_, y), y)(1, 2)" "2";
+  (* let(p, value, body) is fn(p, body)(value). *)
+  prints "let(x, 5, x(*)(x))" "25";
+  prints "let((q, r), divmod(27, 10), q(+)(r))" "9";
+  prints "let(x, 2, y, x(+)(1), x(*)(y))" "6";
+  prints "let((a, b), (1, 2), c, a(+)(b), (d, _), (c, a), [a, b, c, d])" "[1, 2, 3, 3]";
+  prints "let(p, (1, 2), p)" "(1, 2)";
+  prints "let((), (), 5)" "5";
+  prints "let(x, 1, x)(+)(3)" "4";
+  prints "let(f, inc, f)(1)" "2";
+  prints "x = 1\nlet(x, x(+)(1), x)(+)(x)" "3";
+  prints "let(x, 1, x, x(+)(1), x)" "2";
+  prints "let(x, 1, fn(y, x(+)(y)))(2)" "3";
+  prints "k = 1\nlet(M, map(k, 5), M(k))" "5";
+  prints "let(_, 1, 5)" "5";
+  prints "let(x, defer(1(/)(0)), 5)" "5";
+  prints "let(x, 2, x(*)(3)) = 6" "";
+  prints "f = fn(n, let(m, n(-)(1), if(=(n, 0), 0, f(m))))\nf(200000)" "0";
+  fails "let(_, 1(/)(0), 5)" "division by zero";
+  fails "let(x, x(+)(1), x)" "`x` is not bound";
+  fails "let(x, 1, y, y, x)" "`y` is not bound";
+  fails "let((a, b), (1, 2, 3), a)" "takes 2 argument(s), got 3";
+  fails "let((x, x), (1, 2), x)" "parameter `x` appears twice";
+  fails "let(1, 2, 3)" "`let` expects a name";
+  fails "let(map, 2, 3)" "`map` is reserved";
+  fails "let(x, 1, let, 2, 3)" "`let` is reserved";
+  fails "let = 1" "`let` is reserved";
+  fails "fn(let, 1)" "`let` is reserved";
+  fails "f = let" "`let` is syntax";
+  List.iter (fun s -> fails s "`let` takes names with their values and then a body")
+    [ "let()"; "let(1)"; "let(x, 1)"; "let(x, 1, y, 2)"; "let(x, 1, y, 2, z, 3)" ];
   prints "{}" "map()";
   prints "((1))" "1";
   (* D5: a line that starts with `(` is never taken for a call, or for a new

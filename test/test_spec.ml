@@ -153,6 +153,16 @@ let () =
   prints "=(_, _)" "_";
   holds "fn((_, y), y)";
   derived "fn((_, y), y)(1, 2) = 2";
+  (* `let` *)
+  holds "let(x, 5, x(*)(x))                      =  25";
+  holds "let((q, r), divmod(27, 10), q(+)(r))    =  9";
+  holds "let(x, 2, y, x(+)(1), x(*)(y))          =  6";
+  derived "let(x, 2, y, x(+)(1), x(*)(y)) = let(x, 2, let(y, x(+)(1), x(*)(y)))";
+  derived "let(x, 5, x(*)(x)) = fn(x, x(*)(x))(5)";
+  holds "let(x, defer(1(/)(0)), 5)";
+  derived "let(x, defer(1(/)(0)), 5) = 5";
+  rejects "let(x, 1(/)(0), 5)" "division by zero";
+  holds "let(x, 1, x, x(+)(1), x) = 2";
 
   (* 6. Built-in functions *)
   holds "duplicate(2, 3)  =  (3, 3)";

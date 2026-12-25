@@ -550,6 +550,26 @@ fn((), body)           -- function of no arguments
 
 `fn` is only notation. `fn(x, body)` is the map that sends every `x` to `body`, and everything said about maps applies to it. `map(...)` never means a function by rule, so `map(x, 1)` is the one-entry map with key `x`.
 
+### `let` Names a Value
+
+`let` gives a value a name inside an expression. It is only notation for calling a function:
+
+```
+let(x, value, body)  =  fn(x, body)(value)
+
+let(x, 5, x(*)(x))                      =  25
+let((q, r), divmod(27, 10), q(+)(r))    =  9       -- a tuple, taken apart
+let(x, 2, y, x(+)(1), x(*)(y))          =  6       -- y may use x
+```
+
+Several names are the same as one `let` inside another: `let(x, 2, y, x(+)(1), x(*)(y))` is `let(x, 2, let(y, x(+)(1), x(*)(y)))`.
+
+Everything else follows from the rules for functions:
+
+- The value is evaluated first, once, even if the body does not use it. `let(x, 1(/)(0), 5)` is an error. `let(x, defer(1(/)(0)), 5)` is `5`.
+- The name exists only in what comes after its value. `let(x, x(+)(1), x)` means an `x` from outside. A function that calls itself needs a name of its own in the module, or `fix`.
+- A name from outside may be used again: `let(x, 1, x, x(+)(1), x) = 2`.
+
 ### Special Cases
 
 Everything else is a special case:
