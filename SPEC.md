@@ -1079,6 +1079,8 @@ proof(Bool, fn(x, =(or(x, false), x)))    -- passed
 proof(Bool, fn(x, =(or(x, true), x)))     -- rejected: the law does not hold for Boolean false
 ```
 
+A proof on a line of its own in a module is checked when the module is imported, like a claim. A counterexample there rejects the program that imports it. The other bare expressions of a module are left out: they are only computed and printed in the file that is run.
+
 There are four ways to prove a law:
 
 - **It follows from the definitions**, as for `sub` in section 8.

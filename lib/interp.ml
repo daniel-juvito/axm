@@ -295,7 +295,22 @@ let load_with ctx path k =
       | () -> m
       | exception e -> Hashtbl.remove ctx.modules id; raise e))
 
-let load ctx path = load_with ctx path (fun _ _ -> ())
+(* The lines proof(T, law) of a module. Like its claims they are checked when it
+   is imported, while its other bare expressions only count in the file that is
+   run. *)
+let proofs ~bound exprs =
+  let is_proof (e : Ast.t) =
+    match (Subtype.strip e).node with
+    | Call ({ node = Name "proof"; _ }, _) -> not (bound "proof")
+    | _ -> false
+  in
+  List.filter is_proof exprs
+
+let load ctx path =
+  load_with ctx path (fun m checks ->
+      List.iter
+        (fun e -> ignore (eval ctx (env_of m) e))
+        (proofs ~bound:(Hashtbl.mem m.binds) checks.exprs))
 
 let overflow = "recursion is too deep: out of stack"
 
