@@ -85,7 +85,7 @@ and state =
   | Pending of (unit -> t)
   | Running
   | Done of t
-  | Failed of exn
+  | Failed of exn * Ast.pos  (* and the site of the error *)
 
 and env = { modul : modul; vars : (string * t) list }
 
@@ -110,6 +110,8 @@ and ctx = {
   rt : runtime;
   mutable modules : (string, modul) Hashtbl.t;
   mutable pos : Ast.pos;
+  mutable own : string;  (* the file that is run, as opposed to a library *)
+  mutable site : Ast.pos;  (* the last call in that file, see Ast.blame *)
   mutable depth : int;
   mutable stack : thunk list;
 }
@@ -150,6 +152,17 @@ let new_module dir =
 let int n = Num (Q.of_int n)
 let unit = Tuple []
 let ready v = { state = Done v; label = "" }
+
+(* Code that runs later still belongs to the call that made it. If it fails,
+   the site stays as it was at the error. *)
+let from_site ctx site f x =
+  let now = ctx.site in
+  ctx.site <- site;
+  let v = f x in
+  ctx.site <- now;
+  v
+let placed ctx f = from_site ctx ctx.site f
+
 let suspend ?(label = "") f = { state = Pending f; label }
 
 let of_list vs =

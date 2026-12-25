@@ -53,6 +53,7 @@ Places where the spec disagrees with itself. `SPEC-v0.md` is the original text; 
 | 45 | `solve` in section 15 was meant for any Field, but used `/`, which only takes Numbers. A structure `(S, op, e)` does not contain the inverses | `inverse(S, op, e)` gives them (section 15). They follow from the structure, because in a group every value has exactly one inverse |
 | 46 | A Char was the number of its code point, so `'a' = 97` and `[72, 105]` was the String `"Hi"`. A list of small numbers could then not be told from text, and `log` and `show` had to choose one reading for both | Char is a kind of value of its own, isomorphic to the whole numbers 0..1114111 without the surrogates, and not equal to them (section 8). `code` and `char` are the two directions. `Char < Number` no longer holds |
 | 47 | Section 14 had no way to use the names of a module without the module, except a binding `x = M(x)` for each | `open(M, x, y)` and `open(M)` are notation for those bindings (section 14) |
+| 48 | An error inside an imported file was reported there, and the call that caused it was not mentioned | The message starts with the last call in the program, and then gives the place in the module (section 14) |
 | 22 | `filter` was eager beside a lazy `lmap` | `filter` defers its tail (section 12) |
 
 All Stage 1 contradictions found so far are decided. The rest belong to later stages.

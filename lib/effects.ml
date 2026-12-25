@@ -25,7 +25,7 @@ let cycle_message ctx t =
 let force ctx t =
   match t.state with
   | Done v -> v
-  | Failed e -> raise e
+  | Failed (e, site) -> ctx.site <- site; raise e
   | Running -> fail ctx "%s" (cycle_message ctx t)
   | Pending f -> (
     t.state <- Running;
@@ -41,7 +41,7 @@ let force ctx t =
       t.state <-
         (match e with
          | Ast.Error (_, text) when !asking && is_undecided text -> Pending f
-         | _ -> Failed e);
+         | _ -> Failed (e, ctx.site));
       raise e)
 
 (* ---- tags ---- *)
@@ -99,7 +99,7 @@ let open_literal ctx v =
     match symbol m "compute", symbol m "continue" with
     | Some f, Some k ->
       let k = force ctx k in
-      Io (Bind (force ctx f, fun x -> !apply_hook ctx k x))
+      Io (Bind (force ctx f, placed ctx (fun x -> !apply_hook ctx k x)))
     | _ -> body)
   | body -> enter ctx body
 

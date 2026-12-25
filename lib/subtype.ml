@@ -112,13 +112,14 @@ let ask f =
 (* Run f without disturbing the interpreter if it fails. [real]: the program
    itself would do the same here. *)
 let attempt ?(real = false) (ctx : Value.ctx) f =
-  let pos = ctx.pos and depth = ctx.depth and stack = ctx.stack in
+  let pos = ctx.pos and depth = ctx.depth and stack = ctx.stack and site = ctx.site in
   let r =
     match if real then f () else ask f with
     | v -> Ok v
     | exception Ast.Error (_, text) -> Error text
   in
   ctx.pos <- pos;
+  ctx.site <- site;
   ctx.depth <- depth;
   ctx.stack <- stack;
   r
@@ -592,7 +593,7 @@ let constant v = closure "_" Value.constant_body "c" v
 let table_function entries =
   let m = Value.make_map (List.map (fun (k, v) -> (k, Value.ready v)) entries) in
   let unknown = Ast.Error (Ast.no_pos, "cannot decide what the function gives") in
-  let default = Some { (Value.ready Value.unit) with state = Failed unknown } in
+  let default = Some { (Value.ready Value.unit) with state = Failed (unknown, Ast.no_pos) } in
   closure "x" Value.table_body "m" (Map { m with default })
 
 (* Every way to give each of [xs] one of [ys], unless there are too many. *)

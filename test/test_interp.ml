@@ -517,6 +517,63 @@ let modules () =
     [ ("main.axm", "open(import(\"a\"))\ng(+)(h)"); ("a.axm", "open(import(\"b\"))\nopen(import(\"c\"))");
       ("b.axm", "open(import(\"a\"))\nh = 6"); ("c.axm", "g = 5") ]
     "11";
+  (* An error in a library is reported at the call that led there. *)
+  let lib =
+    [ ("lib.axm",
+       "half = fn(n, 10(/)(n))\n\
+        outer = fn(n, half(n)(+)(1))\n\
+        each = fn((h, n), h(n))\n\
+        after = fn((h, n), let(x, h(1), half(n)))\n\
+        later = fn((h, n), cat([n], defer(later(h, h(n)))))\n\
+        two = fn(x, fn(y, x(/)(y)))\n\
+        try = fn((h, n), if(sub({1}, fn(v, h(v)(>)(0))), half(n), 0))\n\
+        record = fn(n, map(a, half(n)))\n\
+        assumes = fn(m, let(x, proof(Number, fn(v, m(2))), m(2)))\n\
+        limited = fn((h, n), on(fn(v, h(v)), half)(n))\n\
+        find = fn((m, k), m(k))\n\
+        pick = fn((h, n), h(n))") ]
+  in
+  let blames name src at place =
+    let r, _, _ = project (("main.axm", "open(import(\"lib\"))\n" ^ src) :: lib) in
+    let want = Printf.sprintf "/main.axm:%s: division by zero\n  inside " at in
+    check ("blame: " ^ name)
+      (match r with
+       | Error e -> contains e want && String.ends_with ~suffix:("/lib.axm:" ^ place) e
+       | Ok () -> false)
+      (fun () -> shown r)
+  in
+  blames "a call" "half(0)" "2:1" "1:14";
+  blames "the last call in this file" "f = fn(n, half(n))\nf(0)" "2:11" "1:14";
+  blames "calls between functions of the library are left out" "outer(0)" "2:1" "1:14";
+  blames "a function that the library gets" "each(half, 0)" "2:1" "1:14";
+  blames "a call in a function that the library calls" "each(fn(n, half(n)), 0)" "2:12" "1:14";
+  blames "after a function from here has returned" "after(fn(v, succ(v)), 0)" "2:1" "1:14";
+  blames "a built-in that calls the library" "head(lmap(half, [1, 0]))\n\nhead(tail(lmap(half, [1, 0])))" "4:11" "1:14";
+  blames "a value that is computed later" "xs = later(half, 10)\n\nhead(tail(xs))\nn = head(tail(tail(xs)))\n\nk = 1\nhead(tail(later(half, 0)))" "8:11" "1:14";
+  blames "a deferred value" "x = defer(half(0))\nx(+)(1)" "2:11" "1:14";
+  blames "a value in a map" "r = record(0)\n\nr(a)" "2:5" "1:14";
+  blames "a second argument" "g = two(1)\ng(0)" "3:1" "6:19";
+  blames "after a question about a type" "try(fn(v, succ(v)), 0)" "2:1" "1:14";
+  blames "a continuation" "main = async(ok(0), half)" "2:8" "1:14";
+  blames "a claim" "half(0) = 1" "2:1" "1:14";
+  blames "after a domain that cannot be decided" "limited(fn(v, =(fn(x, 1), fn(x, 2))), 0)" "2:1" "1:14";
+  let r, _, _ = project (("main.axm", "open(import(\"lib\"))\nfind(map(1, fn(n, half(n))(0)), 5)") :: lib) in
+  check "blame: after a value that is tried and fails"
+    (match r with Error e -> contains e "/main.axm:2:1: key 5 is not in the domain of the map\n  inside " | _ -> false)
+    (fun () -> shown r);
+  blames "a value that failed before" "assumes(map(1, true, 2, half(0)))" "2:25" "1:14";
+  let stays name files want =
+    let r, _, _ = project files in
+    check ("blame: " ^ name)
+      (match r with Error e -> contains e want && not (contains e "inside") | Ok () -> false)
+      (fun () -> shown r)
+  in
+  stays "an error in this file" (("main.axm", "open(import(\"lib\"))\neach(fn(n, 1(/)(n)), 0)") :: lib)
+    "/main.axm:2:12: division by zero";
+  stays "a library that fails on its own" [ ("main.axm", "open(import(\"lib\"))"); ("lib.axm", "x = 1(/)(0)") ]
+    "/lib.axm:1:5: division by zero";
+  stays "a library that fails, after a call" [ ("main.axm", "f = fn(x, x)\nf(1)\nL = import(\"lib\")"); ("lib.axm", "x = 1(/)(0)") ]
+    "/lib.axm:1:5: division by zero";
   bad "a dynamic import is an effect"
     [ ("main.axm",
        "load = fn(n, import(cat(\"p/\", n)))\n\
