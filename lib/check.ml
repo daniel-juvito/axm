@@ -405,6 +405,9 @@ let lost st =
 
 (* ---- comparing and joining descriptions ---- *)
 
+(* Whether the mark of a claim, that a function folds, counts. *)
+let marks = ref true
+
 let rec same a b =
   a == b
   ||
@@ -444,6 +447,16 @@ and same_fn x y =
   x == y
   || x.body == y.body && same_module x.env.modul y.env.modul && same_vars x.env.vars y.env.vars
      && List.equal (fun (e, v) (f, w) -> e == f && same v w) x.env.known y.env.known
+     && same_folds x.folds y.folds
+
+and same_folds x y =
+  x == y || not !marks
+  || List.equal
+       (fun a b ->
+         a.at = b.at && a.operation = b.operation && a.on = b.on
+         && Option.equal same_thunk a.neutral b.neutral
+         && Option.equal same a.proven_for b.proven_for)
+       x y
 
 (* The names of one let have the same values if everything around it is the
    same. *)
@@ -458,6 +471,11 @@ and same_vars x y =
   x == y
   || List.compare_lengths x y = 0
      && List.for_all2 (fun (n, a) (m, b) -> n = m && same a b) x y
+
+(* For `=`, a function and the same one with the mark of a claim are equal. *)
+let same_unmarked a b =
+  marks := false;
+  Fun.protect ~finally:(fun () -> marks := true) (fun () -> same a b)
 
 (* Forget exact numbers and lengths, so that recursion reaches an end. *)
 let rec widen depth v =
@@ -588,9 +606,8 @@ let rec general depth a b =
       if x' == x && o' == o then a else Seq (x', o')
     | Fn x, Fn y when x.body == y.body -> (
       match general_env (depth - 1) x.env y.env with
-      | Some env when env == x.env -> a
-      | Some env -> Fn { x with env; folds = (if x.folds == y.folds then x.folds else []) }
-      | None -> Kind "function")
+      | Some env when same_folds x.folds y.folds -> if env == x.env then a else Fn { x with env }
+      | _ -> Kind "function")
     | Deferred t, Deferred u -> (
       match general_thunk (depth - 1) t u with
       | Some t' -> if t' == t then a else Deferred t'
@@ -1325,7 +1342,7 @@ let rec equal st a b =
 
 and equal_types st a b =
   match a, b with
-  | Fn x, Fn y when x == y -> Some true
+  | Fn x, Fn y when x == y || (x.body == y.body && x.env == y.env) -> Some true
   | Builtin x, Builtin y when x.name = y.name && x.arg = None && y.arg = None -> Some true
   | Op x, Op y when x = y -> Some true
   | Kind _, _ | _, Kind _ -> unsure st; None
@@ -1333,7 +1350,7 @@ and equal_types st a b =
     match !same_type st a b with
     | `Answer r -> Some r
     (* The same function described twice cannot be told apart here. *)
-    | `Not_types when not (same a b) -> fail st "cannot decide whether two functions are equal"
+    | `Not_types when not (same_unmarked a b) -> fail st "cannot decide whether two functions are equal"
     | `Not_types | `Undecided -> unsure st; None)
 
 and equal_lists st n a b =
@@ -3493,6 +3510,10 @@ let hidden_builtins st ~bound stmts whole =
 
 let is_bound env x = List.mem_assoc x env.vars || find_binding env.modul x <> None
 
+let claim_of st env (at, { Structure.operation; on; identity }) =
+  let suspended (e : Ast.t) = suspend_code st e.pos (fun () -> eval st env e) in
+  { at; operation; on; neutral = Option.map suspended identity; proven_for = None }
+
 let bind_names st env ~site stmts =
   let m = env.modul in
   let operations, claims =
@@ -3500,15 +3521,7 @@ let bind_names st env ~site stmts =
       stmts
   in
   m.operations <- operations;
-  let suspended (e : Ast.t) =
-    suspend_code st e.pos (fun () -> eval st env e)
-  in
-  let claims =
-    List.map
-      (fun (at, { Structure.operation; on; identity }) ->
-        { at; operation; on; neutral = Option.map suspended identity; proven_for = None })
-      claims
-  in
+  let claims = List.map (claim_of st env) claims in
   m.claims <- claims @ m.claims;
   let add acc (s : Ast.stmt) =
     match s with
@@ -3652,9 +3665,18 @@ let () =
   enter_let := fun st outer b ->
     let names = Ast.names_of_let b.items in
     let m = new_module ~inside:(b, outer) outer.modul.dir in
+    let mark claims x =
+      each st (strict st (eval st outer { Ast.pos = st.pos; node = Name x })) (function
+        | Fn c ->
+          let old = List.filter (fun a -> not (List.exists (fun b -> a.at = b.at) claims)) c.folds in
+          Fn { c with folds = claims @ old }
+        | v -> v)
+    in
+    let claims, ops = Interp.marked ~bound:(is_bound outer) ~claim:(claim_of st outer) ~mark b.items in
+    m.claims <- claims;
     let hidden (e, _) = List.exists (fun x -> Ast.mentions x e) names in
     let env =
-      { modul = m; vars = List.filter (fun (x, _) -> not (List.mem x names)) outer.vars;
+      { modul = m; vars = ops @ List.filter (fun (x, _) -> not (List.mem x names)) outer.vars;
         known = List.filter (fun k -> not (hidden k)) outer.known }
     in
     evaluate st env (bind_names st env ~site:st.site b.items);

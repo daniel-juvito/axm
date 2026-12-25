@@ -162,28 +162,32 @@ let () =
   holds {|show(["ab", "c"])             =  "[\"ab\", \"c\"]"|};
   derived "show(\"\") = \"[]\"";
   (* `let` *)
-  holds "let(x, 5, x(*)(x))                      =  25";
-  holds "let((q, r), divmod(27, 10), q(+)(r))    =  9";
-  holds "let(x, 2, y, x(+)(1), x(*)(y))          =  6";
-  derived "let(x, 2, y, x(+)(1), x(*)(y)) = let(x, 2, let(y, x(+)(1), x(*)(y)))";
-  derived "let(x, 5, x(*)(x)) = fn(x, x(*)(x))(5)";
-  holds "let(x, defer(1(/)(0)), 5)";
-  derived "let(x, defer(1(/)(0)), 5) = 5";
-  rejects "let(x, 1(/)(0), 5)" "division by zero";
-  holds "let(y, x(+)(1), x, 2, y)                =  3";
-  accept "" "first  =  fn(xs, let(none, =(xs, []), if(none, 0, head(xs))))\nfirst([7, 8]) = 7\nfirst([]) = 0";
-  rejects "let(x, x(+)(1), x)" "circular dependency without a base case";
-  rejects "let(x, 1, x, 2, x)" "unification of 1 and 2 fails";
+  holds "let((x, 5), x(*)(x))                      =  25";
+  holds "let(((q, r), divmod(27, 10)), q(+)(r))    =  9";
+  holds "let((x, 2), (y, x(+)(1)), x(*)(y))          =  6";
+  derived "let((x, 2), (y, x(+)(1)), x(*)(y)) = let((x, 2), let((y, x(+)(1)), x(*)(y)))";
+  derived "let((x, 5), x(*)(x)) = fn(x, x(*)(x))(5)";
+  holds "let((x, defer(1(/)(0))), 5)";
+  derived "let((x, defer(1(/)(0))), 5) = 5";
+  rejects "let((x, 1(/)(0)), 5)" "division by zero";
+  holds "let((y, x(+)(1)), (x, 2), y)                =  3";
+  accept "" "first  =  fn(xs, let((none, =(xs, [])), if(none, 0, head(xs))))\nfirst([7, 8]) = 7\nfirst([]) = 0";
+  holds ~defs:"max = fn((x, y), if(x(>)(y), x, y))\n" "fold3  =  fn((T, op), claim(Semigroup(T, op), op(1, 3, 2)))";
+  accept "max = fn((x, y), if(x(>)(y), x, y))\nfold3  =  fn((T, op), claim(Semigroup(T, op), op(1, 3, 2)))\n" "fold3(Number, max) = 3";
+  rejects "let((x, x(+)(1)), x)" "circular dependency without a base case";
+  rejects "let((x, 1), (x, 2), x)" "unification of 1 and 2 fails";
   holds {|let(
-  even,  fn(n, if(=(n, 0), true, odd(n(-)(1)))),
-  odd,   fn(n, if(=(n, 0), false, even(n(-)(1)))),
+  (even,  fn(n, if(=(n, 0), true, odd(n(-)(1))))),
+  (odd,   fn(n, if(=(n, 0), false, even(n(-)(1))))),
   even(10)
 )|};
   holds {|let(
-  max,  fn((x,y), if(x(>)(y), x, y)),
-  =(Semigroup(Number, max), true),
-  =(max(1, 3), 3),
-  max(1, 3, 2)
+  (max, fn((x,y), if(x(>)(y), x, y))),
+  claim(
+    Semigroup(Number, max),
+    =(max(1, 3), 3),
+    max(1, 3, 2)
+  )
 )|};
 
   (* 6. Built-in functions *)
@@ -293,7 +297,7 @@ let () =
   derived {|List(Char)("a") = true|};
   rejects "char(-1)" "no character has the code -1";
   rejects "char(55296)" "no character has the code 55296";
-  let upper = "upper  =  fn(c, let(n, code(c), if(and(n(>)(96), n(<)(123)), char(n(-)(32)), c)))" in
+  let upper = "upper  =  fn(c, let((n, code(c)), if(and(n(>)(96), n(<)(123)), char(n(-)(32)), c)))" in
   quoted upper;
   holds ~defs:upper {|lmap(upper, "Hi!")  =  "HI!"|};
   (* String < List(Any), checked value by value: every String is a list, and

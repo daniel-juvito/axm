@@ -53,8 +53,9 @@ and node =
 
 and map = { pairs : (t * t) list; default : t option }
 
-(* let(x, 1, y, x(+)(1), body), when a value uses a name that is not bound
-   before it, or the let has claims or `open`. Interp.resolve expands `open`. *)
+(* let((x, 1), (y, x(+)(1)), body), when a value uses a name that is not bound
+   before it, or the let has an `open`, which Interp.resolve expands. And
+   claim(c, body), which binds no names and has only claims. *)
 and block = { mutable items : stmt list; body : t }
 
 and stmt =

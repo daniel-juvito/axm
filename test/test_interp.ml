@@ -184,86 +184,109 @@ let grammar () =
   fails "fn = 1" "`fn` is reserved";
   fails "fn(map, 1)" "`map` is reserved";
   prints "fn((_, y), y)(1, 2)" "2";
-  (* If its value uses nothing that comes later, let(p, value, body) is
+  (* If its value uses nothing that comes later, let((p, value), body) is
      fn(p, body)(value). *)
-  prints "let(x, 5, x(*)(x))" "25";
-  prints "let((q, r), divmod(27, 10), q(+)(r))" "9";
-  prints "let(x, 2, y, x(+)(1), x(*)(y))" "6";
-  prints "let((a, b), (1, 2), c, a(+)(b), (d, _), (c, a), [a, b, c, d])" "[1, 2, 3, 3]";
-  prints "let(p, (1, 2), p)" "(1, 2)";
-  prints "let((), (), 5)" "5";
-  prints "let(x, 1, x)(+)(3)" "4";
-  prints "let(f, inc, f)(1)" "2";
-  prints "x = 1\nlet(y, x(+)(1), x, 5, y)(+)(x)" "7";
-  prints "x = 1\nlet(x, 2, let(x, 3, x)(+)(x))(+)(x)" "6";
-  prints "let(x, 1, fn(y, x(+)(y)))(2)" "3";
-  prints "k = 1\nlet(M, map(k, 5), M(k))" "5";
-  prints "let(_, 1, 5)" "5";
-  prints "let(x, defer(1(/)(0)), 5)" "5";
-  prints "let(x, 2, x(*)(3)) = 6" "";
-  prints "f = fn(n, let(m, n(-)(1), if(=(n, 0), 0, f(m))))\nf(200000)" "0";
-  fails "let(_, 1(/)(0), 5)" "division by zero";
+  prints "let((x, 5), x(*)(x))" "25";
+  prints "let(((q, r), divmod(27, 10)), q(+)(r))" "9";
+  prints "let((x, 2), (y, x(+)(1)), x(*)(y))" "6";
+  prints "let(((a, b), (1, 2)), (c, a(+)(b)), ((d, _), (c, a)), [a, b, c, d])" "[1, 2, 3, 3]";
+  prints "let((p, (1, 2)), p)" "(1, 2)";
+  prints "let(((), ()), 5)" "5";
+  prints "let((x, 1), x)(+)(3)" "4";
+  prints "let((f, inc), f)(1)" "2";
+  prints "x = 1\nlet((y, x(+)(1)), (x, 5), y)(+)(x)" "7";
+  prints "x = 1\nlet((x, 2), let((x, 3), x)(+)(x))(+)(x)" "6";
+  prints "let((x, 1), fn(y, x(+)(y)))(2)" "3";
+  prints "k = 1\nlet((M, map(k, 5)), M(k))" "5";
+  prints "let((_, 1), 5)" "5";
+  prints "let((x, defer(1(/)(0))), 5)" "5";
+  prints "let((x, 2), x(*)(3)) = 6" "";
+  prints "f = fn(n, let((m, n(-)(1)), if(=(n, 0), 0, f(m))))\nf(200000)" "0";
+  fails "let((_, 1(/)(0)), 5)" "division by zero";
   (* All names of one let see each other. *)
-  prints "let(y, x(+)(1), x, 2, y)" "3";
-  prints "let(a, q(+)(r), (q, r), divmod(27, 10), a)" "9";
-  prints "let(fact, fn(n, if(=(n, 0), 1, n(*)(fact(n(-)(1))))), fact(5))" "120";
-  prints "let(even, fn(n, if(=(n, 0), true, odd(n(-)(1)))), odd, fn(n, if(=(n, 0), false, even(n(-)(1)))), even(100001))" "false";
-  prints "f = fn(n, let(go, fn((k, acc), if(=(k, 0), acc, go(k(-)(1), acc(+)(k)))), go(n, 0)))\n\n(f(10), f(100000))" "(55, 5000050000)";
-  prints "f = fn(n, let(b, a(-)(1), a, n, if(=(n, 0), 0, f(b))))\nf(200000)" "0";
-  prints "fn(x, let(y, z(+)(x), z, let(w, v(+)(x), v, 1, w), y))(5)" "11";
-  prints "let(xs, cat([1], defer(lmap(inc, xs))), take(3, xs))" "[1, 2, 3]";
-  prints "let(double, inc, M, map(double, 5), M(double))" "5";
-  prints "k = fn(x, let(f, fn(y, g(y)), g, fn(y, y(+)(x)), f))\n\n(k(1)(1), k(2)(1))" "(2, 3)";
-  prints "k = fn(x, let(T, fn(v, U(v)), U, fn(v, =(v, x)), T))\n\n(=(k(1), k(1)), =(k(1), k(2)))" "(true, false)";
-  prints "k = fn(x, let(U, fn(v, =(v, x)), a, b, b, 1, let(x, 5, c, d, d, 1, fn(v, U(v)))))\n=(k(1), k(2))" "false";
-  fails "let(x, x(+)(1), x)" "circular dependency without a base case: x -> x";
-  fails "x = 1\nlet(x, x(+)(1), x)" "circular dependency without a base case: x -> x";
-  fails "let(x, 1, y, y, x)" "circular dependency without a base case: y -> y";
-  fails "let(x, 1, y, z, x)" "`z` is not bound";
-  fails "let(y, x, x, 1(/)(0), 5)" "division by zero";
-  fails "let(x, 1, x, x(+)(1), x)" "`x` is bound twice: unification of 1 and 2 fails";
-  prints "let(x, 1, x, 1, x)" "1";
-  fails "let(x, 1, (x, y), (1, 2), x)" "`x` is bound twice in one `let`";
-  fails "let(c, a, (a, b), (1, 2, 3), c)" "(a, b) takes 2 argument(s), got 3";
-  (* =(a, b) and proof(T, law) without a name are claims. *)
-  let max = "max, fn((x, y), if(x(>)(y), x, y))" in
-  prints ("let(" ^ max ^ ", =(max(1, 3), 3), max(2, 1))") "2";
-  fails ("let(" ^ max ^ ", =(max(1, 3), 1), max(2, 1))") "unification of 3 and 1 fails";
-  fails ("let(" ^ max ^ ", max(1, 2, 3))") "takes 2 argument(s), got 3";
-  prints ("let(" ^ max ^ ", =(Semigroup(Number, max), true), max(1, 2, 3))") "3";
-  prints ("let(=(Semigroup(Number, max), true), " ^ max ^ ", let(m, max, m(1, 2, 3)))") "3";
-  fails ("let(" ^ max ^ ", let(=(Semigroup(Number, max), true), max(1, 2, 3)))") "takes 2 argument(s), got 3";
-  fails "let(s, fn((x, y), x(-)(y)), =(Semigroup(Number, s), true), 1)" "the claim Semigroup is false";
-  prints "let(f, fn(x, x(+)(x)), proof(Number, fn(x, =(f(x), x(*)(2)))), f(4))" "8";
-  fails "let(proof(Number, fn(x, =(x(*)(x), x))), 4)" "the law does not hold for Number";
-  prints "f = fn(n, let(=(n(>)(0), true), n))\nf(1)" "1";
-  fails "f = fn(n, let(=(n(>)(0), true), n))\nf(0)" "unification of false and true fails";
-  prints "let(a, 1, =(a, 1, 1), =(a), =(), a)" "1";
-  fails "let(a, 1, =(a, 1, 2), a)" "unification of 1 and 2 fails";
-  (* With a name it is a value, which may be false. As the last entry it is the body. *)
-  prints "let(same, =(1, 2), same)" "false";
-  prints "let(a, 1, =(a, 2))" "false";
-  prints "let(first, fn(xs, let(none, =(xs, []), if(none, 0, head(xs)))), [first([7, 8]), first([])])" "[7, 0]";
-  fails "let(a, 1, a(+)(1), 2, a)" "`let` expects a name here; a claim is written as =(a, b)";
-  fails "let((a, 1), (1, 1), a)" "`let` expects a name here";
+  prints "let((y, x(+)(1)), (x, 2), y)" "3";
+  prints "let((a, q(+)(r)), ((q, r), divmod(27, 10)), a)" "9";
+  prints "let((fact, fn(n, if(=(n, 0), 1, n(*)(fact(n(-)(1)))))), fact(5))" "120";
+  prints "let((even, fn(n, if(=(n, 0), true, odd(n(-)(1))))), (odd, fn(n, if(=(n, 0), false, even(n(-)(1))))), even(100001))" "false";
+  prints "f = fn(n, let((go, fn((k, acc), if(=(k, 0), acc, go(k(-)(1), acc(+)(k))))), go(n, 0)))\n\n(f(10), f(100000))" "(55, 5000050000)";
+  prints "f = fn(n, let((b, a(-)(1)), (a, n), if(=(n, 0), 0, f(b))))\nf(200000)" "0";
+  prints "fn(x, let((y, z(+)(x)), (z, let((w, v(+)(x)), (v, 1), w)), y))(5)" "11";
+  prints "let((xs, cat([1], defer(lmap(inc, xs)))), take(3, xs))" "[1, 2, 3]";
+  prints "let((double, inc), (M, map(double, 5)), M(double))" "5";
+  prints "k = fn(x, let((f, fn(y, g(y))), (g, fn(y, y(+)(x))), f))\n\n(k(1)(1), k(2)(1))" "(2, 3)";
+  prints "k = fn(x, let((T, fn(v, U(v))), (U, fn(v, =(v, x))), T))\n\n(=(k(1), k(1)), =(k(1), k(2)))" "(true, false)";
+  prints "k = fn(x, let((U, fn(v, =(v, x))), (a, b), (b, 1), let((x, 5), (c, d), (d, 1), fn(v, U(v)))))\n=(k(1), k(2))" "false";
+  fails "let((x, x(+)(1)), x)" "circular dependency without a base case: x -> x";
+  fails "x = 1\nlet((x, x(+)(1)), x)" "circular dependency without a base case: x -> x";
+  fails "let((x, 1), (y, y), x)" "circular dependency without a base case: y -> y";
+  fails "let((x, 1), (y, z), x)" "`z` is not bound";
+  fails "let((y, x), (x, 1(/)(0)), 5)" "division by zero";
+  fails "let((x, 1), (x, x(+)(1)), x)" "`x` is bound twice: unification of 1 and 2 fails";
+  prints "let((x, 1), (x, 1), x)" "1";
+  fails "let((x, 1), ((x, y), (1, 2)), x)" "`x` is bound twice in one `let`";
+  fails "let((c, a), ((a, b), (1, 2, 3)), c)" "(a, b) takes 2 argument(s), got 3";
+  prints "let((same, =(1, 2)), same)" "false";
+  prints "let((first, fn(xs, let((none, =(xs, [])), if(none, 0, head(xs))))), [first([7, 8]), first([])])" "[7, 0]";
+  fails "let((a, 1), (a(+)(1), 2), a)" "`let` expects a name here; claims stand in claim(=(a, b), body)";
+  fails "let(((a, 1), (1, 1)), a)" "`let` expects a name here";
+  prints "let((x, 1), (x, 2))" "(1, 2)";
+  (* claim *)
+  let top = "top = fn((x, y), if(x(>)(y), x, y))\n" and arity = "takes 2 argument(s), got 3" in
+  prints (top ^ "claim(=(top(1, 3), 3), top(2, 1))") "2";
+  fails (top ^ "claim(=(top(1, 3), 1), top(2, 1))") "unification of 3 and 1 fails";
+  prints "claim(1(<)(2), =(1, 1, 1), =(1), =(), 5)" "5";
+  fails "claim(1(<)(2), 2(<)(1), 5)" "unification of false and true fails";
+  fails "claim(=(1, 1, 2), 5)" "unification of 1 and 2 fails";
+  fails "claim(7, 5)" "unification of 7 and true fails";
+  prints "claim(proof(Number, fn(x, =(x(+)(x), x(*)(2)))), 4)" "4";
+  fails "claim(proof(Number, fn(x, =(x(*)(x), x))), 4)" "the law does not hold for Number";
+  prints "claim(=(1, 1), fn(x, x))(3)" "3";
+  prints "claim(=(1, 1), claim(=(2, 2), =(1, 2)))" "false";
+  prints "f = fn(n, claim(n(>)(0), n))\nf(1)" "1";
+  fails "f = fn(n, claim(n(>)(0), n))\nf(0)" "unification of false and true fails";
+  prints "f = fn(n, claim(not(=(n, 0.5)), if(=(n, 0), 0, f(n(-)(1)))))\nf(100000)" "0";
+  (* In the body the function folds, and nowhere else. *)
+  let top_folds = top ^ "claim(Semigroup(Number, top), " in
+  prints (top_folds ^ "top(1, 3, 2))") "3";
+  prints (top_folds ^ "=(top(1, 3, 2), 3), top(4, 5, 6))") "6";
+  prints (top ^ "claim(=(Semigroup(Number, top), true), top(1, 3, 2))") "3";
+  prints (top_folds ^ "let((m, top), m(1, 3, 2)))") "3";
+  prints (top_folds ^ "top)(1, 3, 2)") "3";
+  fails (top_folds ^ "top(1, 3, 2))\nmax(1, 3, 2)") arity;
+  fails (top ^ "g = fn(x, top(x, 1, 2))\nclaim(Semigroup(Number, top), g(1))") arity;
+  fails (top_folds ^ "let((top, fn((x, y), x)), top(1, 3, 2)))") arity;
+  fails (top_folds ^ "top())") "takes 2 argument(s), got 0";
+  prints (top ^ "k = top\nclaim(Semigroup(Number, top), [=(top, k), =(k, top)])") "[true, true]";
+  prints (top ^ "f = fn((T, op), claim(Semigroup(T, op), op(1, 3, 2)))\nf(Number, top)") "3";
+  prints "add = fn((x, y), x(+)(y))\nclaim(Monoid(Number, add, 0), (add(), add(1, 2, 3), sum((add, [1, 2]))))" "(0, 6, 3)";
+  prints (top ^ "claim(Monoid({0, 1, 2}, top, 0), claim(Semigroup(Number, top), (top(), top(7, 8, 9))))") "(0, 9)";
+  fails (top ^ "claim(Monoid({0, 1}, top, 0), Monoid({1, 2}, top, 1), top())") "has more than one identity";
+  fails "s = fn((x, y), x(-)(y))\nclaim(Semigroup(Number, s), 1)" "the claim Semigroup is false";
+  prints "claim(Semigroup(Number, +), +(1, 2, 3))" "6";
+  prints "f = fn((op, n), if(=(n, 0), op(1, 2, 3), claim(Semigroup(Integer, op), f(op, n(-)(1)))))\nf(fn((x, y), x(+)(y)), 50)" "6";
+  List.iter (fun s -> fails s "`claim` takes claims and then a body") [ "claim()"; "claim(1)" ];
+  fails "claim(open(P, x), x)" "`open` stands on a line of its own";
+  fails "claim(x, _, 1)" "`x` is not bound";
+  fails "claim = 1" "`claim` is reserved";
+  fails "f = claim" "`claim` is syntax";
   (* open *)
-  prints "Box = map(a, 1, b, 2)\nlet(open(Box, a, b), c, a(+)(b), c)" "3";
-  prints "let(c, a(+)(b), open(Box, a, b), Box, map(a, 1, b, 2), c)" "3";
-  prints "let(Box, map(a, 1), open(Box, a), a, 1, a)" "1";
-  fails "let(Box, map(a, 1), open(Box, a), a, 2, a)" "`a` is bound twice: unification of 1 and 2 fails";
-  fails "let(Box, map(a, 1), open(Box), a)" "`open` can only take all names of an import";
-  fails "let(open(P, x))" "`let` takes names with their values and then a body";
-  fails "let(x, open(P, x), x)" "`let` takes names with their values and then a body";
-  fails "let((a, b), (1, 2, 3), a)" "takes 2 argument(s), got 3";
-  fails "let((x, x), (1, 2), x)" "parameter `x` appears twice";
-  fails "let(1, 2, 3)" "`let` expects a name here";
-  fails "let(map, 2, 3)" "`map` is reserved";
-  fails "let(x, 1, let, 2, 3)" "`let` is reserved";
+  prints "Box = map(a, 1, b, 2)\nlet(open(Box, a, b), (c, a(+)(b)), c)" "3";
+  prints "let((c, a(+)(b)), open(Box, a, b), (Box, map(a, 1, b, 2)), c)" "3";
+  prints "let((Box, map(a, 1)), open(Box, a), (a, 1), a)" "1";
+  fails "let((Box, map(a, 1)), open(Box, a), (a, 2), a)" "`a` is bound twice: unification of 1 and 2 fails";
+  fails "let((Box, map(a, 1)), open(Box), a)" "`open` can only take all names of an import";
+  fails "let(open(P, x))" "`let` takes pairs of a name and its value, and then a body";
+  fails "let((x, open(P, x)), x)" "`open` stands on a line of its own";
+  fails "let(((a, b), (1, 2, 3)), a)" "takes 2 argument(s), got 3";
+  fails "let(((x, x), (1, 2)), x)" "parameter `x` appears twice";
+  fails "let((1, 2), 3)" "`let` expects a name here";
+  fails "let((map, 2), 3)" "`map` is reserved";
+  fails "let((x, 1), (let, 2), 3)" "`let` is reserved";
   fails "let = 1" "`let` is reserved";
   fails "fn(let, 1)" "`let` is reserved";
   fails "f = let" "`let` is syntax";
-  List.iter (fun s -> fails s "`let` takes names with their values and then a body")
-    [ "let()"; "let(1)"; "let(x, 1)"; "let(x, 1, y, 2)"; "let(x, 1, y, 2, z, 3)" ];
+  List.iter (fun s -> fails s "`let` takes pairs of a name and its value, and then a body")
+    [ "let()"; "let(1)"; "let((x, 1))"; "let(x, 1)"; "let(x, 1, x)"; "let((x, 1), y, 2, x)"; "let((x, 1, 2), x)"; "let([x, 1], x)" ];
   (* open; with files in [modules] *)
   prints "Box = map(a, 1, b, 2)\nopen(Box, a, b)\na(+)(b)" "3";
   prints "Box = map(a, 1)\nopen(Box, a)\nBox = map(a, 1)\na" "1";
@@ -614,17 +637,17 @@ let modules () =
   (* open in a let *)
   let lib = [ ("lib.axm", "two = 2\ninc = fn(x, x(+)(1))\nhalf = fn(n, 1(/)(n))") ] in
   good "let: all names of an import"
-    (("main.axm", "let(x, inc(two), open(L), L, import(\"lib\"), x)\nL = import(\"lib\")\nfn(two, let(open(L), a, two, (a, inc(a))))(7)") :: lib)
+    (("main.axm", "let((x, inc(two)), open(L), (L, import(\"lib\")), x)\nL = import(\"lib\")\nfn(two, let(open(L), (a, two), (a, inc(a))))(7)") :: lib)
     "3;(2, 3)";
   bad "let: an L from around it that is no import"
     (("main.axm", "L = import(\"lib\")\nfn(L, let(open(L), two))(1)") :: lib)
     "`open` can only take all names of an import" "";
   bad "let: an error in a library"
-    (("main.axm", "open(import(\"lib\"), half)\n\nlet(b, half(a), a, 0, b)") :: lib)
-    "main.axm:3:8: division by zero\n  inside " "";
+    (("main.axm", "open(import(\"lib\"), half)\n\nlet((b, half(a)), (a, 0), b)") :: lib)
+    "main.axm:3:9: division by zero\n  inside " "";
   good "let: files that import each other"
     [ ("main.axm", "A = import(\"a\")\nA(f)(1)");
-      ("a.axm", "f = fn(x, let(y, two, open(import(\"b\")), y(+)(x)))\ng = fn(x, let(z, w, w, x, z))");
+      ("a.axm", "f = fn(x, let((y, two), open(import(\"b\")), y(+)(x)))\ng = fn(x, let((z, w), (w, x), z))");
       ("b.axm", "A = import(\"a\")\ntwo = A(g)(2)") ]
     "3";
   bad "a missing static import is found in a branch that never runs"
@@ -667,12 +690,12 @@ let modules () =
        "half = fn(n, 10(/)(n))\n\
         outer = fn(n, half(n)(+)(1))\n\
         each = fn((h, n), h(n))\n\
-        after = fn((h, n), let(x, h(1), half(n)))\n\
+        after = fn((h, n), let((x, h(1)), half(n)))\n\
         later = fn((h, n), cat([n], defer(later(h, h(n)))))\n\
         two = fn(x, fn(y, x(/)(y)))\n\
         try = fn((h, n), if(sub({1}, fn(v, h(v)(>)(0))), half(n), 0))\n\
         record = fn(n, map(a, half(n)))\n\
-        assumes = fn(m, let(x, proof(Number, fn(v, m(2))), m(2)))\n\
+        assumes = fn(m, let((x, proof(Number, fn(v, m(2)))), m(2)))\n\
         limited = fn((h, n), on(fn(v, h(v)), half)(n))\n\
         find = fn((m, k), m(k))\n\
         pick = fn((h, n), h(n))") ]
@@ -763,7 +786,7 @@ let random_lets () =
       | 0 | 1 -> p "%s(%s)(%s)" (num (d - 1) own) (pick [| "+"; "-"; "*" |]) (num (d - 1) own)
       | 2 -> p "if(=(%s, %s), %s, %s)" (num 0 own) (num 0 own) (num (d - 1) own) (num (d - 1) own)
       | 3 | 4 when calls -> p "%s(%s)" (pick functions) (num (d - 1) own)
-      | 5 -> p "let(u, w(+)(1), w, %s, u)" (num (d - 1) own)
+      | 5 -> p "let((u, w(+)(1)), (w, %s), u)" (num (d - 1) own)
       | _ -> p "6(/)(%s)" (num (d - 1) own)
   in
   let shuffle l = List.map snd (List.sort compare (List.map (fun x -> (Random.bits (), x)) l)) in
@@ -782,15 +805,15 @@ let random_lets () =
         (fun i x -> (x, num ~numbers:(if free then numbers else Array.append [| "1" |] (Array.sub numbers (i + 1) (2 - i))) 2 [||]))
         (Array.to_list numbers)
     in
-    let entries = List.map func (Array.to_list functions) @ own @ claim in
+    let names = List.map func (Array.to_list functions) @ own in
     let body = num 2 [||] in
     let file =
-      String.concat "\n" (List.map (fun (l, r) -> l ^ " = " ^ r) (shuffle entries)) ^ "\n" ^ body
+      String.concat "\n" (List.map (fun (l, r) -> l ^ " = " ^ r) (shuffle (names @ claim))) ^ "\n" ^ body
     in
-    let entry (l, r) =
-      if List.mem_assoc l claim then p "=(%s, %s)" l r else p "%s, %s" l r
-    in
-    let entries = String.concat ", " (List.map entry (shuffle entries)) in
+    let pairs l = String.concat ", " (List.map (fun (x, e) -> p "(%s, %s)" x e) l) in
+    let claimed = List.map (fun (l, r) -> p "=(%s, %s)" l r) claim in
+    let body = if claim = [] then body else p "claim(%s, %s)" (String.concat ", " claimed) body in
+    let entries = pairs (shuffle names) in
     let a, _ = run file in
     let same src =
       let b, _ = run src in

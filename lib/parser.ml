@@ -3,7 +3,7 @@ open Ast
 
 (* Names that are syntax and cannot be bound. *)
 let reserved =
-  [ "fn"; "let"; "map"; "set"; "defer"; "if"; "get"; "import"; "open"; "true"; "false"; "_" ]
+  [ "fn"; "let"; "claim"; "map"; "set"; "defer"; "if"; "get"; "import"; "open"; "true"; "false"; "_" ]
 
 type state = { mutable toks : (Lexer.token * pos) list }
 
@@ -53,6 +53,20 @@ let map_form pos args =
   in
   pairs [] None args
 
+(* claim(a, b, body): a and b are true. =(x, y) is kept as two sides, so that
+   an error can show both, and proof(T, law) gives (). *)
+let claim_form pos args =
+  let claims e =
+    match e.node with
+    | Call ({ node = Op "="; _ }, a :: (_ :: _ as others)) ->
+      List.map (fun b -> Claim (e.pos, a, b)) others
+    | Call ({ node = Name "proof"; _ }, _) -> [ Claim (e.pos, e, { e with node = Tuple [] }) ]
+    | _ -> [ Claim (e.pos, e, { e with node = Bool true }) ]
+  in
+  match List.rev args with
+  | body :: (_ :: _ as rest) -> Let { items = List.concat_map claims (List.rev rest); body }
+  | _ -> fail_at pos "`claim` takes claims and then a body, as in claim(=(x, 1), x)"
+
 (* Calls whose arguments are not evaluated eagerly. *)
 let call fn args =
   let pos = fn.pos in
@@ -63,6 +77,7 @@ let call fn args =
     match fn.node, args with
     | Name "fn", [ p; body ] -> Fn (params "fn" p, body)
     | Name "fn", _ -> wrong "fn" 2
+    | Name "claim", _ -> claim_form pos args
     | Name "map", _ -> map_form pos args
     | Name "set", _ -> set_of args
     | Name "defer", [ e ] -> Defer e
@@ -96,24 +111,14 @@ let open_form pos = function
     in
     Open (pos, m, List.rev (List.fold_left add [] names))
 
-(* What =(a, b) or proof(T, law) claims if it stands in a let without a name. *)
-let claims e =
-  let claim r l = Claim (l.pos, l, r) in
-  match e.node with
-  | Call ({ node = Op "="; _ }, a :: (_ :: _ as others)) ->
-    Some (List.map (fun b -> Claim (e.pos, a, b)) others)
-  | Call ({ node = Op "="; _ }, _) -> Some [ claim { e with node = Bool true } e ]
-  | Call ({ node = Name "proof"; _ }, _) -> Some [ claim { e with node = Tuple [] } e ]
-  | _ -> None
-
-(* The entries of a let, and its body. An entry is a name or a tuple of names
-   with its value, a claim, or an open. *)
+(* The entries of a let, and its body. An entry is a pair, of a name or a
+   tuple of names and its value, or an open. *)
 let entries pos parts =
+  let usage pos = fail_at pos "`let` takes pairs of a name and its value, and then a body, as in let((x, 1), x)" in
   let rec go acc = function
     | [ `Expr body ] when acc <> [] -> (List.rev acc, body)
     | `Open o :: rest -> go (o :: acc) rest
-    | `Expr e :: rest when claims e <> None -> go (List.rev_append (Option.get (claims e)) acc) rest
-    | `Expr l :: `Expr r :: rest ->
+    | `Expr { node = Tuple [ l; r ]; _ } :: (_ :: _ as rest) ->
       let names = function { node = Name _ | Wild; _ } -> true | _ -> false in
       let item =
         match l.node with
@@ -121,14 +126,15 @@ let entries pos parts =
         | Name x -> Bind (l.pos, x, r)
         | Wild -> Unpack (l.pos, [ "_" ], r)
         | Tuple es when List.for_all names es -> Unpack (l.pos, params "let" l, r)
-        | _ -> fail_at l.pos "`let` expects a name here; a claim is written as =(a, b)"
+        | _ -> fail_at l.pos "`let` expects a name here; claims stand in claim(=(a, b), body)"
       in
       go (item :: acc) rest
-    | _ -> fail_at pos "`let` takes names with their values and then a body, as in let(x, 1, x)"
+    | `Expr e :: _ :: _ -> usage e.pos
+    | _ -> usage pos
   in
   go [] parts
 
-(* If every value only uses names that are bound before it, let(x, value, body)
+(* If every value only uses names that are bound before it, let((x, value), body)
    is fn(x, body)(value), and more names are one let inside another. *)
 let let_form pos parts =
   let items, body = entries pos parts in

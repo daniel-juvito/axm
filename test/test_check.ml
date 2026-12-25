@@ -191,7 +191,7 @@ f = fn(xs, if(=(xs, []), 0, f(tail(xs))(+)(1)))|} "`+` expects Number, got Boole
   passed {|main = async(read("in"), fn(s, log(cat("n = ", show(len(s))))))|} "";
   (* Characters. A number is the code of one if it is in range and no surrogate. *)
   passed {|main = async(read("in"), fn(s, log(lmap(code, s))))|} "";
-  passed {|main = async(read("in"), fn(s, log(lmap(fn(c, let(n, code(c), if(and(n(>)(96), n(<)(123)), char(n(-)(32)), c))), s))))|} "";
+  passed {|main = async(read("in"), fn(s, log(lmap(fn(c, let((n, code(c)), if(and(n(>)(96), n(<)(123)), char(n(-)(32)), c))), s))))|} "";
   passed {|main = async(read("in"), fn(s, log(char(mod(len(s), 10)(+)(48)))))|} "";
   warned {|main = async(read("in"), fn(s, log(char(len(s)))))|} "not proven safe: a number that is the code of no character" "";
   warned {|main = async(read("in"), fn(s, log(char(mod(len(s), 1000)(+)(55000)))))|} "not proven safe: a number that is the code of no character" "";
@@ -234,14 +234,14 @@ let proofs () =
   proven "q(len(s))" ~defs:"q = fn(n, if(=(n, 0), 0, 1(/)(n)(+)(q(n(-)(1)))))";
   (* No condition needed *)
   proven "1(/)(len(s)(+)(1))";
-  proven "let(n, len(s), if(n(>)(0), 1(/)(n), 0))";
-  proven "let(n, len(s), m, n(+)(1), 1(/)(m))";
-  proven "let((q, r), divmod(len(s), 10), 1(/)(r(+)(1))(+)(q))";
-  proven "let(n, len(s), if(mod(n, 3)(>)(0), let(k, n(+)(1), 1(/)(mod(n, 3))), 0))";
-  proven "if(len(s)(>)(3), let(t, tail(s), head(t)), 0)";
-  proven "let(m, n(+)(1), n, len(s), 1(/)(m))";
-  proven "let(m, r(+)(1), (q, r), divmod(len(s), 10), 1(/)(m)(+)(q))";
-  proven "fn(k, if(k(>)(0), let(b, a, a, 1, b(/)(k)), 0))(len(s))";
+  proven "let((n, len(s)), if(n(>)(0), 1(/)(n), 0))";
+  proven "let((n, len(s)), (m, n(+)(1)), 1(/)(m))";
+  proven "let(((q, r), divmod(len(s), 10)), 1(/)(r(+)(1))(+)(q))";
+  proven "let((n, len(s)), if(mod(n, 3)(>)(0), let((k, n(+)(1)), 1(/)(mod(n, 3))), 0))";
+  proven "if(len(s)(>)(3), let((t, tail(s)), head(t)), 0)";
+  proven "let((m, n(+)(1)), (n, len(s)), 1(/)(m))";
+  proven "let((m, r(+)(1)), ((q, r), divmod(len(s), 10)), 1(/)(m)(+)(q))";
+  proven "fn(k, if(k(>)(0), let((b, a), (a, 1), b(/)(k)), 0))(len(s))";
   proven "1(/)(len(cat(s, [1])))";
   proven {|get(map(0, "a", 1, "b"), mod(len(s), 2))|};
   proven {|=(tag(safe_div(10, len(s))), ok)|}
@@ -260,12 +260,12 @@ let proofs () =
 t = map(1, "a", 2, "b")|};
   (* Not proven: a warning, and the program still runs *)
   unproven "1(/)(len(s))" "division by zero is possible";
-  unproven "let(n, len(s), 1(/)(n))" "division by zero is possible";
+  unproven "let((n, len(s)), 1(/)(n))" "division by zero is possible";
   (* The inner n is another number, so what is known about mod(n, 3) no longer
      holds. *)
-  unproven "let(n, len(s), if(mod(n, 3)(>)(0), let(m, n, let(n, m(+)(1), 1(/)(mod(n, 3)))), 0))"
+  unproven "let((n, len(s)), if(mod(n, 3)(>)(0), let((m, n), let((n, m(+)(1)), 1(/)(mod(n, 3)))), 0))"
     "division by zero is possible";
-  unproven "let(n, len(s), if(mod(n, 3)(>)(0), let(m, n, let(n, k(+)(1), k, m, 1(/)(mod(n, 3)))), 0))"
+  unproven "let((n, len(s)), if(mod(n, 3)(>)(0), let((m, n), let((n, k(+)(1)), (k, m), 1(/)(mod(n, 3)))), 0))"
     "division by zero is possible";
   unproven "mod(1, len(s)(-)(1))" "division by zero is possible";
   unproven "mean(lmap(code, s))" "division by zero"
@@ -801,7 +801,7 @@ let laws_of_types () =
   fails "or(not(x(>)(1000)), not(x(<)(1001)))" "tuple (2001/2, 0)";
   bool "proof(diff(Number, {0}), fn(x, or(x(>)(0), x(<)(0))))" "()";
   bool "proof(Number, fn(x, or(x(<)(1), x(>)(0))))" "()";
-  bool "proof(Number, fn(x, let(y, x(+)(1), =(y(*)(y), x(*)(x)(+)(x(*)(2))(+)(1)))))" "()";
+  bool "proof(Number, fn(x, let((y, x(+)(1)), =(y(*)(y), x(*)(x)(+)(x(*)(2))(+)(1)))))" "()";
   wrong "k = 2001(/)(2)\nproof(diff(Number, {(k)}), fn(x, or(x(<)(k), not(x(<)(1001)))))" "Number 4003/4";
   wrong "k = 2001(/)(2)\nproof(diff(Number, {(k)}), fn(x, or(x(>)(k), not(x(>)(1000)))))" "Number 4001/4";
   bool "k = 2001(/)(2)\nproof(diff(Number, {(k)}), fn(x, or(x(>)(k), x(<)(k))))" "()";
@@ -1630,6 +1630,23 @@ let claims () =
   ok "Monoid(Z, max, 0) = true\nSemigroup(Bool, xor) = true\nxor(xor(true, false), max(0, 1, 2)(=)(2), true)" "true";
   ok "s = fn((x, y), +(x, y, x(*)(y)))\nMonoid(Number, s, 0) = true\ns(1, 2, 3)" "23";
   ok "[Semigroup(Number, +), Monoid(Number, *, 1), Monoid(Number, +, 1), Semigroup(Number, -)]" "[true, true, false, false]";
+  (* claim(..., body) marks the function in its body only. *)
+  ok "claim(Semigroup(Z, max), max(1, 3, 2))" "3";
+  ok "claim(Semigroup(Z, max), =(max(1, 3, 2), 3), max(1, 2)(+)(max(0, 1, 2)))" "4";
+  ok "k = max\nclaim(Semigroup(Z, max), [=(max, k), =(k, max), =(max, max)])" "[true, true, true]";
+  ok "f = fn(n, claim(Semigroup(Number, max), max(1, 2, n)))\nf(9)" "9";
+  ok "claim(Monoid(Z, max, 0), (max(), sum((max, [1, 4, 2]))))" "(0, 4)";
+  no "claim(Semigroup(Z, max), max(1, 3, 2))\nmax(1, 3, 2)" arity;
+  no "g = fn(x, max(x, 1, 2))\nclaim(Semigroup(Z, max), g(1))" arity;
+  no "m = max\nclaim(Semigroup(Z, m), max(1, 3, 2))" arity;
+  no "claim(Semigroup(Number, fn((x, y), x(-)(y))), 1)" "the claim Semigroup is false";
+  no "claim(=(max(1, 3), 1), 5)" "unification of 3 and 1 fails";
+  no "claim(5, 1)" "unification of 5 and true fails";
+  open_ "claim(Semigroup(Z, max), max(1, 9, 2))" "not proven to be in the type of the claim" "9";
+  let known = "the claim Semigroup is not proven" in
+  open_ "f = fn((T, op), claim(Semigroup(T, op), op(1, 3, 2)))\nf(Z, max)" known "3";
+  open_ "f = fn((op, n), if(=(n, 0), op(1, 3, 2), claim(Semigroup(Z, op), f(op, n(-)(1)))))\nf(max, 40)" known "3";
+  open_ "f = fn((op, n), if(=(n, 0), 0, if(=(n, 1), op(1, 3, 2), claim(Semigroup(Z, op), f(op, n(-)(1))))))\n[f(max, 0), f(max, 3000)]" known "[0, 3]";
   let complex = "C = ×(Number, Number)\nm = fn((p, q), t(fst(p), snd(p), fst(q), snd(q)))\nt = fn((a, b, c, d), (a(*)(c)(-)(b(*)(d)), a(*)(d)(+)(b(*)(c))))\n" in
   ok (complex ^ "Monoid(C, m, (1, 0)) = true\ni = (0, 1)\nm(i, i, i)") "(0, -1)";
   let structures defs l =
@@ -2563,7 +2580,7 @@ range    = fn((a, b), if(a(>)(b), [], cat([a], defer(range(a(+)(1), b)))))
 iterate  = fn((f, x), cat([x], defer(iterate(f, f(x)))))
 fst      = fn((x, _), x)
 zip      = fn((xs, ys), if(or(=(xs, []), =(ys, [])), [], cat([(head(xs), head(ys))], defer(zip(tail(xs), tail(ys))))))
-take_while = fn((p, xs), if(=(xs, []), [], let(x, head(xs), if(p(x), cat([x], defer(take_while(p, tail(xs)))), []))))
+take_while = fn((p, xs), if(=(xs, []), [], let((x, head(xs)), if(p(x), cat([x], defer(take_while(p, tail(xs)))), []))))
 |}
 
 let long_loops () =

@@ -195,6 +195,15 @@ let mark m x =
   | Done (Closure c) -> c.folds <- List.filter (fun (a : claim) -> a.operation = x) m.claims
   | _ -> ()
 
+(* What these statements claim to be associative, and where. *)
+let folds ~bound stmts =
+  let claim (s : Ast.stmt) =
+    match s with
+    | Claim (_, l, r) -> List.map (fun f -> (l.pos, f)) (Structure.folds ~bound l r)
+    | _ -> []
+  in
+  List.concat_map claim stmts
+
 (* The names that these statements bind to an operation, and the claims that
    one of them is associative. This only reads the code, so it is known before
    anything runs. [known] is for names that are already in this scope, and
@@ -209,16 +218,22 @@ let read_claims ~known ~bound ~operations stmts =
   in
   let operations, all = List.fold_left own (operations, []) stmts in
   let bound x = bound x || List.mem x all in
-  let claim (s : Ast.stmt) =
-    match s with
-    | Claim (_, l, r) ->
-      List.filter_map
-        (fun (f : Structure.fold) ->
-          if List.mem f.operation operations then Some (l.pos, f) else None)
-        (Structure.folds ~bound l r)
-    | _ -> []
+  (operations, List.filter (fun (_, (f : Structure.fold)) -> List.mem f.operation operations) (folds ~bound stmts))
+
+(* claim(Semigroup(T, op), body): in the body, op is the same function with the
+   mark. [mark claims x] gives this for one name. *)
+let marked ~bound ~claim ~mark stmts =
+  let claims =
+    List.filter_map
+      (fun (at, (f : Structure.fold)) -> if bound f.operation then Some (f.operation, claim (at, f)) else None)
+      (folds ~bound stmts)
   in
-  (operations, List.concat_map claim stmts)
+  let names = List.sort_uniq compare (List.map fst claims) in
+  let own x = List.filter_map (fun (y, c) -> if x = y then Some c else None) claims in
+  (List.map snd claims, List.map (fun x -> (x, mark (own x) x)) names)
+
+let claim_of ctx env (at, { Structure.operation; identity; _ }) =
+  { at; operation; neutral = Option.map (suspend_expr ctx env) identity }
 
 (* Bind the names of statements in the module of env, without evaluating them,
    so bindings may refer to each other in any order. *)
@@ -227,12 +242,7 @@ let bind_names ctx env ~site stmts =
   let operations, claims =
     read_claims ~known:(Hashtbl.mem m.binds) ~bound:(is_bound env) ~operations:m.operations stmts
   in
-  let claims =
-    List.map
-      (fun (_, { Structure.operation; identity; _ }) ->
-        { operation; neutral = Option.map (suspend_expr ctx env) identity })
-      claims
-  in
+  let claims = List.map (claim_of ctx env) claims in
   m.operations <- operations;
   m.claims <- claims @ m.claims;
   let add acc (s : Ast.stmt) =
@@ -320,7 +330,15 @@ let () =
   enter_let := fun ctx outer b ->
     let names = Ast.names_of_let b.items in
     let m = new_module ~inside:(b, outer) outer.modul.dir in
-    let env = { modul = m; vars = List.filter (fun (x, _) -> not (List.mem x names)) outer.vars } in
+    let mark claims x =
+      match eval ctx outer { Ast.pos = ctx.pos; node = Name x } with
+      | Closure c ->
+        let old = List.filter (fun (a : claim) -> not (List.exists (fun (b : claim) -> a.at = b.at) claims)) c.folds in
+        Closure { c with folds = claims @ old }
+      | v -> v
+    in
+    let _, ops = marked ~bound:(is_bound outer) ~claim:(claim_of ctx outer) ~mark b.items in
+    let env = { modul = m; vars = ops @ List.filter (fun (x, _) -> not (List.mem x names)) outer.vars } in
     evaluate ctx env (bind_names ctx env ~site:ctx.site b.items);
     env
 
