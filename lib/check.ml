@@ -868,6 +868,52 @@ let text st who v =
   | None -> unsure st
   | Some false -> fail st "`%s` expects a String, got %s" who (describe v)
 
+(* What `log` evaluates: it looks at the elements up to the first that is no
+   Char. *)
+let rec log_elements ?(n = 0) st v =
+  tick st;
+  if n > max_walk then give_up st
+  else
+    match pure st v with
+    | List _ as l -> (
+      match uncons st "log" l with
+      | `Nil | `Maybe _ -> ()
+      | `Cell ((c, _), rest) -> (
+        let more () = log_elements ~n:(n + 1) st rest in
+        match codepoint (pure st c) with
+        | Some true -> more ()
+        | Some false -> ()
+        | None -> ignore (branches st [ (fun () -> unit); (fun () -> more (); unit) ])))
+    | _ -> ()
+
+(* The text that `show` gives. None when it is not known. *)
+let rec text_of st v =
+  let all vs =
+    let texts = List.map (text_of st) vs in
+    if List.mem None texts then None
+    else Some (String.concat ", " (List.map Option.get texts))
+  in
+  match strict st v with
+  | Num (Is q) -> Some (Q.to_string q)
+  | Num (In _) | Bool None -> None
+  | Bool (Some b) -> Some (string_of_bool b)
+  | Tuple vs -> Option.map (fun s -> "(" ^ s ^ ")") (all vs)
+  | List _ as l -> (
+    let cells, more = elements st "show" l in
+    let known = all (List.map fst cells) in
+    match more with
+    | None -> Option.map (fun s -> "[" ^ s ^ "]") known
+    | Some elt ->
+      ignore (branches st [ (fun () -> unit); (fun () -> ignore (text_of st elt); unit) ]);
+      None)
+  | Any | Kind ("tuple" | "List" | "value") -> unsure st; None
+  | Union _ as v ->
+    ignore (each st v (fun v -> ignore (text_of st v); unit));
+    None
+  | v ->
+    fail st "`show` expects a number, a Boolean, or a tuple or list of these, got %s"
+      (describe v)
+
 (* ---- equality and maps ---- *)
 
 let is_open = function Fn { body; _ } -> body == Value.table_body | _ -> false
@@ -2697,6 +2743,13 @@ and run_builtin st name args =
     | `Maybe ((h, _), rest) ->
       unproven st "`%s` of an empty list" who;
       pick h rest)
+  | "show", [ v ] -> (
+    match text_of st v with
+    | Some s -> of_string s
+    | None ->
+      let q c = Some (Q.of_int (Char.code c), false) in
+      let char = Num (Range.between ~whole:true (q ' ') (q 'z')) in
+      List ([ (char, false) ], More { elt = char; ends = true }))
   | "len", [ l ] -> (
     match elements st "len" l with
     | cells, None -> Num (Is (Q.of_int (List.length cells)))
@@ -2793,7 +2846,9 @@ and run_builtin st name args =
     text st "write" p;
     text st "write" x;
     Io (Perform (fun () -> ok unit))
-  | "log", [ v ] -> force_all st v; Io (Perform (fun () -> ok unit))
+  | "log", [ v ] ->
+    ignore (each st v (fun v -> log_elements st v; unit));
+    force_all st v; Io (Perform (fun () -> ok unit))
   | "async", [ f; k ] -> Io (Bind (f, fun x -> apply st k x))
   | "proof", [ a; law ] ->
     let pos = st.pos in

@@ -183,7 +183,21 @@ f = fn(xs, if(=(xs, []), 0, f(tail(xs))(+)(1)))|} "`+` expects Number, got Boole
   rejected {|main = effect(log("x"), err("stop"))|} "main: stop";
   rejected "main = 1" "`main` must be an effect";
   rejected {|cat(read("in"), "x")|} "only a description";
-  passed {|main = async(read("in"), fn(s, log(len(s)(+)(1))))|} ""
+  passed {|main = async(read("in"), fn(s, log(len(s)(+)(1))))|} "";
+  (* The text of an unknown number is not known, but it is never empty. *)
+  passed {|main = async(read("in"), fn(s, log(cat("n = ", show(len(s))))))|} "";
+  passed {|main = async(read("in"), fn(s, log(head(show((s, len(s)(>)(2)))))))|} "";
+  rejected {|main = async(read("in"), fn(s, log(show([len(s), id]))))|} "`show` expects a number";
+  warned {|main = async(read("in"), fn(s, log(show(if(len(s)(>)(9), id, 1)))))|} "`show` expects a number" "";
+  warned {|main = async(read("in"), fn(s, log(show([if(len(s)(>)(9), id, 1)]))))|} "`show` expects a number" "";
+  warned ~files:[ ("in", "a") ]
+    {|main = async(read("in"), fn(s, log(show(snd(split(lmap(fn(c, id), s), 1))))))|} "`show` expects a number" "";
+  warned {|main = async(read("in"), fn(s, log(show(lmap(fn(c, if(c(>)(200), id, 1)), s)))))|} "`show` expects a number" "";
+  rejected {|main = async(read("in"), fn(s, log(show(len(s))(+)(1))))|} "`+` expects Number, got List";
+  (* `log` looks at the elements up to the first that is no Char. *)
+  rejected "main = log([97, defer(1(/)(0))])" "division by zero";
+  warned "main = log([-1, defer(1(/)(0))])" "division by zero" "";
+  warned {|main = async(read("in"), fn(s, log([len(s)(-)(50), defer(1(/)(0))])))|} "division by zero" ""
 
 (* `/`, `head` and `get` need a proof that they are safe. [s] is the content of
    a file, so nothing is known about its length. *)
@@ -2282,8 +2296,10 @@ let random () =
     else if d = 0 then pick [| "[]"; "s"; "\"ab\""; "[1, 2]"; "take(3, nat)" |]
     else
       let n () = num (d - 1) vars and l () = list (d - 1) vars in
-      match Random.int 7 with
+      match Random.int 9 with
       | 0 -> p "[%s, %s]" (n ()) (n ())
+      | 7 -> p "show(%s)" (any (d - 1) vars)
+      | 8 -> p "[%s, defer(%s)]" (n ()) (n ())
       | 1 -> p "cat(%s, %s)" (l ()) (l ())
       | 2 -> p "tail(%s)" (l ())
       | 3 -> p "lmap(fn(v, %s), %s)" (num (d - 1) [| "v"; pick vars |]) (l ())
