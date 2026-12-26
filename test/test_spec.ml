@@ -1056,6 +1056,14 @@ power  =>  on(Monoid, fn((S, op, e), fn((x, n), get(map(\n\
   List.iter quoted after;
   prints ~defs (Printf.sprintf "claim(%s, 1)" (String.concat ", " after)) "1";
   holds "proof(Number, fn(x, or(true, 1(/)(x) = 0)))";
+  holds ~defs:"Pairs  => ×(Integer, Integer)" "proof(Pairs, fn((n, k), assume(n = ((2 * k) + 1), not(mod(n * n, 2) = 0))))";
+  rejects "proof(Integer, fn(n, assume(n > 3, n > 4)))" "the law does not hold for Number 4";
+  holds "proof(×(Number, Number), fn((x, y), assume(x < y, y < x, false)))";
+  holds "proof(Integer, fn(n, assume(mod(n * n, 2) = 0, mod(n, 2) = 0)))";
+  holds
+    "proof(Integer, fn(n, assume(mod(n * n, 2) = 0,\n  claim(or(mod(n, 2) = 0, mod(n, 2) = 1),\n    mod(n, 2) = 0))))";
+  holds ~defs
+    "proof(Natural, fn(n, claim((2 * sum_to(n)) = (n * (n + 1)),\n  cubes(n) = (sum_to(n) * sum_to(n)))))";
   holds "proof(Group, fn((S, op, e), iso(S, S, inverse(S, op, e), inverse(S, op, e))))  =  ()";
   (* The definitions in the spec, and what is built in. *)
   List.iter

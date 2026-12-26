@@ -94,7 +94,7 @@ What is not proven is a warning (section 8 of the spec). Limits so far:
 - [x] Proof by induction on a whole number with a lower bound, tried by `proof` on its own
 - [x] Proof by induction on a list, such as for functors with a recursive `fmap`
 - [x] A proven law can be used by the laws after it
-- [ ] Steps in a proof, with `assume` and `claim` inside a law (issue 52)
+- [x] Steps in a proof, with `assume` and `claim` inside a law (issue 52)
 
 ## Stage 5 — Production Runtime
 
