@@ -167,9 +167,9 @@ let errors () =
   prints "get({1}, union)" "false";
   fails "ok(1)(effect)(ok(2))" "key effect is not in the domain of the map";
   fails {|log("x")(effect)(log("y"))|} "key effect is not in the domain of the map";
-  fails "proof(1)" "`proof` takes 2 argument(s), got 1";
-  fails "proof({1}, 2)" "`proof` expects a type or a set, got Number 2";
-  fails "proof({1, 2}, fn(x, =(x, 1)))" "the law does not hold for Number 2";
+  fails "proof(1)" "`proof` takes an assumption, a claim and steps";
+  fails "proof(x => {1}, 2(x))" "this proof has a gap";
+  fails "proof(x => {1, 2}, =(x, 1))" "the law does not hold for Number 2";
   fails "×(Number, 3)" "`product` expects a type or a set, got Number 3"
 
 (* The syntax decisions documented in GRAMMAR.md. *)
@@ -261,8 +261,8 @@ let grammar () =
   fails "claim(1(<)(2), 2(<)(1), 5)" "unification of false and true fails";
   fails "claim(=(1, 1, 2), 5)" "unification of 1 and 2 fails";
   fails "claim(7, 5)" "unification of 7 and true fails";
-  prints "claim(proof(Number, fn(x, =(x(+)(x), x(*)(2)))), 4)" "4";
-  fails "claim(proof(Number, fn(x, =(x(*)(x), x))), 4)" "the law does not hold for Number";
+  prints "claim(proof(x => Number, =(x(+)(x), x(*)(2))), 4)" "4";
+  fails "claim(proof(x => Number, =(x(*)(x), x)), 4)" "the law does not hold for Number";
   prints "claim(=(1, 1), fn(x, x))(3)" "3";
   prints "claim(=(1, 1), claim(=(2, 2), =(1, 2)))" "false";
   prints "f => fn(n, claim(n(>)(0), n))\nf(1)" "1";
@@ -747,7 +747,7 @@ let modules () =
       ("b.axm", "import(\"a\" => A)\ny => A(\"x\")") ]
     "circular dependency" "";
   (* A proof in a module is checked on import, as a claim is. *)
-  let wrong = "proof(Number, fn(x, =(x(*)(x), x)))" in
+  let wrong = "proof(x => Number, =(x(*)(x), x))" in
   bad "a false proof in a module"
     [ ("main.axm", "import(\"lib\" => L)\nlog(\"no\")"); ("lib.axm", "a => 1\n" ^ wrong) ]
     "lib.axm:3:7: the law does not hold for Number" "";
@@ -755,19 +755,19 @@ let modules () =
     [ ("main.axm", "import(\"a\" => A)\nlog(\"no\")"); ("a.axm", "import(\"b\" => B)"); ("b.axm", wrong) ]
     "b.axm:1:7: the law does not hold for Number" "";
   bad "a false proof about a function of the module"
-    [ ("main.axm", "import(\"lib\" => L, L)"); ("lib.axm", "proof(Number, fn(x, =(f(x), x)))\nf => fn(x, x(+)(1))") ]
+    [ ("main.axm", "import(\"lib\" => L, L)"); ("lib.axm", "proof(x => Number, =(f(x), x))\nf => fn(x, x(+)(1))") ]
     "lib.axm:3:7: the law does not hold for Number" "";
-  good "a proof that holds, and one that is not proven"
+  bad "a proof that holds, and one with a gap"
     [ ("main.axm", "import(\"lib\" => L)\nL(\"a\")");
-      ("lib.axm", "a => 1\nproof(Number, fn(x, =(x(+)(a), a(+)(x))))\nproof(Integer, fn(x, x(*)(x)(*)(x)(≠)(x(+)(1))))") ]
-    "1";
+      ("lib.axm", "a => 1\nproof(x => Number, =(x(+)(a), a(+)(x)))\nproof(x => Integer, x(*)(x)(*)(x)(≠)(x(+)(1)))") ]
+    "lib.axm:4:1: this proof has a gap" "";
   bad "a wrong value in a library, of a name that is not exported"
     [ ("main.axm", "import(\"lib\" => L)\nL(\"a\")"); ("lib.axm", "let(a => 1, b => 1(/)(0), export(a))") ] "lib.axm:1:18: division by zero" "";
   bad "a name of a library that is not exported"
     [ ("main.axm", "import(\"lib\" => L(b))\nb"); ("lib.axm", "let(a => 1, b => 2, export(a))") ] "the Theory does not export \"b\"" "";
-  good "a function of the module that is called proof"
-    [ ("main.axm", "import(\"lib\" => L)\nL(\"a\")"); ("lib.axm", "a => 1\nproof => fn((x, y), ())\n" ^ wrong) ]
-    "1";
+  bad "a function of the module that is called proof"
+    [ ("main.axm", "import(\"lib\" => L)\nL(\"a\")"); ("lib.axm", "let(a => 1, proof => fn((x, y), ()), export(a))") ]
+    "lib.axm:1:13: `proof` is reserved" "";
   bad "a false proof in a module read at run time"
     [ ("main.axm", "async(open(cat(\"li\", \"b\")), fn(m, log(\"no\")))"); ("lib.axm", wrong) ]
     "the law does not hold for Number" "";
@@ -836,7 +836,7 @@ let modules () =
         two => fn(x, fn(y, x(/)(y)))\n\
         try => fn((h, n), if(sub({1}, fn(v, h(v)(>)(0))), half(n), 0))\n\
         record => fn(n, map((\"a\", half(n))))\n\
-        assumes => fn(m, let((x, proof(Number, fn(v, m(2)))), m(2)))\n\
+        assumes => fn(m, claim(Semigroup(Number, fn((v, w), m(2))), m(2)))\n\
         limited => fn((h, n), on(fn(v, h(v)), half)(n))\n\
         find => fn((m, k), m(k))\n\
         pick => fn((h, n), h(n))") ]

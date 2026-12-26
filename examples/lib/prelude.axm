@@ -94,23 +94,25 @@ let(
     Semigroup(Number, max),
     Semigroup(Number, min),
 
-    proof(×(Number, Number), fn((x, y), =(max(x, y), max(y, x)))),
-    proof(×(Number, Number), fn((x, y), =(max(x, y)(+)(min(x, y)), x(+)(y)))),
+    proof((x => Number, y => Number), =(max(x, y), max(y, x))),
+    proof((x => Number, y => Number), =(max(x, y)(+)(min(x, y)), x(+)(y))),
 
     -- For a fixed modulus this is an equivalence relation,
     Equivalence(Integer, congruent(5)),
 
     -- it says that the remainders are equal,
-    proof(×(Integer, Integer), fn((a, b), =(congruent(5)(a, b), =(mod(a, 5), mod(b, 5))))),
+    proof((a => Integer, b => Integer), =(congruent(5)(a, b), =(mod(a, 5), mod(b, 5)))),
 
     -- and it preserves + and *.
-    proof(×(Integer, Integer, Integer, Integer), fn((a, b, c, d),
-      if(and(congruent(5)(a, b), congruent(5)(c, d)), congruent(5)(a(+)(c), b(+)(d)), true))),
-    proof(×(Integer, Integer, Integer, Integer), fn((a, b, c, d),
-      if(and(congruent(5)(a, b), congruent(5)(c, d)), congruent(5)(a(*)(c), b(*)(d)), true))),
+    proof((a => Integer, b => Integer, c => Integer, d => Integer,
+        congruent(5)(a, b), congruent(5)(c, d)),
+      congruent(5)(a(+)(c), b(+)(d))),
+    proof((a => Integer, b => Integer, c => Integer, d => Integer,
+        congruent(5)(a, b), congruent(5)(c, d)),
+      congruent(5)(a(*)(c), b(*)(d))),
 
     -- Congruent modulo 6 is also congruent modulo 3. The converse is false.
-    proof(×(Integer, Integer), fn((a, b), if(congruent(6)(a, b), congruent(3)(a, b), true))),
+    proof((a => Integer, b => Integer, congruent(6)(a, b)), congruent(3)(a, b)),
 
     -- Lists of the same length, and numbers of the same size
     Equivalence(List(Number), kernel(len)),
@@ -121,19 +123,19 @@ let(
     Functor(Axm, Axm, List, list_map),
 
     -- By induction on xss
-    proof(×(List(List(Number)), List(List(Number))), fn((xss, yss),
-      =(concat(cat(xss, yss)), cat(concat(xss), concat(yss))))),
+    proof((xss => List(List(Number)), yss => List(List(Number))),
+      =(concat(cat(xss, yss)), cat(concat(xss), concat(yss)))),
 
     -- first(lmap(f, xs)) is maybe_map(f)(first(xs)), for every f and every list xs
     NatTrans(Axm, Axm, (List, list_map), (Maybe, maybe_map), fn(a, first)),
 
     -- In every monoid
-    proof(Monoid, fn((S, op, e), sub(×(S, S, S), fn((x, y, z),
-      =(total(S, op, e)([x, y, z]), op(x, op(y, z))))))),
+    proof((S, op, e) => Monoid, sub(×(S, S, S), fn((x, y, z),
+      =(total(S, op, e)([x, y, z]), op(x, op(y, z)))))),
 
     -- In every abelian group. It is false in some other groups.
-    proof(Abelian, fn((S, op, e), sub(×(S, S), fn((x, y),
-      =(power(S, op, e)(op(x, y), 3), op(power(S, op, e)(x, 3), power(S, op, e)(y, 3))))))),
+    proof((S, op, e) => Abelian, sub(×(S, S), fn((x, y),
+      =(power(S, op, e)(op(x, y), 3), op(power(S, op, e)(x, 3), power(S, op, e)(y, 3)))))),
 
     export(
       const,

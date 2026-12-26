@@ -46,8 +46,8 @@ let(
     not(Penrose(tall, transpose(tall))),
 
     -- For every column that is not zero it is the row divided by a² + b².
-    proof(×(Number, Number), fn((a, b), let(s => (a * a) + (b * b),
-      or((a, b) = (0, 0), Penrose([[a], [b]], [[a / s, b / s]]))))),
+    proof((a => Number, b => Number), let(s => (a * a) + (b * b),
+      or((a, b) = (0, 0), Penrose([[a], [b]], [[a / s, b / s]])))),
 
     -- ---- equations ----
 
@@ -64,10 +64,10 @@ let(
 
     -- Whatever is measured, every other line has a larger error.
     pseudo_inverse(X) = L,
-    proof(×(Number, Number, Number, Number, Number), fn((p, q, r, a, b), let(
+    proof((p => Number, q => Number, r => Number, a => Number, b => Number), let(
       measured => [p, q, r],
       best => mat_apply(L, measured),
-      or([a, b] = best, squared_error(X, [a, b], measured) > squared_error(X, best, measured))))),
+      or([a, b] = best, squared_error(X, [a, b], measured) > squared_error(X, best, measured)))),
 
     log("linear.axm: every claim holds")
   )

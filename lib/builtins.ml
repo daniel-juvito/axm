@@ -1174,18 +1174,7 @@ let functions =
         let s = if is_text ctx v then string ctx "log" v else text_of ctx "log" v in
         Effects.io (fun () -> effectful (Result.map (fun () -> unit) (ctx.rt.log s))));
     fn2 "async" ~strict:false (fun ctx f k ->
-        Io (Bind (f, placed ctx (fun x -> apply ctx k x))));
-    (* A law that is neither proven nor disproven does not stop the program.
-       The checker gives a warning for it. *)
-    fn2 "proof" (fun ctx a law ->
-        let pos = ctx.pos in
-        let a = as_type ctx "proof" a in
-        let law = as_type ctx "proof" law in
-        let w = { (predicates ctx) with laws = ctx.laws } in
-        match Subtype.prove w a law with
-        | `Not (v, claim) -> Ast.fail_at pos "%s" (Subtype.false_law (Structure.describe v) claim)
-        | `Proven -> ctx.laws <- Subtype.with_law w (a, law) ctx.laws; unit
-        | `Undecided -> unit) ]
+        Io (Bind (f, placed ctx (fun x -> apply ctx k x)))) ]
 
 let register () =
   if Hashtbl.length builtins = 0 then begin

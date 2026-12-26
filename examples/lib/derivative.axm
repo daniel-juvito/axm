@@ -82,27 +82,27 @@ let(
   newton  => fn(f, fn(x, x(-)(f(numbers)(x)(/)(derivative(f)(numbers)(x))))),
 
   claim(
-    proof(Ring, fn(R, Ring(dual(R)))),
-    proof(Semiring, fn(R, Semiring(dual(R)))),
+    proof(R => Ring, Ring(dual(R))),
+    proof(R => Semiring, Semiring(dual(R))),
 
     -- The rules for a sum, a product and a quotient. Here u + u'ε and v + v'ε are
     -- the results of two functions f and g for x + ε.
     -- (f + g)' = f' + g'  and  (fg)' = fg' + f'g, in every ring
-    proof(Ring, fn((S, add, zero, mul, one), let(
+    proof((S, add, zero, mul, one) => Ring, let(
       (T, plus, origin, times, unit) => dual(S, add, zero, mul, one),
       sub(×(S, S, S, S), fn((u, du, v, dv), and(
         =(snd(plus((u, du), (v, dv))), add(du, dv)),
         =(snd(times((u, du), (v, dv))), add(mul(u, dv), mul(du, v)))
       )))
-    ))),
+    )),
 
     -- (f/g)' = (f'g - fg')/g², in every field, written without - and /
-    proof(Field, fn((S, add, zero, mul, one), let(
+    proof((S, add, zero, mul, one) => Field, let(
       (T, plus, origin, times, unit, inv) => dual_with_inverse(with_inverse(S, add, zero, mul, one)),
       sub(×(S, S, diff(S, {(zero)}), S), fn((u, du, v, dv),
         =(add(mul(snd(times((u, du), inv((v, dv)))), mul(v, v)), mul(u, dv)), mul(du, v))
       ))
-    ))),
+    )),
 
     export(
       numbers,

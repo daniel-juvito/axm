@@ -213,11 +213,10 @@ let declare ctx m stmts =
     (fun resolve -> List.iter (resolve_stmt resolve) stmts) ();
   checks
 
-(* The lines proof(T, law) of a session, which are claims too. *)
-let proofs ~bound exprs =
+(* The lines proof(...) of a session, which are claims too. *)
+let proofs exprs =
   let is_proof (e : Ast.t) =
     match (Subtype.strip e).node with
-    | Call ({ node = Name "proof"; _ }, _) -> not (bound "proof")
     | Call ({ node = Op "theorem"; _ }, _) -> true
     | _ -> false
   in
@@ -276,9 +275,9 @@ let values_in ~value claims =
   List.iter (fun e -> ignore (go [] e)) claims;
   Subtype.distinct (List.rev !found)
 
-(* What these statements claim, with the lines proof(T, law). *)
-let claimed ~bound claims exprs =
-  List.concat_map (fun (_, l, r, _) -> [ l; r ]) claims @ proofs ~bound exprs
+(* What these statements claim, with the lines proof(...). *)
+let claimed claims exprs =
+  List.concat_map (fun (_, l, r, _) -> [ l; r ]) claims @ proofs exprs
 
 (* A value that is known to its last part, without evaluating anything. *)
 let rec plain (v : Value.t) =
@@ -293,14 +292,13 @@ let beside env (checks : checks) f =
   let value x =
     match lookup env x with Some { state = Done v; _ } when plain v -> Some v | _ -> None
   in
-  let bound x = Hashtbl.mem env.modul.binds x in
-  let values = lazy (values_in ~value (claimed ~bound checks.claims checks.exprs)) in
+  let values = lazy (values_in ~value (claimed checks.claims checks.exprs)) in
   Subtype.mentioning { Subtype.none with values } f
 
 (* The value of an expression that is a line of a session. *)
 let line ctx m checks e =
   let run () = eval ctx (env_of m) e in
-  if proofs ~bound:(Hashtbl.mem m.binds) [ e ] = [] then run () else beside (env_of m) checks run
+  if proofs [ e ] = [] then run () else beside (env_of m) checks run
 
 (* Force every binding, which visits them in dependency order, then verify
    every claim. *)

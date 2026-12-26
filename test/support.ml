@@ -27,6 +27,43 @@ let contains s sub =
   let rec go i = i + n <= String.length s && (String.sub s i n = sub || go (i + 1)) in
   go 0
 
+(* The parts of s between its commas, apart from those inside brackets *)
+let split_at_commas s =
+  let part = Buffer.create 32 and parts = ref [] and depth = ref 0 in
+  String.iter
+    (fun c ->
+      (match c with
+       | '(' | '[' | '{' -> incr depth
+       | ')' | ']' | '}' -> decr depth
+       | _ -> ());
+      if c = ',' && !depth = 0 then begin
+        parts := Buffer.contents part :: !parts;
+        Buffer.clear part
+      end
+      else Buffer.add_char part c)
+    s;
+  List.rev_map String.trim (Buffer.contents part :: !parts)
+
+(* What is between "f(" and the ")" that ends s *)
+let inside f s =
+  let n = String.length f in
+  if String.starts_with ~prefix:f s && String.ends_with ~suffix:")" s then
+    Some (split_at_commas (String.sub s n (String.length s - n - 1)))
+  else None
+
+(* The proof that a law, such as "fn((x, y), ...)", holds for a type *)
+let proof t law =
+  match inside "fn(" law with
+  | Some (params :: (_ :: _ as body)) ->
+    let given =
+      match inside "×(" t, inside "(" params with
+      | Some ts, Some xs when List.compare_lengths ts xs = 0 ->
+        "(" ^ String.concat ", " (List.map2 (Printf.sprintf "%s => %s") xs ts) ^ ")"
+      | _ -> params ^ " => " ^ t
+    in
+    Printf.sprintf "proof(%s, %s)" given (String.concat ", " body)
+  | _ -> Printf.sprintf "proof(x => %s, (%s)(x))" t law
+
 (* A runtime that records effects instead of performing them. *)
 let recorder files =
   let trace = ref [] in
@@ -187,7 +224,7 @@ let library_of src =
   let sort (imports, entries, claims, names) s =
     let claim c = (imports, entries, c :: claims, names) in
     match Parser.session "" s with
-    | Expr { node = Call ({ node = Name "proof"; _ }, _); _ } :: _ -> claim s
+    | Expr { node = Call ({ node = Op "theorem"; _ }, _); _ } :: _ -> claim s
     | [] | Expr _ :: _ -> raise Exit
     | Claim _ :: _ -> claim (claimed s)
     | items when is_import s -> (s :: imports, entries, claims, names @ List.concat_map own items)

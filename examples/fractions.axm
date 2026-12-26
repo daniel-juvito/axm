@@ -20,9 +20,9 @@ claim(
   inverse(diff(Ratio, {zero}), times, one)(ratio(-3, 4)) = ratio(-4, 3),
 
   -- These are the numbers that `/` gives.
-  proof(Ratio, fn(x, (value(x) = 0) = (x = zero))),
-  proof(×(Ratio, Ratio), fn((x, y), value(x plus y) = (value(x) + value(y)))),
-  proof(×(Ratio, Ratio), fn((x, y), value(x times y) = (value(x) * value(y)))),
-  proof(×(Ratio, Ratio), fn((x, y), assume(value(x) = value(y), x = y))),
+  proof(x => Ratio, (value(x) = 0) = (x = zero)),
+  proof((x => Ratio, y => Ratio), value(x plus y) = (value(x) + value(y))),
+  proof((x => Ratio, y => Ratio), value(x times y) = (value(x) * value(y))),
+  proof((x => Ratio, y => Ratio, value(x) = value(y)), x = y),
   effect(log(show(value(ratio(6, 8)))))
 ))

@@ -3638,24 +3638,6 @@ and run_builtin st name args =
   | "async", [ f; k ] -> Io (Bind (f, { fn = k; from = st.site }))
   | "theorem", [ set; law; statement; about; facts ] -> prove st set law statement about facts
   | "Theorem", [ v ] -> has_kind st is_theorem v
-  | "proof", [ a; law ] ->
-    let pos = st.pos in
-    let a = as_type st "proof" a in
-    let law = as_type st "proof" law in
-    let open_ () =
-      unsure st;
-      let how_far = match !Subtype.progress with Some s -> "; " ^ s | None -> "" in
-      if not st.assumed then warn st (issue st pos ("this law is not proven" ^ how_far));
-      unit
-    in
-    (match a, law with
-     | Some a, Some law -> (
-       let w = { (predicates st) with laws = st.laws } in
-       match aside st (fun () -> Subtype.prove w a law) with
-       | `Proven -> aside st (fun () -> st.laws <- Subtype.with_law w (a, law) st.laws); unit
-       | `Not (v, claim) -> fail_at st pos "%s" (Subtype.false_law (hole (Structure.describe v)) claim)
-       | `Undecided -> open_ ())
-     | _ -> Subtype.progress := None; open_ ())
   | _ when List.mem_assoc name Structure.all -> (
     named st name args @@ fun parts ->
     match structure st name parts with
@@ -3855,12 +3837,15 @@ and prove st set law statement about facts =
         (m.entries @ match m.default with Some t -> [ (unit, t) ] | None -> [])
     | v -> exact st v <> None
   in
+  (* What the prover computes on the way may have no end. The proof does. *)
+  let escape = st.may_escape in
   let gap fs what =
     let text = Structure.not_proven what in
+    let certain = !known && not st.assumed && aside st (fun () -> Subtype.all_known w ~is_known fs) in
+    st.may_escape <- escape;
     unsure st;
-    if not st.assumed then
-      if !known && aside st (fun () -> Subtype.all_known w ~is_known fs) then fail_at st pos "%s" text
-      else warn st (issue st pos text)
+    if certain then fail_at st pos "%s" text
+    else if not st.assumed then warn st (issue st pos text)
   in
   match set with
   | None -> Subtype.progress := None; known := false; gap [] ""; Kind "function"
@@ -4117,8 +4102,7 @@ let beside st env todo f =
     | _ -> None
   in
   let value x = match lookup env x with Some { state = Done v; _ } -> plain v | _ -> None in
-  let bound x = Hashtbl.mem env.modul.binds x in
-  let values = lazy (Interp.values_in ~value (Interp.claimed ~bound todo.claims todo.exprs)) in
+  let values = lazy (Interp.values_in ~value (Interp.claimed todo.claims todo.exprs)) in
   (* This search is a question on its own: its steps do not count, so what comes
      after is still checked, and it leaves no trace if it takes too long. *)
   let search find =
@@ -4146,7 +4130,7 @@ let beside st env todo f =
 
 let line st m todo e =
   let run () = eval st (env_of m) e in
-  if Interp.proofs ~bound:(Hashtbl.mem m.binds) [ e ] = [] then run ()
+  if Interp.proofs [ e ] = [] then run ()
   else beside st (env_of m) todo run
 
 let evaluate st env todo =

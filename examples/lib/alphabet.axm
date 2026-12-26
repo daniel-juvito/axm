@@ -67,15 +67,15 @@ let(
 
   claim(
     -- n = 0 stays at c, and d - c is what leads from c to d
-    proof(Char, fn(c, =(offset(c, 0), c))),
-    proof(×(Char, Char), fn((c, d), =(offset(c, d(-)(c)), d))),
+    proof(c => Char, =(offset(c, 0), c)),
+    proof((c => Char, d => Char), =(offset(c, d(-)(c)), d)),
 
     -- Two steps are one step with the sum, if there is a character after each
-    proof(×(Char, Char, Char), fn((c, d, e), let(
+    proof((c => Char, d => Char, e => Char), let(
       m => d(-)(c),
       n => e(-)(d),
       =(offset(offset(c, m), n), offset(c, m(+)(n)))
-    ))),
+    )),
 
     -- Every letter has its own place, and every place its own letter
     iso(Letters(lowercase), Places(lowercase), place(lowercase), letter(lowercase)),

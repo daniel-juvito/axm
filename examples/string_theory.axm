@@ -86,10 +86,10 @@ let(
 
     -- The first excited state adds 1 to the energy at rest, and must end at 0. That
     -- happens in 26 dimensions and in no other number of them.
-    proof(Number, fn(D, ((bosonic(D) + 1) = 0) = (D = 26))),
+    proof(D => Number, ((bosonic(D) + 1) = 0) = (D = 26)),
 
     -- With fermions the first excited state adds only 1/2
-    proof(Number, fn(D, ((super(D) + (1 / 2)) = 0) = (D = 10))),
+    proof(D => Number, ((super(D) + (1 / 2)) = 0) = (D = 10)),
 
     -- ---- states ----
 
@@ -107,11 +107,11 @@ let(
 
     -- ---- the Virasoro algebra ----
 
-    proof(Modes, fn((c, l, m, n), jacobi(virasoro(c), l, m, n))),
-    proof(×(Number, Integer, Integer), fn((c, m, n), let(
+    proof((c, l, m, n) => Modes, jacobi(virasoro(c), l, m, n)),
+    proof((c => Number, m => Integer, n => Integer), let(
       (a, _, p) => virasoro(c)((1, m, 0), (1, n, 0)),
       (b, _, q) => virasoro(c)((1, n, 0), (1, m, 0)),
-      and((a + b) = 0, (p + q) = 0)))),
+      and((a + b) = 0, (p + q) = 0))),
 
     -- The third power is needed: with m⁵ the identity fails
     jacobi(bracket(fn(m, m * m * m * m * m)), 1, 2, -3) = false,

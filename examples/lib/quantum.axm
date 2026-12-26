@@ -127,24 +127,24 @@ let(
 
     -- <x|x> is a real number and is 0 only for the zero vector. <y|x> is the
     -- conjugate of <x|y>.
-    proof(Nonzero, fn(x, and(norm(x) > 0, snd(braket(x, x)) = 0))),
-    proof(Two, fn((x, y), braket(x, y) = conj(braket(y, x)))),
+    proof(x => Nonzero, and(norm(x) > 0, snd(braket(x, x)) = 0)),
+    proof((x, y) => Two, braket(x, y) = conj(braket(y, x))),
 
     -- opposite(x) is at a right angle to x and as long. The probabilities to find x
     -- and opposite(x) add up to 1. That is written without the division here, because
     -- with it the checker cannot prove it for all x. It also shows that no
     -- probability is above 1, which is the inequality of Cauchy and Schwarz.
-    proof(State, fn(x, and(braket(x, opposite(x)) = real(0), norm(opposite(x)) = norm(x)))),
-    proof(Two, fn((x, y),
-      (size2(braket(x, y)) + size2(braket(opposite(x), y))) = (norm(x) * norm(y)))),
+    proof(x => State, and(braket(x, opposite(x)) = real(0), norm(opposite(x)) = norm(x))),
+    proof((x, y) => Two,
+      (size2(braket(x, y)) + size2(braket(opposite(x), y))) = (norm(x) * norm(y))),
 
     -- The inner product of two products
-    proof(×(State, State, State, State), fn((x, y, u, v),
-      braket_in(two_qubits)(tensor(x, y), tensor(u, v)) = mul(braket(x, u), braket(y, v)))),
+    proof((x => State, y => State, u => State, v => State),
+      braket_in(two_qubits)(tensor(x, y), tensor(u, v)) = mul(braket(x, u), braket(y, v))),
 
     -- An entangled state is not a product of any two states
-    proof(×(states(two_qubits), State, State), fn((w, x, y),
-      or(not(entangled(w)), ≠(w, tensor(x, y))))),
+    proof((w => states(two_qubits), x => State, y => State),
+      or(not(entangled(w)), ≠(w, tensor(x, y)))),
 
     export(
       Amplitude,

@@ -3,7 +3,7 @@ open Ast
 
 (* Names that are syntax and cannot be bound. *)
 let reserved =
-  [ "fn"; "let"; "claim"; "assume"; "map"; "set"; "defer"; "if"; "get"; "import"; "export"; "open"; "true"; "false"; "_" ]
+  [ "fn"; "let"; "claim"; "proof"; "map"; "set"; "defer"; "if"; "get"; "import"; "export"; "open"; "true"; "false"; "_" ]
 
 type state = {
   mutable toks : (Lexer.token * pos) list;
@@ -58,14 +58,13 @@ let map_form args =
   pairs [] None args
 
 (* claim(a, b, body): a and b are true. =(x, y) is kept as two sides, so that
-   an error can show both, and proof(T, law) gives (). *)
+   an error can show both, and proof(...) gives a Theorem. *)
 let claims e =
   match e.node with
   | Call ({ node = Op "="; _ }, a :: (_ :: _ as others)) ->
     List.map (fun b -> Claim (e.pos, a, b)) others
   | Call ({ node = Op "theorem"; _ }, _) ->
     [ Claim (e.pos, { e with node = Call ({ e with node = Op "Theorem" }, [ e ]) }, { e with node = Bool true }) ]
-  | Call ({ node = Name "proof"; _ }, _) -> [ Claim (e.pos, e, { e with node = Tuple [] }) ]
   | _ -> [ Claim (e.pos, e, { e with node = Bool true }) ]
 
 let claim_form pos args =
@@ -77,7 +76,7 @@ let if_ pos c a b =
   let key v = { pos; node = Bool v } in
   { pos; node = Get ({ pos; node = Map { pairs = [ (key true, a); (key false, b) ]; default = None } }, c) }
 
-(* assume(p, q, body): if p and q are true, body is. The last one comes first. *)
+(* If p and q are true, body is. The last one comes first. *)
 let assuming pos given body = List.fold_left (fun body p -> if_ pos p body { pos; node = Bool true }) body given
 
 (* x => T, and not (x, T): that one starts at its bracket. *)
@@ -90,11 +89,6 @@ let several e =
   let e = bare e in
   match e.node with Tuple es when not (is_arrow e) -> es | _ -> [ e ]
 
-let is_new_proof = function
-  | [ _; _; _ ] -> true
-  | [ given; _ ] -> (match several given with [ e ] -> is_arrow e | _ -> true)
-  | _ -> false
-
 (* proof((x => T, p), q, (s, thm)) is theorem(T, law, statement, about, facts).
    The statement is a function of the variables, and the law is the same with the
    steps in it that are about a variable. The facts are the other steps. If there
@@ -104,6 +98,10 @@ let proof_form pos given claim steps =
   let mk node = { pos; node } in
   let vars, conditions = List.partition is_arrow (several given) in
   let vars = List.map (fun e -> match e.node with Tuple [ l; t ] -> (l, t) | _ -> assert false) vars in
+  (match vars, (bare claim).node with
+   | [], Fn _ ->
+     fail_at pos "a function is no claim; name its values in the assumption, as in proof(x => Number, f(x))"
+   | _ -> ());
   let names (l : Ast.t) = match l.node with Tuple es -> es | _ -> [ l ] in
   let bound = params "proof" { pos; node = Tuple (List.concat_map (fun (l, _) -> names l) vars) } in
   let uses_one e = List.find_opt (fun x -> x <> "_" && mentions x e) bound in
@@ -141,9 +139,10 @@ let call fn args =
     | Name "fn", [ p; body ] -> Fn (params "fn" p, body)
     | Name "fn", _ -> wrong "fn" 2
     | Name "claim", _ -> claim_form pos args
-    | Name "proof", given :: claim :: steps when is_new_proof args ->
-      let none = { pos; node = Tuple [] } in
-      (proof_form pos given claim (match steps with s :: _ -> s | [] -> none)).node
+    | Name "proof", [ given; claim ] -> (proof_form pos given claim { pos; node = Tuple [] }).node
+    | Name "proof", [ given; claim; steps ] -> (proof_form pos given claim steps).node
+    | Name "proof", _ ->
+      fail_at pos "`proof` takes an assumption, a claim and steps, as in proof((x => Number, x > 0), x > -1)"
     | Name "map", _ -> map_form args
     | Name "set", _ -> set_of args
     | Name "defer", [ e ] -> Defer e
@@ -151,11 +150,6 @@ let call fn args =
     | Name "if", [ c; a; b ] ->
       (if_ pos c a b).node
     | Name "if", _ -> wrong "if" 3
-    | Name "assume", _ -> (
-      match List.rev args with
-      | body :: (_ :: _ as given) ->
-        (assuming pos given body).node
-      | _ -> fail_at pos "`assume` takes what is given and then a body, as in assume(x > 0, x > -1)")
     | Name "get", [ m; k ] -> Get (m, k)
     | Name "get", _ -> wrong "get" 2
     | Name "export", _ ->

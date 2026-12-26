@@ -63,7 +63,7 @@ What is not proven is a warning (section 8 of the spec). Limits so far:
 ## Stage 4 — Proof Checker
 
 - [x] `product(A, B, ...)`, the type of tuples, also written `×`
-- [x] `proof(T, law)` — rejected with a counterexample, passed when proven, otherwise a warning (issue 19 in `SPEC-ISSUES.md`)
+- [x] `proof(x => T, law(x))` — rejected with a counterexample or a gap, passed when proven (issue 19 in `SPEC-ISSUES.md`)
 - [x] A law that contradicts a claim next to it is rejected (issue 51)
 - [x] Proof by checking every member of a finite type
 - [x] Proof of equations between polynomials, such as distributivity on `Number`
@@ -96,9 +96,8 @@ What is not proven is a warning (section 8 of the spec). Limits so far:
 - [x] Proof by induction on a whole number with a lower bound, tried by `proof` on its own
 - [x] Proof by induction on a list, such as for functors with a recursive `fmap`
 - [x] A proven law can be used by the laws after it
-- [x] Steps in a proof, with `assume` and `claim` inside a law (issue 52)
+- [x] Steps in a proof (issue 52)
 - [x] `proof(assumption, claim, steps)`, which gives a `Theorem` that other proofs can use (issue 91)
-- [ ] Only that form: rewrite `proof(T, law)` and remove `assume` (issue 91)
 
 ## Stage 5 — Production Runtime
 

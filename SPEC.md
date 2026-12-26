@@ -750,7 +750,7 @@ let(
 )
 ```
 
-- A claim is an expression that has to be `true`. For an equality it is `=(a, b)`. `proof(T, law)` can stand there too.
+- A claim is an expression that has to be `true`. For an equality it is `=(a, b)`. `proof(x => T, law(x))` can stand there too.
 - What is claimed about a function holds in the body, and in the other claims next to it. There `max` may take more than two arguments (section 3). Outside `claim` it may not.
 - In a session, `claim(a)` without a body holds for all lines after it. There it marks only functions that the session itself defines.
 - A comparison that may be `false` is an ordinary value, and needs no `claim`:
@@ -1266,22 +1266,36 @@ That a type has a member does not make it true: `{2}` has one, and so does `comp
 
 ### `proof`
 
-`proof(T, law)` asks the checker to prove `sub(T, law)`. The three answers are as strict as in section 8:
+`proof(assumption, claim, steps)` proves a claim:
+
+```
+proof((n => Integer, n > 3), (2 * n) > 7)    -- passed
+```
+
+- The assumption has the variables, each with its type, and then the conditions. `n => Integer` says that `n` is any member of `Integer`. If there is nothing to assume, it is `()`.
+- The claim has to be true for all these values.
+- The steps show the way to the claim. They may be left out, and are explained below.
+
+So `proof(x => T, law(x))` asks the checker to prove `sub(T, law)`, and conditions only leave out values. The answers are as strict as in section 8:
 
 | Answer | When |
 |--------|------|
-| rejected | there is a counterexample: a value of `T` for which `law` is `false`. The error shows it |
-| passed | the law is proven |
-| warning | neither. The program runs |
-
-A proof is a statement and not a question, so its value is `()`. It is not `true`, because that would be wrong for a law that is not proven. To get a Boolean, use `sub`, which is an error where `proof` gives a warning.
+| rejected | there is a counterexample: a value for which the conditions are true and the claim is `false`. The error shows it |
+| rejected, with a gap | there is no counterexample, but no proof either. The error says how far the proof came |
+| passed | the claim is proven |
 
 ```
-proof(Bool, fn(x, =(or(x, false), x)))    -- passed
-proof(Bool, fn(x, =(or(x, true), x)))     -- rejected: the law does not hold for Boolean false
+proof(x => Bool, =(or(x, false), x))    -- passed
+proof(x => Bool, =(or(x, true), x))     -- rejected: the law does not hold for Boolean false
 ```
 
-A `proof` among the claims of a library is checked when the library is imported, like the other claims. A counterexample there rejects the program that imports it.
+Only if the types or the claim use something that is not known before the program runs, a gap is a warning. It is an error when the program gets there.
+
+The value of a proof is a `Theorem`. It is not `true`: that would not say what is proven. See "Theorems" below. To get a Boolean, use `sub`.
+
+A `proof` among the claims of a library is checked when the library is imported, like the other claims. If it is rejected, so is the program that imports it.
+
+A claim about a structure (section 15), such as `claim(Group(S, op, e), body)`, has three answers: rejected with a counterexample, passed if it is proven, and otherwise a warning.
 
 There are six ways to prove a law:
 
@@ -1295,7 +1309,7 @@ There are six ways to prove a law:
 A character in a law stands for its code, a whole number that is not a surrogate. `code` gives that number, and `char(n)` is followed if it is proven that `n` is the code of a character. So this is proven too:
 
 ```
-proof(Char, fn(c, =(char(code(c)), c)))    -- passed
+proof(c => Char, =(char(code(c)), c))    -- passed
 ```
 
 If `T` has numbers and a few other values, such as `union(Number, {(Inf)})`, the law is proven for each of them.
@@ -1303,8 +1317,8 @@ If `T` has numbers and a few other values, such as `union(Number, {(Inf)})`, the
 A law must have an answer for every value of `T`. If a part of it fails for some value, and `and` or `or` gets as far as that part, the law is not proven, even if the other parts would settle the answer:
 
 ```
-proof(Number, fn(x, or(1(/)(x) = 0, true)))    -- a warning: it is an error for 0
-proof(Number, fn(x, or(true, 1(/)(x) = 0)))    -- passed: 1/x is never evaluated
+proof(x => Number, or(1(/)(x) = 0, true))    -- rejected, a gap: it is an error for 0
+proof(x => Number, or(true, 1(/)(x) = 0))    -- passed: 1/x is never evaluated
 ```
 
 The same holds if the part that fails is inside another function whose definition is known. A type that is not known, such as a parameter, is taken to have an answer for every value:
@@ -1312,29 +1326,29 @@ The same holds if the part that fails is inside another function whose definitio
 ```
 P => fn(x, 1(/)(x) = 0)
 
-proof(Number, fn(x, or(P(x), true)))    -- a warning: P(0) is an error
+proof(x => Number, or(P(x), true))    -- rejected, a gap: P(0) is an error
 ```
 
-Trying some values and finding no counterexample is not a proof. It gives a warning, no matter how many were tried.
+Trying some values and finding no counterexample is not a proof. It is a gap, no matter how many were tried.
 
 The values that are tried include those that the other claims of the same `claim` are about: the numbers, characters, texts and Booleans written there, tuples and lists of them, arithmetic on two such numbers, and names with such a value. So a law that contradicts a claim next to it is rejected, also when the checker would not have found the counterexample alone:
 
 ```
 P  => fn(x, ≠(x(*)(x)(*)(x), 27000000))    -- false for 300 only
 
-claim(proof(Number, P), 1)                     -- a warning
-claim(proof(Number, P), =(P(300), false), 1)    -- rejected: the law does not hold for Number 300
+claim(proof(x => Number, P(x)), 1)                     -- rejected, a gap
+claim(proof(x => Number, P(x)), =(P(300), false), 1)    -- rejected: the law does not hold for Number 300
 ```
 
-The order of the two claims does not matter. The law is evaluated for such a value, and it is rejected only if it is `false` there. So a claim that is itself not proven never makes another one fail.
+The order of the two claims does not matter. The law is evaluated for such a value, and it is rejected only if it is `false` there. So a claim that is itself not proven never makes another one false.
 
 A `Number` can be a fraction, and a law can hold for whole numbers only. What is proven for all of `Number` holds for whole numbers too. Some laws need the numbers to be whole:
 
 ```
 law  => fn((x,y), or(not(x(<)(y)), not(y(<)(x(+)(1)))))    -- nothing between x and x + 1
 
-proof(×(Integer, Integer), law)    -- passed
-proof(×(Number, Number), law)      -- rejected: (0, 1/2)
+proof(x => ×(Integer, Integer), law(x))    -- passed
+proof(x => ×(Number, Number), law(x))      -- rejected: (0, 1/2)
 ```
 
 ### Laws about Polynomials
@@ -1344,13 +1358,13 @@ What `+`, `-`, `*` and division by a constant make out of numbers is a polynomia
 ```
 square  => fn(x, x(*)(x))
 
-proof(×(Number, Number, Number), fn((x,y,z), =(x(*)(y(+)(z)), x(*)(y)(+)(x(*)(z)))))      -- passed
-proof(×(Number, Number), fn((x,y), =(square(x(+)(y)), square(x)(+)(square(y)))))    -- rejected: not for (1, 2)
+proof((x => Number, y => Number, z => Number), =(x(*)(y(+)(z)), x(*)(y)(+)(x(*)(z))))      -- passed
+proof((x => Number, y => Number), =(square(x(+)(y)), square(x)(+)(square(y))))    -- rejected: not for (1, 2)
 ```
 
 The functions that the law calls are followed, so a law about `square` is one about `x(*)(x)`. Equations can be joined with `and`, `or` and `not`. A type with only numbers in it works like `Number`: what holds for all numbers holds for these too. A counterexample has to be in the type.
 
-Very large polynomials are not followed: those of a degree above 32 or with more than 500 terms. These give a warning, unless a counterexample is found.
+Very large polynomials are not followed: those of a degree above 32 or with more than 500 terms. These leave a gap, unless a counterexample is found.
 
 ### Laws with Comparisons
 
@@ -1359,8 +1373,8 @@ Where a law compares two numbers, or has an `if` on them, it is followed for eac
 ```
 max  => fn((x,y), if(x(>)(y), x, y))
 
-proof(×(Number, Number, Number), fn((x,y,z), =(max(max(x,y),z), max(x,max(y,z)))))    -- passed
-proof(×(Number, Number), fn((x,y), or(x(<)(y), y(<)(x))))                             -- rejected: not for (0, 0)
+proof((x => Number, y => Number, z => Number), =(max(max(x,y),z), max(x,max(y,z))))    -- passed
+proof((x => Number, y => Number), or(x(<)(y), y(<)(x)))                             -- rejected: not for (0, 0)
 ```
 
 What a type says about its numbers counts too: `x(+)(y)` is positive if `x` and `y` are, and even if both are even.
@@ -1370,8 +1384,8 @@ What a type says about its numbers counts too: `x(+)(y)` is positive if `x` and 
 ```
 Odd  => fn(x, and(Number(x), =(mod(x,2), 1)))
 
-proof(Integer, fn(x, or(Even(x), Odd(x))))    -- passed
-proof(Number, fn(x, or(Even(x), Odd(x))))     -- rejected: not for 1/2
+proof(x => Integer, or(Even(x), Odd(x)))    -- passed
+proof(x => Number, or(Even(x), Odd(x)))     -- rejected: not for 1/2
 Semigroup(Integer, fn((x,y), mod(x(+)(y), 5)))    =  true
 ```
 
@@ -1380,19 +1394,19 @@ A product is 0 if one of its factors is, and its sign follows from theirs. So it
 A sum of squares is never negative either, and it is 0 only if every square is. In a comparison of degree 2 the checker finds the squares itself, by completing them, as in `x² + x + 1 = (x + 1/2)² + 3/4`:
 
 ```
-proof(Number, fn(x, +(x(*)(x), x, 1)(>)(0)))                                     -- passed
-proof(×(Number, Number), fn((a,b), not(*(2, a, b)(>)(a(*)(a)(+)(b(*)(b))))))     -- passed: a² + b² - 2ab = (a - b)²
-proof(Number, fn(x, x(-)(1(/)(3))(*)(x(-)(1(/)(3)))(>)(0)))                      -- rejected: not for 1/3
+proof(x => Number, +(x(*)(x), x, 1)(>)(0))                                     -- passed
+proof((a => Number, b => Number), not(*(2, a, b)(>)(a(*)(a)(+)(b(*)(b)))))     -- passed: a² + b² - 2ab = (a - b)²
+proof(x => Number, x(-)(1(/)(3))(*)(x(-)(1(/)(3)))(>)(0))                      -- rejected: not for 1/3
 ```
 
-Apart from that, a product of two variables is taken as a number about which nothing is known: `x(*)(y)(<)(x(*)(y)(+)(1))` is proven, but that `*(x, x, x, x)(+)(1)` is positive is not, because its degree is 4. That `x(*)(x)` is never 2 is not proven either: it is true because no fraction is the root of 2, and not because of squares. Each comparison is looked at on its own, and a law with too many cases is not proven. These give a warning.
+Apart from that, a product of two variables is taken as a number about which nothing is known: `x(*)(y)(<)(x(*)(y)(+)(1))` is proven, but that `*(x, x, x, x)(+)(1)` is positive is not, because its degree is 4. That `x(*)(x)` is never 2 is not proven either: it is true because no fraction is the root of 2, and not because of squares. Each comparison is looked at on its own, and a law with too many cases is not proven. These leave a gap.
 
 A division is followed where the divisor is known not to be 0. To compare, the fractions are cleared first, so `x + 1/x < 2` becomes `x² + 1 < 2x` for a positive `x`:
 
 ```
-proof(Number, fn(x, or(=(x, 0), =(x(/)(x), 1))))                          -- passed
-proof(Number, fn(x, 1(/)(x(*)(x)(+)(1))(>)(0)))                           -- passed
-proof(Number, fn(x, or(not(x(>)(0)), not(x(+)(1(/)(x))(<)(2)))))          -- passed
+proof(x => Number, or(=(x, 0), =(x(/)(x), 1)))                          -- passed
+proof(x => Number, 1(/)(x(*)(x)(+)(1))(>)(0))                           -- passed
+proof(x => Number, or(not(x(>)(0)), not(x(+)(1(/)(x))(<)(2))))          -- passed
 ```
 
 ### Laws about Types with Other Values
@@ -1405,12 +1419,12 @@ Up    => union(Number, {(Inf)})
 near  => fn((x,y), if(=(x, Inf), y, if(=(y, Inf), x, if(x(<)(y), x, y))))
 plus  => fn((x,y), if(or(=(x, Inf), =(y, Inf)), Inf, x(+)(y)))
 
-proof(Up, fn(x, =(near(x, Inf), x)))    -- passed
-proof(Up, fn(x, =(plus(x, 1), x)))      -- rejected: it holds for Inf, but not for 0
+proof(x => Up, =(near(x, Inf), x))    -- passed
+proof(x => Up, =(plus(x, 1), x))      -- rejected: it holds for Inf, but not for 0
 Semiring(Up, near, Inf, plus, 0)  =  true
 ```
 
-The law must have an answer for each value. `x(+)(0)` is an error if `x` is `Inf`, so `proof(Up, fn(x, =(x(+)(0), x)))` gives a warning. For several variables every combination is looked at, up to 100. If there are more, the law gives a warning, unless it follows without looking at them one by one.
+The law must have an answer for each value. `x(+)(0)` is an error if `x` is `Inf`, so `proof(x => Up, =(x(+)(0), x))` has a gap. For several variables every combination is looked at, up to 100. If there are more, the law is not proven, unless it follows without looking at them one by one.
 
 ### Laws about Lists
 
@@ -1419,15 +1433,15 @@ A list in a law may have elements that are not known, or a length that is not kn
 ```
 Lists  => ×(List(Number), List(Number))
 
-proof(Lists, fn((xs, ys), len(xs ++ ys) = (len(xs) + len(ys))))               -- passed
-proof(×(Number, Number, Number), fn((a, b, c), ([a, b] ++ [c]) = [a, b, c]))    -- passed
-proof(Lists, fn((xs, ys), (xs ++ ys) = (ys ++ xs)))                          -- rejected: not for ([0], [1])
+proof((xs, ys) => Lists, len(xs ++ ys) = (len(xs) + len(ys)))               -- passed
+proof((a => Number, b => Number, c => Number), ([a, b] ++ [c]) = [a, b, c])    -- passed
+proof((xs, ys) => Lists, (xs ++ ys) = (ys ++ xs))                          -- rejected: not for ([0], [1])
 ```
 
 Where the law asks for the first element of an unknown list, or whether it is `[]`, it is followed for both answers: the list is `[]`, or an element and the rest.
 
 ```
-proof(List(Number), fn(xs, or(xs = [], ([head(xs)] ++ tail(xs)) = xs)))    -- passed
+proof(xs => List(Number), or(xs = [], ([head(xs)] ++ tail(xs)) = xs))    -- passed
 ```
 
 `len`, `head`, `tail`, `cat`, `take` and `split` are known for unknown lists. For `lmap`, `filter` and `fold`, and for functions that call themselves, a law about lists of any length is proven by induction (see below). If the length is known, they are followed to the end:
@@ -1435,7 +1449,7 @@ proof(List(Number), fn(xs, or(xs = [], ([head(xs)] ++ tail(xs)) = xs)))    -- pa
 ```
 rev  => fn(xs, if(xs = [], [], rev(tail(xs)) ++ [head(xs)]))
 
-proof(×(Number, Number, Number), fn((a, b, c), rev([a, b, c]) = [c, b, a]))    -- passed
+proof((a => Number, b => Number, c => Number), rev([a, b, c]) = [c, b, a])    -- passed
 ```
 
 `List(T)` has finite lists only, so a law about it says nothing about infinite ones.
@@ -1449,9 +1463,9 @@ Natural  => fn(n, and(Integer(n), not(n < 0)))
 sum_to   => fn(n, if(n = 0, 0, n + sum_to(n - 1)))
 pow      => fn((x, n), if(n = 0, 1, x * pow(x, n - 1)))
 
-proof(Natural, fn(n, (2 * sum_to(n)) = (n * (n + 1))))                         -- passed
-proof(×(Number, Natural, Natural), fn((x, a, b), pow(x, a + b) = (pow(x, a) * pow(x, b))))    -- passed
-proof(Natural, fn(n, (3 * sum_to(n)) = (n * (n + 1))))                         -- rejected: not for 1
+proof(n => Natural, (2 * sum_to(n)) = (n * (n + 1)))                         -- passed
+proof((x => Number, a => Natural, b => Natural), pow(x, a + b) = (pow(x, a) * pow(x, b)))    -- passed
+proof(n => Natural, (3 * sum_to(n)) = (n * (n + 1)))                         -- rejected: not for 1
 ```
 
 The law is proven for `n`, where it may be used for every smaller number of the type, and for all values of the other variables. For the lowest `n` there is nothing smaller, so there it has to hold by itself. This is strong induction, so it also works for a function that halves `n` with `div(n, 2)`.
@@ -1461,22 +1475,22 @@ For a list `xs`, the induction is on its length: the law may be used for every s
 ```
 Numbers  => List(Number)
 
-proof(×(Numbers, Numbers), fn((xs, ys), rev(xs ++ ys) = (rev(ys) ++ rev(xs))))    -- passed
-proof(Numbers, fn(xs, len(rev(xs)) = len(xs)))                                     -- passed
-proof(×(Number, Numbers), fn((k, xs),
-  fold(+, 0, lmap(fn(x, k * x), xs)) = (k * fold(+, 0, xs))))                      -- passed
-proof(Numbers, fn(xs, rev(xs) = xs))                                               -- rejected: not for [1, 2]
+proof((xs => Numbers, ys => Numbers), rev(xs ++ ys) = (rev(ys) ++ rev(xs)))    -- passed
+proof(xs => Numbers, len(rev(xs)) = len(xs))                                     -- passed
+proof((k => Number, xs => Numbers),
+  fold(+, 0, lmap(fn(x, k * x), xs)) = (k * fold(+, 0, xs)))                      -- passed
+proof(xs => Numbers, rev(xs) = xs)                                               -- rejected: not for [1, 2]
 ```
 
 The functions in the law must have a result for all these numbers and lists. The checker proves that too, in the same way. Otherwise `lost => fn(n, lost(n) + 1)` would prove `lost(n) = (lost(n) + 1)`.
 
-If the induction does not succeed, that says nothing about the law. It gives a warning, which says how far it came:
+If the induction does not succeed, that says nothing about the law. The error says how far it came:
 
 ```
 cubes  => fn(n, if(n = 0, 0, (n * n * n) + cubes(n - 1)))
 
-proof(Natural, fn(n, cubes(n) = (sum_to(n) * sum_to(n))))
--- this law is not proven; induction on n: proven for n = 0, but not the step from n - 1 to n
+proof(n => Natural, cubes(n) = (sum_to(n) * sum_to(n)))
+-- rejected: this proof has a gap: induction on n: proven for n = 0, but not the step from n - 1 to n
 ```
 
 This law is true, but the step needs another law: that `sum_to(n)` is `n * (n + 1) / 2`.
@@ -1489,88 +1503,63 @@ A law that is proven with `proof` is known to the proofs after it. So prove firs
 
 ```
 claim(
-  proof(Natural, fn(n, (2 * sum_to(n)) = (n * (n + 1)))),                          -- passed
-  proof(Natural, fn(n, cubes(n) = (sum_to(n) * sum_to(n)))),                       -- passed
+  proof(n => Natural, (2 * sum_to(n)) = (n * (n + 1))),                          -- passed
+  proof(n => Natural, cubes(n) = (sum_to(n) * sum_to(n))),                       -- passed
   ...)
 
 claim(
-  proof(×(Numbers, Numbers), fn((xs, ys), rev(xs ++ ys) = (rev(ys) ++ rev(xs)))),  -- passed
-  proof(Numbers, fn(xs, rev(rev(xs)) = xs)),                                       -- passed
+  proof((xs => Numbers, ys => Numbers), rev(xs ++ ys) = (rev(ys) ++ rev(xs))),  -- passed
+  proof(xs => Numbers, rev(rev(xs)) = xs),                                       -- passed
   ...)
 ```
 
 There is nothing to write for it. The law may be used for all values of its type, such as `rev(tail(xs))` for `xs` and `[head(xs)]` for `ys` here. They are found by looking for the calls in the law, such as `rev(xs ++ ys)`, among the calls in the new one. A law without a call to a function that calls itself is not kept, because the checker knows such things without it. Of the others, the last 20 are kept.
 
-The order matters. In the other order, both laws about `rev` still hold, but the first gives a warning. A law with a warning is not proven, so no other law may use it. That way a law can never be used in its own proof.
+The order matters. In the other order, both laws about `rev` still hold, but the first has a gap, and the program is rejected. That way a law can never be used in its own proof.
 
 A claim about a structure, such as `claim(iso(Numbers, Numbers, rev, rev))`, uses the laws before it too. As a value, `iso(Numbers, Numbers, rev, rev)` does not, because what a program gives should not depend on the proofs in it.
 
 ### Steps in a Proof
 
-`assume(p, body)` is a law that only has to hold where `p` does. It means `if(p, body, true)`, so it is `true` where `p` is false. It takes any number of conditions before the body:
+In the steps and the claim the conditions are known. An equation such as `n = ((2 * k) + 1)` gives `n` a value there:
 
 ```
-Pairs  => ×(Integer, Integer)
-
-proof(Pairs, fn((n, k), assume(n = ((2 * k) + 1), not(mod(n * n, 2) = 0))))    -- passed
-proof(Integer, fn(n, assume(n > 3, n > 4)))                                    -- rejected: not for 4
+proof((n => Integer, k => Integer, n = ((2 * k) + 1)), not(mod(n * n, 2) = 0))    -- passed
+proof((n => Integer, n > 3), n > 4)                                               -- rejected: not for 4
 ```
 
-In the body `p` is known. An equation such as `n = ((2 * k) + 1)` gives `n` a value there.
-
-A proof by contradiction ends in `false`. If it is proven, the conditions are never true together:
+A proof by contradiction claims `false`. If it is proven, the conditions are never true together:
 
 ```
-proof(×(Number, Number), fn((x, y), assume(x < y, y < x, false)))    -- passed
+proof((x => Number, y => Number, x < y, y < x), false)    -- passed
 ```
 
-So conditions that cannot be true prove any body. The checker does not warn about that.
+So conditions that cannot be true prove any claim. The checker does not warn about that. A condition inside a claim is written `or(not(p), q)`.
 
-A `claim` in a law is a step. If the checker does not find a proof, a step can show the way:
-
-```
-proof(Integer, fn(n, assume(mod(n * n, 2) = 0, mod(n, 2) = 0)))
--- this law is not proven
-
-proof(Integer, fn(n, assume(mod(n * n, 2) = 0,
-  claim(or(mod(n, 2) = 0, mod(n, 2) = 1),
-    mod(n, 2) = 0))))                                                          -- passed
-```
-
-Each step is proven first, from the conditions around it and the steps before it, and by induction if it needs that. After that it is known in what follows. A step can take the place of a law of its own:
+If the checker does not find a proof, a step can show the way:
 
 ```
-proof(Natural, fn(n, claim((2 * sum_to(n)) = (n * (n + 1)),
-  cubes(n) = (sum_to(n) * sum_to(n)))))                                        -- passed
-```
-
-- A step that is not proven is not used. The law gets a warning, which says where the step is.
-- A step that is false for some value rejects the law, because a false claim is an error there. The message has the value and the place of the step.
-- A `claim` inside a function in the law, such as `f` in `lmap(f, xs)`, is no step. It must hold wherever the function is called, and gives a warning if that is not proven.
-
-### Proofs and Theorems
-
-`proof(assumption, claim, steps)` proves a claim, and its value is a `Theorem`:
-
-```
-proof((n => Integer, mod(n * n, 2) = 0),
-  mod(n, 2) = 0,
-  or(mod(n, 2) = 0, mod(n, 2) = 1))      -- a Theorem
-```
-
-- The assumption has the variables, each with its type, and then the conditions. `n => Integer` says that `n` is any member of `Integer`. If there is nothing to assume, it is `()`.
-- The claim has to be true for all these values.
-- The steps may be left out. More than one are written in brackets. Each step is proven first, from the assumption and the steps before it, and then used. No step needs a reason: the checker looks for it.
-
-A proof that is false for some value is rejected, and so is one with a gap:
-
-```
-proof(n => Integer, n > 3)                             -- rejected: not for 0
 proof((n => Integer, mod(n * n, 2) = 0), mod(n, 2) = 0)
 -- rejected: this proof has a gap
+
+proof((n => Integer, mod(n * n, 2) = 0),
+  mod(n, 2) = 0,
+  or(mod(n, 2) = 0, mod(n, 2) = 1))      -- passed
 ```
 
-Only if the types or the claim use something that is not known before the program runs, a gap is a warning. It is an error when the program gets there.
+More than one step are written in brackets. Each step is proven first, from the assumption and the steps before it, and by induction if it needs that. After that it is known in what follows. No step needs a reason: the checker looks for it. A step can take the place of a law of its own:
+
+```
+proof(n => Natural,
+  cubes(n) = (sum_to(n) * sum_to(n)),
+  (2 * sum_to(n)) = (n * (n + 1)))       -- passed
+```
+
+- A step that is not proven leaves a gap, and the error says where the step is.
+- A step that is false for some value rejects the proof. The message has the value and the place of the step.
+- A `claim` may stand in the claim or the steps of a proof too. If it holds for the variables of the proof, it is a step. If it is inside a function, such as `f` in `lmap(f, xs)`, it must hold wherever the function is called, and leaves a gap if that is not proven.
+
+### Theorems
 
 A theorem can be a step of another proof. `product(x + 1, y + 1)` is what `product` says about `x + 1` and `y + 1`. Then it only has to be proven that both are in the types of `product`:
 
@@ -1668,8 +1657,8 @@ If `A` and `B` are finite, there are finitely many ways to give every member of 
 ```
 Bool  => {true, false}
 
-proof(×(→(Bool, Bool), Bool), fn((f, x), =(f(f(f(x))), f(x))))    -- passed
-proof(×(→(Bool, Bool), Bool), fn((f, x), =(f(f(x)), x)))          -- rejected
+proof((f => →(Bool, Bool), x => Bool), =(f(f(f(x))), f(x)))    -- passed
+proof((f => →(Bool, Bool), x => Bool), =(f(f(x)), x))          -- rejected
 ```
 
 A function that is in the type may do anything with values that are not in `A`. A law that depends on that is never passed.
@@ -2387,7 +2376,7 @@ Module       => fn((G, R, scale), and(Abelian(G), Ring(R), scaling(G)(R)(scale))
 VectorSpace  => fn((G, R, scale), and(Module(G, R, scale), Field(R)))
 ```
 
-These ten are built in, and mean the same as these definitions. The answer is a Boolean, or an error if it cannot be decided. In a `claim` they have the three answers of `proof` (section 10):
+These ten are built in, and mean the same as these definitions. The answer is a Boolean, or an error if it cannot be decided. In a `claim` they have three answers (section 10):
 
 ```
 Abelian(Bool, xor, false)  =  true     -- passed
@@ -2526,7 +2515,7 @@ solve({0, 1, 2, 3, 4}, plus5, 0, times5, 1)(3, 4)  =  2    -- 2 * 4 = 8, and 8 m
 The checker uses the same solution in laws, for example that `solve` gives a solution:
 
 ```
-proof(×(Number, NonZero), fn((a, b), =(solve(Number, +, 0, *, 1)(a, b)(*)(b), a)))  =  ()
+proof((a => Number, b => NonZero), =(solve(Number, +, 0, *, 1)(a, b)(*)(b), a))
 ```
 
 ### Quotient Types
@@ -2577,7 +2566,7 @@ This is only a function on classes if it does not matter which member is taken: 
 lift(Z12, fn(x, mod(x, 5)))    -- ERROR: 0 and another member of its class give different results
 ```
 
-Both duties, of `quotient` and of `lift`, have the three answers of `proof`. A relation or function that is found to be wrong is an error. What is not proven is a warning, and the program goes on. If `f` then does depend on the member, so does the result, and equal classes may give different results.
+Both duties, of `quotient` and of `lift`, have the three answers of a claim (section 10). A relation or function that is found to be wrong is an error. What is not proven is a warning, and the program goes on. If `f` then does depend on the member, so does the result, and equal classes may give different results.
 
 The fractions are pairs of whole numbers, where `(a, b)` and `(c, d)` are the same if `a * d = b * c`:
 
@@ -2593,8 +2582,8 @@ lift(Ratio, fn((a, b), a / b))(ratio(2, 4))    =  1/2
 This relation is only transitive because `d` is not 0: from `a * d = b * c` and `c * f = d * e` follows `d * (a * f - b * e) = 0`. The checker finds such steps itself. It multiplies the equations that are known, so that products in them cancel (Buchberger's algorithm). With addition and multiplication made by `lift`, `Ratio` is proven to be a `Field`; see `examples/fractions.axm`. This works in every law:
 
 ```
-proof(×(Number, Number, Number), fn((a, b, c), assume(a ≠ 0, (a * b) = (a * c), b = c)))    =  ()
-proof(×(Number, Number, Number), fn((a, b, c), assume((a * b) = (a * c), b = c)))    -- ERROR: the law does not hold for (0, 0, 1)
+proof((a => Number, b => Number, c => Number, a ≠ 0, (a * b) = (a * c)), b = c)
+proof((a => Number, b => Number, c => Number, (a * b) = (a * c)), b = c)    -- ERROR: the law does not hold for (0, 0, 1)
 ```
 
 Equal values can replace each other, and that sets limits:
@@ -2611,8 +2600,8 @@ times  =>  lift(×(Z12, Z12), fn((a, b), hour(a * b)))
 Ring(Z12, plus, hour(0), times, hour(1))    =  true
 Field(Z12, plus, hour(0), times, hour(1))    =  false    -- hour(2) has no inverse
 
-proof(Z12, fn(h, (h plus h) = (hour(2) times h)))    =  ()
-proof(Z12, fn(h, (h plus h) = h))    -- ERROR: the law does not hold for the class of 1
+proof(h => Z12, (h plus h) = (hour(2) times h))
+proof(h => Z12, (h plus h) = h)    -- ERROR: the law does not hold for the class of 1
 
 (inverse(Z12, plus, hour(0))(hour(3)) = hour(9))    =  true
 ```
@@ -2633,9 +2622,9 @@ Not there yet: laws about lists of classes, and about all `n` at once. The same 
 `Group` is a type, so a law can be about all groups at once. In every group, the inverse of a product is the product of the inverses in the other order:
 
 ```
-proof(Group, fn((S, op, e), sub(×(S, S), fn((x, y),
+proof((S, op, e) => Group, sub(×(S, S), fn((x, y),
   =(inverse(S, op, e)(op(x, y)),
-    op(inverse(S, op, e)(y), inverse(S, op, e)(x)))))))  =  ()
+    op(inverse(S, op, e)(y), inverse(S, op, e)(x))))))
 ```
 
 This works for the structures in this table. An equation holds in all of them if and only if both sides have the same normal form:
@@ -2652,16 +2641,16 @@ This works for the structures in this table. An equation holds in all of them if
 The law can also be a structure. If the arguments of the operation are swapped, a group stays a group, and so do the pairs of its members:
 
 ```
-proof(Group, fn((S, op, e), Group(S, .(op, swap), e)))
+proof((S, op, e) => Group, Group(S, .(op, swap), e))
 
 pairs  => fn(op, fn((p, q), (op(fst(p), fst(q)), op(snd(p), snd(q)))))
-proof(Group, fn((S, op, e), Group(×(S, S), pairs(op), (e, e))))
+proof((S, op, e) => Group, Group(×(S, S), pairs(op), (e, e)))
 ```
 
 If the two sides differ, the checker tries the law on some small structures. It is rejected only if it is false for one of them:
 
 ```
-proof(Semigroup, fn((S, op), sub(×(S, S), fn((x, y), =(op(x, y), op(y, x))))))
+proof((S, op) => Semigroup, sub(×(S, S), fn((x, y), =(op(x, y), op(y, x)))))
 -- ERROR: the law does not hold for the structure ({0, 1}, fn((x, y), x))
 ```
 
@@ -2670,8 +2659,8 @@ For the same law about all groups, that structure is the group of the symmetries
 In a field, `1/x` is only used if it is proven that `x` is not zero. The type of `x` says so if it is `diff(S, {(zero)})`. So `solve` gives a solution in every field:
 
 ```
-proof(Field, fn((S, add, zero, mul, one), sub(×(S, diff(S, {(zero)})), fn((a, b),
-  =(mul(solve(S, add, zero, mul, one)(a, b), b), a)))))  =  ()
+proof((S, add, zero, mul, one) => Field, sub(×(S, diff(S, {(zero)})), fn((a, b),
+  =(mul(solve(S, add, zero, mul, one)(a, b), b), a))))
 ```
 
 In a ring and a field, a law can also ask whether something is zero. Then both answers are tried. A product in a field is zero only if a factor is, but in the ring of the numbers modulo 4, `2 * 2 = 0`:
@@ -2680,14 +2669,14 @@ In a ring and a field, a law can also ask whether something is zero. Then both a
 integral  => fn((S, add, zero, mul, one), sub(×(S, S), fn((x, y),
                or(≠(mul(x, y), zero), =(x, zero), =(y, zero)))))
 
-proof(Field, integral)  =  ()
-proof(Ring, integral)
+proof(x => Field, integral(x))
+proof(x => Ring, integral(x))
 -- ERROR: the law does not hold for the structure ({0, 1, 2, 3}, fn((x, y), mod(x(+)(y), 4)), 0, fn((x, y), mod(x(*)(y), 4)), 1)
 ```
 
 Nothing is assumed about `1 + 1`: it is zero in the field of the numbers modulo 2. So a law that divides by it is not proven.
 
-These give a warning: a law about all modules, vector spaces or categories, a law about lists of any length, and a law with another condition, such as "if `x * y = x * z` then `y = z`". But that every field is a vector space over itself is a law about fields, and is proven.
+These are not proven: a law about all modules, vector spaces or categories, a law about lists of any length, and a law with another condition, such as "if `x * y = x * z` then `y = z`". But that every field is a vector space over itself is a law about fields, and is proven.
 
 `<` and `sub` ask the same question, so `<(Abelian, Group)` is `true`, and `sub(Group, Abelian)` is `false`.
 
@@ -2749,7 +2738,7 @@ Category  => fn((Obj, Hom, comp, id), and(
       =(comp(comp(f, g), h), comp(f, comp(g, h)))))))))
 ```
 
-A claim `Category(Obj, Hom, comp, id)` has the three answers of `proof` (section 10). If the type of the objects is finite, every combination of objects is checked, and the laws for their morphisms are proven as for any other structure. With infinitely many objects the claim is rejected if a counterexample is found, and is a warning otherwise.
+A claim `Category(Obj, Hom, comp, id)` has three answers (section 10). If the type of the objects is finite, every combination of objects is checked, and the laws for their morphisms are proven as for any other structure. With infinitely many objects the claim is rejected if a counterexample is found, and is a warning otherwise.
 
 An order is a category with at most one morphism between two objects. That every object has an identity says that the order is reflexive, and that morphisms compose says that it is transitive:
 
@@ -2844,7 +2833,7 @@ surjective  => fn((A, B, f, g), and(→(A, B)(f), →(B, A)(g),
 iso         => fn((A, B, f, g), and(surjective(A, B, f, g), surjective(B, A, g, f)))
 ```
 
-If `A` or `B` is of the form `→(C, D)`, its members are compared by their results, as above. A claim has the three answers of `proof` (section 10). With `double => fn(x, x(*)(2))` and `half => fn(x, x(/)(2))`:
+If `A` or `B` is of the form `→(C, D)`, its members are compared by their results, as above. A claim has three answers (section 10). With `double => fn(x, x(*)(2))` and `half => fn(x, x(/)(2))`:
 
 ```
 injective(Integer, Integer, double)         =  true
@@ -2863,7 +2852,7 @@ surjective(Integer, Integer, double, half)  =  true    -- rejected: g does not g
 They are also types, so `on(iso, ...)` takes only functions that undo each other, and a law can use them for all groups at once. In every group, taking the inverse is an isomorphism of its set with itself:
 
 ```
-proof(Group, fn((S, op, e), iso(S, S, inverse(S, op, e), inverse(S, op, e))))  =  ()
+proof((S, op, e) => Group, iso(S, S, inverse(S, op, e), inverse(S, op, e)))
 ```
 
 `Char` is isomorphic to the numbers that are the code of a character (section 8). The surrogates are not, so without the last condition the claim is not proven:
@@ -3196,7 +3185,7 @@ id      =  .()               -- fn(x, x), and nothing else
 *~2-5 years. Delivers a proof assistant.*
 
 **Scope:**
-- `proof(T, law)` — finite types, polynomials, and linear arithmetic
+- `proof(x => T, law(x))` — finite types, polynomials, and linear arithmetic
 - `op(x, y, z)` for ordinary functions that are claimed to be a semigroup
 - Algebraic structures as tuples — Semigroup, Group, Semiring, Ring, Field, Module, VectorSpace
 - `op()` and `sum` for ordinary functions that are claimed to be a monoid

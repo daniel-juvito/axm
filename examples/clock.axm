@@ -42,9 +42,9 @@ claim(
   hour(5)(17),
   (hour(9) later 5) = hour(2),
   watch(hour(23)) = 3,
-  proof(×(Integer, Integer), fn((h, n), (hour(h) later (12 * n)) = hour(h))),
+  proof((h => Integer, n => Integer), (hour(h) later (12 * n)) = hour(h)),
   Ring(H, plus, zero, times, one),
-  proof(×(H, H), fn((g, h), ((g plus h) times (g plus h)) = (((g times g) plus (g times h)) plus ((h times g) plus (h times h))))),
+  proof((g => H, h => H), ((g plus h) times (g plus h)) = (((g times g) plus (g times h)) plus ((h times g) plus (h times h)))),
   Abelian(Sides, then, front),
   (back then back) = front,
   -- The two sides are the same as 1 and -1.
