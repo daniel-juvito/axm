@@ -232,6 +232,7 @@ let found : 'f. 'f world -> 'f -> 'f -> [ `Proven | `Not of Value.t | `Undecided
   let w =
     { w with
       laws = [];
+      steps = no_steps;
       view = (fun f -> if is_b f then Rule ("x", never, fun _ -> None) else w.view f);
       code = (fun f -> if is_b f then Some ([ "x" ], never, fun _ -> None) else w.code f);
       answer = (fun f v -> if is_b f then `Bool false else w.answer f v) }

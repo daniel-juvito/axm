@@ -4475,6 +4475,119 @@ let lemmas () =
   check "generated laws after other laws" (!proven > 80 && !only_after > 5) (fun () ->
       p "%d proven, %d of them only after others" !proven !only_after)
 
+(* Laws with what is given, and with steps that are proven first. *)
+let steps () =
+  let p = Printf.sprintf in
+  let defs =
+    "Nat => fn(n, and(Integer(n), not(n < 0)))\nTwo => ×(Integer, Integer)\nReals => ×(Number, Number)\n\
+     sum_to => fn(n, if(n = 0, 0, n + sum_to(n - 1)))\ncubes => fn(n, if(n = 0, 0, (n * n * n) + cubes(n - 1)))\n\
+     rev => fn(xs, if(xs = [], [], rev(tail(xs)) ++ [head(xs)]))\nlost => fn(n, lost(n) + 1)\n\
+     above => fn(n, claim(n > 0, n))\n"
+  in
+  let law t body = defs ^ p "proof(%s, %s)" t body in
+  let ok t body = passed (law t body) "()" in
+  let open_ ?(why = "this law is not proven") t body = warned (law t body) why "()" in
+  let wrong t body why = rejected (law t body) why in
+  (* What is given *)
+  ok "Integer" "fn(n, assume(n > 3, n > 2))";
+  ok "Reals" "fn((x, y), assume(x < y, y < x, false))";
+  ok "Two" "fn((n, k), assume(n = ((2 * k) + 1), not(mod(n * n, 2) = 0)))";
+  ok "Integer" "fn(n, assume(mod(n, 2) = 1, mod(n * n, 2) = 1))";
+  ok "Integer" "fn(n, assume(mod(n, 3) = 2, mod(n * n, 3) = 1))";
+  ok "Reals" "fn((x, y), assume(x = (y + 1), (x * x) = ((y * y) + (2 * y) + 1)))";
+  ok "Integer" "fn(n, assume(n > 0, above(n) = n))";
+  wrong "Integer" "fn(n, assume(n > 3, n > 4))" "the law does not hold for Number 4";
+  wrong "Integer" "fn(n, assume(mod(n, 2) = 1, mod(n, 4) = 1))" "the law does not hold for Number";
+  passed "assume(false, 1 / 0)" "true";
+  passed "assume(1 < 2, 2 < 3, 3 > 2)" "true";
+  passed "assume(true, 2 < 1)" "false";
+  rejected "assume(true)" "`assume` takes what is given and then a body";
+  rejected "assume => 1" "`assume` is reserved";
+  (* Steps *)
+  ok "Integer" "fn(n, claim((n * n) > -1, (n + 1) > n))";
+  open_ "Integer" "fn(n, assume(mod(n * n, 2) = 0, mod(n, 2) = 0))";
+  ok "Integer" "fn(n, assume(mod(n * n, 2) = 0, claim(or(mod(n, 2) = 0, mod(n, 2) = 1), mod(n, 2) = 0)))";
+  ok "Two"
+    "fn((a, b), assume((a * a) = (2 * b * b), claim(mod(a * a, 2) = 0, or(mod(a, 2) = 0, mod(a, 2) = 1), mod(a, 2) = 0)))";
+  let cubes step = p "fn(n, claim(%s, cubes(n) = (sum_to(n) * sum_to(n))))" step in
+  ok "Nat" (cubes "(2 * sum_to(n)) = (n * (n + 1))");
+  ok "Two" "fn((n, k), and(assume(n > k, claim((n - k) > 0, true)), claim(or(n > k, not(n > k)), true)))";
+  (* A step that is false for some value, or not proven *)
+  wrong "Integer" "fn(n, claim(n > 0, (n + 1) > n))" "the law does not hold for Number 0: the claim at 19:";
+  wrong "Integer" "fn(n, assume(n > 3, claim(n > 4, n > 1)))" "the law does not hold for Number 4: the claim at 19:";
+  wrong "Nat" (cubes "(2 * sum_to(n)) = (n * (n + 2))") "the law does not hold for Number 1: the claim at 19:";
+  wrong "Integer" "fn(n, not(claim(false, true)))" "the claim at 19:";
+  open_ "Nat" "fn(n, claim(lost(n) = lost(n), false))" ~why:"is not proven";
+  open_ "Nat" "fn(n, claim(lost(n) = (lost(n) + 1), n = (n + 1)))" ~why:"is not proven";
+  open_ "Nat" "fn(n, assume(lost(n) = 1, false))";
+  open_ "Integer" "fn(n, above(n) = n)";
+  (* A claim in a function is no step. *)
+  ok "List(Number)" "fn(xs, lmap(fn(x, claim((x + 1) > x, x)), xs) = xs)";
+  open_ "List(Number)" "fn(xs, len(lmap(fn(x, claim(x > 0, x)), xs)) = len(xs))";
+  (* A step is no proof of itself, or of the law for other values. *)
+  open_ "Integer" "fn(n, claim(≠(n * n * n, 1000000000000000), true))" ~why:"the claim at 19:";
+  open_ "Integer" "fn(n, claim(≠(n * n * n, 1000000000000000), true, ≠(n * n * n, 1000000000000000)))" ~why:"the claim at 19:";
+  open_ "Nat" "fn(n, claim(sum_to(n - 1) = sum_to(n - 1), true))" ~why:"the claim at 19:";
+  (* Lists, and laws that are known *)
+  passed
+    (defs
+     ^ "claim(proof(×(List(Number), List(Number)), fn((xs, ys), rev(xs ++ ys) = (rev(ys) ++ rev(xs)))))\n\
+        claim(proof(List(Number), fn(xs, claim(rev(rev(xs)) = xs, len(rev(rev(xs))) = len(xs)))))\n1")
+    "1";
+  (* Generated: a law that is proven holds, and so do its steps. *)
+  Random.init 61;
+  let pick l = List.nth l (Random.int (List.length l)) in
+  let term () =
+    pick [ "n"; "k"; "n + k"; "n - k"; "2 * k"; "(2 * k) + 1"; "n * n"; "n * k"; "k * k"; "mod(n, 2)"; "mod(n * n, 2)";
+           "mod(n, 3)"; "mod(k, 2)"; "div(n, 2)"; "abs(n)"; "0"; "1"; "2"; "n + 1"; "(n * n) - (k * k)"; "mod(n + k, 2)";
+           "sum_to(abs(n))"; "above((n * n) + 1)" ]
+  in
+  let rec condition fuel =
+    match Random.int (if fuel = 0 then 5 else 8) with
+    | 0 | 1 | 2 -> p "(%s) = (%s)" (term ()) (term ())
+    | 3 -> p "(%s) < (%s)" (term ()) (term ())
+    | 4 -> p "(%s) > (%s)" (term ()) (term ())
+    | 5 -> p "or(%s, %s)" (condition 0) (condition 0)
+    | 6 -> p "and(%s, %s)" (condition 0) (condition 0)
+    | _ -> p "not(%s)" (condition 0)
+  in
+  let rec body fuel =
+    match Random.int (if fuel = 0 then 1 else 6) with
+    | 0 -> condition 1
+    | 1 | 2 | 3 -> p "assume(%s, %s)" (condition 1) (body (fuel - 1))
+    | 4 -> p "claim(%s, %s)" (condition 1) (body (fuel - 1))
+    | _ -> p "and(%s, %s)" (body (fuel - 1)) (body (fuel - 1))
+  in
+  (* A step that follows is found more often if it says what is given. *)
+  let law () =
+    match Random.int 3 with
+    | 0 -> body 3
+    | 1 ->
+      let c = condition 0 and d = condition 0 in
+      p "assume(%s, %s, claim(%s, %s))" c d (pick [ c; d; condition 0 ]) (pick [ c; d; body 1 ])
+    | _ ->
+      let c = condition 0 in
+      p "assume(%s, claim(or(%s, not(%s)), %s))" c (condition 0) (condition 0) (body 1)
+  in
+  let numbers = [ -3; -2; -1; 0; 1; 2; 3; 4 ] in
+  let values = List.concat_map (fun n -> List.map (fun k -> p "L((%d, %d))" n k) numbers) numbers in
+  let proven = ref 0 and refuted = ref 0 in
+  for _ = 1 to 400 do
+    let body = law () in
+    let src = p "%sL => fn((n, k), %s)\nproof(Two, L)" defs body in
+    match verdict_of src with
+    | Passed ->
+      incr proven;
+      let session = Interp.session (Interp.create (fst (recorder []))) in
+      let r =
+        Result.map (String.concat "\n")
+          (Interp.eval_source session (p "%sL => fn((n, k), %s)\nand(%s)" defs body (String.concat ", " values)))
+      in
+      check ("proven: " ^ src) (r = Ok "true") (fun () -> match r with Ok s | Error s -> s)
+    | Rejected _ -> incr refuted
+    | Warned _ -> ()
+  done;
+  check "generated laws with steps" (!proven > 60 && !refuted > 80) (fun () -> p "%d proven, %d refuted" !proven !refuted)
 (* Does Trial find a value for which a law is false, also in types that call
    themselves and in types of functions? *)
 let trials () =
@@ -4520,7 +4633,7 @@ let () =
       ("random_subtypes", random_subtypes); ("recursive_types", recursive_types); ("laws", laws);
       ("endings", endings); ("sessions", sessions); ("subgroups", subgroups); ("metrics", metrics);
       ("alphabets", alphabets); ("unknown_lists", unknown_lists); ("induction", induction);
-      ("list_induction", list_induction); ("lemmas", lemmas); ("trials", trials);
+      ("list_induction", list_induction); ("lemmas", lemmas); ("steps", steps); ("trials", trials);
       ("squares", squares); ("hypercomplex", hypercomplex); ("derivatives", derivatives);
       ("geometry", geometry); ("quantum", quantum); ("series", series); ("linear", linear); ("long_loops", long_loops);
       ("random_loops", fun () -> random_loops 250); ("random", random 30_000);

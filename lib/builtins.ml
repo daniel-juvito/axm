@@ -161,7 +161,7 @@ let predicates ctx : t Subtype.world =
       | _ -> assert false)
     | _ -> assert false
   in
-  { assumed = []; pending = []; laws = [];
+  { assumed = []; pending = []; laws = []; steps = Subtype.no_steps;
     apart = (fun f -> ignore (Subtype.quietly ctx (fun () -> f ctx.pos)));
     same = same 4;
     name = (function
@@ -231,7 +231,7 @@ let predicates ctx : t Subtype.world =
             match Subtype.attempt ctx (fun () -> strict ctx (apply ctx f v)) with
             | Ok (Bool b) -> `Bool b
             | Ok _ -> `Other
-            | Error text -> Subtype.failure text)) }
+            | Error text -> Subtype.failure !Subtype.failed_at text)) }
 
 let undecided ctx a b =
   fail ctx "cannot decide whether %s is a subtype of %s" (describe a) (describe b)
@@ -1026,8 +1026,8 @@ let functions =
         let a = as_type ctx "proof" a in
         let law = as_type ctx "proof" law in
         let w = { (predicates ctx) with laws = ctx.laws } in
-        match Subtype.decide w a law with
-        | `Not v -> Ast.fail_at pos "the law does not hold for %s" (Structure.describe v)
+        match Subtype.prove w a law with
+        | `Not (v, claim) -> Ast.fail_at pos "%s" (Subtype.false_law (Structure.describe v) claim)
         | `Proven -> ctx.laws <- Subtype.with_law w (a, law) ctx.laws; unit
         | `Undecided -> unit) ]
 
