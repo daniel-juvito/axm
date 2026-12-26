@@ -86,7 +86,7 @@ let rec equal ctx a b =
     List.length x = List.length y && List.for_all2 (equal ctx) x y
   | Sym s, (Cons _ as l) | (Cons _ as l), Sym s -> equal ctx (of_string s) l
   | Cons x, Cons y -> x == y || (equal ctx x.head y.head && equal ctx x.rest y.rest)
-  | Map x, Map y ->
+  | Map x, Map y | Theory x, Theory y ->
     let same t u = equal ctx (force ctx t) (force ctx u) in
     x == y
     || List.length x.entries = List.length y.entries
@@ -127,6 +127,8 @@ let missing pos k =
   Ast.fail_at pos "key %s is not in the domain of the map"
     (show (fun _ -> None) k)
 
+let not_exported pos k = Ast.fail_at pos "the Theory does not export %s" (show (fun _ -> None) k)
+
 (* ---- arguments ---- *)
 
 (* An argument list is a tuple: f(a, b) is f applied to (a, b), f() is f
@@ -157,7 +159,7 @@ let lookup env name =
 (* M("name") and get(M, "name"), without making a list of the text first. *)
 let named_key f (arg : Ast.t) =
   match f, arg.node with
-  | Map m, Str x -> symbol m x
+  | (Map m | Theory m), Str x -> symbol m x
   | _ -> None
 
 let bind ctx c arg =
@@ -252,6 +254,9 @@ and run ctx env (e : Ast.t) rest =
   | Tuple es -> items_from ctx env (fun vs -> Value.Tuple vs) [] es rest
   | List es -> items_from ctx env of_list [] es rest
   | Map m -> finish ctx (build_map ctx env m) rest
+  | Export names ->
+    let entry (e : Ast.t) = match e.node with Name x -> (Sym x, suspend_expr ctx env e) | _ -> assert false in
+    finish ctx (Theory (make_map (List.map entry names))) rest
   | Import path -> finish ctx (!static_import ctx env.modul path) rest
   | Let b -> run ctx (!enter_let ctx env b) b.body rest
   | Import_dyn e -> finish ctx (!dynamic_import ctx env.modul (eval ctx env e)) rest
@@ -259,8 +264,8 @@ and run ctx env (e : Ast.t) rest =
     let v = strict ctx (eval ctx env m) in
     ctx.pos <- e.pos;
     match v with
-    | Map _ -> finish ctx (apply ctx v (Sym x)) rest
-    | v -> fail ctx "`open` expects a module, got %s" (describe v))
+    | Map _ | Theory _ -> finish ctx (apply ctx v (Sym x)) rest
+    | v -> fail ctx "`open` expects a Theory or a map, got %s" (describe v))
   (* Matching on a map written in place picks a branch without building the
      map, which keeps the branch in tail position. *)
   | Get ({ node = Map map; _ }, key) -> (
@@ -441,6 +446,9 @@ and apply ctx f arg =
     | Composite fs -> List.fold_left (fun v g -> apply ctx g v) arg fs
     | Seed (x, op) -> fold_from ctx x op (items arg)
     | Map m -> apply_map ctx m arg
+    | Theory m -> (
+      let k = pure ctx arg in
+      match find ctx m k with Some t -> force ctx t | None -> not_exported ctx.pos k)
     (* An effect stands for map((deferred, ...)), so this is a lookup too. *)
     | Io _ | Seq _ -> missing ctx.pos (pure ctx arg)
     | v ->

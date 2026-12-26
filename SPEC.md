@@ -668,8 +668,6 @@ let((k, 5), map((k, "five"), ("k", "a text")))  =  map((5, "five"), ("k", "a tex
 map(("double", 2))("double")  =  2
 ```
 
-`export(x, y)` is short for `map(("x", x), ("y", y))`.
-
 ### `fn` Writes a Function
 
 A function is a map too, but its entries are given by a rule instead of a list. The two are written differently:
@@ -809,6 +807,7 @@ A predicate that needs a number therefore asks for one first. `and` stops at the
 Number                       -- primitive: is it a number?
 Char                         -- primitive: is it a character?
 Tagged                       -- primitive: does it have a tag, such as ok(1)? (section 13)
+Theory                       -- primitive: is it the value of `export(...)`? (section 14)
 List(a)                      -- primitive: is it a list whose elements are all of type a?
 Integer   => fn(x, and(Number(x), =(mod(x,1), 0)))
 String    => List(Char)
@@ -1942,7 +1941,7 @@ Where the divisor cannot be zero, use `/`. The proof is asked for there (section
 
 A file has one expression and nothing else. Its value is the value of the file, and `import` gives that value. There is no special form for definitions, exports or a main function, because `let`, `claim`, `map` and `fn` are enough.
 
-**A library** ends in `export(...)` with the names that others may use. That is a map from each name, as a text, to its value (section 7). The other names stay inside:
+**A library** ends in `export(...)` with the names that others may use. The value of such a file is a Theory: names with their values. The other names stay inside:
 
 ```
 -- lib/numbers.axm
@@ -1995,22 +1994,46 @@ A function that does not take a list of texts, such as `lib/power.axm`, is a lib
 
 `axm check file.axm` only checks a file. A function is then not called.
 
-### Modules are Maps
+### `export` Gives a Theory
+
+`export(x, y)` is the only way to make a Theory. It takes names, and each stands for itself and for its value:
 
 ```
-Math  => map(
-           ("double",  fn(x, x(*)(2))),
-           ("square",  fn(x, x(*)(x))),
-           ("inc",     fn(x, x(+)(1)))
+Math  => let(
+           double  =>  fn(x, x(*)(2)),
+           square  =>  fn(x, x(*)(x)),
+           inc     =>  fn(x, x(+)(1)),
+           export(double, square, inc)
          )
 ```
 
-### Module Interface is a Set
+A Theory is asked for a name with a text, as a map is. But it is a kind of value of its own, and not a map:
+
+```
+Theory(Math)                      =  true
+Theory(map(("a", 1)))             =  false
+let(a => 1, export(a)("a"))       =  1
+let(a => 1, export(a) = map(("a", 1)))         =  false
+let(a => 1, b => 2, export(a, b) = export(b, a))  =  true
+```
+
+- Two Theories are equal if they export the same names with equal values.
+- A name that is not exported is always an error. A map in which every value is `true` is a set, and answers `false` for what is not in it (section 7), but a Theory is never a set.
+- So `union`, `inter`, `-`, `on` and the other operations on maps do not take a Theory, and neither does a place that expects a type. `domain` gives the names as a set of texts.
+- A name can be exported only once. `export()` is the Theory without names.
+
+```
+let(yes => true, export(yes))("no")      -- ERROR: the Theory does not export "no"
+```
+
+A file that ends in anything else keeps that value: a map stays a map, and a function stays a function.
+
+### An Interface is a Set
 
 ```
 MathInterface  => set("double", "square", "inc")
 
--- module satisfies interface if interface ⊆ domain(module)
+-- a Theory satisfies an interface if interface ⊆ domain(Theory)
 sub(MathInterface, domain(Math))  =  true    ✓
 ```
 
@@ -2023,7 +2046,7 @@ Math("double")(3)    =  6
 Math("square")(4)    =  16
 ```
 
-Module access is function application. Nested modules are nested map lookups:
+Taking a name from a Theory is function application. A Theory can export another one:
 
 ```
 Stdlib("Math")("double")(3)  =  6
@@ -2063,7 +2086,7 @@ open(import("std/math"), double, square)
 open(import("std/math"))
 ```
 
-`import` is still an ordinary value here, a map. Only `open` binds names.
+`import` still gives an ordinary value here, a Theory. Only `open` binds names.
 
 Everything else follows from the rules for bindings:
 
@@ -2072,7 +2095,7 @@ Everything else follows from the rules for bindings:
 - A name that `M` does not have is an error.
 - An opened name is a name of this `let` like any other, as with `x => M("x")`. A library exports it only if its `export` lists it.
 
-The names have to be known before the program runs. So `open(M)` without a list takes an `import("...")` with a fixed path, or a name bound to one, and the file has to end in `export(x, y)`. With a list, `M` can be any map with those names. Files may open each other.
+The names have to be known before the program runs. So `open(M)` without a list takes an `import("...")` with a fixed path, or a name bound to one, and the file has to end in `export(x, y)`. With a list, `M` can be any Theory or map with those names. Files may open each other.
 
 A definition replaces something built in with the same name, and so does an opened name. With `open(M)` that name is not written in the file, and a new version of `M` could add one. The checker therefore gives a warning if `open(M)` replaces something built in, unless the `let` also binds that name itself, as in `open(M, len)`.
 
@@ -2110,7 +2133,7 @@ result => load("myplugin")    -- might fail
 
 ### Circular Imports
 
-Bindings are simultaneous truth — circular imports are not a problem as long as there is no infinite recursion without a base case, and both files end in `export(...)`. The map of a file is then there before its values are:
+Bindings are simultaneous truth — circular imports are not a problem as long as there is no infinite recursion without a base case, and both files end in `export(...)`. The Theory of a file is then there before its values are:
 
 ```
 -- a.axm
@@ -2789,7 +2812,7 @@ defer            ≡  deferred computation tag
 async            ≡  deferred with continuation
 read/write/log   ≡  named deferred effects
 runtime          ≡  map from operations to implementations
-module           ≡  map from names, as texts, to values
+Theory           ≡  names with their values, from `export`
 interface        ≡  set of names
 import           ≡  get on filesystem map
 open             ≡  one binding for each name of a module
@@ -2849,7 +2872,7 @@ id      =  .()               -- fn(x, x), and nothing else
 | `read(path)` | `defer(fn((), runtime_read(path)))` |
 | `write(p,x)` | `defer(fn((), runtime_write(p,x)))` |
 | `runtime` | `map((read,...), (write,...), (scheduler,...))` |
-| `module` | `map((name,value),...)` |
+| `Theory` | names with their values, the value of `export(...)` |
 | `import(path)` | `get(fs, path)` |
 | `open(M, x)` | `x => M(x)` |
 | monoid | `(S, op, e) : Monoid` |
@@ -2880,7 +2903,7 @@ id      =  .()               -- fn(x, x), and nothing else
 - Recursion via `fix` and `defer`
 - Effect monoid — `ok`, `err`, `deferred`
 - Basic I/O via named deferred effects
-- Module system — maps, `import`, filesystem
+- Module system — `export`, Theory, `import`, filesystem
 - REPL and file execution
 
 **Not included:** type checking, proof verification

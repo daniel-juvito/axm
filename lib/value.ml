@@ -10,6 +10,7 @@ type t =
   | Nil  (* also the empty string *)
   | Cons of cell
   | Map of map
+  | Theory of map  (* the value of export(x, y): its names as texts, and no default *)
   | Closure of closure
   | Builtin of builtin
   | Operator of operator
@@ -139,6 +140,7 @@ let kind = function
   | Tuple _ -> "tuple"
   | Nil | Cons _ | Sym _ -> "List"
   | Map _ -> "Map"
+  | Theory _ -> "Theory"
   | Closure _ | Builtin _ | Composite _ -> "function"
   | Operator { monoid = false; _ } -> "relation"
   | Operator _ -> "operator"
@@ -329,6 +331,9 @@ let show force =
     | Some cs when complete -> [ Text (show_string cs) ]
     | _ -> (Text "[" :: all_inside vs) @ [ Text (if complete then "]" else ", ...]") ])
   | Map { universe = true; _ } -> [ Text "U" ]
+  | Theory { entries; _ } ->
+    let name = function Sym s, _ -> [ Text s ] | k, _ -> [ Inside k ] in
+    (Text "export(" :: commas (List.map name entries)) @ [ Text ")" ]
   | Map m ->
     let written t = match force t with Some v -> Inside v | None -> Text "..." in
     let entry (k, t) = [ Text "("; Inside k; Text ", "; Later (fun () -> written t); Text ")" ] in

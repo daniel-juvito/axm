@@ -36,6 +36,7 @@ and node =
   | Wild
   | Op of string
   | Name of string
+  | Export of t list  (* export(x, y); each one is a Name *)
   | Paren of t
   | Call of t * t list
   (* The name in a op b, which is op(a, b), with the number of arguments. It has
@@ -104,7 +105,7 @@ let rec mentions x (e : t) =
   | Num _ | Chr _ | Str _ | Bool _ | Wild | Op _ | Import _ -> false
   | Paren e | Infix (_, e) | Defer e | Import_dyn e | From (e, _) -> mentions x e
   | Call (f, es) -> any (f :: es)
-  | Tuple es | List es -> any es
+  | Tuple es | List es | Export es -> any es
   | Get (a, b) -> any [ a; b ]
   | Fn (ps, body) -> (not (List.mem x ps)) && mentions x body
   | Map { pairs; default } ->
@@ -128,7 +129,7 @@ let rec same (a : t) (b : t) =
   | Bool x, Bool y -> x = y
   | Wild, Wild -> true
   | Call (f, xs), Call (g, ys) -> same f g && all xs ys
-  | Tuple xs, Tuple ys | List xs, List ys -> all xs ys
+  | Tuple xs, Tuple ys | List xs, List ys | Export xs, Export ys -> all xs ys
   | Get (a, b), Get (c, d) -> same a c && same b d
   | Fn (ps, a), Fn (qs, b) -> ps = qs && same a b
   | Map { pairs; default }, Map { pairs = pairs'; default = default' } ->
