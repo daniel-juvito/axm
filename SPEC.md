@@ -341,7 +341,7 @@ claim(Semigroup(T, op), body)      -- op stays inside T and is associative
 claim(Monoid(T, op, e), body)      -- and e is neutral
 ```
 
-A relation can be claimed to be transitive instead: if `r(x, y)` and `r(y, z)`, then `r(x, z)`.
+A relation can be claimed to be transitive instead: if `r(x, y)` and `r(y, z)`, then `r(x, z)`. `Equivalence(T, r)` claims that too (section 15).
 
 ```
 le  =>  fn((x, y), not(x > y))
@@ -2160,6 +2160,30 @@ scale(1, v)      =  v
 ```
 
 `Transitive(S, r)` stands apart, because `r` is a relation: it asks that `r(x, y)` and `r(y, z)` together give `r(x, z)`, for all members of `S`.
+
+`Equivalence(S, r)` asks for more. `r` is an equivalence relation if every `x` in `S` is related to itself, if `r(x, y)` gives `r(y, x)`, and if `r` is transitive. Such a relation says which members of `S` count as the same. It includes `Transitive`, so `x r y r z` works in the body of the claim:
+
+```
+cong  =>  fn((x, y), mod(x - y, 12) = 0)
+
+Equivalence(Integer, cong)    =  true
+claim(Equivalence(Integer, cong), 1 cong 13 cong 25)    =  true
+
+Equivalence(Number, <)    =  false    -- not reflexive
+Equivalence(Number, fn((x, y), not(x > y)))        =  false    -- not symmetric
+Equivalence(Number, fn((x, y), abs(x - y) < 1))    =  false    -- not transitive
+```
+
+Every function `f` gives one, its kernel: `x` and `y` are related if `f(x)` and `f(y)` are the same.
+
+```
+kernel  =>  fn(f, fn((x, y), f(x) = f(y)))
+
+Equivalence(List(Number), kernel(len))    =  true
+kernel(len)([1, 2], [5, 6])    =  true
+```
+
+`f` needs a result that `=` can compare for every member of `S`. If the checker cannot follow `f`, as with a `fold` over a list of any length, the claim is a warning.
 
 Being a Field is a condition on the scalars of a vector space. A vector space itself is not a field: it has no multiplication of two vectors.
 

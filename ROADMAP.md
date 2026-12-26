@@ -86,6 +86,8 @@ What is not proven is a warning (section 8 of the spec). Limits so far:
 - [x] `Axm`, axm itself as a category, with laws about all types and functions proven with symbols
 - [x] `List` and `Maybe` as functors, `head` as a natural transformation
 - [x] `injective(A, B, f)`, `surjective(A, B, f, g)` and `iso(A, B, f, g)`, where `g` is given as a witness
+- [x] `Equivalence(S, r)`, that a relation is reflexive, symmetric and transitive
+- [ ] Quotient types `S / r`, with `class` and `lift` (issue 27)
 - [x] `code` and `char` undo each other, so that `Char` is proven to be isomorphic to its code points
 - [x] Laws about lists with unknown elements or of unknown length, without induction
 - [x] A law that fails for some values is not proven, also where the failing part does not matter for the answer

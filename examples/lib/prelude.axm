@@ -9,6 +9,9 @@ let(
   curry    => fn(f, fn(x, fn(y, f(x, y)))),
   uncurry  => fn(f, fn((x, y), f(x)(y))),
 
+  -- x and y are related if f gives the same for both
+  kernel  => fn(f, fn((x, y), f(x) = f(y))),
+
   -- ---- numbers ----
 
   max  => fn((x, y), if(x(>)(y), x, y)),
@@ -95,10 +98,7 @@ let(
     proof(×(Number, Number), fn((x, y), =(max(x, y)(+)(min(x, y)), x(+)(y)))),
 
     -- For a fixed modulus this is an equivalence relation,
-    proof(Integer, fn(a, congruent(5)(a, a))),
-    proof(×(Integer, Integer), fn((a, b), if(congruent(5)(a, b), congruent(5)(b, a), true))),
-    proof(×(Integer, Integer, Integer), fn((a, b, c),
-      if(and(congruent(5)(a, b), congruent(5)(b, c)), congruent(5)(a, c), true))),
+    Equivalence(Integer, congruent(5)),
 
     -- it says that the remainders are equal,
     proof(×(Integer, Integer), fn((a, b), =(congruent(5)(a, b), =(mod(a, 5), mod(b, 5))))),
@@ -111,6 +111,10 @@ let(
 
     -- Congruent modulo 6 is also congruent modulo 3. The converse is false.
     proof(×(Integer, Integer), fn((a, b), if(congruent(6)(a, b), congruent(3)(a, b), true))),
+
+    -- Lists of the same length, and numbers of the same size
+    Equivalence(List(Number), kernel(len)),
+    Equivalence(Number, kernel(abs)),
 
     Functor(Axm, Axm, Maybe, maybe_map),
 
@@ -136,6 +140,7 @@ let(
       flip => flip,
       curry => curry,
       uncurry => uncurry,
+      kernel => kernel,
       max => max,
       min => min,
       gcd => gcd,
