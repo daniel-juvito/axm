@@ -489,24 +489,34 @@ let match_tag ctx m r =
 
 (* ---- symbols ---- *)
 
+let no_operation ctx name a b =
+  fail ctx "`%s` is not defined for %s and %s" name (describe a) (describe b)
+
 let compare_fn ?types name nums sets =
   let possible = function Map _ -> true | v -> is_type v in
   fn2 name (fun ctx a b ->
       match a, b with
       | Num a, Num b -> Bool (nums (Q.compare a b))
+      | Char a, Char b -> Bool (nums (compare a b))
       | _ when types <> None && (is_type a && possible b || is_type b && possible a) ->
         let a = as_type ctx name a in
         Bool ((Option.get types) ctx a (as_type ctx name b))
       | Map a, Map b -> Bool (sets ctx a b)
       | _ ->
-        fail ctx "`%s` is not defined for %s and %s" name (describe a) (describe b))
+        no_operation ctx name a b)
 
 let binary =
   let strictly ctx a b = subset ctx a b && not (subset ctx b a) in
   let arith name f =
     fn2 name (fun ctx a b -> Num (f ctx (num ctx name a) (num ctx name b)))
   in
-  [ arith "-" (fun _ -> Q.sub);
+  [ fn2 "-" (fun ctx a b ->
+        match a, b with
+        | Char a, Char b -> int (a - b)
+        | Char _, _ | _, Char _ -> no_operation ctx "-" a b
+        | _ ->
+          let y = num ctx "-" b in
+          Num (Q.sub (num ctx "-" a) y));
     arith "/" (fun ctx x y ->
         if Q.sign y = 0 then fail ctx "division by zero" else Q.div x y);
     compare_fn "<" ~types:strict_subtype (fun c -> c < 0) strictly;

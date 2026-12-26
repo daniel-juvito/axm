@@ -1,18 +1,22 @@
 (* What is known about a number: its exact value, or bounds, whether it is
-   whole, and a few values it cannot be. Every operation covers all results
+   whole, whether it is the code of a character, and a few values it cannot be. Every operation covers all results
    that are possible for the numbers its arguments stand for. *)
 
 type bound = (Q.t * bool) option  (* true: the bound itself is excluded *)
-type range = { lo : bound; hi : bound; whole : bool; except : Q.t list }
+type range = { lo : bound; hi : bound; whole : bool; code : bool; except : Q.t list }
 type t = Is of Q.t | In of range
 
-let full = { lo = None; hi = None; whole = false; except = [] }
+let full = { lo = None; hi = None; whole = false; code = false; except = [] }
 let any = In full
 let is_whole q = Z.equal (Q.den q) Z.one
 let whole = function Is q -> is_whole q | In r -> r.whole
 let floor q = Q.of_bigint (Z.fdiv (Q.num q) (Q.den q))
 let ceil q = Q.of_bigint (Z.cdiv (Q.num q) (Q.den q))
 let max_except = 4
+
+(* The codes of all characters: the surrogates in between are not. *)
+let parts = [ (Q.zero, Q.of_int 0xd7ff); (Q.of_int 0xe000, Q.of_int 0x10ffff) ]
+let is_code q = is_whole q && List.exists (fun (l, h) -> Q.leq l q && Q.leq q h) parts
 
 let above lo q =
   match lo with None -> true | Some (l, strict) -> if strict then Q.gt q l else Q.geq q l
@@ -25,10 +29,17 @@ let mem q = function
   | In r ->
     above r.lo q && below r.hi q
     && ((not r.whole) || is_whole q)
+    && ((not r.code) || is_code q)
     && not (List.exists (Q.equal q) r.except)
 
-(* The simplest form; None if no number fits. *)
+(* The simplest form; None if no number fits. Whole numbers between two codes
+   without surrogates in between are codes. *)
 let rec make r =
+  let in_part (l, h) =
+    match r.lo, r.hi with Some (a, _), Some (b, _) -> Q.leq l a && Q.leq b h | _ -> false
+  in
+  let r = if r.code then { r with whole = true } else r in
+  let r = if r.whole && List.exists in_part parts then { r with code = true } else r in
   let is x = function Some (y, false) -> Q.equal x y | _ -> false in
   let out x = List.exists (Q.equal x) r.except in
   match r.lo, r.hi with
@@ -41,7 +52,7 @@ let rec make r =
   | Some (l, false), _ when out l -> make { r with lo = Some (l, true) }
   | _, Some (h, false) when out h -> make { r with hi = Some (h, true) }
   | Some (l, s), Some (h, t) when Q.gt l h || (Q.equal l h && (s || t)) -> None
-  | Some (l, _), hi when is l hi -> if r.whole && not (is_whole l) then None else Some (Is l)
+  | Some (l, _), hi when is l hi -> if mem l (In { r with except = [] }) then Some (Is l) else None
   | _ ->
     let inside q = mem q (In { r with except = [] }) in
     let except = List.sort_uniq Q.compare (List.filter inside r.except) in
@@ -52,23 +63,22 @@ let rec make r =
 let make_exn r = Option.value (make r) ~default:any
 
 let range = function
-  | Is q -> { lo = Some (q, false); hi = Some (q, false); whole = is_whole q; except = [] }
+  | Is q -> { lo = Some (q, false); hi = Some (q, false); whole = is_whole q; code = is_code q; except = [] }
   | In r -> r
 
-let between ?(whole = false) lo hi = make_exn { lo; hi; whole; except = [] }
+let between ?(whole = false) lo hi = make_exn { full with lo; hi; whole }
 let at_least n = between ~whole:true (Some (Q.of_int n, false)) None
 
-(* The codes of all characters: the surrogates in between are not. *)
-let scalar_values =
-  let from a b = between ~whole:true (Some (Q.of_int a, false)) (Some (Q.of_int b, false)) in
-  [ from 0 0xd7ff; from 0xe000 0x10ffff ]
+let scalar_values = List.map (fun (l, h) -> between ~whole:true (Some (l, false)) (Some (h, false))) parts
+let codes = In { full with lo = Some (Q.zero, false); hi = Some (Q.of_int 0x10ffff, false); whole = true; code = true }
+let code = function Is q -> is_code q | In r -> r.code
 
 let equal a b =
   let bound = Option.equal (fun (x, s) (y, t) -> Q.equal x y && s = t) in
   match a, b with
   | Is x, Is y -> Q.equal x y
   | In x, In y ->
-    bound x.lo y.lo && bound x.hi y.hi && x.whole = y.whole
+    bound x.lo y.lo && bound x.hi y.hi && x.whole = y.whole && x.code = y.code
     && List.equal Q.equal x.except y.except
   | _ -> false
 
@@ -82,7 +92,7 @@ let meet a b =
   in
   let x = range a and y = range b in
   make
-    { lo = pick Q.gt x.lo y.lo; hi = pick Q.lt x.hi y.hi; whole = x.whole || y.whole;
+    { lo = pick Q.gt x.lo y.lo; hi = pick Q.lt x.hi y.hi; whole = x.whole || y.whole; code = x.code || y.code;
       except = x.except @ y.except }
 
 (* The number is one or the other. *)
@@ -100,7 +110,8 @@ let join a b =
     |> List.filter (fun q -> not (mem q a || mem q b))
   in
   make_exn
-    { lo = pick Q.lt x.lo y.lo; hi = pick Q.gt x.hi y.hi; whole = x.whole && y.whole; except = out }
+    { lo = pick Q.lt x.lo y.lo; hi = pick Q.gt x.hi y.hi; whole = x.whole && y.whole;
+      code = x.code && y.code; except = out }
 
 (* Everything in b is in a. *)
 let covers a b = equal (join a b) a
@@ -118,7 +129,7 @@ let widen v =
     else match r.hi with Some (h, false) when Q.sign h = 0 -> Some (zero, false) | _ -> None
   in
   let except = if mem zero v then [] else [ zero ] in
-  match make { lo; hi; whole = r.whole; except } with
+  match make { full with lo; hi; whole = r.whole; except } with
   | Some (In _ as w) -> w
   | _ -> at_least 0  (* v is 0: most loops count up from there *)
 
@@ -128,7 +139,7 @@ let neg = function
   | Is q -> Is (Q.neg q)
   | In r ->
     let flip = Option.map (fun (q, s) -> (Q.neg q, s)) in
-    make_exn { r with lo = flip r.hi; hi = flip r.lo; except = List.map Q.neg r.except }
+    make_exn { r with lo = flip r.hi; hi = flip r.lo; code = false; except = List.map Q.neg r.except }
 
 let add a b =
   match a, b with
@@ -143,7 +154,7 @@ let add a b =
       | Is c, In r | In r, Is c -> List.map (Q.add c) r.except
       | _ -> []
     in
-    make_exn { lo = sum x.lo y.lo; hi = sum x.hi y.hi; whole = x.whole && y.whole; except }
+    make_exn { full with lo = sum x.lo y.lo; hi = sum x.hi y.hi; whole = x.whole && y.whole; except }
 
 let sub a b = add a (neg b)
 
@@ -177,7 +188,7 @@ let mul a b =
       | _ -> if mem Q.zero a || mem Q.zero b then [] else [ Q.zero ]
     in
     make_exn
-      { lo = bound (best Q.lt); hi = bound (best Q.gt); whole = x.whole && y.whole; except }
+      { full with lo = bound (best Q.lt); hi = bound (best Q.gt); whole = x.whole && y.whole; except }
 
 (* a / b, where b is not zero. *)
 let div a b =
@@ -213,7 +224,7 @@ let abs a =
         | _ -> None
       in
       make_exn
-        { lo = Some (Q.zero, false); hi; whole = r.whole;
+        { full with lo = Some (Q.zero, false); hi; whole = r.whole;
           except = (if mem Q.zero a then [] else [ Q.zero ]) }
 
 (* 0 <= mod(a, b) < |b| *)
