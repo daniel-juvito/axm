@@ -230,6 +230,23 @@ let grammar () =
   fails "let((a, 1), (a(+)(1), 2), a)" "`let` expects a name here; claims stand in claim(=(a, b), body)";
   fails "let(((a, 1), (1, 1)), a)" "`let` expects a name here";
   prints "let((x, 1), (x, 2))" "(1, 2)";
+  (* a => b is (a, b) *)
+  prints "[1 => 2, 1 ↦ 2, (1 => 2), 1=>2]" "[(1, 2), (1, 2), (1, 2), (1, 2)]";
+  prints "map(1 => \"a\", (1, 2) => \"b\", _ => \"c\")" "map((1, \"a\"), ((1, 2), \"b\"), (_, \"c\"))";
+  prints "k = 1\nmap(k => 2, (k) ↦ 3, ok => map(1 => 2))" "map((k, 2), (1, 3), (ok, map((1, 2))))";
+  prints "let(y => x(+)(1), x => 2, (a, b) => (y, x), [a, b])" "[3, 2]";
+  prints "let((x => 1), x)" "1";
+  prints "{1 => 2}(1, 2)" "true";
+  prints "p = 1 => 2\np" "(1, 2)";
+  prints "1 => 2" "(1, 2)";
+  prints "=(1 => 2, (1, 2))" "true";
+  prints "[(1 => 2) => 3, 1 => (2 => 3)]" "[((1, 2), 3), (1, (2, 3))]";
+  prints "[((1, 2))]" "[(1, 2)]";
+  prints "[=(1, 2), =(>(2, 1), true)]" "[false, true]";
+  List.iter (fun s -> fails s "a => b => c could mean two things") [ "1 => 2 => 3"; "[1 ↦ 2 => 3]"; "map(1 => 2 => 3)" ];
+  fails "map(1 =>)" "expected an expression, found `)`";
+  fails "[=> 1]" "expected an expression, found `=>`";
+  fails "fn(x => x)" "`fn` takes 2 argument(s), got 1";
   (* claim *)
   let top = "top = fn((x, y), if(x(>)(y), x, y))\n" and arity = "takes 2 argument(s), got 3" in
   prints (top ^ "claim(=(top(1, 3), 3), top(2, 1))") "2";

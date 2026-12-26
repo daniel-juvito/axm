@@ -30,9 +30,9 @@ A `symbol` is a value like any other. `+ * . ..` are operators, `=` is a relatio
 ```ebnf
 program   = { newline | blank } [ statement { separator statement } ] { newline | blank } ;
 separator = ( newline | blank ) { newline | blank } ;             (* [D5] *)
-statement = binding | claim | open | expr ;
-binding   = name "=" { newline | blank } expr ;
-claim     = expr "=" { newline | blank } expr ;                           (* [D6] *)
+statement = binding | claim | open | item ;
+binding   = name "=" { newline | blank } item ;
+claim     = item "=" { newline | blank } item ;                           (* [D6] *)
 open      = "open" "(" expr { "," name } ")" ;                    (* [D14] *)
 ```
 
@@ -44,7 +44,8 @@ A statement is a `binding` when its left side is a single `name`; any other left
 
 ```ebnf
 expr    = primary { "(" [ args ] ")" } ;                          (* [D7] *)
-args    = expr { "," expr } ;                                     (* [D8] *)
+args    = item { "," item } ;                                     (* [D8] *)
+item    = expr [ ( "=>" | "↦" ) expr ] ;                          (* [D15] *)
 
 primary = number | string | char
         | "true" | "false" | "_" | "∅"
@@ -53,8 +54,8 @@ primary = number | string | char
         | "[" [ args ] "]"                    (* list *)
         | "{" [ args ] "}"                    (* set *)
         | "(" ")"                             (* unit *)
-        | "(" expr ")"                        (* grouping *)
-        | "(" expr "," args ")" ;             (* tuple *)
+        | "(" item ")"                        (* grouping *)
+        | "(" item "," args ")" ;             (* tuple *)
 ```
 
 There is no infix notation and no precedence. `1(+)(2)(*)(3)` is a chain of calls, read left to right.
@@ -75,11 +76,12 @@ param    = name | "_" ;                                           (* [D9] *)
 
 let      = "let" "(" local { "," local } "," expr ")" ;           (* [D13] *)
 local    = "(" pattern "," expr ")"           (* names and their value *)
+         | pattern "=>" expr
          | open ;
 claims   = "claim" "(" args "," expr ")" ;    (* what must hold, and the body *)
 
 map      = "map" "(" [ entry { "," entry } ] ")" ;
-entry    = "(" key "," expr ")" ;
+entry    = "(" key "," expr ")" | key "=>" expr ;
 key      = name                               (* the name itself *)  (* [D10] *)
          | "_"                                (* default, at most once *)
          | expr ;                             (* evaluated *)
@@ -113,6 +115,7 @@ set      = "set" "(" [ args ] ")" ;           (* same as { ... } *)
 | D12 | **Decided.** The reserved words listed above, `fn` included. `if` and `get` stay special forms, because as ordinary functions they break tests: `if` would evaluate both branches, and `get(M, name)` could not look up a bare name (D10). `get` would also lose tail calls in its branches. | They do not evaluate all their arguments first. | - |
 | D13 | **Decided.** `let((x, value), body)` is the only way to name a value inside an expression; `fn` never names one. The names of one `let` see each other, so functions can be recursive. `claim(c, body)` is the only way to make a claim inside one. Both take any number of entries and then a body. | A `let` then says the same as the lines of a module, so that a file can become one expression. Pairs show which value belongs to which name. | `x := value` inside `let`; it needs a new symbol. `let(x, value, body)`; commas have to be counted. Claims among the names; then it does not show where they hold. `assume`; it says that nothing is checked. |
 | D14 | **Decided.** `open(M, x, y)` and `open(M)` bind names of a module. They are only notation for `x = M(x)`, so a name that is bound twice has to have equal values. Without a list, `M` is an `import("literal")` or a name bound to one, because the names have to be known before the program runs. | Every imported name needed a line of its own, with the name written twice. | `(x, y) = (M(x), M(y))`, but that is a claim, and still has each name twice. |
+| D15 | **Decided.** `a => b` is the pair `(a, b)`, and `↦` is another way to write `=>`. `a => b => c` is an error. `=>` is one token, so `f =>(1, 2)` no longer reads as `f = >(1, 2)`. | `let` and `map` take pairs, and this needs fewer brackets. | `:`; it is kept free for types. `->`; it is too close to `→`, the set of functions. |
 
 ## Notation in the spec that is not accepted
 
