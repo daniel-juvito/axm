@@ -29,6 +29,7 @@ let verdict_of src =
 (* Check and run a program, written as a session. With one expression it is
    also a file. The checker never sees what the files contain. *)
 let both ?(files = [ ("in", "data") ]) src =
+  Trial.source := src;
   let rt, trace = recorder files in
   match file_of src with
   | Some file ->
@@ -3329,6 +3330,8 @@ let metrics () =
   is (every_length "Number, n), hamming") "()";
   no (every_length "Number, n), fn((x, y), hamming(x, y) + 1)") "the law does not hold for Number 0";
   is "proof({0}, fn(_, Metric(Word(Char, 1), hamming)))" "()";
+  (* Here the limit is reached in the middle of a proof by cases. *)
+  warned (defs ^ "proof({0, 1, 2, 3}, fn(_, Metric(Word(Char, 1), hamming)))") "this law is not proven" "()";
   is "proof({0}, fn(_, Metric(Word({'a', 'b'}, 2), hamming)))" "()"
 
 (* Laws about sums of squares, and about inverses. *)
@@ -4728,6 +4731,39 @@ let steps () =
   done;
   check "generated laws with steps" (!proven > 60 && !refuted > 80) (fun () -> p "%d proven, %d refuted" !proven !refuted)
 
+(* Does Trial find a value for which a law is false, also in types that call
+   themselves and in types of functions? *)
+let trials () =
+  let ctx = Interp.create (fst (recorder [])) in
+  let m = Value.new_module "." in
+  List.iter
+    (function
+      | Ast.Bind (_, x, e) -> Hashtbl.replace m.binds x (Value.ready (Eval.eval ctx (Interp.env_of m) e))
+      | _ -> ())
+    (Parser.session ""
+       "Tree => fn(x, or(Number(x), List(defer(Tree))(x)))\n\
+        depth => fn(t, if(Number(t), 0, fold(fn((n, u), max(n, 1 + depth(u))), 0, t)))\n\
+        max => fn((x, y), if(x > y, x, y))");
+  let value src = Eval.eval ctx (Interp.env_of m) (Parser.file "" src) in
+  let w = Builtins.predicates ctx in
+  let finds t law =
+    let before = !Trial.wrong and laws = !Trial.laws in
+    let a = value t and b = value law in
+    Subtype.trying w (fun trial -> trial.law w a b);
+    let found = List.compare_lengths !Trial.wrong before > 0 in
+    Trial.wrong := before;
+    Trial.laws := laws;
+    found
+  in
+  List.iter
+    (fun (t, false_law, true_law) ->
+      check ("a trial finds that this is false: " ^ t ^ ", " ^ false_law) (finds t false_law) (fun () -> "it does not");
+      check ("a trial finds nothing here: " ^ t ^ ", " ^ true_law) (not (finds t true_law)) (fun () -> "it does"))
+    [ ("Number", "fn(x, (x * x) > x)", "fn(x, (x * x) > -1)"); ("Number", "fn(x, (1 / x) ≠ 0)", "fn(x, x = x)");
+      ("Tree", "fn(t, depth(t) < 3)", "fn(t, depth(t) > -1)");
+      ("×(Number, Number → Number)", "fn((x, f), f(x + 1) = f(x))", "fn((x, f), Number(f(x)))");
+      ("inter(×(Number, Number), fn((x, y), and((x + y) = 1000, (x - y) = 10)))", "fn((x, y), x ≠ 505)", "fn((x, y), x = 505)") ]
+
 (* For all, inside for all. *)
 let nested () =
   let p = Printf.sprintf in
@@ -4831,7 +4867,7 @@ let () =
       ("random_subtypes", random_subtypes); ("recursive_types", recursive_types); ("laws", laws);
       ("endings", endings); ("sessions", sessions); ("subgroups", subgroups); ("metrics", metrics);
       ("alphabets", alphabets); ("unknown_lists", unknown_lists); ("induction", induction);
-      ("list_induction", list_induction); ("lemmas", lemmas); ("steps", steps); ("nested", nested);
+      ("list_induction", list_induction); ("lemmas", lemmas); ("steps", steps); ("nested", nested); ("trials", trials);
       ("squares", squares); ("hypercomplex", hypercomplex); ("derivatives", derivatives);
       ("geometry", geometry); ("quantum", quantum); ("series", series); ("linear", linear); ("long_loops", long_loops);
       ("random_loops", fun () -> random_loops 250); ("random", random 30_000);
