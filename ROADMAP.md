@@ -101,6 +101,7 @@ What is not proven is a warning (section 8 of the spec). Limits so far:
 - [x] Steps in a proof (issue 52)
 - [x] For all inside for all: laws about lists of `n` elements for every `n`, such as `Metric(Word(Char, n), hamming)`
 - [x] `proof(assumption, claim, steps)`, which gives a `Theorem` that other proofs can use (issue 91)
+- [x] One value as the step that proves `f ≠ g` (issue 91)
 
 ## Stage 5 — Production Runtime
 

@@ -4844,6 +4844,23 @@ let theorems () =
     "Nat => fn(n, and(Integer(n), not(n < 0)))\nadd => fn((a, b), if(a = 0, b, 1 + add(a - 1, b)))\n\
      proof((), Monoid(Nat, add, 0))"
     "this proof has a gap: associativity";
+  (* One value for which two functions differ *)
+  let far = "W => fn(x, and(Number(x), ((x * x * x) - x) ≠ 1030200))\nf => fn((a, b), a - b)\ng => fn((a, b), b - a)\n" in
+  ok (far ^ "proof((), Number ≠ W, 101)");
+  ok (far ^ "proof((), W ≠ Number, (101))");
+  ok (far ^ "proof((), f ≠ g, (1, 2))");
+  ok (far ^ "(fn(n, proof((), Number ≠ W, n + 1)))(100)");
+  ok "proof((), 1 ≠ 2, 3 ≠ 4)";
+  gap (far ^ "proof((), Number ≠ W)");
+  wrong (far ^ "proof((), Number ≠ W, 100)") "both functions give Boolean true for Number 100";
+  wrong (far ^ "proof((), f ≠ g, (2, 2))") "both functions give Number 0 for tuple (2, 2)";
+  wrong (far ^ "proof((), f ≠ f, (1, 2))") "both functions give Number -1 for tuple (1, 2)";
+  wrong (far ^ "proof((), f ≠ g, 1)") "takes 2 argument(s), got 1";
+  wrong "proof((), fn(x, 1 / x) ≠ id, 0)" "division by zero";
+  wrong "proof((), 1 ≠ 2, 3)" "a step of a proof is a claim or a Theorem, got Number 3";
+  wrong "proof((), Number = Integer, 1 / 2)" "a step of a proof is a claim or a Theorem, got Number 1/2";
+  gives (far ^ "proof((), f ≠ g, (1, 2)) = proof((), f ≠ g, (2, 1))") "true";
+  warned (defs ^ {|async(read("in"), fn(s, log(Theorem(proof((), id ≠ succ, len(s))))))|}) "this proof has a gap" "";
   (* The value *)
   gives "Theorem(product)" "true";
   gives "[Theorem(fn(x, true)), Theorem(()), Theorem(true)]" "[false, false, false]";

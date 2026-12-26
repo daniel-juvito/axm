@@ -101,8 +101,8 @@ let several e =
 (* proof((x => T, p), q, (s, thm)) is theorem(T, law, statement, about, facts).
    The statement is a function of the variables, and the law is the same with the
    steps in it that are about a variable. The facts are the other steps. If there
-   is nothing before the claim and it is a call f(a), as in Group(S, op, e), then
-   [about] is f and a function that gives a. *)
+   is nothing before the claim and it is a call f(a), as in Group(S, op, e) or
+   f ≠ g, then [about] is f and a function that gives a. *)
 let proof_form pos given claim steps =
   let mk node = { pos; node } in
   let vars, conditions = List.partition is_arrow (several given) in
@@ -132,7 +132,7 @@ let proof_form pos given claim steps =
   let shown = if inside = [] then claim else mk (Let { items = List.map (fun e -> Claim (e.pos, e, mk (Bool true))) inside; body = claim }) in
   let about =
     match vars, conditions, (bare claim).node with
-    | [], [], Call (({ node = Name _; _ } as f), args) -> [ f; mk (Fn ([], mk (Tuple args))) ]
+    | [], [], Call (({ node = Name _ | Op "≠"; _ } as f), args) -> [ f; mk (Fn ([], mk (Tuple args))) ]
     | _ -> []
   in
   mk (Call (mk (Op "theorem"), [ set; law shown; law claim; mk (Tuple about); mk (List facts) ]))
