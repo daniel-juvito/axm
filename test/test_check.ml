@@ -4765,6 +4765,9 @@ let steps () =
   ok "Nat" (cubes "(2 * sum_to(n)) = (n * (n + 1))");
   ok "Two" ~when_:[ "n > k" ] "true, (n - k) > 0";
   ok "Two" "claim(or(n > k, not(n > k)), true)";
+  (* A step that contradicts what is given, in a proof by contradiction *)
+  ok "Integer" ~when_:[ "mod(n * n, 2) = 0"; "mod(n, 2) = 1" ] "false";
+  ok "Integer" ~when_:[ "mod(n * n, 2) = 0"; "mod(n, 2) = 1" ] "false, mod(n * n, 2) = 1";
   (* A step that is false for some value, or not proven *)
   wrong "Integer" "(n + 1) > n, n > 0" "the law does not hold for Number 0: the claim at 19:";
   wrong "Integer" ~when_:[ "n > 3" ] "n > 1, n > 4" "the law does not hold for Number 4: the claim at 19:";

@@ -3884,7 +3884,12 @@ and prove st set law statement about facts =
       | _ -> plain ()
     in
     st.pos <- pos;
-    if proven then aside st (fun () -> st.laws <- Subtype.with_law w (set, statement) st.laws);
+    if proven then begin
+      aside st (fun () -> st.laws <- Subtype.with_law w (set, statement) st.laws);
+      (* The claims in it hold for what is assumed, and are not asked about any
+         value: `unreached` would. *)
+      List.iter (function Fn c -> Hashtbl.replace st.generic c.body.pos () | _ -> ()) [ law; statement ]
+    end;
     Builtin { name = "theorem"; arg = Some (Tuple [ set; statement ]) }
 
 and has_kind st test v =
