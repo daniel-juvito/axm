@@ -932,7 +932,7 @@ let proven w sets law =
     let choose n =
       let i =
         match !given with
-        | i :: rest -> given := rest; i
+        | i :: rest -> given := rest; if i < n then i else raise No_answer
         | [] ->
           for i = n - 1 downto 1 do left := (i :: !made) :: !left done;
           0
@@ -947,7 +947,7 @@ let proven w sets law =
   in
   let rec go () =
     match !left with
-    | [] -> true
+    | [] -> in_time ()
     | choices :: rest ->
       incr runs;
       left := rest;
