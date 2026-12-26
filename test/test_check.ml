@@ -2835,18 +2835,18 @@ let deferred () =
   (* Laws. What is not used may fail. *)
   let bools = "Bool => {true, false}\nImplies => fn((p, defer(q)), If(p, q, true))\n" in
   List.iter
-    (fun law -> passed (bools ^ "proof(×(Bool, Bool, Bool), fn((a, b, c), " ^ law ^ "))") "()")
+    (fun law -> passed (bools ^ "proof((a => Bool, b => Bool, c => Bool), " ^ law ^ ")") "Theorem")
     [ "And(a, b) = and(a, b)"; "And(a, b) = And(b, a)"; "Or(a, b) = or(b, a)"; "Implies(a, b) = or(not(a), b)";
       "Implies(a, Implies(b, c)) = Implies(And(a, b), c)"; "If(a, b, c) = if(a, b, c)" ];
   List.iter
-    (fun law -> passed (bools ^ "proof(Number, fn(x, " ^ law ^ "))") "()")
+    (fun law -> passed (bools ^ "proof(x => Number, " ^ law ^ ")") "Theorem")
     [ "Or(x = 0, (x / x) = 1)"; "If(x = 0, true, (x * (1 / x)) = 1)"; "Implies(x > 1, x > 0)"; "Or(true, (1 / x) = 1)" ];
-  rejected (bools ^ "proof(Number, fn(x, Implies(x > 0, x > 1)))") "the law does not hold for";
-  warned "P => fn(x, (1 / x) = 1)\nproof(Number, fn(x, Or(P(x), true)))" "this law is not proven" "()";
-  passed "P => fn(x, (1 / x) = 1)\nproof(Number, fn(x, Or(true, P(x))))" "()";
+  rejected (bools ^ "proof(x => Number, Implies(x > 0, x > 1))") "the law does not hold for";
+  rejected "P => fn(x, (1 / x) = 1)\nproof(x => Number, Or(P(x), true))" "this proof has a gap";
+  passed "P => fn(x, (1 / x) = 1)\nproof(x => Number, Or(true, P(x)))" "Theorem";
   let natural = "Natural => fn(n, Integer(n) and (n > -1))\nsum_to => fn(n, If(n = 0, 0, n + sum_to(n - 1)))\n" in
-  passed (natural ^ "proof(Natural, fn(n, (2 * sum_to(n)) = (n * (n + 1))))") "()";
-  rejected (natural ^ "proof(Natural, fn(n, (3 * sum_to(n)) = (n * (n + 1))))") "the law does not hold for Number 1";
+  passed (natural ^ "proof(n => Natural, (2 * sum_to(n)) = (n * (n + 1)))") "Theorem";
+  rejected (natural ^ "proof(n => Natural, (3 * sum_to(n)) = (n * (n + 1)))") "the law does not hold for Number 1";
   (* Such a function gives a value where another one fails, so they differ. *)
   passed "And = And" "true";
   let types = "T => fn(defer(a), true)\nU => fn(a, true)\n" in
