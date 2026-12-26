@@ -598,6 +598,13 @@ let () =
   holds ~defs:bool "proof(Bool, fn(x, =(or(x, false), x)))";
   rejects ~defs:bool "proof(Bool, fn(x, =(or(x, true), x)))" "the law does not hold for Boolean false";
   let square = "square  =  fn(x, x(*)(x))" in
+  (* A law that contradicts a claim next to it *)
+  let far = "P  =  fn(x, ≠(x(*)(x)(*)(x), 27000000))" in
+  quoted far;
+  quoted "P(300) = false";
+  holds ~defs:far "proof(Number, P)";
+  fails ~defs:far "proof(Number, P)\nP(300) = false" "the law does not hold for Number 300";
+  fails ~defs:far "P(300) = false\nproof(Number, P)" "the law does not hold for Number 300";
   holds "proof(×(Number, Number, Number), fn((x,y,z), =(x(*)(y(+)(z)), x(*)(y)(+)(x(*)(z)))))";
   rejects ~defs:square "proof(×(Number, Number), fn((x,y), =(square(x(+)(y)), square(x)(+)(square(y)))))"
     "the law does not hold for tuple (1, 2)";

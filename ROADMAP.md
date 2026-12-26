@@ -64,6 +64,7 @@ What is not proven is a warning (section 8 of the spec). Limits so far:
 
 - [x] `product(A, B, ...)`, the type of tuples, also written `×`
 - [x] `proof(T, law)` — rejected with a counterexample, passed when proven, otherwise a warning (issue 19 in `SPEC-ISSUES.md`)
+- [x] A law that contradicts a claim next to it is rejected (issue 51)
 - [x] Proof by checking every member of a finite type
 - [x] Proof of equations between polynomials, such as distributivity on `Number`
 - [x] Proof by linear arithmetic on `Number`, such as `Semigroup(Number, max)`

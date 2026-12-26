@@ -164,6 +164,7 @@ type state_ = {
 
 let max_steps = 300_000
 let max_spare = 3_000_000
+let max_search = 1_000_000  (* to find a value that shows that a claim is false *)
 let max_unroll = 40  (* nested calls of one function followed exactly *)
 let max_walk = 2_000  (* cells of one list *)
 let max_edges = 5_000  (* calls looked at to see that recursion ends *)
@@ -3635,10 +3636,59 @@ let check_folds st =
                 "`sum` needs a monoid, but the elements are not proven to be in the type of the claim")))
     (List.rev st.folded)
 
+(* As Interp.beside and Interp.line. *)
+let beside st env todo f =
+  let rec plain v =
+    let all vs =
+      let vs = List.map plain vs in
+      if List.for_all Option.is_some vs then Some (List.map Option.get vs) else None
+    in
+    match v with
+    | Num (Is q) -> Some (Value.Num q)
+    | Char (Some c) -> Some (Value.Char c)
+    | Bool (Some b) -> Some (Value.Bool b)
+    | Tuple vs -> Option.map (fun vs -> Value.Tuple vs) (all vs)
+    | List (vs, End) -> Option.map Value.of_list (all vs)
+    | _ -> None
+  in
+  let value x = match lookup env x with Some { state = Done v; _ } -> plain v | _ -> None in
+  let bound x = Hashtbl.mem env.modul.binds x in
+  let values = lazy (Interp.values_in ~value (Interp.claimed ~bound todo.claims todo.exprs)) in
+  (* This search is a question on its own: its steps do not count, so what comes
+     after is still checked, and it leaves no trace if it takes too long. *)
+  let search find =
+    let { steps; spare; pos; site; level; lowest; stack; active; edges; quiet; asking; may_fail; may_escape; _ } = st in
+    st.spare <- 0;
+    st.steps <- max_steps - max_search;
+    Fun.protect
+      (fun () -> try find () with Tired -> None)
+      ~finally:(fun () ->
+        st.steps <- steps;
+        st.spare <- spare;
+        st.pos <- pos;
+        st.site <- site;
+        st.level <- level;
+        st.lowest <- lowest;
+        st.stack <- stack;
+        st.active <- active;
+        st.edges <- edges;
+        st.quiet <- quiet;
+        st.asking <- asking;
+        st.may_fail <- may_fail;
+        st.may_escape <- may_escape)
+  in
+  Subtype.mentioning { values; search } f
+
+let line st m todo e =
+  let run () = eval st (env_of m) e in
+  if Interp.proofs ~bound:(Hashtbl.mem m.binds) [ e ] = [] then run ()
+  else beside st (env_of m) todo run
+
 let evaluate st env todo =
   let m = env.modul in
   List.iter (fun t -> ignore (force st t)) todo.parts;
   List.iter (fun n -> ignore (force st (Hashtbl.find m.binds n))) m.names;
+  beside st env todo @@ fun () ->
   List.iter
     (fun (pos, l, r, what) ->
       match Structure.claimed ~bound:(is_bound env) l r with
@@ -3706,7 +3756,7 @@ let () =
     module_value
       (load_with st (Interp.module_path m.dir name) (fun m todo ->
            List.iter
-             (fun e -> ignore (eval st (env_of m) e))
+             (fun e -> ignore (line st m todo e))
              (Interp.proofs ~bound:(Hashtbl.mem m.binds) todo.exprs)))
 
 (* ---- entry points ---- *)
@@ -3815,7 +3865,7 @@ let file path =
   check st (fun () ->
       let run m todo =
         List.iter
-          (fun e -> force_all st (eval st (env_of m) e))
+          (fun e -> force_all st (line st m todo e))
           todo.exprs;
         match Hashtbl.find_opt m.binds "main" with
         | None -> ()
@@ -3871,7 +3921,7 @@ let source ({ st; m } as s) src =
         evaluate st (env_of m) todo;
         List.iter
           (fun e ->
-            match eval st (env_of m) e with
+            match line st m todo e with
             | (Io _ | Seq _) as v -> (
               let v = go st ~io:true 0 v [] in
               match tag v with `None -> not_effect st v | _ -> force_all st v)

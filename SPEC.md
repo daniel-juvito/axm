@@ -1136,6 +1136,17 @@ There are four ways to prove a law:
 
 Trying some values and finding no counterexample is not a proof. It gives a warning, no matter how many were tried.
 
+The values that are tried include those that the other claims and `proof` lines of the same module, or of the same `claim`, are about: the numbers, characters, texts and Booleans written there, tuples and lists of them, arithmetic on two such numbers, and names with such a value. So a law that contradicts a claim next to it is rejected, also when the checker would not have found the counterexample alone:
+
+```
+P  =  fn(x, ≠(x(*)(x)(*)(x), 27000000))    -- false for 300 only
+
+proof(Number, P)    -- a warning if this is the only claim
+P(300) = false      -- with this line, rejected: the law does not hold for Number 300
+```
+
+The order of the two lines does not matter. The law is evaluated for such a value, and it is rejected only if it is `false` there. So a claim that is itself not proven never makes another one fail.
+
 A `Number` can be a fraction, and a law can hold for whole numbers only. What is proven for all of `Number` holds for whole numbers too. Some laws need the numbers to be whole:
 
 ```

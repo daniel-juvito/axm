@@ -295,12 +295,99 @@ let declare ctx m stmts =
       ignore (!static_import ctx m path));
   checks
 
+(* The lines proof(T, law) of a module. Like its claims they are checked when it
+   is imported, while its other bare expressions only count in the file that is
+   run. *)
+let proofs ~bound exprs =
+  let is_proof (e : Ast.t) =
+    match (Subtype.strip e).node with
+    | Call ({ node = Name "proof"; _ }, _) -> not (bound "proof")
+    | _ -> false
+  in
+  List.filter is_proof exprs
+
+(* The values that claims are written about: numbers, characters, text, Booleans,
+   and tuples and lists of them, also under a name. [value] has the value of a
+   name. Nothing is evaluated here but arithmetic on two numbers. *)
+let values_in ~value claims =
+  let found = ref [] in
+  let note v = found := v :: !found; Some v in
+  let rec go scope (e : Ast.t) =
+    let go_all es = List.map (go scope) es in
+    let ignore_all es = ignore (go_all es); None in
+    let whole make es =
+      let vs = go_all es in
+      if List.for_all Option.is_some vs then note (make (List.map Option.get vs)) else None
+    in
+    match e.node with
+    | Num q -> note (Value.Num q)
+    | Chr c -> note (Char c)
+    | Str s -> note (Value.of_string s)
+    | Bool b -> note (Bool b)
+    | Name x -> if List.mem x scope then None else Option.bind (value x) note
+    | Paren e -> go scope e
+    | Tuple es -> whole (fun vs -> Value.Tuple vs) es
+    | List es -> whole Value.of_list es
+    | Call ({ node = Call (x, [ { node = Name o | Op o; _ } ]); _ }, [ y ]) -> (
+      match o, go scope x, go scope y with
+      | "+", Some (Num a), Some (Num b) -> note (Num (Q.add a b))
+      | "-", Some (Num a), Some (Num b) -> note (Num (Q.sub a b))
+      | "*", Some (Num a), Some (Num b) -> note (Num (Q.mul a b))
+      | "/", Some (Num a), Some (Num b) when Q.sign b <> 0 -> note (Num (Q.div a b))
+      | _ -> None)
+    | Call (f, es) -> ignore_all (f :: es)
+    | Get (f, k) -> ignore_all (f :: key k)
+    | Map { pairs; default } ->
+      ignore_all (List.concat_map (fun (k, v) -> key k @ [ v ]) pairs @ Option.to_list default)
+    | Fn (ps, body) -> ignore (go (ps @ scope) body); None
+    | Let { items; body } ->
+      let scope = Ast.names_of_let items @ scope in
+      let item (s : Ast.stmt) =
+        match s with
+        | Bind (_, _, e) | Unpack (_, _, e) | Open (_, e, _) | Expr e -> [ e ]
+        | Claim (_, l, r) -> [ l; r ]
+      in
+      List.iter (fun e -> ignore (go scope e)) (List.concat_map item items @ [ body ]);
+      None
+    | Wild | Op _ | Defer _ | Import _ | Import_dyn _ | From _ -> None
+  (* A bare name is the key itself. *)
+  and key (k : Ast.t) = match k.node with Name _ -> [] | _ -> [ k ] in
+  List.iter (fun e -> ignore (go [] e)) claims;
+  Subtype.distinct (List.rev !found)
+
+(* What these statements claim, with the lines proof(T, law). *)
+let claimed ~bound claims exprs =
+  List.concat_map (fun (_, l, r, _) -> [ l; r ]) claims @ proofs ~bound exprs
+
+(* A value that is known to its last part, without evaluating anything. *)
+let rec plain (v : Value.t) =
+  match v with
+  | Num _ | Char _ | Bool _ | Nil -> true
+  | Tuple vs -> List.for_all plain vs
+  | Cons { head; rest = (Nil | Cons _) as rest } -> plain head && plain rest
+  | _ -> false
+
+(* Check a claim of this scope, with what the others are about at hand. *)
+let beside env (checks : checks) f =
+  let value x =
+    match lookup env x with Some { state = Done v; _ } when plain v -> Some v | _ -> None
+  in
+  let bound x = Hashtbl.mem env.modul.binds x in
+  let values = lazy (values_in ~value (claimed ~bound checks.claims checks.exprs)) in
+  Subtype.mentioning { Subtype.none with values } f
+
+(* The value of a bare expression of a file. *)
+let line ctx m checks e =
+  let run () = eval ctx (env_of m) e in
+  if proofs ~bound:(Hashtbl.mem m.binds) [ e ] = [] then run () else beside (env_of m) checks run
+
 (* Force every binding, which visits them in dependency order, then verify
    every claim. *)
 let evaluate ctx env checks =
   let m = env.modul in
   List.iter (fun t -> ignore (force ctx t)) checks.parts;
   List.iter (fun n -> ignore (force ctx (Hashtbl.find m.binds n))) m.names;
+  beside env checks @@ fun () ->
   List.iter
     (fun (pos, l, r, what) ->
       match Structure.claimed ~bound:(is_bound env) l r with
@@ -365,21 +452,10 @@ let load_with ctx path k =
       | () -> m
       | exception e -> Hashtbl.remove ctx.modules id; raise e))
 
-(* The lines proof(T, law) of a module. Like its claims they are checked when it
-   is imported, while its other bare expressions only count in the file that is
-   run. *)
-let proofs ~bound exprs =
-  let is_proof (e : Ast.t) =
-    match (Subtype.strip e).node with
-    | Call ({ node = Name "proof"; _ }, _) -> not (bound "proof")
-    | _ -> false
-  in
-  List.filter is_proof exprs
-
 let load ctx path =
   load_with ctx path (fun m checks ->
       List.iter
-        (fun e -> ignore (eval ctx (env_of m) e))
+        (fun e -> ignore (line ctx m checks e))
         (proofs ~bound:(Hashtbl.mem m.binds) checks.exprs))
 
 let overflow = "recursion is too deep: out of stack"
@@ -432,7 +508,7 @@ let run_file ctx ~print path =
       ctx.pos <- Ast.no_pos;
       let run m checks =
         List.iter
-          (fun e -> print (show_value ctx (eval ctx (env_of m) e)))
+          (fun e -> print (show_value ctx (line ctx m checks e)))
           checks.exprs;
         match Hashtbl.find_opt m.binds "main" with
         | None -> ()
@@ -473,7 +549,7 @@ let eval_source { ctx; m } src =
         evaluate ctx (env_of m) checks;
         List.map
           (fun e ->
-            match eval ctx (env_of m) e with
+            match line ctx m checks e with
             | (Io _ | Seq _) as v -> show_value ctx (Effects.run ctx v)
             | v -> show_value ctx v)
           checks.exprs)
