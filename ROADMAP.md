@@ -11,6 +11,7 @@ The five stages come from section 18 of `SPEC.md`. Time estimates and deliverabl
 - [x] Pattern matching via `get` with `_` wildcard
 - [x] Composition `.` and `..`
 - [x] Recursion via `fix` and `defer`
+- [x] Parameters written `defer(x)`, whose arguments are computed when they are used
 - [x] Effect monoid — `ok`, `err`, `deferred`
 - [x] Basic I/O via named deferred effects
 - [x] Module system — `export`, Theory, `import`, `open`, filesystem

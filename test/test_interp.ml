@@ -1344,8 +1344,32 @@ let equality () =
     [ "_"; "=(_, 10)"; "=(_, _)"; "x => _"; "[1, _]"; "(1, _)"; "{_}"; "neg(_)"; "_(1)"; "defer(_)"; "fn(x, _)";
       "map((1, _))"; "map((_, _))"; "map((1, 2))(_)"; "get(map((1, 2)), _)"; "if(true, 1, _)" ]
 
+(* Parameters written defer(x) *)
+let waiting () =
+  let own = {|If => fn((c, defer(a), defer(b)), get(map(true => a, false => b), c))
+And => fn((a, defer(b)), If(a, b, false))
+Or => fn((a, defer(b)), If(a, true, b))
+|} in
+  let prints src = prints (own ^ src) and fails src = fails (own ^ src) in
+  prints "[If(true, 1, 1 / 0), And(false, 1 / 0), false And (1 / 0), Or((true, 1 / 0))]" "[1, false, false, true]";
+  fails "If(false, 1, 1 / 0)" "division by zero";
+  prints "If" "fn((c, defer(a), defer(b)), ...)";
+  prints "fn(defer(x), 1)" "fn(defer(x), ...)";
+  prints "false(And)(1 / 0)" "false";
+  prints "defer(And)(false, 1 / 0)" "false";
+  prints "fn((defer(f), x), f(x, 1 / 0))(And, false)" "false";
+  (* The value is computed once, and the place of an error is the argument. *)
+  prints "twice => fn(defer(a), a + a)\ng => fn(n, If(n = 0, 1, twice(g(n - 1))))\ng(200) = (g(100) * g(100))" "true";
+  fails "f => fn((c, defer(a)), a)\nf(1,\n  2 / 0)" "15:3: division by zero";
+  (* Loops through such arguments need no space, and other calls may be deep. *)
+  prints "f => fn(n, If(n = 0, 0, f(n - 1)))\nf(1500000)" "0";
+  prints "f => fn(n, Or(n = 0, f(n - 1)))\nf(1500000)" "true";
+  prints "f => fn(n, If(n = 0, 0, 1 + f(n - 1)))\nf(300000)" "300000";
+  prints "f => fn((n, defer(rest)), If(n = 0, rest, f(n - 1, rest)))\nf(200000, 5)" "5";
+  prints "f => fn((a, defer(b)), b)\nlet(x => f(1, defer(1 / 0)), 5)" "5"
+
 let () =
-  values (); equality (); errors (); grammar (); infix (); effects (); effect_laws (); loop_memory (); long_loops (); deep_recursion (); laws (); modules ();
+  values (); equality (); waiting (); errors (); grammar (); infix (); effects (); effect_laws (); loop_memory (); long_loops (); deep_recursion (); laws (); modules ();
   random_lets ();
   sessions (); examples (); bernoulli (); derivatives (); series (); substitution (); random ();
   finish "interp"

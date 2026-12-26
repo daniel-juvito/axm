@@ -76,7 +76,7 @@ let rec resolve ~bound ~import scope (e : Ast.t) =
     Ast.fail_at pos "`%s` is not bound; `=` only compares, and a name gets its value in let(%s => ..., body)" x x
   | Infix (_, { node = Name x; _ }) when not (is_known x || List.mem x Parser.reserved) ->
     Ast.fail_at e.pos "`%s` is not bound; it stands where an operator would, so a comma may be missing before it" x
-  | Paren e | Infix (_, e) | Defer e | Open e | From (e, _) -> go e
+  | Paren e | Infix (_, e) | Defer e | Defers (_, e) | Open e | From (e, _) -> go e
   | Tuple es | List es | Export es -> List.iter go es
   | Map { pairs; default } ->
     List.iter (fun (k, v) -> key k; go v) pairs;
@@ -241,7 +241,7 @@ let values_in ~value claims =
     | Str s -> note (Value.of_string s)
     | Bool b -> note (Bool b)
     | Name x -> if List.mem x scope then None else Option.bind (value x) note
-    | Paren e | Infix (_, e) -> go scope e
+    | Paren e | Infix (_, e) | Defers (_, e) -> go scope e
     | Tuple es -> whole (fun vs -> Value.Tuple vs) es
     | List es -> whole Value.of_list es
     | Call ({ node = Call (x, [ { node = Name o | Op o; _ } ]); _ }, [ y ]) -> (

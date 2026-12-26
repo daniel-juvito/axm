@@ -7,6 +7,8 @@ let fail ctx fmt = Ast.fail_at ctx.pos fmt
 (* Filled in by Eval, which depends on this module. *)
 let apply_hook : (ctx -> t -> t -> t) ref = ref (fun _ _ _ -> assert false)
 
+let eval_hook : (ctx -> env -> Ast.t -> t) ref = ref (fun _ _ _ -> assert false)
+
 (* ---- suspended computations ---- *)
 
 let cycle_message ctx t =
@@ -22,8 +24,11 @@ let cycle_message ctx t =
   | [] -> base
   | first :: _ as names -> base ^ ": " ^ String.concat " -> " (names @ [ first ])
 
-let force ctx t =
+let rec force ctx t =
   match t.state with
+  | Code { site; env; code } ->
+    t.state <- Pending (fun () -> from_site ctx site (fun () -> !eval_hook ctx env code) ());
+    force ctx t
   | Done v -> v
   | Failed (e, site) -> ctx.site <- site; raise e
   | Running -> fail ctx "%s" (cycle_message ctx t)
