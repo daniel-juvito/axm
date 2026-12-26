@@ -42,6 +42,7 @@ type 'f world = {
       (* what calling it with this value gives; Unknown is for the checker *)
   assumed : ('f * 'f) list;  (* see [proves] *)
   pending : ('f * 'f) list;
+  laws : ('f * 'f) list;  (* proven before this question: types, and what holds for all their values *)
 }
 
 (* A question can ask others, which have their own limits. This is the limit for
@@ -980,8 +981,19 @@ type 'f given =
       (* fn((x, ...), body), that uses these variables of the law *)
   | Composed of 'f given list
 
+(* A law that is proven already. It is used for the arguments that make one of
+   its calls the same as a call that the law to be proven makes. *)
+type 'f fact = {
+  about : 'f;  (* a type *)
+  holds_for_all : 'f;
+  variables : 'f term;  (* a value of this type *)
+  calls : ('f * 'f term list) list;
+}
+
 type 'f induction = {
   below : int;  (* the variable n *)
+  smaller_cases : bool;  (* false: only the facts are used, without induction *)
+  facts : 'f fact list;
   list : 'f rest option;  (* the list with this length *)
   proving : 'f proving option;
   lemma : 'f -> int -> 'f given list -> (Q.t * 'f kind) option;
@@ -995,6 +1007,7 @@ and 'f proving =
       (* f, the position of m, the arguments, low, and the result *)
   | Example of 'f * int * 'f given list * ('f kind -> unit)  (* tell what f gives for this m *)
   | Image of 'f given * 'f kind list * ('f kind -> unit)
+  | Calls of ('f * 'f term list -> unit)  (* tell which calls the law makes *)
 
 (* How often a run follows a recursive function without getting below n. *)
 let max_unfolds = 12
@@ -1194,23 +1207,30 @@ let leads_to w f = List.exists (fun g -> w.same f g || given_by w g f)
 (* Can a call of f lead to another one? *)
 let recursive w f = leads_to w f (reached w f)
 
-(* Does this law need a function that calls itself, or one that goes through a
-   list? *)
-let is_recursive w law =
+(* The functions that this law needs and that call themselves, or go through a
+   list. *)
+let recursive_in w law =
   let through_list f =
     match w.code f with
-    | None -> false
+    | None -> []
     | Some (ps, body, outside) ->
-      List.exists
-        (fun x ->
-          (not (List.mem x ps))
-          && match outside { Ast.pos = body.pos; node = Name x } with
-             | Some g -> List.mem (w.name g) [ Some "lmap"; Some "filter"; Some "fold" ]
-             | None -> false)
-        (names_in body)
+      List.filter (fun x -> not (List.mem x ps)) (names_in body)
+      |> List.filter_map (fun x -> outside { Ast.pos = body.pos; node = Name x })
+      |> List.filter (fun g -> List.mem (w.name g) [ Some "lmap"; Some "filter"; Some "fold" ])
   in
   let all = reached w law in
-  List.exists (recursive w) all || List.exists through_list (law :: all)
+  List.filter (recursive w) all @ List.concat_map through_list (law :: all)
+
+let is_recursive w law = recursive_in w law <> []
+
+(* The laws that are proven, with this one. Only those about recursion are kept:
+   the others are proven again where they are needed. *)
+let max_laws = 20
+
+let with_law w (a, law) laws =
+  let is_known (b, other) = w.same a b && w.same law other in
+  if List.exists is_known laws || not (is_recursive w law) then laws
+  else (a, law) :: List.filteri (fun i _ -> i < max_laws - 1) laws
 
 (* ---- kinds ---- *)
 
@@ -1482,6 +1502,8 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
     match a, b with
     | [ Rest r ], items when is_result r && not (within r items) -> is r items
     | items, [ Rest r ] when is_result r && not (within r items) -> is r items
+    | [ Rest r ], items when not (within r items) -> is r items
+    | items, [ Rest r ] when not (within r items) -> is r items
     | _ -> None
   and length_of items =
     let count = function One _ -> Poly.constant Q.one | Rest r -> length r in
@@ -1841,9 +1863,11 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
         else None
       | _ -> i.lemma f j givens
     in
+    (* What is known already is about calls, not about what they lead to. *)
+    let all_opaque = !learning || (i.proving = None && not i.smaller_cases) in
     (* Even that calls odd, which calls even, is followed until it calls even. *)
-    let alone = i.proving <> None || leads_to w f (called w f) || leads_to w f (called w law) in
-    let within = i.proving <> None || List.exists (w.same f) !active in
+    let alone = i.proving <> None || all_opaque || leads_to w f (called w f) || leads_to w f (called w law) in
+    let within = i.proving <> None || all_opaque || List.exists (w.same f) !active in
     let can_shrink = function
       | Poly p as arg ->
         Poly.to_constant p = None && whole p && (within || (i.list = None && is_below i arg))
@@ -2155,21 +2179,21 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
   in
   (* The law for something smaller: a call that was followed has variables of
      the law as arguments, and a smaller call has these values in their place. *)
+  let variable = function
+    | Poly p | Letter p -> Option.map (fun v -> Of_number v) (Poly.to_variable p)
+    | Items [ Rest r ] -> Some (Of_list r.id)
+    | _ -> None
+  in
+  let rec replace values t =
+    match t with
+    | Parts ts -> Parts (List.map (replace values) ts)
+    | t -> (
+      match Option.bind (variable t) (fun v -> List.assoc_opt v values), t with
+      | Some (Poly _ as t'), Poly _ | Some (Letter _ as t'), Letter _ | Some (Items _ as t'), Items _ -> t'
+      | _ -> t)
+  in
   let smaller i =
     let below = match i.list with Some r -> Of_list r.id | None -> Of_number i.below in
-    let variable = function
-      | Poly p | Letter p -> Option.map (fun v -> Of_number v) (Poly.to_variable p)
-      | Items [ Rest r ] -> Some (Of_list r.id)
-      | _ -> None
-    in
-    let rec replace values t =
-      match t with
-      | Parts ts -> Parts (List.map (replace values) ts)
-      | t -> (
-        match Option.bind (variable t) (fun v -> List.assoc_opt v values), t with
-        | Some (Poly _ as t'), Poly _ | Some (Letter _ as t'), Letter _ | Some (Items _ as t'), Items _ -> t'
-        | _ -> t)
-    in
     let instance args given =
       let rec put values a b =
         match values, a, b with
@@ -2205,29 +2229,150 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
     && List.for_all
          (fun (v, t) -> match List.assoc_opt v b with Some t' -> same_arg t t' | None -> false) a
   in
+  (* The values of the variables in [pattern] for which it is this term. There can
+     be more than one way: xs ++ ys can be split in every place. *)
+  let rec matches values pattern t =
+    let bind v t =
+      match List.assoc_opt v values with
+      | None -> [ (v, t) :: values ]
+      | Some t' -> if same_arg t t' then [ values ] else []
+    in
+    let all ps ts =
+      if List.compare_lengths ps ts <> 0 then []
+      else List.fold_left2 (fun found p t -> List.concat_map (fun values -> matches values p t) found) [ values ] ps ts
+    in
+    match pattern, t with
+    | Poly p, Poly q -> (
+      match Poly.to_variable p with
+      | Some v -> bind (Of_number v) t
+      | None -> (
+        (* All variables but one are known, as m in x^(n + m). *)
+        let known = List.filter_map (function Of_number v, Poly e -> Some (v, e) | _ -> None) values in
+        let left = List.filter (fun v -> not (List.mem_assoc v known)) (Poly.variables p) in
+        let linear v =
+          match Poly.linear_in v p with
+          | Some (a, b) -> Option.map (fun a -> (a, b)) (Poly.to_constant a)
+          | None -> None
+        in
+        match left with
+        | [] -> if same_arg (Poly (Poly.at_once known p)) t then [ values ] else []
+        | [ v ] -> (
+          match linear v with
+          | Some (a, b) when Q.sign a <> 0 ->
+            [ (Of_number v, Poly (Poly.scale (Q.inv a) (Poly.sub q (Poly.at_once known b)))) :: values ]
+          | _ -> [])
+        | _ -> []))
+    | Letter p, Letter _ -> (
+      match Poly.to_variable p with
+      | Some v -> bind (Of_number v) t
+      | None -> if same_arg pattern t then [ values ] else [])
+    | Parts ps, Parts ts -> all ps ts
+    | Items ps, Items ts -> matches_word values ps (word ts)
+    | (Poly _ | Letter _ | Parts _ | Items _), _ -> []
+    | _ -> if same_arg pattern t then [ values ] else []
+  and matches_word values ps ts =
+    match ps, ts with
+    | [], [] -> [ values ]
+    | [ Rest v ], _ -> matches_rest values v ts
+    | Rest v :: ps, _ ->
+      let rec splits before after =
+        let here =
+          List.concat_map (fun values -> matches_word values ps after) (matches_rest values v (List.rev before))
+        in
+        here @ match after with [] -> [] | x :: after -> splits (x :: before) after
+      in
+      splits [] ts
+    | One p :: ps, One t :: ts -> List.concat_map (fun values -> matches_word values ps ts) (matches values p t)
+    | _ -> []
+  and matches_rest values v ts =
+    match List.assoc_opt (Of_list v.id) values with
+    | None -> [ (Of_list v.id, Items ts) :: values ]
+    | Some t -> if same_arg t (Items ts) then [ values ] else []
+  in
+  let rec variables = function
+    | Parts ts -> List.concat_map variables ts
+    | t -> Option.to_list (variable t)
+  in
+  let occurs_in args v =
+    let rec occurs t =
+      match t, v with
+      | (Poly p | Letter p), Of_number i -> Poly.mentions i p
+      | Parts ts, _ | Chain ts, _ -> List.exists occurs ts
+      | Tag (_, t), _ -> occurs t
+      | Items items, _ ->
+        List.exists (function One t -> occurs t | Rest r -> v = Of_list r.id) items
+      | _ -> false
+    in
+    List.exists occurs args
+  in
+  (* The facts, for the values that make one of their calls the same as one here.
+     That has to be a call with all variables of the fact, if there is one: with
+     f(xs) from f(xs ++ ys) = f(xs) + f(ys) there would be no end to it. For
+     x^(n + m), another call says first what n is. *)
+  let instances facts =
+    let calls = List.rev_map (fun (f, args, _) -> (f, args)) !results @ List.rev !followed in
+    let instances_of n fact =
+      let all = variables fact.variables in
+      let complete values = List.for_all (fun v -> List.mem_assoc v values) all in
+      let same_call (g, pattern) values =
+        List.concat_map
+          (fun (f, args) ->
+            if List.compare_lengths args pattern = 0 && same_function w f g then
+              List.fold_left2
+                (fun found p t -> List.concat_map (fun values -> matches values p t) found) [ values ] pattern args
+            else [])
+          calls
+      in
+      let whole, others = List.partition (fun (_, args) -> List.for_all (occurs_in args) all) fact.calls in
+      let found =
+        if whole = [] then List.concat_map (fun call -> same_call call []) others
+        else
+          let is_sum = function Poly p -> List.compare_length_with (Poly.variables p) 1 > 0 | _ -> false in
+          List.concat_map
+            (fun ((_, args) as call) ->
+              let first = if List.exists is_sum args then List.concat_map (fun call -> same_call call []) others else [] in
+              List.concat_map (same_call call) ([] :: first))
+            whole
+      in
+      List.filter complete found |> List.map (fun values -> (n, fact, values))
+    in
+    List.concat (List.mapi instances_of facts)
+  in
+  (* This law is true for this argument. *)
+  let assume_law law arg =
+    learning := true;
+    unfolds := 0;
+    (match apply (Known law) arg with
+     | Truth (Some false) -> raise Ruled_out
+     | _ | (exception (No_answer | Poly.Too_large)) -> ());
+    learning := false
+  in
+  let is_true t arg =
+    match apply (Known t) arg with
+    | Truth (Some true) -> true
+    | _ | (exception (No_answer | Poly.Too_large)) -> false
+  in
   let use i =
     let rec go used =
       let is_new (values, _, _) = not (List.exists (same_values values) used) in
       match List.find_opt is_new (smaller i) with
       | Some (values, t, smaller_arg) when List.length used < max_instances ->
-        let holds () =
-          (match t with Poly p -> whole p | _ -> true)
-          && is_below i t
-          && match apply (Known a) smaller_arg with Truth (Some true) -> true | _ -> false
-        in
-        (match holds () with
-         | true -> (
-           learning := true;
-           unfolds := 0;
-           match apply (Known law) smaller_arg with
-           | Truth (Some false) -> raise Ruled_out
-           | _ | (exception (No_answer | Poly.Too_large)) -> ())
-         | false | (exception (No_answer | Poly.Too_large)) -> ());
-        learning := false;
+        let is_smaller = (match t with Poly p -> whole p | _ -> true) && is_below i t in
+        if is_smaller && is_true a smaller_arg then assume_law law smaller_arg;
         go (values :: used)
       | _ -> ()
     in
-    go []
+    let rec go_facts used =
+      let is_new (n, _, values) = not (List.exists (fun (m, v) -> n = m && same_values values v) used) in
+      match List.find_opt is_new (instances i.facts) with
+      | Some (n, fact, values) when List.length used < max_instances ->
+        let arg = replace values fact.variables in
+        if is_true fact.about arg then assume_law fact.holds_for_all arg;
+        go_facts ((n, values) :: used)
+      | _ -> ()
+    in
+    if i.smaller_cases then go [];
+    if i.facts <> [] then go_facts []
   in
   match induction with
   | None -> answer ()
@@ -2251,6 +2396,12 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
         if fits (apply (Known f) (pack (args j givens))) kind then Some true else None
       | Example (f, j, givens, seen) -> tell seen (apply (Known f) (pack (args j givens)))
       | Image (f, kinds, seen) -> tell seen (apply (generic f) (pack (List.map some_of kinds)))
+      | Calls tell ->
+        (* No call is followed. *)
+        learning := true;
+        ignore (try apply (Known law) arg with No_answer -> Truth None);
+        List.iter (fun (f, args, _) -> tell (f, args)) !results;
+        Some true
     with
     | r -> r
     | exception (No_answer | Poly.Too_large) -> None)
@@ -2262,7 +2413,12 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
     Option.iter (fun r -> try step r with No_answer -> ()) i.list;
     match answer () with
     | Some true -> Some true
-    | r -> if !results = [] then r else begin use i; answer () end)
+    | r when !results = [] && i.facts = [] -> r
+    | _ -> (
+      use i;
+      match answer () with
+      | None when not i.smaller_cases -> use i; answer ()
+      | r -> r))
 
 (* What a range says about variable i: all conditions of one of these. *)
 let conditions i r =
@@ -2497,7 +2653,9 @@ let lemmas w law low =
   let found = ref [] and images = ref [] in
   let whole_number = Range.between ~whole:true None None in
   let rec run busy range goal =
-    let induction = { below = 0; list = None; proving = Some goal; lemma = look busy; gives = gives busy } in
+    let induction =
+      { below = 0; smaller_cases = false; facts = []; list = None; proving = Some goal; lemma = look busy; gives = gives busy }
+    in
     by_cases w ~assume:false ~induction (fun _ -> None) (fun _ -> true)
       [ List.map (fun cs -> (cs, ())) (conditions 0 range) ]
       (fun _ lo hi -> simplest lo hi) (fun _ -> true) law law (Parts [])
@@ -2664,28 +2822,87 @@ let law_for w a b form =
 (* What the last law that was not decided got as far as, if it is known. *)
 let progress = ref None
 
-(* The same by induction on one of the numbers, or on the length of a list. *)
-let induction_for w a b form =
+(* The values of a form as a term, and what is known of the numbers in it: their
+   types, whether they are whole, and their ranges. *)
+let numbered form =
   let types = ref [] in
   let number (kind, ranges) =
     types := !types @ [ (kind, ranges) ];
     Poly.variable (List.length !types - 1)
   in
-  match limited (fun () -> term_of_form number form) with
-  | exception No_answer -> `Undecided
-  | arg ->
-    let kind i = Option.map fst (List.nth_opt !types i) in
-    let type_of i = match kind i with Some (`Number t) -> Some t | _ -> None in
-    let letter_of i = match kind i with Some (`Character t) -> Some t | _ -> None in
-    let integer = List.map (fun (_, ranges) -> List.for_all Range.whole ranges) !types in
-    let start =
-      List.mapi (fun i (_, ranges) -> List.map (fun cs -> (cs, ())) (List.concat_map (conditions i) ranges)) !types
+  let arg = term_of_form number form in
+  (arg, !types)
+
+let about_numbers types =
+  let kind i = Option.map fst (List.nth_opt types i) in
+  let type_of i = match kind i with Some (`Number t) -> Some t | _ -> None in
+  let letter_of i = match kind i with Some (`Character t) -> Some t | _ -> None in
+  let integer = List.map (fun (_, ranges) -> List.for_all Range.whole ranges) types in
+  let start =
+    List.mapi (fun i (_, ranges) -> List.map (fun cs -> (cs, ())) (List.concat_map (conditions i) ranges)) types
+  in
+  (type_of, letter_of, integer, start)
+
+let not_negative i = [ ([ (Linear.Not_positive, Poly.neg (Poly.variable i)) ], ()) ]
+
+(* This law, which is proven, with the calls that it makes. *)
+let fact w about holds_for_all =
+  match limited (fun () -> numbered (form w about)) with
+  | exception No_answer -> None
+  | variables, types ->
+    let type_of, letter_of, integer, start = about_numbers types in
+    let count = List.length types in
+    let lemma, gives = lemmas w holds_for_all Q.zero in
+    let calls = ref [] in
+    let rec own = function
+      | Poly p | Letter p -> List.for_all (fun i -> i < count) (Poly.variables p)
+      | Parts ts | Chain ts -> List.for_all own ts
+      | Tag (_, t) -> own t
+      | Items items ->
+        List.for_all (function One t -> own t | Rest r -> mentions_list r variables) items
+      | _ -> true
+    and mentions_list r = function
+      | Parts ts -> List.exists (mentions_list r) ts
+      | Items [ Rest s ] -> r.id = s.id
+      | _ -> false
     in
+    let same_call (f, args) (g, given) =
+      same_function w f g && List.compare_lengths args given = 0
+      && List.for_all2 (same_term w ~poly:same_poly ~word:Fun.id) args given
+    in
+    let tell ((_, args) as call) =
+      if List.for_all own args && not (List.exists (same_call call) !calls) then calls := call :: !calls
+    in
+    let induction =
+      { below = count; smaller_cases = false; facts = []; list = None; proving = Some (Calls tell); lemma; gives }
+    in
+    let (_ : bool) =
+      limited (fun () ->
+          by_cases w ~induction ~letter_of type_of (List.nth (integer @ [ true ])) (start @ [ not_negative count ])
+            (fun _ lo hi -> simplest lo hi) (fun _ -> true) about holds_for_all variables)
+    in
+    if !calls = [] then None else Some { about; holds_for_all; variables; calls = List.rev !calls }
+
+(* The laws of w that are about functions that this one uses. *)
+let facts w law =
+  match w.laws with
+  | [] -> []
+  | laws ->
+    let used = recursive_in w law in
+    let shares_with other = List.exists (fun f -> List.exists (same_function w f) used) (recursive_in w other) in
+    List.filter_map (fun (about, law) -> if shares_with law then fact w about law else None) laws
+
+(* The same by induction on one of the numbers, or on the length of a list. *)
+let induction_for w a b form =
+  match limited (fun () -> numbered form) with
+  | exception No_answer -> `Undecided
+  | arg, types ->
+    let facts = facts w b in
+    let type_of, letter_of, integer, start = about_numbers types in
     (* For a list its length is one more variable. *)
-    let length = List.length !types in
+    let length = List.length types in
     let cases ?induction ?(at = []) list =
-      let not_negative = [ (Linear.Not_positive, Poly.neg (Poly.variable length)) ] in
-      let start = if list then start @ [ [ (not_negative, ()) ] ] else start in
+      let start = if list then start @ [ not_negative length ] else start in
       let start =
         List.mapi
           (fun i options ->
@@ -2699,7 +2916,7 @@ let induction_for w a b form =
             (fun _ lo hi -> simplest lo hi) (fun _ -> true) a b arg)
     in
     let numbers =
-      List.mapi (fun i t -> match t with `Number _, ranges -> (i, lowest ranges) | _ -> (i, None)) !types
+      List.mapi (fun i t -> match t with `Number _, ranges -> (i, lowest ranges) | _ -> (i, None)) types
       |> List.filter_map (fun (i, low) -> Option.map (fun low -> `Number (i, low)) low)
     in
     let rec lists = function
@@ -2711,13 +2928,17 @@ let induction_for w a b form =
     let induction = function
       | `Number (below, low) ->
         let lemma, gives = lemmas w b low in
-        { below; list = None; proving = None; lemma; gives }
+        { below; smaller_cases = true; facts; list = None; proving = None; lemma; gives }
       | `List r ->
         let lemma, gives = lemmas w b Q.zero in
-        { below = length; list = Some r; proving = None; lemma; gives }
+        { below = length; smaller_cases = true; facts; list = Some r; proving = None; lemma; gives }
+      | `None ->
+        let lemma, gives = lemmas w b Q.zero in
+        { below = length; smaller_cases = false; facts; list = None; proving = None; lemma; gives }
     in
-    let is_list = function `List _ -> true | `Number _ -> false in
+    let is_list = function `List _ | `None -> true | `Number _ -> false in
     let on v = cases ~induction:(induction v) (is_list v) in
+    let starts = if facts = [] then starts else `None :: starts in
     if List.exists on starts then `Proven
     else begin
       (* Say how far it came. *)

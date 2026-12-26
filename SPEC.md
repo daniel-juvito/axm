@@ -1474,14 +1474,31 @@ proof(Natural, fn(n, cubes(n) = (sum_to(n) * sum_to(n))))
 -- this law is not proven; induction on n: proven for n = 0, but not the step from n - 1 to n
 ```
 
-This law is true, but it needs the first law about `sum_to`, and a law cannot use another one yet. The same goes for this one, which needs the law about `rev(xs ++ ys)`:
-
-```
-proof(Numbers, fn(xs, rev(rev(xs)) = xs))
--- this law is not proven; induction on xs: proven for xs = [], but not the step to one more element
-```
+This law is true, but the step needs another law: that `sum_to(n)` is `n * (n + 1) / 2`.
 
 `Integer` and `Number` have no lowest value, so there is no induction on them.
+
+### Laws That Use Other Laws
+
+A law that is proven with `proof` is known to the proofs after it. So prove first what the other law needs:
+
+```
+claim(
+  proof(Natural, fn(n, (2 * sum_to(n)) = (n * (n + 1)))),                          -- passed
+  proof(Natural, fn(n, cubes(n) = (sum_to(n) * sum_to(n)))),                       -- passed
+  ...)
+
+claim(
+  proof(×(Numbers, Numbers), fn((xs, ys), rev(xs ++ ys) = (rev(ys) ++ rev(xs)))),  -- passed
+  proof(Numbers, fn(xs, rev(rev(xs)) = xs)),                                       -- passed
+  ...)
+```
+
+There is nothing to write for it. The law may be used for all values of its type, such as `rev(tail(xs))` for `xs` and `[head(xs)]` for `ys` here. They are found by looking for the calls in the law, such as `rev(xs ++ ys)`, among the calls in the new one. A law without a call to a function that calls itself is not kept, because the checker knows such things without it. Of the others, the last 20 are kept.
+
+The order matters. In the other order, both laws about `rev` still hold, but the first gives a warning. A law with a warning is not proven, so no other law may use it. That way a law can never be used in its own proof.
+
+A claim about a structure, such as `claim(iso(Numbers, Numbers, rev, rev))`, uses the laws before it too. As a value, `iso(Numbers, Numbers, rev, rev)` does not, because what a program gives should not depend on the proofs in it.
 
 ### Laws with Several Variables
 
