@@ -341,7 +341,7 @@ claim(Semigroup(T, op), body)      -- op stays inside T and is associative
 claim(Monoid(T, op, e), body)      -- and e is neutral
 ```
 
-A relation can be claimed to be transitive instead: if `r(x, y)` and `r(y, z)`, then `r(x, z)`.
+A relation can be claimed to be transitive instead: if `r(x, y)` and `r(y, z)`, then `r(x, z)`. `Equivalence(T, r)` claims that too (section 15).
 
 ```
 le  =>  fn((x, y), not(x > y))
@@ -1253,13 +1253,14 @@ proof(Bool, fn(x, =(or(x, true), x)))     -- rejected: the law does not hold for
 
 A `proof` among the claims of a library is checked when the library is imported, like the other claims. A counterexample there rejects the program that imports it.
 
-There are five ways to prove a law:
+There are six ways to prove a law:
 
 - **It follows from the definitions**, as for `sub` in section 8.
 - **`T` is finite.** Every member is checked. These types are finite: a set, a map with `_` mapped to `false`, a product of finite types, the functions from one finite type to another, an `or` or `union` of them, and an `and` or `inter` with a finite part. `x` equal to one of a few numbers is such a part, and so is a whole number `x` between two bounds that are at most 8 apart. Up to 10,000 members are checked; a larger type counts as infinite.
 - **It is about polynomials.** The next part explains this.
 - **It is linear arithmetic:** `+`, `-`, multiplication by a constant, comparisons, `div` and `mod` by a constant, and `and`, `or`, `not` and `if`.
 - **It is about lists** whose elements or length are not known. See below.
+- **By induction** on a whole number that has a lowest value. See below.
 
 A character in a law stands for its code, a whole number that is not a surrogate. `code` gives that number, and `char(n)` is followed if it is proven that `n` is the code of a character. So this is proven too:
 
@@ -1400,9 +1401,40 @@ proof(×(Number, Number, Number), fn((a, b, c), rev([a, b, c]) = [c, b, a]))    
 proof(List(Number), fn(xs, rev(rev(xs)) = xs))                                -- a warning
 ```
 
-The last law holds, but it needs a proof by induction, which the checker does not do yet.
+The last law holds, but it needs a proof by induction on a list, which the checker does not do yet.
 
 `List(T)` has finite lists only, so a law about it says nothing about infinite ones.
+
+### Proof by Induction
+
+A law about a function that calls itself is proven by induction, if one of its variables is a whole number with a lower bound. There is nothing to write for it:
+
+```
+Natural  => fn(n, and(Integer(n), not(n < 0)))
+sum_to   => fn(n, if(n = 0, 0, n + sum_to(n - 1)))
+pow      => fn((x, n), if(n = 0, 1, x * pow(x, n - 1)))
+
+proof(Natural, fn(n, (2 * sum_to(n)) = (n * (n + 1))))                         -- passed
+proof(×(Number, Natural, Natural), fn((x, a, b), pow(x, a + b) = (pow(x, a) * pow(x, b))))    -- passed
+proof(Natural, fn(n, (3 * sum_to(n)) = (n * (n + 1))))                         -- rejected: not for 1
+```
+
+The law is proven for `n`, where it may be used for every smaller number of the type, and for all values of the other variables. For the lowest `n` there is nothing smaller, so there it has to hold by itself. This is strong induction, so it also works for a function that halves `n` with `div(n, 2)`.
+
+The functions in the law must have a result for all these numbers. The checker proves that too, in the same way. Otherwise `lost => fn(n, lost(n) + 1)` would prove `lost(n) = (lost(n) + 1)`.
+
+If the induction does not succeed, that says nothing about the law. It gives a warning, which says how far it came:
+
+```
+cubes  => fn(n, if(n = 0, 0, (n * n * n) + cubes(n - 1)))
+
+proof(Natural, fn(n, cubes(n) = (sum_to(n) * sum_to(n))))
+-- this law is not proven; induction on n: proven for n = 0, but not the step from n - 1 to n
+```
+
+This law is true, but it needs the first law about `sum_to`, and a law cannot use another one yet.
+
+`Integer` and `Number` have no lowest value, so there is no induction on them.
 
 ### Laws with Several Variables
 
@@ -2114,6 +2146,30 @@ scale(1, v)      =  v
 ```
 
 `Transitive(S, r)` stands apart, because `r` is a relation: it asks that `r(x, y)` and `r(y, z)` together give `r(x, z)`, for all members of `S`.
+
+`Equivalence(S, r)` asks for more. `r` is an equivalence relation if every `x` in `S` is related to itself, if `r(x, y)` gives `r(y, x)`, and if `r` is transitive. Such a relation says which members of `S` count as the same. It includes `Transitive`, so `x r y r z` works in the body of the claim:
+
+```
+cong  =>  fn((x, y), mod(x - y, 12) = 0)
+
+Equivalence(Integer, cong)    =  true
+claim(Equivalence(Integer, cong), 1 cong 13 cong 25)    =  true
+
+Equivalence(Number, <)    =  false    -- not reflexive
+Equivalence(Number, fn((x, y), not(x > y)))        =  false    -- not symmetric
+Equivalence(Number, fn((x, y), abs(x - y) < 1))    =  false    -- not transitive
+```
+
+Every function `f` gives one, its kernel: `x` and `y` are related if `f(x)` and `f(y)` are the same.
+
+```
+kernel  =>  fn(f, fn((x, y), f(x) = f(y)))
+
+Equivalence(List(Number), kernel(len))    =  true
+kernel(len)([1, 2], [5, 6])    =  true
+```
+
+`f` needs a result that `=` can compare for every member of `S`. If the checker cannot follow `f`, as with a `fold` over a list of any length, the claim is a warning.
 
 Being a Field is a condition on the scalars of a vector space. A vector space itself is not a field: it has no multiplication of two vectors.
 

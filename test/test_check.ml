@@ -343,6 +343,32 @@ let infix () =
   rejected "near => fn((x, y), abs(x - y) < 2)\nclaim(Transitive(Number, near), 1 near 2 near 3)" "the claim Transitive is false";
   rejected "eq => fn((x, y), x = y)\nB => {true, false}\nclaim(Semigroup(B, eq), Transitive(B, eq), false eq true eq false)" "both associative and transitive";
   passed "[Transitive(Number, <), Transitive(Number, =), Transitive(Number, ≠)]" "[true, true, false]";
+  (* Equivalence relations are transitive, so they chain too. *)
+  let cong = "cong => fn((x, y), ((x - y) mod 12) = 0)\n" and kernel = "kernel => fn(f, fn((x, y), f(x) = f(y)))\n" in
+  passed (cong ^ "claim(Equivalence(Integer, cong), [1 cong 13 cong 25, 1 cong 13 cong 14, cong(1, 13, 25)])") "[true, false, true]";
+  rejected (cong ^ "1 cong 13 cong 25") "or claim Semigroup(T, cong) or Transitive(T, cong)";
+  rejected "claim(Equivalence(Number, <), 1)" "the claim Equivalence is false: it is not reflexive for";
+  rejected "claim(Equivalence(Number, fn((x, y), not(x > y))), 1)" "the claim Equivalence is false: it is not symmetric for";
+  rejected "claim(Equivalence(Number, fn((x, y), abs(x - y) < 1)), 1)" "the claim Equivalence is false: it is not transitive for";
+  passed "[Equivalence(Number, =), Equivalence(Number, <), Equivalence({}, <), Equivalence({1}, <), Equivalence({1, 2, 3}, fn((x, y), or(x = y, and(x < 3, y < 3))))]"
+    "[true, false, true, false, true]";
+  (* Empty: symmetric and transitive, but not reflexive *)
+  rejected "claim(Equivalence({1, 2}, fn((x, y), and(x = 1, y = 1))), 1)" "it is not reflexive for Number 2";
+  passed (kernel ^ "claim(Equivalence(List(Number), kernel(len)), Equivalence(Number, kernel(abs)), Equivalence(Number, kernel(fn(x, x * x))), \
+     Equivalence(×(Integer, diff(Integer, {0})), kernel(fn((a, b), a / b))), kernel(len)([1, 2], [5, 6]))") "true";
+  warned (kernel ^ "claim(Equivalence(List(Number), kernel(fn(xs, fold(+, 0, xs)))), 1)")
+    "the claim Equivalence is not proven: reflexivity, symmetry, transitivity" "1";
+  (* 1/x has no answer for 0, so this is not reflexive there. *)
+  warned (kernel ^ "claim(Equivalence(Number, kernel(fn(x, 1 / x))), 1)") "the claim Equivalence is not proven" "1";
+  passed (kernel ^ "claim(Equivalence(diff(Number, {0}), kernel(fn(x, 1 / x))), 1)") "1";
+  (* Fractions as pairs: only not proven to be transitive *)
+  warned "frac => fn((p, q), let((a, b) => p, (c, d) => q, (a * d) = (b * c)))\nclaim(Equivalence(×(Integer, diff(Integer, {0})), frac), 1)"
+    "the claim Equivalence is not proven: transitivity" "1";
+  rejected "frac => fn((p, q), let((a, b) => p, (c, d) => q, (a * d) = (b * c)))\nclaim(Equivalence(×(Number, Number), frac), 1)"
+    "it is not transitive for";
+  let same = "same_by => on(Equivalence, fn((S, r), fn((x, y), r(x, y))))\n" in
+  passed (same ^ "same_by(Number, =)(1, 1)") "true";
+  rejected (same ^ "same_by(Number, <)(1, 1)") "is not in the domain Equivalence: it is not reflexive for";
   (* The same program with a op b op c and with op(a, b, c) *)
   let p = Printf.sprintf in
   let pick a = a.(Random.int (Array.length a)) in
@@ -3513,6 +3539,106 @@ let quantum () =
     (machine ", let(r => plus(up, down), sum_in(two_qubits)(p, q) = tensor(r, r))");
   wrong "×(Pairs, Pairs)" (machine "")
 
+(* examples/lib/linear.axm *)
+let linear () =
+  let p = Printf.sprintf in
+  let lib name = Filename.concat (Sys.getcwd ()) ("../examples/lib/" ^ name) in
+  let defs =
+    Printf.sprintf
+      "open(import(\"%s\"))\nQ => (Number, +, 0, *, 1)\n\
+       F => ({0, 1, 2, 3, 4}, fn((x, y), mod(x + y, 5)), 0, fn((x, y), mod(x * y, 5)), 1)\n\
+       B => ({0, 1}, fn((x, y), mod(x + y, 2)), 0, *, 1)\n"
+      (lib "linear")
+  in
+  let is src want = passed (defs ^ src) want and no src want = rejected (defs ^ src) want in
+  let law t body = Printf.sprintf "%sproof(%s, %s)" defs t body in
+  let holds t body = passed (law t body) "()" in
+  let wrong t body = rejected (law t body) "the law does not hold for" in
+  let four = "×(Number, Number, Number, Number)" in
+  (* What a matrix is. *)
+  is "lmap(Matrix(Number), [[[1, 2], [3, 4]], [[1, 2], [3]], [], [[]], [[true]]])" "[true, false, false, false, false]";
+  is "lmap(Square(Number), [[[1, 2], [3, 4]], [[1, 2]]])" "[true, false]";
+  is "transpose([[1, 2, 3], [4, 5, 6]])" "[[1, 4], [2, 5], [3, 6]]";
+  holds four "fn((a, b, c, d), transpose(transpose([[a, b], [c, d]])) = [[a, b], [c, d]])";
+  no "transpose([[1, 2], [3]])" "is not in the domain";
+  no "pseudo_inverse([])" "is not in the domain";
+  (* Elimination, also with a column of zeros first and in other fields. *)
+  is "row_reduce(Q)([[0, 0, 2], [0, 3, 6]])" "([[0, 1, 0], [0, 0, 1]], [2, 3])";
+  is "row_reduce(Q)([[0, 0]])" "([], [])";
+  is "row_reduce(F)([[2, 1], [4, 2]])" "([[1, 3]], [1])";
+  is "[rank(Q)([[1, 1], [1, -1]]), rank(B)([[1, 1], [1, 1]]), rank(Q)([[0]])]" "[2, 1, 0]";
+  no "rank(Integer, +, 0, *, 1)([[2]])" "is not in the domain";
+  is "mat_inverse(Q)([[0, 1], [2, 0]]) = just([[0, 1/2], [1, 0]])" "true";
+  is "mat_inverse(F)([[1, 2], [3, 4]]) = just([[3, 1], [4, 2]])" "true";
+  is "mat_inverse(Q)([[0, 1], [0, 2]]) = nothing" "true";
+  no "mat_inverse(Q)([[1, 2]])" "is not in the domain";
+  (* The pseudo-inverse. *)
+  is "pseudo_inverse([[1, 1], [0, 1]])" "[[1, -1], [0, 1]]";
+  is "pseudo_inverse([[0, 0, 0], [0, 0, 0]])" "[[0, 0], [0, 0], [0, 0]]";
+  is "[Penrose([[1, 1]], [[1/2], [1/2]]), Penrose([[1, 1]], [[1], [0]]), Penrose([[1, 1]], [[1/2, 1/2]])]"
+    "[true, false, false]";
+  let inverse s =
+    p "fn((a, b, c, d), let(s => (a * d) - (b * c), or(s = 0, \
+       Penrose([[a, b], [c, d]], [[d / s, %s / s], [neg(c) / s, a / s]]))))" s
+  in
+  holds four (inverse "neg(b)");
+  wrong four (inverse "b");
+  (* Equations. *)
+  is "mat_apply([[1, 2], [3, 4]], [1, 1])" "[3, 7]";
+  no "mat_apply([[1, 2]], [1])" "is not in the domain";
+  no "least_squares([[1, 2]], [1, 2])" "is not in the domain";
+  is "[least_squares([[1, 1]], [4]), least_squares([[1], [1]], [1, 2])]" "[[2, 2], [3/2]]";
+  is "[solvable([[1, 1]], [4]), solvable([[1], [1]], [1, 2])]" "[true, false]";
+  is "[fit(0, [(0, 1), (1, 3), (2, 5)]), fit(1, [(0, 1), (1, 3), (2, 4)])]" "[[3], [7/6, 3/2]]";
+  is "fit(2, [(0, 1), (1, 3), (2, 4)])" "[1, 5/2, -1/2]";
+  no "fit(-1, [(0, 1)])" "is not in the domain";
+  (* No line is better than the best one, and one that is not the best can be. *)
+  let best l =
+    p "fn((p, q, r, a, b), let(X => [[1, 0], [1, 1], [1, 2]], m => [p, q, r], \
+       not(squared_error(X, [a, b], m) < squared_error(X, mat_apply(%s, m), m))))" l
+  in
+  let five = "×(Number, Number, Number, Number, Number)" in
+  holds five (best "[[5/6, 1/3, -1/6], [-1/2, 0, 1/2]]");
+  wrong five (best "[[1, 0, 0], [-1, 1, 0]]");
+  (* Random matrices, many of them with dependent rows. The four conditions are
+     computed here again, without the library. *)
+  Random.init 81;
+  let matrix rows columns f = Array.init rows (fun r -> Array.init columns (f r)) in
+  let times a b =
+    matrix (Array.length a) (Array.length b.(0)) (fun r c ->
+        Array.fold_left Q.add Q.zero (Array.mapi (fun k x -> Q.mul x b.(k).(c)) a.(r)))
+  in
+  let flip a = matrix (Array.length a.(0)) (Array.length a) (fun r c -> a.(c).(r)) in
+  let same a b = Array.for_all2 (Array.for_all2 Q.equal) a b in
+  let text a =
+    let row r = "[" ^ String.concat ", " (Array.to_list (Array.map Q.to_string r)) ^ "]" in
+    "[" ^ String.concat ", " (Array.to_list (Array.map row a)) ^ "]"
+  in
+  (* The matrix with this many columns in a text such as [[1, 1/2], [0, 3]] *)
+  let read columns s =
+    let part = String.map (function '[' | ']' | ',' -> ' ' | c -> c) s in
+    let all = Array.of_list (List.filter (( <> ) "") (String.split_on_char ' ' part)) in
+    matrix (Array.length all / columns) columns (fun r c -> Q.of_string all.((r * columns) + c))
+  in
+  let entry _ _ = Q.of_ints (Random.int 7 - 3) (1 + Random.int 3) in
+  let session = Interp.session (Interp.create (fst (recorder []))) in
+  ignore (Interp.eval_source session defs);
+  for _ = 1 to 150 do
+    let rows = 1 + Random.int 4 and columns = 1 + Random.int 4 and inner = 1 + Random.int 3 in
+    let a = times (matrix rows inner entry) (matrix inner columns entry) in
+    let src = p "pseudo_inverse(%s)" (text a) in
+    let r = Result.map (String.concat "\n") (Interp.eval_source session src) in
+    let ok =
+      match r with
+      | Error _ -> false
+      | Ok s ->
+        let b = read rows s in
+        let ab = times a b and ba = times b a in
+        Array.length b = columns && same (times ab a) a && same (times ba b) b && same (flip ab) ab && same (flip ba) ba
+    in
+    check src ok (fun () -> match r with Ok s | Error s -> s)
+  done
+
 (* examples/lib/series.axm: laws for all polynomials of a few coefficients, and
    the claims of examples/string_theory.axm with something wrong in them. *)
 let series () =
@@ -3795,6 +3921,101 @@ let unknown_lists () =
   check "generated laws about lists" (!proven > 80 && !refuted > 80) (fun () ->
       p "%d proven, %d refuted" !proven !refuted)
 
+(* Laws about whole numbers from some number up, by induction. *)
+let induction () =
+  let p = Printf.sprintf in
+  let defs =
+    "Nat => fn(n, and(Integer(n), not(n < 0)))\nPos => fn(n, and(Integer(n), n > 0))\n\
+     sum_to => fn(n, if(n = 0, 0, n + sum_to(n - 1)))\n\
+     squares => fn(n, if(n = 0, 0, (n * n) + squares(n - 1)))\n\
+     cubes => fn(n, if(n = 0, 0, (n * n * n) + cubes(n - 1)))\n\
+     factorial => on(Nat, fn(n, if(n = 0, 1, n * factorial(n - 1))))\n\
+     pow2 => fn(n, if(n = 0, 1, 2 * pow2(n - 1)))\n\
+     pw => fn((x, n), if(n = 0, 1, x * pw(x, n - 1)))\n\
+     geo => fn((x, n), if(n = 0, 0, geo(x, n - 1) + pw(x, n - 1)))\n\
+     digits => fn(n, if(n = 0, 0, (2 * digits(div(n, 2))) + mod(n, 2)))\n\
+     acc => fn((a, n), if(n = 0, a, acc(a + n, n - 1)))\n\
+     even => fn(n, if(n = 0, true, odd(n - 1)))\nodd => fn(n, if(n = 0, false, even(n - 1)))\n\
+     fib => fn(n, if(n < 2, n, fib(n - 1) + fib(n - 2)))\n\
+     halves => fn(n, if(n = 0, 0, (1 / 2) + halves(n - 1)))\n\
+     lost => fn(n, lost(n) + 1)\nhole => fn(n, if(n = 0, 0, hole(n - 1) + (1 / (n - 3))))\n\
+     jump => fn(n, if(n = 0, 0, if(n = 1, jump(1) + 1, jump(n - 2))))\n"
+  in
+  let law t body = defs ^ p "proof(%s, %s)" t body in
+  let ok t body = passed (law t body) "()" in
+  let open_ ?(why = "this law is not proven") t body = warned (law t body) why "()" in
+  ok "Nat" "fn(n, (2 * sum_to(n)) = (n * (n + 1)))";
+  ok "Nat" "fn(n, (6 * squares(n)) = (n * (n + 1) * ((2 * n) + 1)))";
+  ok "Nat" "fn(n, (4 * cubes(n)) = (n * n * (n + 1) * (n + 1)))";
+  ok "Nat" "fn(n, fact(n) > 0)";
+  ok "Nat" "fn(n, factorial(n) = fact(n))";
+  ok "Nat" "fn(n, Integer(fact(n)))";
+  ok "Nat" "fn(n, pow2(n) > n)";
+  ok "Nat" "fn(n, pow2(n + 1) = (2 * pow2(n)))";
+  ok "Pos" "fn(n, not(sum_to(n) < n))";
+  ok "Nat" "fn(n, halves(n) = (n / 2))";
+  (* With other variables, that may change on the way *)
+  ok "×(Number, Nat, Nat)" "fn((x, a, b), pw(x, a + b) = (pw(x, a) * pw(x, b)))";
+  ok "×(Number, Number, Nat)" "fn((x, y, n), pw(x * y, n) = (pw(x, n) * pw(y, n)))";
+  ok "×(Number, Nat)" "fn((x, n), (geo(x, n) * (x - 1)) = (pw(x, n) - 1))";
+  ok "×(Number, Nat)" "fn((a, n), acc(a, n) = (a + sum_to(n)))";
+  ok "×(Number, Nat)" "fn((a, n), acc(a, n) = (a + acc(0, n)))";
+  (* It uses the law for every smaller number, not only for n - 1. *)
+  ok "Nat" "fn(n, digits(n) = n)";
+  ok "Nat" "fn(n, even(n) = (mod(n, 2) = 0))";
+  ok "Nat" "fn(n, not(fib(n) < 0))";
+  (* A wrong law is rejected only with a counterexample. *)
+  rejected (law "Nat" "fn(n, (3 * sum_to(n)) = (n * (n + 1)))") "the law does not hold for Number 1";
+  rejected (law "Nat" "fn(n, even(n))") "the law does not hold for Number 1";
+  open_ "Nat" "fn(n, ≠(pow2(n), 1267650600228229401496703205376))"
+    ~why:"induction on n: proven for n = 0, but not the step from n - 1 to n";
+  (* True, but it takes another law first. *)
+  open_ "Nat" "fn(n, cubes(n) = (sum_to(n) * sum_to(n)))" ~why:"induction on n";
+  open_ "Nat" "fn(n, acc(0, n) = sum_to(n))" ~why:"induction on n";
+  (* There is no lowest number. *)
+  open_ "Integer" "fn(n, (2 * sum_to(n)) = (n * (n + 1)))";
+  open_ "Number" "fn(n, (2 * sum_to(n)) = (n * (n + 1)))";
+  (* What has no result, or none for some n, proves nothing. *)
+  open_ "Nat" "fn(n, lost(n) = (lost(n) + 1))";
+  open_ "Nat" "fn(n, hole(n) = hole(n))";
+  open_ "Nat" "fn(n, or(hole(n) = 0, true))";
+  let v = verdict_of (prelude ^ "\n" ^ law "{0, 2, 4}" "fn(n, jump(n) = 0)") in
+  check "recursion that ends for these numbers" (v = Passed) (fun () -> shown v);
+  (* Generated: what is proven holds for the first numbers. *)
+  Random.init 57;
+  let pick l = List.nth l (Random.int (List.length l)) in
+  let small () = string_of_int (Random.int 4 - 1) in
+  let step () =
+    pick
+      [ "f(n - 1) + n"; "2 * f(n - 1)"; "f(n - 1) + 1"; "f(n - 1) + (n * n)"; "n * f(n - 1)"; "f(n - 1) - n"; "0 - f(n - 1)";
+        "f(div(n, 2)) + 1"; "f(div(n, 2)) + mod(n, 2)"; "f(n - 1) + (2 * n) + 1"; "abs(f(n - 1) - 1)";
+        "if(f(n - 1) > n, 0, f(n - 1) + 1)"; "f(n - 1) + (1 / 2)"; "f(n - 1) * f(n - 1)" ]
+  in
+  let law () =
+    let c = small () and d = small () in
+    pick
+      [ p "f(n) = ((%s * n) + %s)" c d; p "f(n) > (%s * n)" c; p "not(f(n) < %s)" c; "(2 * f(n)) = (n * (n + 1))";
+        p "f(n) = (n * n * %s)" c; "Integer(f(n))"; p "or(n = 0, f(n) > %s)" c; "f(n) = f(n + 1)"; "not(f(n + 1) < f(n))";
+        p "f(n) = ((n * n) + (%s * n) + %s)" c d; p "f(n) < (n + %s)" c; "f(n) = mod(n, 2)" ]
+  in
+  let proven = ref 0 and refuted = ref 0 in
+  for _ = 1 to 400 do
+    let low = Random.int 2 in
+    let f = p "f => fn(n, if(n = %d, %s, %s))" low (small ()) (step ()) and body = law () in
+    let src = p "%s\nL => fn(n, %s)\nproof(fn(n, and(Integer(n), not(n < %d))), L)" f body low in
+    match verdict_of src with
+    | Passed ->
+      incr proven;
+      let session = Interp.session (Interp.create (fst (recorder []))) in
+      let all = String.concat ", " (List.init 12 (fun i -> p "L(%d)" (i + low))) in
+      let r = Result.map (String.concat "\n") (Interp.eval_source session (p "%s\nL => fn(n, %s)\nand(%s)" f body all)) in
+      check ("proven: " ^ src) (r = Ok "true") (fun () -> match r with Ok s | Error s -> s)
+    | Rejected _ -> incr refuted
+    | Warned _ -> ()
+  done;
+  check "generated laws with recursion" (!proven > 40 && !refuted > 80) (fun () ->
+      p "%d proven, %d refuted" !proven !refuted)
+
 (* With names of groups as arguments, only those run. *)
 let () =
   groups
@@ -3806,9 +4027,9 @@ let () =
       ("inverses", inverses); ("between_sets", between_sets); ("characters", characters); ("all_structures", all_structures); ("all_rings", all_rings);
       ("random_subtypes", random_subtypes); ("recursive_types", recursive_types); ("laws", laws);
       ("endings", endings); ("sessions", sessions); ("subgroups", subgroups); ("metrics", metrics);
-      ("alphabets", alphabets); ("unknown_lists", unknown_lists);
+      ("alphabets", alphabets); ("unknown_lists", unknown_lists); ("induction", induction);
       ("squares", squares); ("hypercomplex", hypercomplex); ("derivatives", derivatives);
-      ("geometry", geometry); ("quantum", quantum); ("series", series); ("long_loops", long_loops);
+      ("geometry", geometry); ("quantum", quantum); ("series", series); ("linear", linear); ("long_loops", long_loops);
       ("random_loops", fun () -> random_loops 250); ("random", random 30_000);
       ("random_library", random ~library:true 6_000) ];
   Sys.remove temp;

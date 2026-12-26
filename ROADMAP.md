@@ -86,10 +86,13 @@ What is not proven is a warning (section 8 of the spec). Limits so far:
 - [x] `Axm`, axm itself as a category, with laws about all types and functions proven with symbols
 - [x] `List` and `Maybe` as functors, `head` as a natural transformation
 - [x] `injective(A, B, f)`, `surjective(A, B, f, g)` and `iso(A, B, f, g)`, where `g` is given as a witness
+- [x] `Equivalence(S, r)`, that a relation is reflexive, symmetric and transitive
+- [ ] Quotient types `S / r`, with `class` and `lift` (issue 27)
 - [x] `code` and `char` undo each other, so that `Char` is proven to be isomorphic to its code points
 - [x] Laws about lists with unknown elements or of unknown length, without induction
 - [x] A law that fails for some values is not proven, also where the failing part does not matter for the answer
-- [ ] Proof by induction, tried by `proof` on its own: on numbers, then on lists, such as for functors with a recursive `fmap`
+- [x] Proof by induction on a whole number with a lower bound, tried by `proof` on its own
+- [ ] Proof by induction on a list, such as for functors with a recursive `fmap`
 - [ ] A proven law can be used by the laws after it
 - [ ] Steps in a proof, with `assume` and `claim` inside a law (issue 52)
 
@@ -115,6 +118,7 @@ Pieces written in axm itself. They do not belong to one stage.
 - [x] Exact derivatives, `examples/lib/derivative.axm`: `derivative(f)` for functions written for every ring, also applied twice, and `rational_derivative(f)` for functions that divide (issue 39). The rules for sums, products and quotients are proven for all rings or fields. The chain rule is proven for single functions only. `sin`, `exp` and limits wait for the real numbers.
 - [x] Plane geometry, `examples/lib/geometry.axm`: points, lines, circles, triangles, mirrors and turns, with squares of distances. Theorems about all points are proven as equations, among them Pythagoras, Thales, the Euler line and six of the points of the nine-point circle. Lengths, angles in degrees, and the points where a circle meets a line wait for the real numbers.
 - [x] Quantum mechanics of qubits, `examples/lib/quantum.axm`: bra and ket as maps, inner products, the Pauli matrices and their commutators, exact probabilities, two qubits, the Bell state against the CHSH inequality, and no cloning. The inner product is a part of issue 45. The laws are proven for all states of one or two qubits. Not in it: the notation `<x|y>`, position and momentum, the uncertainty relation, and time evolution, which waits for the real numbers.
+- [x] Linear equations, `examples/lib/linear.axm`: row reduction, rank and inverse over any field, the pseudo-inverse, least squares and the polynomial that fits points best. The four conditions of Penrose are tested on many matrices, but it is not proven that `pseudo_inverse` meets them for every matrix. For one fixed set of places it is proven that the best line has the smallest error, whatever is measured. The singular value decomposition waits for algebraic numbers (issue 85).
 - [x] The exact part of string theory, `examples/string_theory.axm`: 26 and 10 dimensions, the number of states at each level, and the Jacobi identity of the Virasoro algebra. What comes from physics is listed there as an assumption.
 - [ ] Small programs with effects, such as Collatz with its results written to a file, or a summary of the output of `dune test`. They try out effects and strings.
 - [ ] A small evaluator for arithmetic expressions. A full interpreter in axm that replaces the one in OCaml is not planned.

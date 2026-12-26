@@ -14,7 +14,7 @@ let(
 )
 ```
 
-This repository holds the spec, an interpreter and a type checker in OCaml. Stages 1 to 3 are done. Stage 4, the proof checker, has started: `proof(T, law)` proves laws about finite types, polynomials, linear arithmetic and lists.
+This repository holds the spec, an interpreter and a type checker in OCaml. Stages 1 to 3 are done. Stage 4, the proof checker, has started: `proof(T, law)` proves laws about finite types, polynomials, linear arithmetic and lists, and finds proofs by induction on whole numbers.
 
 ## Build and run
 
@@ -49,6 +49,8 @@ CI runs the build, the tests and the examples on every pull request and on every
 `examples/lib/geometry.axm` has points, lines, circles, triangles and moves of the plane, all exact: midpoints, bisectors, tangents, the circle through three points, mirrors and turns. It works with squares of distances, because `Number` has no roots. `examples/geometry.axm` shows it, and proves theorems such as those of Pythagoras, Thales and Euler for all points.
 
 `examples/lib/quantum.axm` has the quantum mechanics of qubits, with exact complex numbers: `ket(y)` and `bra(x)` as maps, `braket(x, y)` for `<x|y>`, the Pauli matrices, probabilities, and entangled pairs. States do not need length 1, so no roots are needed. `examples/quantum.axm` shows it, and proves for all states that `[X, Y] = 2iZ` and that a qubit cannot be copied.
+
+`examples/lib/linear.axm` solves linear equations exactly: elimination, rank and inverse over any field, and over the numbers the pseudo-inverse and least squares, so that `fit(1, points)` is the best line through measurements. `examples/linear.axm` shows it, and proves for three measurements at fixed places that every other line has a larger error.
 
 `examples/lib/series.axm` has formal power series, as lists of coefficients that may go on forever: products, `reciprocal`, `to_power`, infinite products, slopes and integrals, over the numbers or over any ring. `examples/series.axm` counts with them. `examples/string_theory.axm` builds on them: why strings need 26 or 10 dimensions, their numbers of states, and the Virasoro algebra. It says which parts are assumed from physics.
 
