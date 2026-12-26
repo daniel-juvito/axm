@@ -1,0 +1,134 @@
+-- What lib/quantum.axm gives: states of one and two qubits, exact probabilities,
+-- and theorems about all states. If a claim is false, the program is rejected.
+let(
+  open(import("lib/quantum")),
+
+  Two         => ×(State, State),
+  Four        => ×(State, State, State, State),
+  Two_qubits  => states(two_qubits),
+  Sign        => {1, -1},
+
+  right  => plus(up, down),               -- |+>, or spin to the right
+  left   => minus(up, down),              -- |->
+  front  => plus(up, scale(i, down)),     -- |0> + i|1>
+
+  -- The Bell state |00> + |11>, made from |00>
+  bell  => cnot(both(hadamard, id)(tensor(up, up))),
+
+  -- <w|A⊗B|w> / <w|w>: the mean of the product of two measurements, A on the first
+  -- qubit and B on the second
+  together  => fn((A, B, w), let(
+                 inner => braket_in(two_qubits),
+                 fst(inner(w, both(A, B)(w))) / fst(inner(w, w)))),
+
+  claim(
+    -- ---- bra and ket ----
+
+    braket(up, up) = real(1),
+    braket(up, down) = real(0),
+    braket(right, front) = (1, 1),    -- 1 + i
+    braket(front, right) = (1, -1),
+
+    -- <x|y> is a map from amplitudes to amplitudes, and |x><x| one from states to
+    -- states. For x of length 1 it is the projection to x. The law for all x and y is
+    -- written without `.`, which the checker does not follow for unknown x and y.
+    (bra(right) . ket(front))(real(1)) = (1, 1),
+    (ket(up) . bra(up))(front) = up,
+    proof(×(State, State, Amplitude), fn((x, y, c), bra(x)(ket(y)(c)) = mul(braket(x, y), c))),
+
+    -- ---- measuring one qubit ----
+
+    probability(up, right) = (1 / 2),
+    probability(right, right) = 1,
+    probability(left, right) = 0,
+    probability(front, right) = (1 / 2),
+
+    -- 3|0> + 4i|1>, whose length is 5
+    probability(up, ((3, 0), (0, 4))) = (9 / 25),
+    probability(down, ((3, 0), (0, 4))) = (16 / 25),
+    expectation(Z)((real(3), (0, 4))) = (-7 / 25),
+
+    -- For every state: it is found as itself, and up and down are all there is
+    proof(Nonzero, fn(x, probability(x, x) = 1)),
+    proof(Nonzero, fn(x, (probability(up, x) + probability(down, x)) = 1)),
+
+    -- A factor changes the numerator and the denominator of a probability in the
+    -- same way, so x and cx are the same state
+    proof(×(State, State, Amplitude), fn((x, y, c), and(
+      size2(braket(x, scale(c, y))) = (size2(c) * size2(braket(x, y))),
+      norm(scale(c, y)) = (size2(c) * norm(y))))),
+
+    -- ---- the Pauli matrices ----
+
+    -- X² = Y² = Z² = 1 and XY = iZ
+    proof(State, fn(x, and(X(X(x)) = x, Y(Y(x)) = x, Z(Z(x)) = x))),
+    proof(State, fn(x, X(Y(x)) = scale(i, Z(x)))),
+
+    -- [X, Y] = 2iZ, and so on around. So no two of them can be measured together.
+    proof(State, fn(x, and(
+      commutator(X, Y)(x) = scale((0, 2), Z(x)),
+      commutator(Y, Z)(x) = scale((0, 2), X(x)),
+      commutator(Z, X)(x) = scale((0, 2), Y(x))))),
+
+    -- They are Hermitian: <x|Ay> = <Ax|y>
+    proof(Two, fn((x, y), and(
+      braket(x, X(y)) = braket(X(x), y),
+      braket(x, Y(y)) = braket(Y(x), y),
+      braket(x, Z(y)) = braket(Z(x), y)))),
+
+    -- The square of a spin in any direction is the square of its length. So for a
+    -- direction of length 1 a measurement gives 1 or -1.
+    proof(×(Number, Number, Number, State), fn((a, b, c, x),
+      spin(a, b, c)(spin(a, b, c)(x)) = scale(real((a * a) + (b * b) + (c * c)), x))),
+
+    -- Hadamard turns Z into X. Twice Hadamard is 2 here, because 1/√2 is left out.
+    hadamard(up) = right,
+    hadamard(down) = left,
+    proof(State, fn(x, hadamard(Z(hadamard(x))) = scale(real(2), X(x)))),
+
+    -- ---- entanglement ----
+
+    bell = (up, down),
+    entangled(bell),
+    not(entangled(tensor(right, front))),
+
+    -- Each qubit alone gives 1 or -1 with the same chance, but both give the same
+    together(Z, id, bell) = 0,
+    together(id, Z, bell) = 0,
+    together(Z, Z, bell) = 1,
+    together(X, X, bell) = 1,
+    together(Y, Y, bell) = -1,
+
+    -- Bell's inequality (CHSH). If each measurement had its value 1 or -1 before it
+    -- is made, then ab + ab' + a'b - a'b' would always be 2 or -2, and its mean
+    -- between those. So the square of the mean would be at most 4.
+    proof(×(Sign, Sign, Sign, Sign), fn((a, a1, b, b1),
+      let(s => ((a * b) + (a * b1) + (a1 * b)) - (a1 * b1), or(s = 2, s = -2)))),
+
+    -- The Bell state gives 8. The directions of b and b' have length √2, so their
+    -- mean has to be divided by √2, and its square by 2.
+    let(
+      b   => spin(1, 0, 1),
+      b1  => spin(-1, 0, 1),
+      s   => (together(Z, b, bell) + together(Z, b1, bell) + together(X, b, bell))
+               - together(X, b1, bell),
+      ((s * s) / 2) = 8),
+
+    -- ---- no cloning ----
+
+    -- A machine that copies a qubit would send |x>|0> to |x>|x>, for every x. It is
+    -- linear, so for x = a|0> + b|1> it gives ap + bq, where p and q are what it
+    -- gives for |0> and |1>. No p and q are right for |0>, |1> and |0> + |1>.
+    proof(×(Two_qubits, Two_qubits), fn((p, q), not(and(
+      p = tensor(up, up),
+      q = tensor(down, down),
+      sum_in(two_qubits)(p, q) = tensor(right, right))))),
+
+    -- CNOT copies |0> and |1>, but makes an entangled state of |0> + |1>
+    cnot(tensor(up, up)) = tensor(up, up),
+    cnot(tensor(down, up)) = tensor(down, down),
+    cnot(tensor(right, up)) = bell,
+
+    log("quantum.axm: every claim holds")
+  )
+)
