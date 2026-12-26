@@ -177,6 +177,18 @@ let rec expr s =
   in
   postfix (primary s)
 
+(* An expression, or a => b for the pair (a, b). *)
+and item s =
+  let a = expr s in
+  if not (is s (Punct "=>")) then a
+  else begin
+    ignore (next s);
+    let b = expr s in
+    if is s (Punct "=>") then
+      fail_at (snd (peek s)) "a => b => c could mean two things; write (a => b) => c or a => (b => c)";
+    { a with node = Tuple [ a; b ] }
+  end
+
 (* As [list], but open(M, x) may stand among the entries of a let. *)
 and let_parts s =
   let part () =
@@ -184,7 +196,7 @@ and let_parts s =
     | (Ident "open", pos) :: (Punct "(", _) :: rest ->
       s.toks <- rest;
       `Open (open_form pos (list s ")"))
-    | _ -> `Expr (expr s)
+    | _ -> `Expr (item s)
   in
   if is s (Punct ")") then (ignore (next s); [])
   else
@@ -200,7 +212,7 @@ and list s close =
   if is s (Punct close) then (ignore (next s); [])
   else
     let rec go acc =
-      let acc = expr s :: acc in
+      let acc = item s :: acc in
       if is s (Punct ",") then (ignore (next s); go acc)
       else (expect s (Punct close); List.rev acc)
     in
@@ -222,7 +234,12 @@ and primary s =
     | Punct "[" -> List (list s "]")
     | Punct "{" -> set_of (list s "}")
     | Punct "(" -> (
-      match list s ")" with [ e ] -> Paren e | es -> Tuple es)
+      let first = match s.toks with (_, at) :: _ -> at | [] -> pos in
+      match list s ")" with
+      (* (a => b) is (a, b). In ((a, b)) the pair starts with a bracket. *)
+      | [ { node = Tuple [ a; _ ] as pair; _ } ] when a.pos = first -> pair
+      | [ e ] -> Paren e
+      | es -> Tuple es)
     | _ -> fail_at pos "expected an expression, found %s" (Lexer.show t)
   in
   { pos; node }
@@ -233,12 +250,12 @@ let stmt s =
     s.toks <- rest;
     open_form pos (list s ")")
   | _ ->
-  let lhs = expr s in
+  let lhs = item s in
   if not (is s (Operator "=")) then Expr lhs
   else begin
     ignore (next s);
     while is s Newline || is s Blank do ignore (next s) done;
-    let rhs = expr s in
+    let rhs = item s in
     match lhs.node with
     | Name x when List.mem x reserved -> fail_at lhs.pos "`%s` is reserved" x
     | Name x -> Bind (lhs.pos, x, rhs)
