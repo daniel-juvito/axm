@@ -4210,6 +4210,140 @@ let list_induction () =
   check "generated laws about recursion over lists" (!proven > 40 && !refuted > 80) (fun () ->
       p "%d proven, %d refuted" !proven !refuted)
 
+(* A proven law is known to the proofs after it. *)
+let lemmas () =
+  let p = Printf.sprintf in
+  let defs =
+    [ "Nat => fn(n, and(Integer(n), not(n < 0)))"; "Nums => List(Number)"; "Two => ×(List(Number), List(Number))";
+      "sum_to => fn(n, if(n = 0, 0, n + sum_to(n - 1)))"; "cubes => fn(n, if(n = 0, 0, (n * n * n) + cubes(n - 1)))";
+      "acc => fn((a, n), if(n = 0, a, acc(a + n, n - 1)))"; "pow2 => fn(n, if(n = 0, 1, 2 * pow2(n - 1)))";
+      "pw => fn((x, n), if(n = 0, 1, x * pw(x, n - 1)))"; "fib => fn(n, if(n < 2, n, fib(n - 1) + fib(n - 2)))";
+      "size => fn(xs, if(xs = [], 0, 1 + size(tail(xs))))"; "rev => fn(xs, if(xs = [], [], rev(tail(xs)) ++ [head(xs)]))";
+      "onto => fn((xs, done), if(xs = [], done, onto(tail(xs), [head(xs)] ++ done)))";
+      "total => fn(xs, if(xs = [], 0, head(xs) + total(tail(xs))))"; "nothing => fn(x, x = ())"; "lost => fn(n, lost(n) + 1)" ]
+  in
+  let program ?(last = "1") laws = String.concat "\n" (defs @ List.map (p "claim(proof(%s))") laws @ [ last ]) in
+  let ok laws = passed (program laws) "1" in
+  let open_ ?(why = "this law is not proven") laws = warned (program laws) why "1" in
+  let sums = "Nat, fn(n, (2 * sum_to(n)) = (n * (n + 1)))"
+  and squares = "Nat, fn(n, cubes(n) = (sum_to(n) * sum_to(n)))"
+  and reversed = "Two, fn((xs, ys), rev(xs ++ ys) = (rev(ys) ++ rev(xs)))"
+  and twice = "Nums, fn(xs, rev(rev(xs)) = xs)" in
+  ok [ sums; squares ];
+  ok [ reversed; twice ];
+  (* A law that is more general, for one value of a variable *)
+  ok [ "×(Number, Nat), fn((a, n), acc(a, n) = (a + sum_to(n)))"; "Nat, fn(n, acc(0, n) = sum_to(n))" ];
+  ok [ "Two, fn((xs, ys), onto(xs, ys) = (rev(xs) ++ ys))"; "Nums, fn(xs, rev(xs) = onto(xs, []))" ];
+  ok [ "×(Number, Nums), fn((a, xs), fold(fn((n, x), n + 1), a, xs) = (a + len(xs)))";
+       "Nums, fn(xs, fold(fn((n, x), n + 1), 0, xs) = len(xs))" ];
+  ok [ "×(Number, Nat, Nat), fn((x, a, b), pw(x, a + b) = (pw(x, a) * pw(x, b)))";
+       "×(Number, Nat), fn((x, n), pw(x, 2 * n) = (pw(x, n) * pw(x, n)))" ];
+  ok [ "Two, fn((xs, ys), size(xs ++ ys) = (size(xs) + size(ys)))"; "Two, fn((xs, ys), size(xs ++ ys) = size(ys ++ xs))" ];
+  ok [ "Two, fn((xs, ys), total(xs ++ ys) = (total(xs) + total(ys)))"; "Nums, fn(xs, total(rev(xs)) = total(xs))" ];
+  ok [ reversed; "×(Nums, Nums, Nums), fn((xs, ys, zs), rev(xs ++ ys ++ zs) = (rev(zs) ++ rev(ys) ++ rev(xs)))" ];
+  (* More than one law, one after the other *)
+  ok [ reversed; twice; "Two, fn((xs, ys), rev(rev(xs) ++ rev(ys)) = (ys ++ xs))" ];
+  ok [ "Nat, fn(n, pow2(n) > 0)"; "Nat, fn(n, pow2(n + 1) = (2 * pow2(n)))"; "Nat, fn(n, not(fib(n) < 0))";
+       "Nat, fn(n, fib(n) < pow2(n))" ];
+  (* A claim about a structure uses them too. *)
+  passed (program ~last:"claim(iso(Nums, Nums, rev, rev))\n1" [ reversed; twice ]) "1";
+  (* In the other order the first is not proven, and what is not proven is not used. *)
+  open_ [ squares; sums ] ~why:"induction on n: proven for n = 0, but not the step from n - 1 to n";
+  open_ [ twice; reversed ] ~why:"induction on xs: proven for xs = [], but not the step to one more element";
+  open_ [ twice; "Nums, fn(xs, rev(rev(rev(xs))) = rev(xs))" ];
+  (* It holds for its own type only, and for what it says only. *)
+  open_ [ "{0, 1, 2, 3}, fn(n, (2 * sum_to(n)) = (n * (n + 1)))"; squares ];
+  open_ [ "fn(n, and(Integer(n), n > 5)), fn(n, or(false, (2 * sum_to(n)) = (n * (n + 1))))"; squares ];
+  open_ [ "Nat, fn(n, or(n > 3, (2 * sum_to(n)) = (n * (n + 1))))"; squares ];
+  open_ [ sums; "Integer, fn(n, (2 * sum_to(n)) = (n * (n + 1)))" ];
+  (* At n = 0 this asks for sum_to(-1), which has no result. *)
+  open_ [ sums; "Nat, fn(n, (2 * sum_to(n - 1)) = (n * (n - 1)))" ];
+  open_ [ sums; "Integer, fn(n, sum_to(n) = sum_to(n))" ];
+  open_ [ sums; "Integer, fn(n, or(sum_to(n) = 0, true))" ];
+  open_ [ sums; "Nat, fn(n, (lost(n) + sum_to(n)) = (lost(n) + 1 + sum_to(n)))" ];
+  rejected (program [ reversed; "Two, fn((xs, ys), rev(xs ++ ys) = (rev(xs) ++ rev(ys)))" ])
+    "the law does not hold for tuple ([0], [1])";
+  (* What is proven where k is 0 does not hold for other k. *)
+  let for_zero last =
+    String.concat "\n"
+      (defs
+       @ [ "kept => fn((k, n), if(n = 0, k, kept(k, n - 1)))";
+           "g => fn(k, claim(nothing(if(k = 0, proof(Nat, fn(n, kept(k, n) = 0)), ())), \
+            claim(nothing(proof(Nat, fn(n, (kept(k, n) + 0) = 0))), 1)))"; last ])
+  in
+  passed (for_zero "g(0)") "1";
+  rejected (for_zero "g(0) + g(1)") "the law does not hold for Number 0";
+  (* Generated: what is proven after other laws holds for the values that are tried here. *)
+  Random.init 60;
+  let pick l = List.nth l (Random.int (List.length l)) in
+  let shuffled l = List.map snd (List.sort compare (List.map (fun x -> (Random.bits (), x)) l)) in
+  let numbers =
+    ( [ "f(n - 1) + n"; "2 * f(n - 1)"; "f(n - 1) + 1"; "f(n - 1) + (n * n)"; "f(n - 1) - n"; "0 - f(n - 1)";
+        "f(n - 1) + g(n)"; "g(n) + f(n - 1)"; "f(n - 1) + (2 * n) + 1"; "abs(f(n - 1) - 1)" ],
+      [ "g(n) = (n * n)"; "g(n) = n"; "(2 * g(n)) = (n * (n + 1))"; "(2 * f(n)) = (n * (n + 1))"; "f(n) = g(n)";
+        "f(n) = (g(n) * g(n))"; "f(n) = (2 * g(n))"; "not(g(n) < 0)"; "not(f(n) < 0)"; "g(n) > 0"; "not(f(n) < g(n))";
+        "f(n + k) = (f(n) + f(k))"; "g(n + k) = (g(n) * g(k))"; "g(2 * n) = (g(n) * g(n))"; "g(n) = g(0)";
+        "f(n + k) = f(k + n)"; "(f(n) + g(k)) > -1"; "g(n + 1) > g(n)"; "f(g(n)) = f(n)" ],
+      (fun step -> p "fn(n, if(n = 0, %s, %s))" (pick [ "0"; "0"; "1" ]) step),
+      "×(Nat, Nat)", "(n, k)",
+      List.concat_map (fun n -> List.map (fun k -> p "L((%d, %d))" n k) [ 0; 1; 2; 3 ]) [ 0; 1; 2; 3; 4 ] )
+  and lists =
+    ( [ "[head(xs)] ++ f(tail(xs))"; "f(tail(xs)) ++ [head(xs)]"; "[2 * head(xs)] ++ f(tail(xs))"; "f(tail(xs))";
+        "[head(xs), head(xs)] ++ f(tail(xs))"; "g(tail(xs)) ++ [head(xs)]"; "f(tail(xs)) ++ [2 * head(xs)]" ],
+      [ "f(xs ++ ys) = (f(xs) ++ f(ys))"; "f(xs ++ ys) = (f(ys) ++ f(xs))"; "g(xs ++ ys) = (g(xs) ++ g(ys))";
+        "g(xs ++ ys) = (g(ys) ++ g(xs))"; "f(f(xs)) = xs"; "g(g(xs)) = xs"; "f(g(xs)) = g(f(xs))"; "f(g(xs)) = xs";
+        "len(f(xs)) = len(xs)"; "len(g(f(xs))) = len(xs)"; "f(xs) = g(xs)"; "total(f(xs)) = total(xs)";
+        "total(xs ++ ys) = (total(xs) + total(ys))"; "total(f(xs)) = (2 * total(xs))"; "total(g(xs)) = total(f(xs))";
+        "f(f(xs) ++ g(ys)) = (g(f(ys)) ++ f(f(xs)))" ],
+      (fun step -> p "fn(xs, if(xs = [], [], %s))" step),
+      "Two", "(xs, ys)",
+      List.concat_map
+        (fun x -> List.map (fun y -> p "L((%s, %s))" x y) [ "[]"; "[1]"; "[2, 0, 1]" ])
+        [ "[]"; "[0]"; "[3]"; "[1, 2]"; "[1, 1]"; "[-1, 2, -3]" ] )
+  in
+  let as_g = String.map (function 'f' -> 'g' | c -> c) in
+  let lemma_file own t vars laws =
+    let laws = List.map (fun law -> p "proof(%s, fn(%s, %s))," t vars law) laws in
+    let oc = open_out_bin temp in
+    output_string oc
+      (p "let(\n%s,\nclaim(\n%s\n1))" (String.concat ",\n" (defs @ own)) (String.concat "\n" laws));
+    close_out oc;
+    let first = List.length defs + List.length own + 3 in
+    match Check.file ~args:[] temp with
+    | Rejected _ -> None
+    | Passed -> Some []
+    (* A false law, which stops the program: what comes after it is not looked at. *)
+    | Warned is when List.exists (fun (i : Check.issue) -> contains i.text "does not hold") is -> None
+    | Warned is -> Some (List.map (fun (i : Check.issue) -> i.pos.line - first) is)
+  in
+  let proven = ref 0 and only_after = ref 0 in
+  for i = 1 to 24 do
+    let steps, laws, func, t, vars, values = if i mod 2 = 0 then numbers else lists in
+    let own_steps = List.filter (fun s -> not (contains s "g(")) steps in
+    let own = [ p "g => %s" (func (as_g (pick own_steps))); p "f => %s" (func (pick steps)) ] in
+    let alone = List.filter_map (fun l -> Option.map (fun w -> (l, w = [])) (lemma_file own t vars [ l ])) laws in
+    let laws = shuffled alone in
+    match lemma_file own t vars (List.map fst laws) with
+    | None -> check "no law is rejected because of other laws" false (fun () -> String.concat "\n" own)
+    | Some open_laws ->
+      List.iteri
+        (fun i (law, by_itself) ->
+          if not (List.mem i open_laws) then begin
+            incr proven;
+            if not by_itself then incr only_after;
+            let session = Interp.session (Interp.create (fst (recorder []))) in
+            let src =
+              p "%s\nL => fn(%s, %s)\nand(%s)" (String.concat "\n" (defs @ own)) vars law (String.concat ", " values)
+            in
+            let r = Result.map (String.concat "\n") (Interp.eval_source session src) in
+            check ("proven: " ^ src) (r = Ok "true") (fun () -> match r with Ok s | Error s -> s)
+          end
+          else if by_itself then check "other laws do not get in the way" false (fun () -> String.concat "\n" (law :: own)))
+        laws
+  done;
+  check "generated laws after other laws" (!proven > 80 && !only_after > 5) (fun () ->
+      p "%d proven, %d of them only after others" !proven !only_after)
+
 (* With names of groups as arguments, only those run. *)
 let () =
   groups
@@ -4222,7 +4356,7 @@ let () =
       ("random_subtypes", random_subtypes); ("recursive_types", recursive_types); ("laws", laws);
       ("endings", endings); ("sessions", sessions); ("subgroups", subgroups); ("metrics", metrics);
       ("alphabets", alphabets); ("unknown_lists", unknown_lists); ("induction", induction);
-      ("list_induction", list_induction);
+      ("list_induction", list_induction); ("lemmas", lemmas);
       ("squares", squares); ("hypercomplex", hypercomplex); ("derivatives", derivatives);
       ("geometry", geometry); ("quantum", quantum); ("series", series); ("linear", linear); ("long_loops", long_loops);
       ("random_loops", fun () -> random_loops 250); ("random", random 30_000);

@@ -141,7 +141,7 @@ let predicates ctx : t Subtype.world =
     && List.for_all2 (fun (k, v) (l, w) -> k = l && (v == w || same n v w)) a.vars b.vars
   in
   let inside env e = Option.map opened (Subtype.quietly ctx (fun () -> eval ctx env e)) in
-  { assumed = []; pending = [];
+  { assumed = []; pending = []; laws = [];
     same = same 4;
     name = (function
         | Operator o -> Some o.op
@@ -847,9 +847,12 @@ let functions =
     fn2 "proof" (fun ctx a law ->
         let pos = ctx.pos in
         let a = as_type ctx "proof" a in
-        match Subtype.decide (predicates ctx) a (as_type ctx "proof" law) with
+        let law = as_type ctx "proof" law in
+        let w = { (predicates ctx) with laws = ctx.laws } in
+        match Subtype.decide w a law with
         | `Not v -> Ast.fail_at pos "the law does not hold for %s" (Structure.describe v)
-        | `Proven | `Undecided -> unit) ]
+        | `Proven -> ctx.laws <- Subtype.with_law w (a, law) ctx.laws; unit
+        | `Undecided -> unit) ]
 
 let register () =
   if Hashtbl.length builtins = 0 then begin

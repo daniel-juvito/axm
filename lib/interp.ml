@@ -434,7 +434,7 @@ let () =
 let create rt =
   Builtins.register ();
   { rt; modules = Hashtbl.create 8; pos = Ast.no_pos; own = ""; site = Ast.no_pos; depth = 0; waiting = 0;
-    stack = [] }
+    stack = []; laws = [] }
 
 let guard ctx f =
   let failed pos msg =
