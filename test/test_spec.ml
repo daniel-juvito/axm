@@ -853,6 +853,34 @@ power  =  on(Monoid, fn((S, op, e), fn((x, n), get(map(\n\
          Category(one_object(Number, *, 1)), Category(one_object(Number, -, 0)), Category(one_object(Number, *, 0))] \
          = [true, false, false, true, true, false, false]")
     [ []; [ category ] ];
+  let between =
+    [ "injective   =  fn((A, B, f), and(→(A, B)(f),\n\
+      \                 sub(×(A, A), fn((x, y), or(≠(f(x), f(y)), =(x, y))))))";
+      "surjective  =  fn((A, B, f, g), and(→(A, B)(f), →(B, A)(g),\n\
+      \                 sub(B, fn(y, =(f(g(y)), y)))))";
+      "iso         =  fn((A, B, f, g), and(surjective(A, B, f, g), surjective(B, A, g, f)))" ]
+  and doubled = "double = fn(x, x(*)(2))\nhalf = fn(x, x(/)(2))\nEven = fn(x, and(Number(x), =(mod(x,2),0)))" in
+  List.iter quoted between;
+  List.iter (holds ~defs:doubled)
+    [ "injective(Integer, Integer, double)         =  true"; "surjective(Integer, Even, double, half)     =  true";
+      "iso(Integer, Even, double, half)            =  true";
+      "iso({true, false}, {0, 1}, fn(b, if(b, 1, 0)), fn(n, =(n, 1)))  =  true" ];
+  rejects "injective(Number, Number, fn(x, x(*)(x)))   =  true" "f gives the same for both parts of tuple (1, -1)";
+  rejects ~defs:doubled "surjective(Integer, Integer, double, half)  =  true"
+    "g does not give a member of A for Number 1";
+  holds "proof(Group, fn((S, op, e), iso(S, S, inverse(S, op, e), inverse(S, op, e))))  =  ()";
+  (* The definitions in the spec, and what is built in. *)
+  List.iter
+    (fun more ->
+      derived ~defs:(from (more @ [ doubled ]))
+        "Z4 = {0, 1, 2, 3}\ntwice = fn(x, mod(x(*)(2), 4))\nturn = fn(x, mod(x(+)(3), 4))\n\
+         [injective(Integer, Even, double), injective(Integer, {0}, double), injective(Z4, Z4, twice), \
+         injective(Z4, Z4, turn), surjective(Integer, Even, double, half), surjective(Integer, Integer, double, half), \
+         surjective(×(Number, Number), Number, fst, fn(y, (y, 0))), surjective(Z4, Z4, twice, id), \
+         iso(Integer, Even, double, half), iso(Number, Number, double, half), iso(Number, Number, double, id), \
+         iso({0, 1}, Z4, id, id), iso(Z4, Z4, turn, fn(x, mod(x(+)(1), 4)))] \
+         = [true, false, false, true, true, false, true, false, true, true, false, false, true]")
+    [ []; between ];
   let functor_ = {|Functor     =  fn((C, D, F, fmap), and(Category(C), Category(D), functorial(C)(D)(F, fmap)))
 functorial  =  fn((Obj, Hom, comp, id), fn((Obj2, Hom2, comp2, id2), fn((F, fmap), and(
   sub(Obj, fn(a, has(Obj2, F(a)))),
