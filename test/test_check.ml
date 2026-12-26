@@ -316,9 +316,29 @@ let infix () =
   (* Not proven to be associative, so there is a warning, as for f(1, 2, 3). *)
   warned "f => fn((x, y), cat(x, y))\nclaim(Semigroup(List(Number), f), [1] f [2] f [3])" "the claim Semigroup is not proven" "[1, 2, 3]";
   rejected "1 + true" "`+` expects Number, got Boolean true";
-  rejected "7 mod 5" "`mod` is not known to be associative";
-  rejected "f => fn((x, y), x + y)\n1 f 2" "or claim Semigroup(T, f)";
-  rejected "f => fn((op, a), a op a)\nf(-, 3)" "`op` is not known to be associative";
+  passed "[7 mod 5, 8 - 3]" "[2, 5]";
+  passed "f => fn((op, a), a op a)\nf(-, 3)" "0";
+  rejected "7 mod 5 mod 2" "`mod` is not known to be associative";
+  rejected "f => fn((x, y), x + y)\n1 f 2 f 3" "or claim Semigroup(T, f)";
+  rejected "f => fn((op, a), a op a op a)\nf(-, 3)" "`op` is not known to be associative";
+  (* Relations *)
+  passed "f => fn(n, if(0 < n < 5, 10 / n, 0))\nf(3)" "10/3";
+  passed "async(read(\"in\"), fn(s, log(show(if(0 < len(s) < 5, 10 / len(s), 0)))))" "";
+  passed "sub(fn(x, Number(x) and (0 < x < 10)), fn(x, Number(x) and (-1 < x < 11)))" "true";
+  passed "sub(fn(x, Number(x) and (0 < x < 12)), fn(x, Number(x) and (-1 < x < 11)))" "false";
+  passed "proof(fn(x, Number(x) and (0 < x < 10)), fn(x, x > 0))" "()";
+  passed "proof(Number, fn(x, not(x < x < 3)))" "()";
+  rejected "proof(Number, fn(x, not(1 < x < 3)))" "";
+  passed "le => fn((x, y), not(x > y))\nclaim(Transitive(Number, le), 1 le 2 le 2 le 5)" "true";
+  passed "cong => fn((x, y), ((x - y) mod 3) = 0)\nclaim(Transitive(Integer, cong), 1 cong 4 cong 7)" "true";
+  passed "Six => {1, 2, 3, 6}\ndivides => fn((x, y), (y mod x) = 0)\nclaim(Transitive(Six, divides), 1 divides 2 divides 6)" "true";
+  warned "Six => {1, 2, 3, 6}\ndivides => fn((x, y), (y mod x) = 0)\nclaim(Transitive(Six, divides), 1 divides 4 divides 8)"
+    "3 arguments are in a chain, but they are not proven to be in the type of the claim" "true";
+  warned "P => fn(n, and(Integer(n), n > 0))\ndivides => fn((x, y), (y mod x) = 0)\nclaim(Transitive(P, divides), 2 divides 4 divides 12)"
+    "`divides` is not proven to be transitive" "true";
+  rejected "near => fn((x, y), abs(x - y) < 2)\nclaim(Transitive(Number, near), 1 near 2 near 3)" "the claim Transitive is false";
+  rejected "eq => fn((x, y), x = y)\nB => {true, false}\nclaim(Semigroup(B, eq), Transitive(B, eq), false eq true eq false)" "both associative and transitive";
+  passed "[Transitive(Number, <), Transitive(Number, =), Transitive(Number, ≠)]" "[true, true, false]";
   (* The same program with a op b op c and with op(a, b, c) *)
   let p = Printf.sprintf in
   let pick a = a.(Random.int (Array.length a)) in
@@ -326,6 +346,7 @@ let infix () =
   let fine = ref 0 and wrong = ref 0 in
   let kinds =
     [| ([| "+"; "*"; "max"; "g" |], [| "0"; "1"; "-2"; "n"; "neg(n)" |]);
+       ([| "<"; ">"; "="; "le" |], [| "0"; "1"; "-2"; "n"; "neg(n)" |]);
        ([| "and"; "or" |], [| "true"; "false"; "b"; "=(1(/)(n), 1)" |]);
        ([| "cat" |], [| "[]"; "[n]"; "[b, 1]"; "\"x\"" |]);
        ([| "union"; "inter" |], [| "{}"; "{n}"; "{1, 2}"; "Number"; "inter()" |]);
@@ -336,7 +357,12 @@ let infix () =
       let a = pick (if Random.int 40 = 0 then snd (pick kinds) else atoms) in (a, a)
     else
       let op = pick (if Random.int 60 = 0 then [| "mod" |] else ops) in
-      let args = List.init (2 + Random.int 3) (fun _ -> gen (d - 1) kind) in
+      let relation = List.mem op [ "<"; ">"; "="; "le" ] in
+      let args = List.init (2 + Random.int 3) (fun _ -> gen (if relation then 0 else d - 1) kind) in
+      if relation then
+        let rec pairs = function (a, _) :: ((b, _) :: _ as rest) -> p "%s(%s, %s)" op a b :: pairs rest | _ -> [] in
+        (p "(%s)" (String.concat (p " %s " op) (List.map fst args)), p "and(%s)" (String.concat ", " (pairs args)))
+      else
       ( p "(%s)" (String.concat (p " %s " op) (List.map fst args)),
         p "%s(%s)" op (String.concat ", " (List.map snd args)) )
   in
@@ -344,7 +370,7 @@ let infix () =
     let a, b = gen 3 (pick kinds) in
     let given = pick [| "0, true"; "2, false"; "-1, true" |] in
     let program e =
-      p "max => fn((x, y), if(x(>)(y), x, y))\ng => fn((x, y), abs(x + y))\nclaim(Semigroup(Number, max), fn((n, b), %s)(%s))" e given
+      p "max => fn((x, y), if(x(>)(y), x, y))\ng => fn((x, y), abs(x + y))\nle => fn((x, y), not(x > y))\nclaim(Semigroup(Number, max), Transitive(Number, le), fn((n, b), %s)(%s))" e given
     in
     let one = program a in
     let v, r, t = both one and v', r', t' = both (program b) in

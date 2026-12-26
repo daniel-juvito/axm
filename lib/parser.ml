@@ -185,8 +185,8 @@ let let_form s pos parts =
   end
   else whole
 
-(* x(op)(y), where op computes. Next to an infix operator it would look as if
-   one of the two came first. *)
+(* x(op)(y), where op computes. Next to an infix operator that computes too it
+   would look as if one of the two came first. *)
 let is_section (e : Ast.t) =
   match e.node with
   | Call ({ node = Call (_, [ { node = Op o | Name o; _ } ]); _ }, _) ->
@@ -201,34 +201,43 @@ let ends : Lexer.token -> bool = function
 (* The operator that comes next, if there is one. *)
 let infix s =
   match peek s with
-  | Operator (("+" | "*" | "." | "..") as o), pos -> Some (o, { pos; node = Op o })
-  | Operator o, pos when o <> "=" -> fail_at pos "%s" (not_infix o ~claim:false)
+  | Operator o, pos -> Some (o, pos)
   | Number q, pos when Q.sign q < 0 ->
     let n = Q.to_string (Q.neg q) in
-    fail_at pos "-%s is a number here; write a + -%s, or -(a, %s)" n n n
-  | Ident x, pos when not (List.mem x reserved || ends (fst (List.nth s.toks 1))) ->
-    Some (x, { pos; node = Infix { pos; node = Name x } })
+    fail_at pos "-%s is a number here; write a - %s, with a space before the %s" n n n
+  | Ident x, pos when not (List.mem x reserved || ends (fst (List.nth s.toks 1))) -> Some (x, pos)
   | _ -> None
+
+(* Two operators in one expression *)
+let mixed pos o p =
+  if compares o && compares p then
+    fail_at pos "`%s` after `%s` needs brackets, as in (a %s b) and (b %s c)" p o o p
+  else fail_at pos "`%s` after `%s` needs brackets, as in (a %s b) %s c" p o o p
 
 (* a op b op c is op(a, b, c). There is no precedence. *)
 let rec expr s =
   let first = operand s in
   match infix s with
   | None -> first
-  | Some (o, op) ->
+  | Some (o, at) ->
+    let is_symbol = match peek s with Operator _, _ -> true | _ -> false in
     let rec go acc =
       match infix s with
       | None -> List.rev acc
-      | Some (p, { pos; _ }) when p <> o ->
-        fail_at pos "`%s` after `%s` needs brackets, as in (a %s b) %s c" p o o p
-      | Some _ -> ignore (next s); go (operand s :: acc)
+      | Some (p, pos) when p <> o -> mixed pos o p
+      | Some (_, pos) ->
+        if List.length acc = 2 && List.mem o [ "-"; "/"; "≠"; "×"; "→" ] then
+          fail_at pos "%s" (no_chain o ~claim:false);
+        ignore (next s);
+        go (operand s :: acc)
     in
     let args = go [ first ] in
     let bare (e : Ast.t) =
       if is_section e then fail_at e.pos "x(op)(y) next to `%s` needs brackets around it" o
     in
-    List.iter bare args;
-    { pos = first.pos; node = Call (op, args) }
+    if not (compares o) then List.iter bare args;
+    let op = if is_symbol then Op o else Infix (List.length args, { pos = at; node = Name o }) in
+    { pos = first.pos; node = Call ({ pos = at; node = op }, args) }
 
 and operand s =
   let rec postfix e =
@@ -313,13 +322,9 @@ and primary s =
 let start file src = { toks = Lexer.tokens file src; lets = [] }
 
 (* After an expression at the top there is nothing more on its line. *)
-let end_of_line s l =
+let end_of_line s =
   match peek s with
   | (Newline | Blank | Eof), _ -> ()
-  | Operator "=", pos -> (
-    match l.node with
-    | Name x -> fail_at pos "`=` only compares; a name gets its value in let(%s => ..., body)" x
-    | _ -> fail_at pos "`=` only compares; write claim(=(a, b), body) for what must be equal")
   | t, pos -> fail_at pos "expected end of line, found %s" (Lexer.show t)
 
 (* What is typed in a session, one entry on each line, as if the rest of the
@@ -353,9 +358,9 @@ let session file src =
       fail_at pos
         "a line cannot start with `(` right below another one; join it \
          to the line above, or leave an empty line between them"
-    | _, pos ->
+    | _ ->
       let entries = entry s in
-      end_of_line s (match entries with [ Expr e ] -> e | _ -> { pos; node = Wild });
+      end_of_line s;
       go false (List.rev_append entries acc)
   in
   go true []
@@ -367,7 +372,7 @@ let file name src =
   skip_lines s;
   if is s Eof then fail_at (snd (peek s)) "a file is one expression, and this one is empty";
   let e = item s in
-  end_of_line s e;
+  end_of_line s;
   skip_lines s;
   if not (is s Eof) then
     fail_at (snd (peek s)) "a file is one expression, which ends above; put names in let(x => ..., body)";

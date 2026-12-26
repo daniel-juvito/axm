@@ -40,11 +40,12 @@ let(
     =(x, 3),
     =(take(5, naturals), [0,1,2,3,4]),
 
-    -- 3. Infix, for associative operators
+    -- 3. Infix
+    (8 - 3) = 5,
+    1 < x < 10,
     =(1 + 2 + 3, 6),
     =((1 + 2) * 3, 9),
     =("a" cat "b" cat "c", "abc"),
-    1(<)(2) and 2(<)(3),
 
     -- 4. Composition
     =(..(square, double, inc)(3), 19),

@@ -41,11 +41,13 @@ and closure = {
   body : Ast.t;
   env : env;
   mutable folds : claim list;
-      (* that it is associative, so f(x, y, z) is f(f(x, y), z); see Interp.declare *)
+      (* that it is associative, so f(x, y, z) is f(f(x, y), z), or transitive, so
+         it is f(x, y) and f(y, z); see Interp.declare *)
 }
 
-(* Semigroup(T, f) = true, or Monoid(T, f, e) = true with an identity. *)
-and claim = { at : Ast.pos; operation : string; neutral : thunk option }
+(* Semigroup(T, f) = true, or Monoid(T, f, e) = true with an identity, or
+   Transitive(T, f) = true for a [relation]. *)
+and claim = { at : Ast.pos; operation : string; relation : bool; neutral : thunk option }
 
 and builtin = {
   name : string;

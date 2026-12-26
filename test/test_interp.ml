@@ -355,8 +355,8 @@ let grammar () =
   fails "map => 1" "`map` is reserved";
   fails "let(true => 1, 2)" "`let` expects a name here";
   fails "let(+ => 1, 2)" "`let` expects a name here";
-  fails "x = 1" "`=` only compares; a name gets its value in let(x => ..., body)";
-  fails "1(+)(1) = 2" "`=` only compares; write claim(=(a, b), body)";
+  fails "x = 1" "`x` is not bound; `=` only compares, and a name gets its value in let(x => ..., body)";
+  prints "1(+)(1) = 2" "true";
   fails "claim(=(+, 1))" "unification of + and 1 fails";
   List.iter (fun s -> fails s "`map` takes pairs of a key and its value")
     [ "map(1, 2)"; "map((1, 2), 3)"; "map((1, 2, 3))"; "map([1, 2])"; "map(())"; "p => (1, 2)\nmap(p)" ];
@@ -403,22 +403,54 @@ let infix () =
   prints (top ^ "(3 max 5) + 1)") "6";
   prints (top ^ "fn((op, a, b), a op b)(max, 1, 2))") "2";
   prints "claim(Monoid(Number, f, 0), 1 f 2 f 3)\nf => fn((x, y), x + y + (x * y))" "23";
-  fails "3 max 5" "`max` is not known to be associative, so it cannot stand between its arguments; write max(a, b), or claim Semigroup(T, max)";
+  prints "3 max 5" "5";
+  fails "3 max 5 max 4" "`max` is not known to be associative or transitive, so a max b max c needs brackets, as in (a max b) max c; or claim Semigroup(T, max) or Transitive(T, max)";
   fails "claim(Semigroup(Number, f), 1 f 2)\nf => fn((x, y), x(-)(y))" "is not associative";
-  fails "7 mod 5" "write mod(a, b)";
-  fails "k => 5\n1 k 2" "`k` is not known to be associative";
-  fails "same => =\n1 same 2" "`same` is not known to be associative";
-  fails "fn((op, a), a op a)(-, 3)" "`op` is not known to be associative";
-  fails "let(cat => fn((a, b), a), 1 cat 2)" "`cat` is not known to be associative";
+  (* Two values need no law *)
+  prints "[8 - 3, 6 / 4, 7 mod 5, -1 - -1]" "[5, 3/2, 2, 0]";
+  prints "[1 < 2, 1 > 2, 1 ≠ 2, 1 = 2]" "[true, false, true, false]";
+  prints "(Number × String)((1, \"a\"))" "true";
+  prints "(Number → Number)(neg)" "true";
+  prints "Char < Number" "false";
+  prints "Integer sub Number" "true";
+  prints "fn((op, a), a op a)(-, 3)" "0";
+  prints "let(cat => fn((a, b), a), 1 cat 2)" "1";
+  prints "n => 5\nn - 1" "4";
+  prints "(1 + 2) = 3" "true";
+  prints "1(+)(2) < 4" "true";
+  prints "x => 1\nclaim(x = 1, x < 2)" "true";
+  fails "x => 1\nclaim(x = 2, x)" "unification of 1 and 2 fails";
+  fails "k => 5\n1 k 2" "Number 5 is a value";
+  (* Relations *)
+  prints "x => 5\n[1 < x < 10, 1 < x < 3, 10 > x > 1 > 0, x = 5 = 5, 1 = 1 = 2]" "[true, false, true, true, false]";
+  prints "[<(1, 2, 3), >(1, 2, 3), sub({1}, {1, 2}, Number)]" "[true, false, true]";
+  prints "'a' < 'b' < 'c'" "true";
+  prints "{1} < {1, 2} < Integer < Number" "true";
+  prints "same => =\n1 same 1 same 1" "true";
+  prints "fn((op, a), a op a op a)(<, 3)" "false";
+  let le = "le => fn((x, y), not(x > y))\n" in
+  prints (le ^ "claim(Transitive(Number, le), [1 le 2 le 2, 1 le 3 le 2, le(1, 2, 3, 0)])") "[true, false, false]";
+  fails (le ^ "1 le 2 le 3") "or claim Semigroup(T, le) or Transitive(T, le)";
+  fails (le ^ "le(1, 2, 3)") "takes 2 argument(s), got 3";
+  fails "near => fn((x, y), abs(x - y) < 2)\nclaim(Transitive(Number, near), 1 near 2)" "the claim Transitive is false: it is not transitive for";
+  prints "Transitive(Number, ≠)" "false";
+  let both = "eq => fn((x, y), x = y)\nB => {true, false}\nclaim(Semigroup(B, eq), Transitive(B, eq), " in
+  prints (both ^ "false eq true)") "false";
+  fails (both ^ "false eq true eq false)") "is claimed to be both associative and transitive";
+  fails "1 < 2 < true" "`<` is not defined for";
+  prints "1 < 0 < true" "false";
+  fails "k => 5\n1 k 2 k 3" "`k` is not known to be associative or transitive";
+  fails "7 mod 5 mod 2" "as in (a mod b) mod c";
   List.iter
-    (fun o -> fails (Printf.sprintf "1 %s 2" o) (Printf.sprintf "`%s` is not known to be associative" o))
-    [ "-"; "/"; "<"; ">"; "≠"; "×"; "→" ];
+    (fun o -> fails (Printf.sprintf "1 %s 2 %s 3" o o) (Printf.sprintf "`%s` is not known to be associative" o))
+    [ "-"; "/"; "≠"; "×"; "→" ];
+  fails "1 < 2 = true" "`=` after `<` needs brackets, as in (a < b) and (b = c)";
   (* Two operators *)
   fails "1 + 2 * 3" "`*` after `+` needs brackets, as in (a + b) * c";
   fails "true and false or true" "`or` after `and` needs brackets";
   fails "2 * 3(+)(1)" "needs brackets around it";
   fails "2(+)(3) * 1" "needs brackets around it";
-  fails "5 -1" "-1 is a number here";
+  fails "5 -1" "-1 is a number here; write a - 1, with a space";
   (* Commas that are missing *)
   fails "[1 x 2]" "a comma may be missing";
   fails "{double inc}" "expected `}`, found `inc`";
@@ -843,8 +875,8 @@ let modules () =
   one "empty" "-- nothing\n" "main.axm:2:1: a file is one expression, and this one is empty";
   one "two expressions" "1\n2" "main.axm:2:1: a file is one expression, which ends above";
   one "a binding" "x => 1\n-- a comment\n\nx" "main.axm:4:1: a file is one expression, which ends above";
-  one "an old binding" "x = 1\n\nx" "main.axm:1:3: `=` only compares; a name gets its value in let(x => ..., body)";
-  one "an old claim" "1(+)(1) = 2" "main.axm:1:9: `=` only compares; write claim(=(a, b), body)";
+  one "an old binding" "x = 1\n\nx" "main.axm:3:1: a file is one expression, which ends above; put names in let(x => ..., body)";
+  one "an old binding on its own" "x = 1" "main.axm:1:1: `x` is not bound; `=` only compares, and a name gets its value in let(x => ..., body)";
   one "open alone" "open(import(\"lib\"))\n" "main.axm:1:1: `open` stands among the names of a `let`";
   good "file: comments and empty lines around it" [ ("main.axm", "\n-- one\n\n1(+)(1) -- two\n\n-- three\n") ] "2";
   good "file: names in claims in names"

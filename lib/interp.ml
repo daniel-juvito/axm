@@ -172,9 +172,11 @@ let rec resolve ~dir ~imports ~opened ~bound ~import scope (e : Ast.t) =
       if List.mem x Parser.reserved then
         Ast.fail_at e.pos "`%s` is syntax and must be called" x
       else Ast.fail_at e.pos "`%s` is not bound" x
-  | Infix { node = Name x; _ } when not (is_known x || List.mem x Parser.reserved) ->
+  | Call ({ node = Op "="; _ }, { node = Name x; pos } :: _) when not (is_known x || List.mem x Parser.reserved) ->
+    Ast.fail_at pos "`%s` is not bound; `=` only compares, and a name gets its value in let(%s => ..., body)" x x
+  | Infix (_, { node = Name x; _ }) when not (is_known x || List.mem x Parser.reserved) ->
     Ast.fail_at e.pos "`%s` is not bound; it stands where an operator would, so a comma may be missing before it" x
-  | Paren e | Infix e | Defer e | Import_dyn e | From (e, _) -> go e
+  | Paren e | Infix (_, e) | Defer e | Import_dyn e | From (e, _) -> go e
   | Tuple es | List es -> List.iter go es
   | Map { pairs; default } ->
     List.iter (fun (k, v) -> key k; go v) pairs;
@@ -209,14 +211,15 @@ let resolving ~dir ~imports ~opened ~bound ~import each =
   each (resolve ~dir ~imports ~opened ~bound ~import:later []);
   fun () -> List.iter (fun (pos, path) -> import pos path) (List.rev !files)
 
-(* The function bound to x folds if it is claimed to be associative. The mark
+(* The function bound to x takes more than two arguments if it is claimed to be
+   associative or transitive. The mark
    is on the function, so it stays when the function is passed on. *)
 let mark m x =
   match (Hashtbl.find m.binds x).state with
   | Done (Closure c) -> c.folds <- List.filter (fun (a : claim) -> a.operation = x) m.claims
   | _ -> ()
 
-(* What these statements claim to be associative, and where. *)
+(* What these statements claim to be associative or transitive, and where. *)
 let folds ~bound stmts =
   let claim (s : Ast.stmt) =
     match s with
@@ -253,8 +256,8 @@ let marked ~bound ~claim ~mark stmts =
   let own x = List.filter_map (fun (y, c) -> if x = y then Some c else None) claims in
   (List.map snd claims, List.map (fun x -> (x, mark (own x) x)) names)
 
-let claim_of ctx env (at, { Structure.operation; identity; _ }) =
-  { at; operation; neutral = Option.map (suspend_expr ctx env) identity }
+let claim_of ctx env (at, { Structure.operation; relation; identity; _ }) =
+  { at; operation; relation; neutral = Option.map (suspend_expr ctx env) identity }
 
 (* Bind the names of statements in the module of env, without evaluating them,
    so bindings may refer to each other in any order. *)
@@ -349,7 +352,7 @@ let values_in ~value claims =
     | Str s -> note (Value.of_string s)
     | Bool b -> note (Bool b)
     | Name x -> if List.mem x scope then None else Option.bind (value x) note
-    | Paren e | Infix e -> go scope e
+    | Paren e | Infix (_, e) -> go scope e
     | Tuple es -> whole (fun vs -> Value.Tuple vs) es
     | List es -> whole Value.of_list es
     | Call ({ node = Call (x, [ { node = Name o | Op o; _ } ]); _ }, [ y ]) -> (

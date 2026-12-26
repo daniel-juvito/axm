@@ -213,8 +213,22 @@ let () =
   holds "(1 + 2) * 3    =  9";
   rejects "1 + 2 * 3" "`*` after `+` needs brackets";
   holds ~defs:max "claim(Semigroup(Number, max), 3 max 5 max 4)  =  5";
-  rejects "7 mod 5" "`mod` is not known to be associative";
-  rejects "5 - 3" "`-` is not known to be associative";
+  holds "8 - 3                =  5";
+  holds "7 mod 5              =  2";
+  holds "(Number × String)((1, \"a\"))  =  true";
+  holds "1 < 2 < 3            =  true";
+  holds "1 < 5 < 3            =  false";
+  prints "2 = 2 = 2" "true";
+  holds "<(1, 2, 3)           =  true";
+  holds "{1} < {1, 2} < Number  =  true";
+  rejects "8 - 3 - 2" "a - b - c needs brackets";
+  rejects "1 ≠ 2 ≠ 1" "`≠` is not known to be associative or transitive";
+  let le = "le  =>  fn((x, y), not(x > y))" in
+  quoted le;
+  holds ~defs:le "claim(Transitive(Number, le), 1 le 2 le 2)    =  true";
+  holds ~defs:le "claim(Transitive(Number, le), le(1, 2, 2))    =  true";
+  holds ~defs:le "claim(Transitive(Number, le), 1 le 3 le 2)    =  false";
+  derived "=(=(false, true), false) = true";
   rejects "x  =>  1\nx  =>  2" "unification of 1 and 2 fails";
   holds "=(neg, neg)    =  true";
   rejects "=(neg, abs)" "cannot decide whether two functions are equal";
