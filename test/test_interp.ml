@@ -1061,6 +1061,8 @@ let examples () =
   check "combinatorics.axm" (r = (Ok (), "log 10 choose 3 is 120")) (show r);
   let r = go "graph.axm" in
   check "graph.axm" (r = (Ok (), "log graph.axm: every claim holds")) (show r);
+  let r = go "derivative.axm" in
+  check "derivative.axm" (r = (Ok (), "log derivative.axm: every claim holds")) (show r);
   let r = go "hello.axm" in
   check "hello.axm"
     (r = (Error "err: no such file: no-such-file", "log hello, axm;read no-such-file"))
@@ -1105,6 +1107,58 @@ let bernoulli () =
       check ("bernoulli(" ^ x ^ ") is an error") (Result.is_error (eval ("bernoulli(" ^ x ^ ")")))
         (fun () -> "it has a value"))
     [ "-1"; "1(/)(2)"; "'a'"; "[]" ]
+
+(* examples/lib/derivative.axm against the derivatives of random functions,
+   worked out here by the rules for the coefficients of a polynomial. *)
+let derivatives () =
+  Random.init 39;
+  let p = Printf.sprintf in
+  let rt, _ = recorder [] in
+  let s = Interp.session (Interp.create rt) in
+  let eval = Interp.eval_source s in
+  let is src want =
+    let r = eval src in
+    check src (r = Ok [ want ]) (fun () -> match r with Ok l -> String.concat ";" l | Error e -> e)
+  in
+  check "derivative: import" (Result.is_ok (eval {|open(import("../examples/lib/derivative"))|}))
+    (fun () -> "it fails");
+  let number q = p "(%s(/)(%s))" (Z.to_string (Q.num q)) (Z.to_string (Q.den q)) in
+  let at coefficients x = List.fold_right (fun c acc -> Q.add (Q.of_int c) (Q.mul acc x)) coefficients Q.zero in
+  let slope coefficients = List.mapi (fun i c -> i * c) coefficients |> List.tl in
+  (* c0 + x(c1 + x(c2 + ...)) *)
+  let body coefficients =
+    List.fold_right (fun c acc -> p "add(c(%d), mul(x, %s))" c acc) coefficients "zero"
+  in
+  let ring = "S, add, zero, mul, one" in
+  let random_polynomial () = List.init (2 + Random.int 4) (fun _ -> Random.int 13 - 6) in
+  for _ = 1 to 40 do
+    let f = random_polynomial () and g = random_polynomial () in
+    let x = Q.of_ints (Random.int 21 - 10) (1 + Random.int 5) in
+    let poly = p "fn((%s), let(c => whole(%s), fn(x, %s)))" ring ring (body f) in
+    is (p "%s(numbers)(%s)" poly (number x)) (Q.to_string (at f x));
+    is (p "derivative(%s)(numbers)(%s)" poly (number x)) (Q.to_string (at (slope f) x));
+    if List.length f > 2 then
+      is (p "derivative(derivative(%s))(numbers)(%s)" poly (number x)) (Q.to_string (at (slope (slope f)) x));
+    let quotient =
+      p "fn((%s, inv), let(c => whole(%s), fn(x, mul(%s, inv(%s)))))" ring ring (body f) (body g)
+    in
+    let below = at g x in
+    let src = p "rational_derivative(%s)(numbers_with_inverse)(%s)" quotient (number x) in
+    if Q.equal below Q.zero then
+      check (src ^ " is an error") (Result.is_error (eval src)) (fun () -> "it has a value")
+    else
+      is src
+        (Q.to_string
+           (Q.div
+              (Q.sub (Q.mul (at (slope f) x) below) (Q.mul (at f x) (at (slope g) x)))
+              (Q.mul below below)))
+  done;
+  for n = -20 to 20 do
+    is (p "whole(dual(numbers))(%d)" n) (p "(%d, 0)" n);
+    is
+      (p "whole({0, 1, 2, 3, 4}, fn((x, y), mod(x(+)(y), 5)), 0, fn((x, y), mod(x(*)(y), 5)), 1)(%d)" n)
+      (string_of_int (((n mod 5) + 5) mod 5))
+  done
 
 (* Random programs: whatever happens must be a value or an axm error, never
    an OCaml exception. Recursion is left out so that every program ends. *)
@@ -1214,5 +1268,5 @@ let equality () =
 let () =
   values (); equality (); errors (); grammar (); infix (); effects (); effect_laws (); loop_memory (); long_loops (); deep_recursion (); laws (); modules ();
   random_lets ();
-  sessions (); examples (); bernoulli (); substitution (); random ();
+  sessions (); examples (); bernoulli (); derivatives (); substitution (); random ();
   finish "interp"

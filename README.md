@@ -44,6 +44,8 @@ CI runs the build, the tests and the examples on every pull request and on every
 
 `examples/lib/alphabet.axm` moves characters: `offset(c, n)` along all of Unicode, and `rotate(alphabet)(c, n)` around in an alphabet, which is any text without a repeated character. The small and capital Latin letters, the digits and the Greek letters are ready to use. `examples/alphabet.axm` shows it.
 
+`examples/lib/derivative.axm` computes exact derivatives with dual numbers, for functions that are written for every ring: `derivative(f)`, `rational_derivative(f)` for functions that also divide, and Newton's method. `examples/derivative.axm` shows it.
+
 ## Documents
 
 | File | Contents |

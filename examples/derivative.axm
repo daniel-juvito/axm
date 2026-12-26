@@ -1,0 +1,63 @@
+-- What lib/derivative.axm gives: exact derivatives. If a claim is false, the
+-- program is rejected.
+let(
+  open(import("lib/derivative")),
+  open(import("lib/hypercomplex"), split_complex, ring),
+  open(import("lib/prelude"), iterate),
+
+  -- Functions over any ring. `whole(S, add, zero, mul, one)(n)` is the number n.
+
+  cube  => fn((S, add, zero, mul, one), fn(x, mul(x, mul(x, x)))),
+
+  -- x² - 2
+  below_two  => fn((S, add, zero, mul, one), let(
+                  c => whole(S, add, zero, mul, one),
+                  fn(x, add(mul(x, x), c(-2)))
+                )),
+
+  -- First x² - 2, then its cube
+  both  => fn((S, add, zero, mul, one),
+             .(cube(S, add, zero, mul, one), below_two(S, add, zero, mul, one))),
+
+  -- x/(1 + x²), which divides
+  hill  => fn((S, add, zero, mul, one, inv), fn(x, mul(x, inv(add(one, mul(x, x)))))),
+
+  -- A jump at 0, where it has no derivative
+  jump  => fn((S, add, zero, mul, one), fn(x, if(=(x, zero), one, x))),
+
+  claim(
+    =(cube(numbers)(2), 8),
+    =(derivative(cube)(numbers)(2), 12),
+    =(derivative(below_two)(numbers)(5), 10),
+
+    -- (x³)' = 3x², (x³)'' = 6x and (x³)''' = 6, for every number
+    proof(Number, fn(x, =(derivative(cube)(numbers)(x), 3(*)(x)(*)(x)))),
+    proof(Number, fn(x, =(derivative(derivative(cube))(numbers)(x), 6(*)(x)))),
+    proof(Number, fn(x, =(derivative(derivative(derivative(cube)))(numbers)(x), 6))),
+
+    -- The first one holds in every ring
+    proof(Ring, fn((S, add, zero, mul, one), sub(S, fn(x,
+      =(derivative(cube)(S, add, zero, mul, one)(x),
+        mul(add(one, add(one, one)), mul(x, x))))))),
+
+    -- such as the numbers a + bj with j² = 1: 3(1 + 2j)² = 15 + 12j
+    =(derivative(cube)(ring(split_complex))((1, 2)), (15, 12)),
+
+    -- The chain rule for these two functions: (f(g(x)))' = f'(g(x)) g'(x)
+    proof(Number, fn(x, =(
+      derivative(both)(numbers)(x),
+      derivative(cube)(numbers)(below_two(numbers)(x))(*)(derivative(below_two)(numbers)(x))))),
+
+    -- With division: the slope is (1 - x²)/(1 + x²)², so it is 0 at the top
+    =(rational_derivative(hill)(numbers_with_inverse)(2), -3(/)(25)),
+    =(rational_derivative(hill)(numbers_with_inverse)(1), 0),
+
+    -- Newton's method for the square root of 2. 577/408 is 1.414215...
+    =(take(4, iterate(newton(below_two), 1)), [1, 3(/)(2), 17(/)(12), 577(/)(408)]),
+
+    -- Not to be trusted: an `if` hides the jump
+    =(derivative(jump)(numbers)(0), 1),
+
+    log("derivative.axm: every claim holds")
+  )
+)

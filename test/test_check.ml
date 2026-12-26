@@ -3238,6 +3238,46 @@ let hypercomplex () =
   passed (import ^ "reciprocal(quaternion)(((1, 1), (1, 1)))")
     "map((just, ((1/4, -1/4), (-1/4, -1/4))))"
 
+(* examples/lib/derivative.axm *)
+let derivatives () =
+  let lib name = Filename.concat (Sys.getcwd ()) ("../examples/lib/" ^ name) in
+  let import = Printf.sprintf "open(import(\"%s\"))\n" (lib "derivative") in
+  let defs =
+    import
+    ^ "cube => fn((S, add, zero, mul, one), fn(x, mul(x, mul(x, x))))\n\
+       rec => fn((S, add, zero, mul, one, inv), inv)\n"
+  in
+  let holds src = passed (defs ^ src) "()" and wrong src = rejected (defs ^ src) "the law does not hold for" in
+  passed (defs ^ "[Ring(dual(numbers)), Ring(dual(dual(numbers)))]") "[true, true]";
+  passed (defs ^ "Field(dual(numbers))") "false";
+  holds "proof(Ring, fn(R, Ring(dual(R))))";
+  wrong "proof(Field, fn(R, Field(dual(R))))";
+  holds "proof(Number, fn(x, =(derivative(cube)(numbers)(x), 3(*)(x)(*)(x))))";
+  wrong "proof(Number, fn(x, =(derivative(cube)(numbers)(x), 2(*)(x)(*)(x))))";
+  holds "proof(Number, fn(x, =(derivative(derivative(cube))(numbers)(x), 6(*)(x))))";
+  let in_ring rhs =
+    "proof(Ring, fn((S, add, zero, mul, one), sub(S, fn(x, =(derivative(cube)(S, add, zero, mul, one)(x), "
+    ^ rhs ^ ")))))"
+  in
+  holds (in_ring "add(mul(x, x), add(mul(x, x), mul(x, x)))");
+  wrong (in_ring "add(mul(x, x), mul(x, x))");
+  (* (1/x)' x² = c, in every field: c is -1, and not 1 *)
+  let in_field sum =
+    "proof(Field, fn((S, add, zero, mul, one), sub(diff(S, {(zero)}), fn(x, =(add(mul(\
+     rational_derivative(rec)(with_inverse(S, add, zero, mul, one))(x), mul(x, x)), one), "
+    ^ sum ^ ")))))"
+  in
+  holds (in_field "zero");
+  wrong (in_field "one");
+  rejected (defs ^ "rational_derivative(rec)(numbers_with_inverse)(0)") "Number 0 is not in the domain";
+  rejected (defs ^ "whole(numbers)(1(/)(2))") "Number 1/2 is not in the domain";
+  rejected (defs ^ "newton(cube)(0)") "division by zero";
+  (* The same ring as the dual numbers of hypercomplex.axm. *)
+  holds
+    (Printf.sprintf "H => import(\"%s\")\n" (lib "hypercomplex")
+    ^ "(T, p, z, m, e) => dual(numbers)\n\
+       proof(×(T, T), fn((x, y), and(=(H(plus)(H(dual))(x, y), p(x, y)), =(H(times)(H(dual))(x, y), m(x, y)))))")
+
 (* Types that are a number or one of a few other values. *)
 let infinities () =
   let defs =
@@ -3355,7 +3395,7 @@ let () =
       ("random_subtypes", random_subtypes); ("recursive_types", recursive_types); ("laws", laws);
       ("endings", endings); ("sessions", sessions); ("subgroups", subgroups); ("metrics", metrics);
       ("alphabets", alphabets);
-      ("hypercomplex", hypercomplex); ("long_loops", long_loops);
+      ("hypercomplex", hypercomplex); ("derivatives", derivatives); ("long_loops", long_loops);
       ("random_loops", fun () -> random_loops 250); ("random", random 30_000);
       ("random_library", random ~library:true 6_000) ];
   Sys.remove temp;
