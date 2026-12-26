@@ -157,6 +157,13 @@ let predicates ctx : t Subtype.world =
         | Builtin { made = Restricted r; _ } -> Some (`On (r.domain, r.inside))
         | Builtin { made = Inverse_of { set; op; e; proven = true }; _ } -> Some (`Inverse (set, op, e))
         | Nil -> Some `Empty
+        | Cons _ as l ->
+          let rec cells acc = function
+            | Cons c -> cells (c.head :: acc) c.rest
+            | Nil -> Some (`Cells (List.rev acc))
+            | _ -> None
+          in
+          cells [] l
         | Map ({ entries = _ :: _ as entries; _ } as m)
           when List.for_all (function Value.Sym _, _ -> true | _ -> false) entries ->
           let get t () = Subtype.quietly ctx (fun () -> force ctx t) in

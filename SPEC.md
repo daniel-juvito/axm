@@ -1253,12 +1253,13 @@ proof(Bool, fn(x, =(or(x, true), x)))     -- rejected: the law does not hold for
 
 A `proof` among the claims of a library is checked when the library is imported, like the other claims. A counterexample there rejects the program that imports it.
 
-There are four ways to prove a law:
+There are five ways to prove a law:
 
 - **It follows from the definitions**, as for `sub` in section 8.
 - **`T` is finite.** Every member is checked. These types are finite: a set, a map with `_` mapped to `false`, a product of finite types, the functions from one finite type to another, an `or` or `union` of them, and an `and` or `inter` with a finite part. `x` equal to one of a few numbers is such a part, and so is a whole number `x` between two bounds that are at most 8 apart. Up to 10,000 members are checked; a larger type counts as infinite.
 - **It is about polynomials.** The next part explains this.
 - **It is linear arithmetic:** `+`, `-`, multiplication by a constant, comparisons, `div` and `mod` by a constant, and `and`, `or`, `not` and `if`.
+- **It is about lists** whose elements or length are not known. See below.
 
 A character in a law stands for its code, a whole number that is not a surrogate. `code` gives that number, and `char(n)` is followed if it is proven that `n` is the code of a character. So this is proven too:
 
@@ -1267,6 +1268,13 @@ proof(Char, fn(c, =(char(code(c)), c)))    -- passed
 ```
 
 If `T` has numbers and a few other values, such as `union(Number, {(Inf)})`, the law is proven for each of them.
+
+A law must have an answer for every value of `T`. If a part of it fails for some value, and `and` or `or` gets as far as that part, the law is not proven, even if the other parts would settle the answer:
+
+```
+proof(Number, fn(x, or(1(/)(x) = 0, true)))    -- a warning: it is an error for 0
+proof(Number, fn(x, or(true, 1(/)(x) = 0)))    -- passed: 1/x is never evaluated
+```
 
 Trying some values and finding no counterexample is not a proof. It gives a warning, no matter how many were tried.
 
@@ -1364,6 +1372,37 @@ Semiring(Up, near, Inf, plus, 0)  =  true
 ```
 
 The law must have an answer for each value. `x(+)(0)` is an error if `x` is `Inf`, so `proof(Up, fn(x, =(x(+)(0), x)))` gives a warning. For several variables every combination is looked at, up to 100. If there are more, the law gives a warning, unless it follows without looking at them one by one.
+
+### Laws about Lists
+
+A list in a law may have elements that are not known, or a length that is not known. It is treated as a word: single elements, with unknown lists between them. `++` joins two words, so these are decided:
+
+```
+Lists  => ×(List(Number), List(Number))
+
+proof(Lists, fn((xs, ys), len(xs ++ ys) = (len(xs) + len(ys))))               -- passed
+proof(×(Number, Number, Number), fn((a, b, c), ([a, b] ++ [c]) = [a, b, c]))    -- passed
+proof(Lists, fn((xs, ys), (xs ++ ys) = (ys ++ xs)))                          -- rejected: not for ([0], [1])
+```
+
+Where the law asks for the first element of an unknown list, or whether it is `[]`, it is followed for both answers: the list is `[]`, or an element and the rest.
+
+```
+proof(List(Number), fn(xs, or(xs = [], ([head(xs)] ++ tail(xs)) = xs)))    -- passed
+```
+
+`len`, `head`, `tail`, `cat`, `take` and `split` are known for unknown lists, and `lmap`, `filter` and `fold` for lists of a known length. A function that calls itself is followed as far as it goes. If the length is known, that is to the end:
+
+```
+rev  => fn(xs, if(xs = [], [], rev(tail(xs)) ++ [head(xs)]))
+
+proof(×(Number, Number, Number), fn((a, b, c), rev([a, b, c]) = [c, b, a]))    -- passed
+proof(List(Number), fn(xs, rev(rev(xs)) = xs))                                -- a warning
+```
+
+The last law holds, but it needs a proof by induction, which the checker does not do yet.
+
+`List(T)` has finite lists only, so a law about it says nothing about infinite ones.
 
 ### Laws with Several Variables
 
@@ -2204,7 +2243,7 @@ total(multiplicative(Number, +, 0, *, 1))([2, 3, 4])  =  24
 
 The structure is checked where the algorithm is applied to it, with the three answers of a claim. If its laws are proven, the call passes. If there is a counterexample, it is rejected. Otherwise there is a warning, and the program runs.
 
-The lists over a type, with `cat` and `[]`, are a monoid. That needs a proof by induction, which the checker does not do, so this one is known to it: `Monoid(List(T), cat, [])` is `true` for every type `T`.
+The lists over a type, with `cat` and `[]`, are a monoid. This is known to the checker, also for elements that `=` cannot compare: `Monoid(List(T), cat, [])` is `true` for every type `T`.
 
 **Inverses.** In a group every `x` has exactly one `y` with `op(x, y) = e`. So the inverse follows from the structure, and is not a part of it. `inverse(S, op, e)` is the function that gives it:
 

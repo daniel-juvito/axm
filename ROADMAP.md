@@ -87,7 +87,11 @@ What is not proven is a warning (section 8 of the spec). Limits so far:
 - [x] `List` and `Maybe` as functors, `head` as a natural transformation
 - [x] `injective(A, B, f)`, `surjective(A, B, f, g)` and `iso(A, B, f, g)`, where `g` is given as a witness
 - [x] `code` and `char` undo each other, so that `Char` is proven to be isomorphic to its code points
-- [ ] Proof by induction, for functors with a recursive `fmap`
+- [x] Laws about lists with unknown elements or of unknown length, without induction
+- [x] A law that fails for some values is not proven, also where the failing part does not matter for the answer
+- [ ] Proof by induction, tried by `proof` on its own: on numbers, then on lists, such as for functors with a recursive `fmap`
+- [ ] A proven law can be used by the laws after it
+- [ ] Steps in a proof, with `assume` and `claim` inside a law (issue 52)
 
 ## Stage 5 — Production Runtime
 

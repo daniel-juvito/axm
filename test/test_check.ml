@@ -318,7 +318,7 @@ let infix () =
   passed "on(Monoid, fn((S, op, e), fn((a, b), a op b op e)))(Number, +, 0)(4, 5)" "9";
   passed "total => fn(n, if(=(n, 0), 0, n + total(n + -1)))\ntotal(10)" "55";
   (* Not proven to be associative, so there is a warning, as for f(1, 2, 3). *)
-  warned "f => fn((x, y), cat(x, y))\nclaim(Semigroup(List(Number), f), [1] f [2] f [3])" "the claim Semigroup is not proven" "[1, 2, 3]";
+  warned "f => fn((x, y), fold(fn((l, c), l ++ [c]), x, y))\nclaim(Semigroup(List(Number), f), [1] f [2] f [3])" "the claim Semigroup is not proven" "[1, 2, 3]";
   rejected "1 + true" "`+` expects Number, got Boolean true";
   passed "[7 mod 5, 8 - 3]" "[2, 5]";
   passed "f => fn((op, a), a op a)\nf(-, 3)" "0";
@@ -1747,7 +1747,8 @@ let categories () =
   wrong "Number, before, only, top" "the identity is not a morphism from Number 0 to itself";
   open_ "Number, fn((a, b), if(=(a, b), {()}, {})), only, top" "the composition of two morphisms is a morphism";
   open_ "{1}, fn((a, b), {neg}), ., fn(a, id)" "the identities are morphisms";
-  open_ "{1}, fn((a, b), List(Number)), cat, fn(a, [])" "the composition of two morphisms is a morphism";
+  is "{1}, fn((a, b), List(Number)), cat, fn(a, [])" true;
+  open_ "{1}, fn((a, b), List(Number)), fn((x, y), fold(fn((l, c), l ++ [c]), x, y)), fn(a, [])" "the composition of two morphisms is a morphism";
   rejected (defs ^ "claim(Category({1}, 3, only, top))") "`Category` expects a function, got Number 3";
   rejected (defs ^ "claim(Category(3, under, only, top))") "`Category` expects a type or a set, got Number 3";
   rejected (defs ^ "claim(Category({1}, under, only))") "`Category` takes 4 argument(s), got 3";
@@ -2068,7 +2069,7 @@ let restrictions () =
   let defs =
     "Positive => fn(x, and(Number(x), x(>)(0)))\nnonzero => fn((a, b), ≠(b, 0))\nNat => fn(x, and(Integer(x), not(<(x, 0))))\n\
      total => on(Monoid, fn((S, op, e), fn(xs, fold(op, e, xs))))\ninv => on(Positive, fn(x, 1(/)(x)))\n\
-     duo => fn((p, q), (cat(fst(p), fst(q)), cat(snd(p), snd(q))))\nD => (×(String, String), duo, ([], []))\n"
+     join => fn((x, y), fold(fn((l, c), l ++ [c]), x, y))\nduo => fn((p, q), (join(fst(p), fst(q)), join(snd(p), snd(q))))\nD => (×(String, String), duo, ([], []))\n"
   in
   let ok src want = passed (defs ^ src) want in
   let no src why = rejected (defs ^ src) why in
@@ -3213,7 +3214,9 @@ let metrics () =
   is (graphs ^ "filter(ball(S, graph_distance(V, pairs))(1, Inf), V)") "[1, 2, 3, 4]";
   (* Not proven for all texts of one length, so a warning. *)
   open_ "nearest(Word(Char, 3), hamming)(\"cat\", [\"dog\", \"cot\"])" "map((just, \"cot\"))";
-  warned (defs ^ "proof({0}, fn(_, Metric(Word(Char, 3), hamming)))") "too long to follow" "()"
+  warned (defs ^ "proof({0}, fn(_, Metric(Word(Char, 3), hamming)))") "this law is not proven" "()";
+  is "proof({0}, fn(_, Metric(Word(Char, 1), hamming)))" "()";
+  is "proof({0}, fn(_, Metric(Word({'a', 'b'}, 2), hamming)))" "()"
 
 (* Laws about sums of squares, and about inverses. *)
 let squares () =
@@ -3499,6 +3502,134 @@ let infinities () =
   check "generated laws with infinities" (!proven > 80 && !refuted > 80) (fun () ->
       p "%d proven, %d refuted" !proven !refuted)
 
+(* Laws about lists whose elements, or whose length, are not known. *)
+let unknown_lists () =
+  let p = Printf.sprintf in
+  let defs =
+    "app => fn((xs, ys), if(=(xs, []), ys, cat([head(xs)], app(tail(xs), ys))))\n\
+     size => fn(xs, if(=(xs, []), 0, 1 + size(tail(xs))))\n\
+     rev => fn(xs, get(map(([], []), (_, cat(rev(tail(xs)), [head(xs)]))), xs))\n\
+     zip => fn((xs, ys), if(or(=(xs, []), =(ys, [])), [], cat([(head(xs), head(ys))], defer(zip(tail(xs), tail(ys))))))\n\
+     Nat => fn(n, and(Integer(n), not(n < 0)))\nInf => map((inf, ()))\nUp => union(Number, {(Inf)})\n\
+     Word => fn((a, n), fn(xs, and(List(a)(xs), =(len(xs), n))))\nBool => {true, false}\n"
+  in
+  let law t body = defs ^ p "proof(%s, %s)" t body in
+  let ok t body = passed (law t body) "()" in
+  let no t body why = rejected (law t body) why in
+  let open_ t body = warned (law t body) "this law is not proven" "()" in
+  let numbers = "×(Number, Number, Number)" and lists = "×(List(Number), List(Number), List(Number))" in
+  (* Lists of unknown elements *)
+  ok numbers "fn((a, b, c), =([a, b] ++ [c], [a, b, c]))";
+  ok numbers "fn((a, b, c), =(app([a], [b, c]), [a, b, c]))";
+  ok numbers "fn((a, b, c), =(rev([a, b, c]), [c, b, a]))";
+  ok numbers "fn((a, b, c), =(fold(+, 0, [a, b, c]), +(c, b, a)))";
+  ok numbers "fn((a, b, c), =(lmap(fn(x, 2 * x), [a, b, c]), [a + a, b + b, c + c]))";
+  ok numbers "fn((a, b, c), =(=(filter(fn(x, x > 0), [a, b, c]), []), not(or(a > 0, b > 0, c > 0))))";
+  ok numbers "fn((a, b, c), and(=(take(2, [a, b, c]), [a, b]), =(split([a, b, c], 1), ([a], [b, c]))))";
+  ok numbers "fn((a, b, c), =(zip([a, b], [b, c]), [(a, b), (b, c)]))";
+  ok "×(Char, Char)" "fn((c, d), =(=(\"a\" ++ [c], ['a', d]), =(c, d)))";
+  ok "×(Char, Bool)" "fn((c, b), ≠([c], [b]))";
+  ok "Number" "fn(x, List(Number)([x, 1]))";
+  no "Number" "fn(x, List(Integer)([x, 1]))" "Number 1/2";
+  no numbers "fn((a, b, c), =(rev([a, b, c]), [a, b, c]))" "the law does not hold";
+  no numbers "fn((a, b, c), ≠([a, b], [b, 31337]))" "31337";
+  (* Unknown lists *)
+  ok "List(Number)" "fn(xs, and(=(xs ++ [], xs), =([] ++ xs, xs)))";
+  ok lists "fn((x, y, z), =((x ++ y) ++ z, x ++ (y ++ z)))";
+  ok "×(String, String)" "fn((x, y), =(len(x ++ y), len(x) + len(y)))";
+  ok "×(Number, List(Number))" "fn((x, xs), and(=(head([x] ++ xs), x), =(tail([x] ++ xs), xs), =(len([x] ++ xs), len(xs) + 1)))";
+  ok "List(Number)" "fn(xs, or(=(xs, []), =([head(xs)] ++ tail(xs), xs)))";
+  ok "List(Number)" "fn(xs, =(=(len(xs), 0), =(xs, [])))";
+  ok "List(Nat)" "fn(xs, or(=(xs, []), not(head(xs) < 0)))";
+  ok "List(Up)" "fn(xs, or(=(xs, []), =([head(xs)] ++ tail(xs), xs)))";
+  ok "List(List(Number))" "fn(xs, or(=(xs, []), =([head(xs)] ++ tail(xs), xs)))";
+  ok "×(List(Number), List(Number))" "fn((x, y), =(=(x ++ y, []), and(=(x, []), =(y, []))))";
+  ok "×(List(Number), List(Number), Number, Number)" "fn((x, y, a, b), =(=(x ++ [a] ++ y, x ++ [b] ++ y), =(a, b)))";
+  no "×(List(Number), List(Number))" "fn((x, y), =(x ++ y, y ++ x))" "([0], [1])";
+  no "List(Number)" "fn(xs, =(len(xs), 7))" "the law does not hold";
+  (* Of a known length *)
+  ok "Word(Number, 2)" "fn(xs, =(size(xs), 2))";
+  ok "Word(Number, 3)" "fn(xs, =(rev(rev(xs)), xs))";
+  ok "Word(Char, 2)" "fn(xs, =([head(xs), head(tail(xs))], xs))";
+  no "Word(Number, 3)" "fn(xs, =(len(xs), 2))" "[0, 0, 0]";
+  (* These need induction. *)
+  open_ "List(Number)" "fn(xs, =(size(xs), len(xs)))";
+  open_ "List(Number)" "fn(xs, =(app(xs, []), xs))";
+  open_ "List(Number)" "fn(xs, =(rev(rev(xs)), xs))";
+  (* Not every length is tried. *)
+  open_ "List(Number)" "fn(xs, ≠(len(xs), 700))";
+  (* `head` fails for [], and functions cannot be compared. *)
+  open_ "List(Number)" "fn(xs, =([head(xs)] ++ tail(xs), xs))";
+  open_ "List(Any)" "fn(xs, =(xs, xs))";
+  (* A law that fails for some values is not proven, also if the part that fails
+     does not matter for the answer. What comes after the answer is not looked at. *)
+  open_ "Number" "fn(n, or(=(1(/)(n), 0), true))";
+  open_ "Number" "fn(n, or(=(fact(n), 0), true))";
+  open_ "List(Number)" "fn(xs, or(xs < 0, true))";
+  open_ "Any" "fn(x, or(len(x) < 3, true))";
+  ok "Number" "fn(n, or(true, =(1(/)(n), 0)))";
+  ok "Any" "fn(x, or(=(x, 0), true))";
+  ok "Any" "fn(x, or(and(Number(x), x < 0), true))";
+  ok "Any" "fn(x, or(not(Number(x)), x < 0, true))";
+  (* Generated: what is proven holds for the lists that are tried here. *)
+  Random.init 53;
+  let pick l = List.nth l (Random.int (List.length l)) in
+  let rec list d =
+    match if d = 0 then Random.int 4 else Random.int 10 with
+    | 0 -> "xs"
+    | 1 -> "ys"
+    | 2 -> pick [ "[]"; "[1]"; "[0, 1]" ]
+    | 3 -> p "[%s]" (number 0)
+    | 4 | 5 -> p "cat(%s, %s)" (list (d - 1)) (list (d - 1))
+    | 6 -> let l = list (d - 1) in p "if(=(%s, []), %s, tail(%s))" l (list 0) l
+    | 7 -> p "take(%d, %s)" (Random.int 3) (list (d - 1))
+    | 8 -> p "snd(split(%s, %d))" (list (d - 1)) (Random.int 3)
+    | _ -> p "if(%s, %s, %s)" (test 0) (list (d - 1)) (list (d - 1))
+  and number d =
+    match Random.int (if d = 0 then 3 else 5) with
+    | 0 -> "a"
+    | 1 -> string_of_int (Random.int 3)
+    | 2 -> p "len(%s)" (list d)
+    | 3 -> let l = list (d - 1) in p "if(=(%s, []), %s, head(%s))" l (number 0) l
+    | _ -> p "(%s + %s)" (number (d - 1)) (number (d - 1))
+  and test d =
+    match Random.int 5 with
+    | 0 | 1 -> p "=(%s, %s)" (list d) (list d)
+    | 2 -> p "=(%s, %s)" (number d) (number d)
+    | 3 -> p "(%s < %s)" (number d) (number d)
+    | _ -> p "not(%s)" (test d)
+  in
+  let law () =
+    let x = list 1 and y = list 1 in
+    pick
+      [ test 2; p "or(%s, %s)" (test 1) (test 1); p "=(len(cat(%s, %s)), len(%s) + len(%s))" x y y x;
+        p "=(cat(take(2, %s), snd(split(%s, 2))), %s)" x x x; p "or(%s, %s, %s)" (test 1) (test 1) (test 1);
+        p "=(=(%s, %s), =(%s, %s))" x y y x; p "=(=(cat(%s, [a]), cat(%s, [a])), =(%s, %s))" x y x y;
+        p "or(=(%s, []), =(cat([head(%s)], tail(%s)), %s))" x x x x ]
+  in
+  let words = [ "[]"; "[0]"; "[1]"; "[0, 1]"; "[1, 1]"; "[2, 0, 1]"; "[1(/)(2), 3, 0, 0]" ] in
+  let values = List.concat_map (fun x -> List.concat_map (fun y -> List.map (fun a -> p "L(%s, %s, %s)" x y a) [ "0"; "1"; "5" ]) words) words in
+  let proven = ref 0 and refuted = ref 0 in
+  for _ = 1 to 400 do
+    let body = law () in
+    let src = p "L => fn((xs, ys, a), %s)\nproof(×(List(Number), List(Number), Number), L)" body in
+    let v, r, _ = both src in
+    agree src v r;
+    match v with
+    | Passed ->
+      incr proven;
+      let session = Interp.session (Interp.create (fst (recorder []))) in
+      let r =
+        Result.map (String.concat "\n")
+          (Interp.eval_source session (p "L => fn((xs, ys, a), %s)\nand(%s)" body (String.concat ", " values)))
+      in
+      check ("proven: " ^ src) (r = Ok "true") (fun () -> match r with Ok s | Error s -> s)
+    | Rejected _ -> incr refuted
+    | Warned _ -> ()
+  done;
+  check "generated laws about lists" (!proven > 80 && !refuted > 80) (fun () ->
+      p "%d proven, %d refuted" !proven !refuted)
+
 (* With names of groups as arguments, only those run. *)
 let () =
   groups
@@ -3510,7 +3641,7 @@ let () =
       ("inverses", inverses); ("between_sets", between_sets); ("characters", characters); ("all_structures", all_structures); ("all_rings", all_rings);
       ("random_subtypes", random_subtypes); ("recursive_types", recursive_types); ("laws", laws);
       ("endings", endings); ("sessions", sessions); ("subgroups", subgroups); ("metrics", metrics);
-      ("alphabets", alphabets);
+      ("alphabets", alphabets); ("unknown_lists", unknown_lists);
       ("squares", squares); ("hypercomplex", hypercomplex); ("derivatives", derivatives);
       ("long_loops", long_loops);
       ("random_loops", fun () -> random_loops 250); ("random", random 30_000);
