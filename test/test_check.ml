@@ -419,9 +419,8 @@ let infix () =
   (* 1/x has no answer for 0, so this is not reflexive there. *)
   warned (kernel ^ "claim(Equivalence(Number, kernel(fn(x, 1 / x))), 1)") "the claim Equivalence is not proven" "1";
   passed (kernel ^ "claim(Equivalence(diff(Number, {0}), kernel(fn(x, 1 / x))), 1)") "1";
-  (* Fractions as pairs: only not proven to be transitive *)
-  warned "frac => fn((p, q), let((a, b) => p, (c, d) => q, (a * d) = (b * c)))\nclaim(Equivalence(×(Integer, diff(Integer, {0})), frac), 1)"
-    "the claim Equivalence is not proven: transitivity" "1";
+  (* Fractions as pairs *)
+  passed "frac => fn((p, q), let((a, b) => p, (c, d) => q, (a * d) = (b * c)))\nclaim(Equivalence(×(Integer, diff(Integer, {0})), frac), 1)" "1";
   rejected "frac => fn((p, q), let((a, b) => p, (c, d) => q, (a * d) = (b * c)))\nclaim(Equivalence(×(Number, Number), frac), 1)"
     "it is not transitive for";
   let same = "same_by => on(Equivalence, fn((S, r), fn((x, y), r(x, y))))\n" in
@@ -591,7 +590,8 @@ let contradictions () =
   wrong ~defs:near "Semigroup(Number, m), =(m(1000003, 1000003), 0)" "it is not associative for";
   (* Nothing is made up: what is not known to fail stays a warning. *)
   open_ "proof(Number, P), P(1000002)" "1";
-  open_ "proof(Number, fn(x, or(P(x), =(x, 1000003)))), =(P(1000003), false)" "1";
+  (* This one is proven: x^2 + 1000003 x + 1000003^2 is never 0. *)
+  passed (law ^ "claim(proof(Number, fn(x, or(P(x), =(x, 1000003)))), =(P(1000003), false), 1)") "1";
   warned (law ^ "claim(proof(Number, P), [1000003])") not_proven "[1000003]";
   warned (law ^ "claim(=(P(1000003), false), claim(proof(Number, P), 1))") not_proven "1";
   warned (law ^ "f => fn((c, n), claim(proof(Number, P), n))\nf(1000003, 1)") not_proven "1";
@@ -4294,7 +4294,7 @@ let quotients () =
     "Pairs => ×(Integer, fn(n, and(Integer(n), n > 0)))\nRatio => Pairs / fn((p, q), let((a, b) => p, (c, d) => q, " ^ r
     ^ "))\nratio => class(Ratio)\nvalue => lift(Ratio, fn((a, b), a / b))\n" ^ body
   in
-  warned (ratio "(a * d) = (b * c)" "ratio(2, 4) = ratio(1, 2)") "is not proven to be in the domain Equivalence: transitivity" "true";
+  passed (ratio "(a * d) = (b * c)" "(ratio(2, 4) = ratio(1, 2), value(ratio(2, 4)))") "(true, 1/2)";
   passed (ratio "(a / b) = (c / d)" "(ratio(2, 4) = ratio(1, 2), value(ratio(2, 4)))") "(true, 1/2)";
   (* The duty of the function *)
   ok "lift(Z12, fn(x, mod(x, 4)))(hour(23))" "3";
@@ -4402,6 +4402,80 @@ let quotients () =
     check ("a law about classes: " ^ src) (match v with Passed -> holds | Rejected _ -> not holds | Warned _ -> true) (fun () -> shown v)
   done;
   check "laws about classes are decided" (!decided = 60) (fun () -> string_of_int !decided)
+
+(* Equations between products, and what follows from them *)
+let products () =
+  let law vars given body =
+    let n = List.length (String.split_on_char ',' vars) in
+    let set = if n = 1 then "Number" else "×(" ^ String.concat ", " (List.init n (fun _ -> "Number")) ^ ")" in
+    Printf.sprintf "proof(%s, fn((%s), assume(%s, %s)))" set vars (String.concat ", " given) body
+  in
+  let ok vars given body = passed (law vars given body) "()"
+  and no vars given body = rejected (law vars given body) "the law does not hold for" in
+  ok "a, b, c" [ "a ≠ 0"; "(a * b) = (a * c)" ] "b = c";
+  no "a, b, c" [ "(a * b) = (a * c)" ] "b = c";
+  ok "a, b, c, d, x, y" [ "d ≠ 0"; "(a * d) = (b * c)"; "(c * y) = (d * x)" ] "(a * y) = (b * x)";
+  no "a, b, c, d, x, y" [ "(a * d) = (b * c)"; "(c * y) = (d * x)" ] "(a * y) = (b * x)";
+  ok "x, y" [ "(x * y) = 1" ] "(x * x * y * y) = 1";
+  ok "x, y" [ "(x * y) = 1" ] "x ≠ 0";
+  (* Of real numbers: a sum of squares is 0 only if each is. *)
+  ok "a, b, x" [ "a ≠ 0"; "(((a * a) + (b * b)) * x) = 0" ] "x = 0";
+  (* Points of the projective line *)
+  let two = "Two => fn(v, and(×(Number, Number)(v), v ≠ (0, 0)))\nray => fn((v, w), (fst(v) * snd(w)) = (snd(v) * fst(w)))\n" in
+  passed (two ^ "claim(Equivalence(Two, ray), 1)") "1";
+  rejected (two ^ "claim(Equivalence(×(Number, Number), ray), 1)") "it is not transitive for";
+  (* The field of the fractions, made from pairs of whole numbers *)
+  let ratio ?(below = "n ≠ 0") ?(product = "ratio(a * c, b * d)") body =
+    Printf.sprintf
+      "Pairs => ×(Integer, fn(n, and(Integer(n), %s)))\nRatio => Pairs / fn((p, q), (fst(p) * snd(q)) = (snd(p) * fst(q)))\nratio => class(Ratio)\n\
+       plus => lift(×(Ratio, Ratio), fn((p, q), let((a, b) => p, (c, d) => q, ratio((a * d) + (b * c), b * d))))\n\
+       times => lift(×(Ratio, Ratio), fn((p, q), let((a, b) => p, (c, d) => q, %s)))\nzero => ratio(0, 1)\none => ratio(1, 1)\n%s"
+      below product body
+  in
+  List.iter
+    (fun below ->
+      let ok body v = passed (ratio ~below body) v in
+      ok "claim(Field(Ratio, plus, zero, times, one), 1)" "1";
+      ok "claim(Group(diff(Ratio, {zero}), times, one), 1)" "1";
+      ok "((ratio(1, 2) plus ratio(1, 3)) = ratio(5, 6), (ratio(2, 3) times ratio(3, 4)) = ratio(1, 2))" "(true, true)";
+      ok "(inverse(Ratio, plus, zero)(ratio(1, 2)) = ratio(-1, 2), inverse(diff(Ratio, {zero}), times, one)(ratio(3, 4)) = ratio(4, 3))"
+        "(true, true)")
+    [ "n ≠ 0"; "n > 0" ];
+  rejected (ratio "claim(Group(Ratio, times, one), 1)") "the claim Group is false: there is no inverse for";
+  rejected (ratio ~product:"ratio(a * c, 2 * b * d)" "claim(Monoid(Ratio, times, one), 1)") "the identity is not neutral";
+  (* It is not found that this one is wrong. *)
+  warned (ratio ~product:"ratio(a + c, b * d)" "1") "it is not proven that this function gives the same result" "1";
+  rejected (ratio "lift(Ratio, fn((a, b), a + b))") "different results";
+  (* The solution has to be made of members: 1 / 3 is no whole number. *)
+  let whole body =
+    "W => ×(Integer, Integer) / fn((p, q), fst(p) = fst(q))\nc => class(W)\n\
+     times => lift(×(W, W), fn((p, q), c(fst(p) * fst(q), 0)))\n" ^ body
+  in
+  passed (whole "claim(Monoid(W, times, c(1, 0)), 1)") "1";
+  rejected (whole "claim(Group(diff(W, {c(0, 0)}), times, c(1, 0)), 1)") "there is no inverse for";
+  (* What is proven holds for all small numbers. *)
+  let names = [ "a"; "b"; "c"; "d" ] in
+  let one_of xs = List.nth xs (Random.int (List.length xs)) in
+  let proven = ref 0 in
+  for _ = 1 to 150 do
+    let product () = [ Random.int 4; Random.int 4 ] in
+    let side () = (one_of [ 1; 1; 2; -1 ], product ()) in
+    let equation () = (side (), side ()) in
+    let given = [ equation (); equation () ] and apart = Random.int 4 and goal = equation () in
+    let text (k, vs) = Printf.sprintf "(%d * %s)" k (String.concat " * " (List.map (List.nth names) vs)) in
+    let equal_text (l, r) = Printf.sprintf "%s = %s" (text l) (text r) in
+    let src = law "a, b, c, d" (Printf.sprintf "%s ≠ 0" (List.nth names apart) :: List.map equal_text given) (equal_text goal) in
+    let value xs (k, vs) = List.fold_left (fun p v -> p * List.nth xs v) k vs in
+    let holds xs (l, r) = value xs l = value xs r in
+    let small = [ -2; -1; 0; 1; 2 ] in
+    let all = List.fold_left (fun xss _ -> List.concat_map (fun xs -> List.map (fun x -> x :: xs) small) xss) [ [] ] names in
+    let fails xs = List.nth xs apart <> 0 && List.for_all (holds xs) given && not (holds xs goal) in
+    let wrong = List.exists fails all in
+    let v, _, _ = both (prelude ^ "\n" ^ src) in
+    if v = Passed then incr proven;
+    check ("products: " ^ src) (match v with Passed -> not wrong | _ -> true) (fun () -> shown v)
+  done;
+  check "laws about products are proven" (!proven > 10) (fun () -> string_of_int !proven)
 
 (* A proven law is known to the proofs after it. *)
 let lemmas () =
@@ -4659,7 +4733,7 @@ let () =
       ("laws_of_types", laws_of_types); ("membership", membership); ("polynomials", polynomials);
       ("comparisons", comparisons); ("integers", integers); ("solutions", solutions); ("claims", claims);
       ("categories", categories); ("functions", functions); ("axm", axm); ("restrictions", restrictions);
-      ("inverses", inverses); ("quotients", quotients); ("between_sets", between_sets); ("characters", characters); ("all_structures", all_structures); ("all_rings", all_rings);
+      ("inverses", inverses); ("quotients", quotients); ("products", products); ("between_sets", between_sets); ("characters", characters); ("all_structures", all_structures); ("all_rings", all_rings);
       ("random_subtypes", random_subtypes); ("recursive_types", recursive_types); ("laws", laws);
       ("endings", endings); ("sessions", sessions); ("subgroups", subgroups); ("metrics", metrics);
       ("alphabets", alphabets); ("unknown_lists", unknown_lists); ("induction", induction);
