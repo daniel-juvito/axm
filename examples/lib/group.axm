@@ -40,14 +40,14 @@ let(
 
   claim(
     -- Every group is a subgroup of itself
-    proof(Group, fn((S, op, e), Subgroup(S, op, e)(S))),
+    proof((S, op, e) => Group, Subgroup(S, op, e)(S)),
 
     -- Every group acts on itself, by op and by conjugation
-    proof(Group, fn((S, op, e), Action(S, op, e)(S, op))),
-    proof(Group, fn((S, op, e), Action(S, op, e)(S, conjugate(S, op, e)))),
+    proof((S, op, e) => Group, Action(S, op, e)(S, op)),
+    proof((S, op, e) => Group, Action(S, op, e)(S, conjugate(S, op, e))),
 
     -- By op, e can be moved to every member: there is only one orbit
-    proof(Group, fn((S, op, e), sub(S, orbit(S, op, e)(S, op)(e)))),
+    proof((S, op, e) => Group, sub(S, orbit(S, op, e)(S, op)(e))),
 
     export(
       Subgroup,

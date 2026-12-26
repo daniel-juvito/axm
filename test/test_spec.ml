@@ -286,8 +286,8 @@ let () =
   let defs = defs ^ "\n" ^ times in
   holds ~defs "Ring(Z12, plus, hour(0), times, hour(1))    =  true";
   holds ~defs "Field(Z12, plus, hour(0), times, hour(1))    =  false";
-  holds ~defs "proof(Z12, fn(h, (h plus h) = (hour(2) times h)))    =  ()";
-  rejects ~defs "proof(Z12, fn(h, (h plus h) = h))" "the law does not hold for class(";
+  holds ~defs "proof(h => Z12, (h plus h) = (hour(2) times h))";
+  rejects ~defs "proof(h => Z12, (h plus h) = h)" "the law does not hold for class(";
   holds ~defs "(inverse(Z12, plus, hour(0))(hour(3)) = hour(9))    =  true";
   holds ~defs "Group({hour(0), hour(6)}, plus, hour(0))    =  true";
   holds ~defs "has({hour(0), hour(6)}, hour(18))    =  true";
@@ -757,8 +757,8 @@ let () =
       "→(diff(Number, {0}), Number)(fn(x, 1(/)(x)))       =  true";
       "→(×(Number, Number), Number)(+)                    =  true"; "→({1, 3}, Number)(map((1, 2), (3, 4)))  =  true";
       "sub(→(Number, Integer), →(Integer, Number))  =  true"; "sub(→(Number, Number), →(Number, Integer))   =  false";
-      "proof(×(→(Bool, Bool), Bool), fn((f, x), =(f(f(f(x))), f(x))))" ];
-  rejects ~defs:"Bool => {true, false}" "proof(×(→(Bool, Bool), Bool), fn((f, x), =(f(f(x)), x)))" "the law does not hold for";
+      "proof((f => →(Bool, Bool), x => Bool), =(f(f(f(x))), f(x)))" ];
+  rejects ~defs:"Bool => {true, false}" "proof((f => →(Bool, Bool), x => Bool), =(f(f(x)), x))" "the law does not hold for";
   List.iter (holds ~defs:bool) [ "×(Number, Bool)(1, true)  =  true"; "×(Number, Bool)(1, 2)     =  false" ];
   List.iter holds
     [ "×(Number, Number, Number)(1, 2, 3)       =  true";
@@ -768,26 +768,26 @@ let () =
   quoted pairs;
   List.iter (holds ~defs:pairs)
     [ "Pairs(Number)((1, 2), 3)            =  true"; "sub(Pairs(Integer), Pairs(Number))  =  true" ];
-  holds ~defs:bool "proof(Bool, fn(x, =(or(x, false), x)))";
-  rejects ~defs:bool "proof(Bool, fn(x, =(or(x, true), x)))" "the law does not hold for Boolean false";
+  holds ~defs:bool "proof(x => Bool, =(or(x, false), x))";
+  rejects ~defs:bool "proof(x => Bool, =(or(x, true), x))" "the law does not hold for Boolean false";
   let square = "square  =>  fn(x, x(*)(x))" in
   (* A law that contradicts a claim next to it *)
   let far = "P  =>  fn(x, ≠(x(*)(x)(*)(x), 27000000))" in
   quoted far;
-  quoted "claim(proof(Number, P), =(P(300), false), 1)";
-  fails ~defs:far "claim(proof(Number, P), =(P(300), false), 1)" "the law does not hold for Number 300";
-  holds ~defs:far "proof(Number, P)";
-  fails ~defs:far "proof(Number, P)\nP(300) = false" "the law does not hold for Number 300";
-  fails ~defs:far "P(300) = false\nproof(Number, P)" "the law does not hold for Number 300";
-  holds "proof(×(Number, Number, Number), fn((x,y,z), =(x(*)(y(+)(z)), x(*)(y)(+)(x(*)(z)))))";
-  rejects ~defs:square "proof(×(Number, Number), fn((x,y), =(square(x(+)(y)), square(x)(+)(square(y)))))"
+  quoted "claim(proof(x => Number, P(x)), =(P(300), false), 1)";
+  fails ~defs:far "claim(proof(x => Number, P(x)), =(P(300), false), 1)" "the law does not hold for Number 300";
+  fails ~defs:far "proof(x => Number, P(x))" "this proof has a gap";
+  fails ~defs:far "proof(x => Number, P(x))\nP(300) = false" "the law does not hold for Number 300";
+  fails ~defs:far "P(300) = false\nproof(x => Number, P(x))" "the law does not hold for Number 300";
+  holds "proof((x => Number, y => Number, z => Number), =(x(*)(y(+)(z)), x(*)(y)(+)(x(*)(z))))";
+  rejects ~defs:square "proof((x => Number, y => Number), =(square(x(+)(y)), square(x)(+)(square(y))))"
     "the law does not hold for tuple (1, 2)";
   holds "Monoid(Number, *, 1)       =  true";
   let max_ = "max  =>  fn((x,y), if(x(>)(y), x, y))" in
-  holds ~defs:max_ "proof(×(Number, Number, Number), fn((x,y,z), =(max(max(x,y),z), max(x,max(y,z)))))";
-  rejects "proof(×(Number, Number), fn((x,y), or(x(<)(y), y(<)(x))))" "the law does not hold for tuple (0, 0)";
-  holds ~defs:law "proof(×(Integer, Integer), law)";
-  holds ~defs:(integer ^ "\n" ^ law) "proof(×(Integer, Integer), law)";
+  holds ~defs:max_ "proof((x => Number, y => Number, z => Number), =(max(max(x,y),z), max(x,max(y,z))))";
+  rejects "proof((x => Number, y => Number), or(x(<)(y), y(<)(x)))" "the law does not hold for tuple (0, 0)";
+  holds ~defs:law "proof(x => ×(Integer, Integer), law(x))";
+  holds ~defs:(integer ^ "\n" ^ law) "proof(x => ×(Integer, Integer), law(x))";
   List.iter holds
     [ "Integer(3)              =  true"; "Integer(1(/)(2))        =  false";
       "<(Integer, Number)      =  true"; "sub(Char, Number)       =  false";
@@ -795,9 +795,9 @@ let () =
   let odd = "Odd  =>  fn(x, and(Number(x), =(mod(x,2), 1)))" in
   let defs = "Even => fn(x, and(Number(x), =(mod(x,2), 0)))\n" ^ odd in
   quoted odd;
-  holds ~defs "proof(Integer, fn(x, or(Even(x), Odd(x))))";
-  rejects ~defs "proof(Number, fn(x, or(Even(x), Odd(x))))" "the law does not hold for Number 1/2";
-  rejects ~defs:law "proof(×(Number, Number), law)" "the law does not hold for tuple (0, 1/2)";
+  holds ~defs "proof(x => Integer, or(Even(x), Odd(x)))";
+  rejects ~defs "proof(x => Number, or(Even(x), Odd(x)))" "the law does not hold for Number 1/2";
+  rejects ~defs:law "proof(x => ×(Number, Number), law(x))" "the law does not hold for tuple (0, 1/2)";
   derived ~defs:(integer ^ "\n" ^ law) "[Integer(1(/)(2)), law(0, 1), law(0, 1(/)(2))] = [false, true, false]";
   holds ~defs:max "max(1, 3)          =  3";
   let up =
@@ -807,11 +807,11 @@ let () =
   in
   List.iter quoted up;
   let up = String.concat "\n" up in
-  holds ~defs:up "proof(Up, fn(x, =(near(x, Inf), x)))";
-  rejects ~defs:up "proof(Up, fn(x, =(plus(x, 1), x)))" "the law does not hold for Number 0";
+  holds ~defs:up "proof(x => Up, =(near(x, Inf), x))";
+  rejects ~defs:up "proof(x => Up, =(plus(x, 1), x))" "the law does not hold for Number 0";
   derived ~defs:up "=(plus(Inf, 1), Inf) = true";
   holds ~defs:up "Semiring(Up, near, Inf, plus, 0)  =  true";
-  quoted "proof(Up, fn(x, =(x(+)(0), x)))";
+  quoted "proof(x => Up, =(x(+)(0), x))";
   let extended =
     [ "NegInf    =>  map((\"neginf\", ()))"; "Extended  =>  union(Number, {(NegInf)})";
       "join      =>  fn((x,y), if(=(x, NegInf), y, if(=(y, NegInf), x, max(x, y))))";
@@ -886,13 +886,13 @@ let () =
   derived ring;
   holds "Field(Number, +, 0, *, 1)  =  true";
   rejects "Field(Integer, +, 0, *, 1) =  true" "there is no inverse of the multiplication for Number 2";
-  holds "proof(Number, fn(x, or(=(x, 0), =(x(/)(x), 1))))";
+  holds "proof(x => Number, or(=(x, 0), =(x(/)(x), 1)))";
   List.iter holds
-    [ "proof(Number, fn(x, +(x(*)(x), x, 1)(>)(0)))";
-      "proof(×(Number, Number), fn((a,b), not(*(2, a, b)(>)(a(*)(a)(+)(b(*)(b))))))";
-      "proof(Number, fn(x, 1(/)(x(*)(x)(+)(1))(>)(0)))";
-      "proof(Number, fn(x, or(not(x(>)(0)), not(x(+)(1(/)(x))(<)(2)))))" ];
-  rejects "proof(Number, fn(x, x(-)(1(/)(3))(*)(x(-)(1(/)(3)))(>)(0)))" "the law does not hold for Number 1/3";
+    [ "proof(x => Number, +(x(*)(x), x, 1)(>)(0))";
+      "proof((a => Number, b => Number), not(*(2, a, b)(>)(a(*)(a)(+)(b(*)(b)))))";
+      "proof(x => Number, 1(/)(x(*)(x)(+)(1))(>)(0))";
+      "proof(x => Number, or(not(x(>)(0)), not(x(+)(1(/)(x))(<)(2))))" ];
+  rejects "proof(x => Number, x(-)(1(/)(3))(*)(x(-)(1(/)(3)))(>)(0))" "the law does not hold for Number 1/3";
   let complex =
     [ "C      =>  ×(Number, Number)";
       "cplus  =>  fn((x, y), let((a, b) => x, (c, d) => y, (a(+)(c), b(+)(d))))";
@@ -971,7 +971,7 @@ power  =>  on(Monoid, fn((S, op, e), fn((x, n), get(map(\n\
   let defs = String.concat "\n" [ nonzero; solve; five ] in
   derived ~defs "solve(Number, +, 0, *, 1)(3, 4) = 3(/)(4)";
   holds ~defs "solve({0, 1, 2, 3, 4}, plus5, 0, times5, 1)(3, 4)  =  2";
-  holds ~defs "proof(×(Number, NonZero), fn((a, b), =(solve(Number, +, 0, *, 1)(a, b)(*)(b), a)))  =  ()";
+  holds ~defs "proof((a => Number, b => NonZero), =(solve(Number, +, 0, *, 1)(a, b)(*)(b), a))";
   let parts = "semigroup       =>  fn((S, op, e), (S, op))" in
   quoted parts;
   derived ~defs:parts "sub(Monoid, .(Semigroup, semigroup)) = true";
@@ -979,29 +979,29 @@ power  =>  on(Monoid, fn((S, op, e), fn((x, n), get(map(\n\
   derived "<(Group, Monoid) = true";
   derived "<(Semigroup, Magma) = true";
   derived "sub(Group, Abelian) = false";
-  let law = "proof(Group, fn((S, op, e), sub(×(S, S), fn((x, y),\n\
+  let law = "proof((S, op, e) => Group, sub(×(S, S), fn((x, y),\n\
 \  =(inverse(S, op, e)(op(x, y)),\n\
-\    op(inverse(S, op, e)(y), inverse(S, op, e)(x)))))))  =  ()" in
+\    op(inverse(S, op, e)(y), inverse(S, op, e)(x))))))" in
   quoted law;
   holds law;
-  quoted "proof(Group, fn((S, op, e), Group(S, .(op, swap), e)))";
-  derived "proof(Group, fn((S, op, e), Group(S, .(op, swap), e))) = ()";
+  quoted "proof((S, op, e) => Group, Group(S, .(op, swap), e))";
+  derived "proof((S, op, e) => Group, Group(S, .(op, swap), e))";
   let pairs = "pairs  =>  fn(op, fn((p, q), (op(fst(p), fst(q)), op(snd(p), snd(q)))))" in
   quoted pairs;
-  quoted "proof(Group, fn((S, op, e), Group(×(S, S), pairs(op), (e, e))))";
-  derived ~defs:pairs "proof(Group, fn((S, op, e), Group(×(S, S), pairs(op), (e, e)))) = ()";
-  rejects "proof(Semigroup, fn((S, op), sub(×(S, S), fn((x, y), =(op(x, y), op(y, x))))))"
+  quoted "proof((S, op, e) => Group, Group(×(S, S), pairs(op), (e, e)))";
+  derived ~defs:pairs "proof((S, op, e) => Group, Group(×(S, S), pairs(op), (e, e)))";
+  rejects "proof((S, op) => Semigroup, sub(×(S, S), fn((x, y), =(op(x, y), op(y, x)))))"
     "the law does not hold for the structure ({0, 1}, fn((x, y), x))";
   derived "sub(Ring, .(Abelian, fn((S, add, zero, mul, one), (S, add, zero)))) = true";
   derived "[<(Field, Ring), <(Ring, Semiring)] = [true, true]";
-  let law = "proof(Field, fn((S, add, zero, mul, one), sub(×(S, diff(S, {(zero)})), fn((a, b),\n\
-\  =(mul(solve(S, add, zero, mul, one)(a, b), b), a)))))  =  ()" in
+  let law = "proof((S, add, zero, mul, one) => Field, sub(×(S, diff(S, {(zero)})), fn((a, b),\n\
+\  =(mul(solve(S, add, zero, mul, one)(a, b), b), a))))" in
   holds ~defs:solve law;
   let integral = "integral  =>  fn((S, add, zero, mul, one), sub(×(S, S), fn((x, y),\n\
 \               or(≠(mul(x, y), zero), =(x, zero), =(y, zero)))))" in
   quoted integral;
-  holds ~defs:integral "proof(Field, integral)  =  ()";
-  rejects ~defs:integral "proof(Ring, integral)"
+  holds ~defs:integral "proof(x => Field, integral(x))";
+  rejects ~defs:integral "proof(x => Ring, integral(x))"
     "the law does not hold for the structure ({0, 1, 2, 3}, fn((x, y), mod(x(+)(y), 4)), 0, fn((x, y), mod(x(*)(y), 4)), 1)";
   derived "[Monoid(List(Number), cat, []), Monoid(String, cat, \"\")] = [true, true]";
   (* 16. Category theory *)
@@ -1066,54 +1066,53 @@ power  =>  on(Monoid, fn((S, op, e), fn((x, n), get(map(\n\
   let points = "Code  => fn(n, and(Integer(n), not(n(<)(0)), n(<)(1114112), or(n(<)(55296), n(>)(57343))))" in
   quoted points;
   holds ~defs:points "iso(Char, Code, code, char)  =  true";
-  holds "proof(Char, fn(c, =(char(code(c)), c)))";
+  holds "proof(c => Char, =(char(code(c)), c))";
   let lists = "Lists  => ×(List(Number), List(Number))" in
   quoted lists;
-  holds ~defs:(lists ^ "\n") "proof(Lists, fn((xs, ys), len(xs ++ ys) = (len(xs) + len(ys))))";
-  holds "proof(×(Number, Number, Number), fn((a, b, c), ([a, b] ++ [c]) = [a, b, c]))";
-  rejects ~defs:lists "proof(Lists, fn((xs, ys), (xs ++ ys) = (ys ++ xs)))" "the law does not hold for tuple ([0], [1])";
-  holds "proof(List(Number), fn(xs, or(xs = [], ([head(xs)] ++ tail(xs)) = xs)))";
+  holds ~defs:(lists ^ "\n") "proof((xs, ys) => Lists, len(xs ++ ys) = (len(xs) + len(ys)))";
+  holds "proof((a => Number, b => Number, c => Number), ([a, b] ++ [c]) = [a, b, c])";
+  rejects ~defs:lists "proof((xs, ys) => Lists, (xs ++ ys) = (ys ++ xs))" "the law does not hold for tuple ([0], [1])";
+  holds "proof(xs => List(Number), or(xs = [], ([head(xs)] ++ tail(xs)) = xs))";
   let rev = "rev  => fn(xs, if(xs = [], [], rev(tail(xs)) ++ [head(xs)]))" in
   quoted rev;
-  holds ~defs:(rev ^ "\n") "proof(×(Number, Number, Number), fn((a, b, c), rev([a, b, c]) = [c, b, a]))";
+  holds ~defs:(rev ^ "\n") "proof((a => Number, b => Number, c => Number), rev([a, b, c]) = [c, b, a])";
   let numbers = "Numbers  => List(Number)" in
   quoted numbers;
   let defs = rev ^ "\n" ^ numbers ^ "\n" in
-  holds ~defs "proof(×(Numbers, Numbers), fn((xs, ys), rev(xs ++ ys) = (rev(ys) ++ rev(xs))))";
-  holds ~defs "proof(Numbers, fn(xs, len(rev(xs)) = len(xs)))";
-  holds ~defs "proof(×(Number, Numbers), fn((k, xs), fold(+, 0, lmap(fn(x, k * x), xs)) = (k * fold(+, 0, xs))))";
-  rejects ~defs "proof(Numbers, fn(xs, rev(xs) = xs))" "the law does not hold for List [1, 2]";
-  holds ~defs "proof(Numbers, fn(xs, rev(rev(xs)) = xs))";
-  holds "proof(Number, fn(x, or(1(/)(x) = 0, true)))";
+  holds ~defs "proof((xs => Numbers, ys => Numbers), rev(xs ++ ys) = (rev(ys) ++ rev(xs)))";
+  holds ~defs "proof(xs => Numbers, len(rev(xs)) = len(xs))";
+  holds ~defs "proof((k => Number, xs => Numbers), fold(+, 0, lmap(fn(x, k * x), xs)) = (k * fold(+, 0, xs)))";
+  rejects ~defs "proof(xs => Numbers, rev(xs) = xs)" "the law does not hold for List [1, 2]";
+  quoted "proof(xs => Numbers, rev(rev(xs)) = xs)";
+  fails ~defs "proof(xs => Numbers, rev(rev(xs)) = xs)" "this proof has a gap: induction on xs";
+  rejects "proof(x => Number, or(1(/)(x) = 0, true))" "this proof has a gap";
   quoted "P => fn(x, 1(/)(x) = 0)";
-  holds ~defs:"P => fn(x, 1(/)(x) = 0)" "proof(Number, fn(x, or(P(x), true)))";
+  rejects ~defs:"P => fn(x, 1(/)(x) = 0)" "proof(x => Number, or(P(x), true))" "this proof has a gap";
   let natural = "Natural  => fn(n, and(Integer(n), not(n < 0)))" and sum_to = "sum_to   => fn(n, if(n = 0, 0, n + sum_to(n - 1)))" in
   let pow = "pow      => fn((x, n), if(n = 0, 1, x * pow(x, n - 1)))" in
   let cubes = "cubes  => fn(n, if(n = 0, 0, (n * n * n) + cubes(n - 1)))" in
   List.iter quoted [ natural; sum_to; pow; cubes ];
   let defs = String.concat "\n" [ natural; sum_to; pow; cubes; "" ] in
-  holds ~defs "proof(Natural, fn(n, (2 * sum_to(n)) = (n * (n + 1))))";
-  holds ~defs "proof(×(Number, Natural, Natural), fn((x, a, b), pow(x, a + b) = (pow(x, a) * pow(x, b))))";
-  rejects ~defs "proof(Natural, fn(n, (3 * sum_to(n)) = (n * (n + 1))))" "the law does not hold for Number 1";
-  holds ~defs "proof(Natural, fn(n, cubes(n) = (sum_to(n) * sum_to(n))))";
-  let after = [ "proof(Natural, fn(n, (2 * sum_to(n)) = (n * (n + 1))))"; "proof(Natural, fn(n, cubes(n) = (sum_to(n) * sum_to(n))))" ] in
+  holds ~defs "proof(n => Natural, (2 * sum_to(n)) = (n * (n + 1)))";
+  holds ~defs "proof((x => Number, a => Natural, b => Natural), pow(x, a + b) = (pow(x, a) * pow(x, b)))";
+  rejects ~defs "proof(n => Natural, (3 * sum_to(n)) = (n * (n + 1)))" "the law does not hold for Number 1";
+  rejects ~defs "proof(n => Natural, cubes(n) = (sum_to(n) * sum_to(n)))"
+    "this proof has a gap: induction on n: proven for n = 0, but not the step from n - 1 to n";
+  let after = [ "proof(n => Natural, (2 * sum_to(n)) = (n * (n + 1)))"; "proof(n => Natural, cubes(n) = (sum_to(n) * sum_to(n)))" ] in
   List.iter quoted after;
   prints ~defs (Printf.sprintf "claim(%s, 1)" (String.concat ", " after)) "1";
-  holds "proof(Number, fn(x, or(true, 1(/)(x) = 0)))";
+  holds "proof(x => Number, or(true, 1(/)(x) = 0))";
+  holds "proof((n => Integer, k => Integer, n = ((2 * k) + 1)), not(mod(n * n, 2) = 0))";
+  rejects "proof((n => Integer, n > 3), n > 4)" "the law does not hold for Number 4";
+  holds "proof((x => Number, y => Number, x < y, y < x), false)";
   holds
     ~defs:
       (natural
        ^ "\nWord   => fn((a, n), fn(xs, and(List(a)(xs), len(xs) = n)))\n\
           plus   => fn((xs, ys), if(or(xs = [], ys = []), [],\n            [head(xs) + head(ys)] ++ plus(tail(xs), tail(ys))))")
-    "proof(Natural, fn(n, sub(×(Word(Number, n), Word(Number, n)),\n  fn((x, y), plus(x, y) = plus(y, x)))))";
-  holds ~defs:"Pairs  => ×(Integer, Integer)" "proof(Pairs, fn((n, k), assume(n = ((2 * k) + 1), not(mod(n * n, 2) = 0))))";
-  rejects "proof(Integer, fn(n, assume(n > 3, n > 4)))" "the law does not hold for Number 4";
-  holds "proof(×(Number, Number), fn((x, y), assume(x < y, y < x, false)))";
-  holds "proof(Integer, fn(n, assume(mod(n * n, 2) = 0, mod(n, 2) = 0)))";
-  holds
-    "proof(Integer, fn(n, assume(mod(n * n, 2) = 0,\n  claim(or(mod(n, 2) = 0, mod(n, 2) = 1),\n    mod(n, 2) = 0))))";
+    "proof(n => Natural, sub(×(Word(Number, n), Word(Number, n)),\n  fn((x, y), plus(x, y) = plus(y, x))))";
   holds ~defs
-    "proof(Natural, fn(n, claim((2 * sum_to(n)) = (n * (n + 1)),\n  cubes(n) = (sum_to(n) * sum_to(n)))))";
+    "proof(n => Natural, \n  cubes(n) = (sum_to(n) * sum_to(n)), (2 * sum_to(n)) = (n * (n + 1)))";
   let three =
     "S        => diff(Number, {-1})\nNonZero  => diff(Number, {0})\nop       => fn((x, y), x + y + (x * y))\n\n\
      product  => proof((a => NonZero, b => NonZero), (a * b) ≠ 0)\n\
@@ -1121,11 +1120,11 @@ power  =>  on(Monoid, fn((S, op, e), fn((x, n), get(map(\n\
   in
   quoted three;
   holds "proof((n => Integer, mod(n * n, 2) = 0),\n  mod(n, 2) = 0,\n  or(mod(n, 2) = 0, mod(n, 2) = 1))";
-  rejects "proof(n => Integer, n > 3)" "the law does not hold for Number 0";
+  holds "proof((n => Integer, n > 3), (2 * n) > 7)";
   rejects "proof((n => Integer, mod(n * n, 2) = 0), mod(n, 2) = 0)" "this proof has a gap";
   holds ~defs:(three ^ "\n") "proof((), Group(S, op, 0), closed)";
   rejects ~defs:three "proof((), Group(S, op, 0))" "this proof has a gap: the operation stays in the set";
-  holds "proof(Group, fn((S, op, e), iso(S, S, inverse(S, op, e), inverse(S, op, e))))  =  ()";
+  holds "proof((S, op, e) => Group, iso(S, S, inverse(S, op, e), inverse(S, op, e)))";
   (* The definitions in the spec, and what is built in. *)
   List.iter
     (fun more ->

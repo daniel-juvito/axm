@@ -148,41 +148,41 @@ let(
     VectorSpace((Point, plus, origin), (Number, +, 0, *, 1), scale),
 
     -- A line through two points is a Line, has both, and has no direction
-    proof(Pair, fn((p, q), or(p = q, let(l => line(p, q), and(
-      Line(l), on_line(l)(p), on_line(l)(q), l = line(q, p)))))),
+    proof((p, q) => Pair, or(p = q, let(l => line(p, q), and(
+      Line(l), on_line(l)(p), on_line(l)(q), l = line(q, p))))),
 
     -- Its points are the ones that are collinear with p and q
-    proof(Triple, fn((p, q, x), or(p = q, on_line(line(p, q))(x) = collinear(p, q, x)))),
+    proof((p, q, x) => Triple, or(p = q, on_line(line(p, q))(x) = collinear(p, q, x))),
 
     -- The bisector has the points that are as far from p as from q
-    proof(Triple, fn((p, q, x), or(p = q,
-      on_line(bisector(p, q))(x) = (distance2(p, x) = distance2(q, x))))),
+    proof((p, q, x) => Triple, or(p = q,
+      on_line(bisector(p, q))(x) = (distance2(p, x) = distance2(q, x)))),
 
     -- x/n and y/n solve both equations: ax + by = cn. For parallel lines n is 0.
-    proof(×(Line, Line), fn((l, m), let((x, y, n) => crossing(l, m), and(
+    proof((l => Line, m => Line), let((x, y, n) => crossing(l, m), and(
       dot(normal(l), (x, y)) = (offset(l) * n),
       dot(normal(m), (x, y)) = (offset(m) * n),
-      (n = 0) = parallel(l, m))))),
+      (n = 0) = parallel(l, m)))),
 
     -- The foot is on the line, and the way there is at a right angle to it
-    proof(×(Line, Point), fn((l, p), and(
+    proof((l => Line, p => Point), and(
       on_line(l)(foot(l, p)),
-      or(on_line(l)(p), line(p, foot(l, p)) = perpendicular_through(l, p))))),
+      or(on_line(l)(p), line(p, foot(l, p)) = perpendicular_through(l, p)))),
 
     -- The circumcentre is as far from each corner
-    proof(Triple, fn((p, q, r), or(collinear(p, q, r), let(c => circle_through(p, q, r), and(
-      on_circle(c)(p), on_circle(c)(q), on_circle(c)(r)))))),
+    proof((p, q, r) => Triple, or(collinear(p, q, r), let(c => circle_through(p, q, r), and(
+      on_circle(c)(p), on_circle(c)(q), on_circle(c)(r))))),
 
     -- The orthocentre h is on each altitude: ph is at a right angle to qr
-    proof(Triple, fn((p, q, r), or(collinear(p, q, r), let(h => orthocentre(p, q, r), and(
+    proof((p, q, r) => Triple, or(collinear(p, q, r), let(h => orthocentre(p, q, r), and(
       dot(minus(h, p), minus(q, r)) = 0,
       dot(minus(h, q), minus(r, p)) = 0,
-      dot(minus(h, r), minus(p, q)) = 0))))),
+      dot(minus(h, r), minus(p, q)) = 0)))),
 
     -- Mirrors, turns and shifts keep every distance
-    proof(×(Line, Point, Point), fn((l, p, q), keeps(mirror(l), p, q))),
-    proof(×(Direction, Point, Point), fn((w, p, q), keeps(turn(w), p, q))),
-    proof(Triple, fn((v, p, q), keeps(shift(v), p, q))),
+    proof((l => Line, p => Point, q => Point), keeps(mirror(l), p, q)),
+    proof((w => Direction, p => Point, q => Point), keeps(turn(w), p, q)),
+    proof((v, p, q) => Triple, keeps(shift(v), p, q)),
 
     export(
       Point,

@@ -65,21 +65,21 @@ let(
 
   claim(
     -- The chances add up to 1 for every p, here for 4 tries
-    proof(Number, fn(p, =(total_probability(successes(4, p)), 1))),
-    proof(Number, fn(p, =(
+    proof(p => Number, =(total_probability(successes(4, p)), 1)),
+    proof(p => Number, =(
       fold(+, 0, cat(lmap(fn(k, success_at(p, k)), [1, 2, 3, 4]), [pow(1(-)(p), 4)])),
       1
-    ))),
+    )),
 
     -- On average n tries give n * p successes, with variance n * p * (1 - p),
     -- here for 4 tries
-    proof(Number, fn(p, =(expectation(successes(4, p)), 4(*)(p)))),
-    proof(Number, fn(p, =(distribution_variance(successes(4, p)), 4(*)(p)(*)(1(-)(p))))),
+    proof(p => Number, =(expectation(successes(4, p)), 4(*)(p))),
+    proof(p => Number, =(distribution_variance(successes(4, p)), 4(*)(p)(*)(1(-)(p)))),
 
     -- Why 1/p: the first try always counts, and with chance 1 - p everything
     -- starts again.
-    proof(Chance, fn(p,
-      =(expected_tries(p), 1(+)(1(-)(p)(*)(expected_tries(p)))))),
+    proof(p => Chance,
+      =(expected_tries(p), 1(+)(1(-)(p)(*)(expected_tries(p))))),
 
     export(
       binomial,

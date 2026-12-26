@@ -29,10 +29,10 @@ let(
     -- (gh)' = gh' + g'h, for all polynomials of this size. test/test_check.ml
     -- proves more laws in this way, such as the associative one. For infinite series
     -- there is no proof, because `=` cannot decide them.
-    proof(×(Number, Number, Number, Number), fn((a, b, c, d), let(
+    proof((a => Number, b => Number, c => Number, d => Number), let(
       g => [a, b],
       h => [c, d],
-      slope(g times h) = ((g times slope(h)) plus (slope(g) times h))))),
+      slope(g times h) = ((g times slope(h)) plus (slope(g) times h)))),
 
     -- ---- counting ----
 

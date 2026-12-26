@@ -41,7 +41,7 @@ let(
 
     =(hamming("karolin", "kathrin"), 3),
     Metric(Words, hamming),
-    proof(Natural, fn(n, Metric(Word(Char, n), hamming))),    -- by induction, for texts of every length
+    proof(n => Natural, Metric(Word(Char, n), hamming)),    -- by induction, for texts of every length
     =(nearest(Word(Char, 5), hamming)("house", ["horse", "mouth"]), just("horse")),
     =(nearest(Words, hamming)("cat", ["dog", "dot", "cot"]), just("cot")),
     =(filter(ball(Words, hamming)("dot", 1), ["cat", "cot", "dog"]), ["cot", "dog"]),
