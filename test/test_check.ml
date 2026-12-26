@@ -2974,6 +2974,45 @@ S3      => union(Turns, {(1, 0, 2), (0, 2, 1), (2, 1, 0)})
   is "orbit(Integer, +, 0)(Number, +)(1)(\"a\")" "false";
   is "Subgroup(S3, after, still)(stabilizer(S3, after, still)({0, 1, 2}, at)(0))" "true"
 
+(* examples/lib/metric.axm. Again mostly the ways to fail, and what the checker
+   leaves open. *)
+let metrics () =
+  let library = Filename.concat (Sys.getcwd ()) "../examples/lib/metric" in
+  let defs = Printf.sprintf "open(import(\"%s\"))\n" library in
+  let is src want = passed (defs ^ src) want in
+  let no src want = rejected (defs ^ src) want in
+  let open_ src out = warned (defs ^ src) "not proven" out in
+  (* Each law can fail alone. *)
+  is "Metric(Number, fn((x, y), \"a\"))" "false";
+  is "Metric(Number, fn((x, y), 0))" "false";
+  is "Metric(Number, fn((x, y), abs(x(-)(y))(+)(1)))" "false";
+  is "Metric({1, 2, 3}, fn((x, y), if(x(>)(y), 2, if(=(x, y), 0, 1))))" "false";
+  is "Metric({1, 2, 3}, fn((x, y), x(-)(y)(*)(x(-)(y))))" "false";
+  is "Metric({1, 2}, fn((x, y), x(-)(y)(*)(x(-)(y))))" "true";
+  is "Metric(Integer, number_distance)" "true";
+  is "Metric({'a', 'b', 'z'}, char_distance)" "true";
+  is "Metric(Char, char_distance)" "true";
+  is "Metric({\"ab\", \"cb\", \"cd\", \"ax\"}, hamming)" "true";
+  (* Hamming needs lists of the same length. *)
+  is "[hamming(\"\", \"\"), hamming(\"ab\", \"ba\"), hamming([1, 2, 3], [1, 0, 3])]" "[0, 2, 1]";
+  no "hamming(\"ab\", \"abc\")" "is not in the domain";
+  is "[Word(Char, 2)(\"ab\"), Word(Char, 2)(\"abc\"), Word(Char, 2)([1, 2]), Word(Char, 2)(2)]"
+    "[true, false, false, false]";
+  (* The nearest: the first of several, and only for a metric. *)
+  is "nearest(Number, number_distance)(5, [6, 4])" "map((just, 6))";
+  is "nearest(Number, number_distance)(5, [9, 4, 6])" "map((just, 4))";
+  is "nearest(Number, number_distance)(5, [])" "map((nothing, ()))";
+  is "nearest(Number, discrete)(5, [6, 5])" "map((just, 5))";
+  is "nearest(Char, char_distance)('d', \"ahez\")" "map((just, 'e'))";
+  no "nearest(Number, -)(5, [6, 4])" "is not in the domain";
+  no "nearest(Integer, number_distance)(1, [1(/)(2)])" "is not in the domain";
+  is "lmap(ball(Number, number_distance)(5, 1), [3, 4, 5, 6, 7])" "[false, true, true, true, false]";
+  is "ball(Number, number_distance)(5, 1)(\"a\")" "false";
+  is "sub(ball(Number, number_distance)(5, -1), {})" "true";
+  (* Not proven for all texts of one length, so a warning. *)
+  open_ "nearest(Word(Char, 3), hamming)(\"cat\", [\"dog\", \"cot\"])" "map((just, \"cot\"))";
+  open_ "proof({0}, fn(_, Metric(Word(Char, 3), hamming)))" "()"
+
 (* Every law of examples/lib/hypercomplex.axm. Each is a program of its own,
    because one program with all of them is too long to follow. *)
 let hypercomplex () =
@@ -3115,7 +3154,7 @@ let () =
       ("categories", categories); ("functions", functions); ("axm", axm); ("restrictions", restrictions);
       ("inverses", inverses); ("between_sets", between_sets); ("characters", characters); ("all_structures", all_structures); ("all_rings", all_rings);
       ("random_subtypes", random_subtypes); ("recursive_types", recursive_types); ("laws", laws);
-      ("endings", endings); ("sessions", sessions); ("subgroups", subgroups);
+      ("endings", endings); ("sessions", sessions); ("subgroups", subgroups); ("metrics", metrics);
       ("hypercomplex", hypercomplex); ("long_loops", long_loops);
       ("random_loops", fun () -> random_loops 250); ("random", random 30_000);
       ("random_library", random ~library:true 6_000) ];

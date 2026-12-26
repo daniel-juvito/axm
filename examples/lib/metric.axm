@@ -1,0 +1,77 @@
+-- Distances. A metric space is a pair (S, d): d(x, y) says how far x is from y,
+-- for all x and y in S. What works for one distance, such as looking for the
+-- nearest, then works for all of them.
+let(
+  open(import("prelude"), zip),
+
+  -- d(x, y) is 0 exactly when x = y, it is as far back as it is there, and a
+  -- detour by way of y is never shorter. It follows that d is never negative:
+  -- 0 = d(x, x), which is at most d(x, y) + d(y, x), or twice d(x, y).
+  Metric  => fn((S, d), and(
+               sub(×(S, S), fn((x, y), Number(d(x, y)))),
+               sub(×(S, S), fn((x, y), =(=(d(x, y), 0), =(x, y)))),
+               sub(×(S, S), fn((x, y), =(d(x, y), d(y, x)))),
+               sub(×(S, S, S), fn((x, y, z), not(d(x, z)(>)(d(x, y)(+)(d(y, z))))))
+             )),
+
+  -- ---- distances ----
+
+  number_distance  => fn((x, y), abs(x(-)(y))),
+  char_distance    => fn((x, y), number_distance(code(x), code(y))),
+
+  -- For every type: all that counts is whether two values are the same
+  discrete  => fn((x, y), if(=(x, y), 0, 1)),
+
+  -- Between two points of the plane, along streets that go only straight and across
+  taxicab  => fn((p, q), let(
+                (a, b) => p,
+                (c, d) => q,
+                number_distance(a, c)(+)(number_distance(b, d))
+              )),
+
+  -- Lists of n members of a. Word(Char, 3) has the texts of three characters.
+  Word  => fn((a, n), fn(xs, and(List(a)(xs), =(len(xs), n)))),
+
+  -- In how many places two lists of the same length differ
+  SameLength  => fn((xs, ys), and(
+                   List(fn(_, true))(xs), List(fn(_, true))(ys), =(len(xs), len(ys))
+                 )),
+  hamming     => on(SameLength, fn((xs, ys), len(filter(≠, zip(xs, ys))))),
+
+  -- ---- for every metric space ----
+
+  -- The member of xs that is nearest to x: just(y), or nothing if xs is empty.
+  -- If several are equally near, it is the first of them.
+  nearest  => on(Metric, fn((S, d), on(×(S, List(S)), fn((x, xs),
+                if(=(xs, []), nothing, just(fold(
+                  fn((best, y), if(d(x, y)(<)(d(x, best)), y, best)),
+                  head(xs), tail(xs)
+                )))
+              )))),
+
+  -- Every y in S that is at most r away from x. It is a type, so that
+  -- filter(ball(S, d)(x, r), xs) has the members of xs that are near x.
+  ball  => on(Metric, fn((S, d), on(×(S, Number), fn((x, r), fn(y,
+             and(S(y), not(d(x, y)(>)(r)))
+           ))))),
+
+  claim(
+    Metric(Number, number_distance),
+    Metric(Number, discrete),
+    Metric(×(Number, Number), taxicab),
+    Metric(Char, char_distance),
+
+    map(
+      Metric => Metric,
+      number_distance => number_distance,
+      char_distance => char_distance,
+      discrete => discrete,
+      taxicab => taxicab,
+      Word => Word,
+      SameLength => SameLength,
+      hamming => hamming,
+      nearest => nearest,
+      ball => ball
+    )
+  )
+)
