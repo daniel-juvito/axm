@@ -1,18 +1,24 @@
 -- Distances. A metric space is a pair (S, d): d(x, y) says how far x is from y,
 -- for all x and y in S. What works for one distance, such as looking for the
--- nearest, then works for all of them.
+-- nearest, then works for all of them. A distance is a Length: a number that is
+-- not negative, or Inf, if there is no way from x to y.
 let(
   open(import("prelude"), zip),
+  open(import("graph"), lengths, distance),
+
+  (Length, nearer, Inf, then, _) => lengths,
 
   -- d(x, y) is 0 exactly when x = y, it is as far back as it is there, and a
-  -- detour by way of y is never shorter. It follows that d is never negative:
-  -- 0 = d(x, x), which is at most d(x, y) + d(y, x), or twice d(x, y).
+  -- detour by way of y is never shorter.
   Metric  => fn((S, d), and(
-               sub(×(S, S), fn((x, y), Number(d(x, y)))),
+               sub(×(S, S), fn((x, y), Length(d(x, y)))),
                sub(×(S, S), fn((x, y), =(=(d(x, y), 0), =(x, y)))),
                sub(×(S, S), fn((x, y), =(d(x, y), d(y, x)))),
-               sub(×(S, S, S), fn((x, y, z), not(d(x, z)(>)(d(x, y)(+)(d(y, z))))))
+               sub(×(S, S, S), fn((x, y, z), at_most(d(x, z), then(d(x, y), d(y, z)))))
              )),
+
+  -- a ≤ b, where Inf is more than every number
+  at_most  => fn((a, b), =(nearer(a, b), a)),
 
   -- ---- distances ----
 
@@ -38,21 +44,28 @@ let(
                  )),
   hamming     => on(SameLength, fn((xs, ys), len(filter(≠, zip(xs, ys))))),
 
+  -- The least number of steps from u to v in a graph, or Inf if there is no way.
+  -- V is the list of the vertices, as for distance(V, edge) itself.
+  graph_distance  => fn((V, edge), fn((u, v), match(
+                       map(just => id, nothing => fn((), Inf)),
+                       distance(V, edge)(u, v)
+                     ))),
+
   -- ---- for every metric space ----
 
   -- The member of xs that is nearest to x: just(y), or nothing if xs is empty.
-  -- If several are equally near, it is the first of them.
+  -- If several are equally near, it is the first of them. They can all be at Inf.
   nearest  => on(Metric, fn((S, d), on(×(S, List(S)), fn((x, xs),
                 if(=(xs, []), nothing, just(fold(
-                  fn((best, y), if(d(x, y)(<)(d(x, best)), y, best)),
+                  fn((best, y), if(at_most(d(x, best), d(x, y)), best, y)),
                   head(xs), tail(xs)
                 )))
               )))),
 
   -- Every y in S that is at most r away from x. It is a type, so that
   -- filter(ball(S, d)(x, r), xs) has the members of xs that are near x.
-  ball  => on(Metric, fn((S, d), on(×(S, Number), fn((x, r), fn(y,
-             and(S(y), not(d(x, y)(>)(r)))
+  ball  => on(Metric, fn((S, d), on(×(S, Length), fn((x, r), fn(y,
+             and(S(y), at_most(d(x, y), r))
            ))))),
 
   claim(
@@ -70,6 +83,7 @@ let(
       Word => Word,
       SameLength => SameLength,
       hamming => hamming,
+      graph_distance => graph_distance,
       nearest => nearest,
       ball => ball
     )
