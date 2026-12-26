@@ -96,12 +96,13 @@ What is not proven is a warning (section 8 of the spec). Limits so far:
 
 ## Using axm for axm
 
-Pieces written in axm itself, in this order. They do not belong to one stage.
+Pieces written in axm itself. They do not belong to one stage.
 
 - [x] A small library in axm, `examples/lib/prelude.axm`, with helpers for lists, `Maybe`, text and structures. The checker proves its laws, such as that `List` is a functor. `sort` comes later (Stage 5).
-- [x] Exact probability and statistics, `examples/lib/statistics.axm`: finite distributions as lists of pairs (outcome, probability), expectation, variance, conditional probability, and the mean, variance and median of a list. Random sampling and continuous distributions are not in it.
+- [x] A library for subgroups, cosets, actions and orbits, `examples/lib/group.axm`, that works over every group. Quotient groups need a quotient type, which axm does not have yet.
 - [ ] Small programs with effects, such as Collatz with its results written to a file, or a summary of the output of `dune test`. They try out effects and strings.
 - [ ] A small evaluator for arithmetic expressions. A full interpreter in axm that replaces the one in OCaml is not planned.
+- [x] Exact probability and statistics, `examples/lib/statistics.axm`: finite distributions as lists of pairs (outcome, probability), expectation, variance, conditional probability, and the mean, variance and median of a list. Random sampling and continuous distributions are not in it.
 
 The programs live in `examples/`, and CI runs them, so that they keep working.
 
