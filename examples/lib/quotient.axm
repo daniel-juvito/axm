@@ -1,6 +1,7 @@
 -- Numbers modulo n and quotient groups, made with S / r, class and lift.
 import(
   "prelude" => M(congruent, kernel),
+  "group" => G(Subgroup, Action, orbit, stabilizer),
 
 let(
   -- ---- numbers modulo n ----
@@ -26,6 +27,22 @@ let(
                        c  => class(Q),
                        (Q, lift(×(Q, Q), fn((a, b), c(op(a, b)))), c(e)))))),
 
+  -- ---- counting ----
+
+  -- The number of left cosets of K
+  index  => on(Group, fn((S, op, e), on(Subgroup(S, op, e), fn(K,
+              size(S / same_coset(S, op, e)(K)))))),
+
+  -- Lagrange: every coset has as many members as K. So the size of K divides
+  -- the size of a finite group S. This counts both sides for one S and one K.
+  lagrange  => on(Group, fn((S, op, e), fn(K,
+                 size(S) = (size(K) * index(S, op, e)(K))))),
+
+  -- The same for an action on X: the places that x is moved to, times the
+  -- members of S that leave x where it is
+  orbit_stabilizer  => on(Group, fn((S, op, e), on(Action(S, op, e), fn((X, act), fn(x,
+                         size(S) = (size(orbit(S, op, e)(X, act)(x)) * size(stabilizer(S, op, e)(X, act)(x)))))))),
+
   -- f on the classes of what it gives the same result for. Two different classes
   -- have different results, so it is injective.
   on_kernel  => fn((S, f), lift(S / kernel(f), f)),
@@ -33,6 +50,6 @@ let(
   claim(
     Ring(modulo(12)),
     Abelian(quotient_group(Integer, +, 0)(fn(n, and(Integer(n), mod(n, 5) = 0)))),
-    export(modulo, same_coset, quotient_group, on_kernel)
+    export(modulo, same_coset, quotient_group, on_kernel, index, lagrange, orbit_stabilizer)
   )
 ))

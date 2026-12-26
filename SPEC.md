@@ -2638,6 +2638,21 @@ has({hour(0), hour(6)}, hour(18))    =  true
 
 `examples/lib/quotient.axm` has `modulo(n)`, the ring of the whole numbers modulo `n`, and `quotient_group(S, op, e)(N)`, the group of the cosets of `N`. `N` must be a normal subgroup. If it is not, the product of two cosets depends on the members, and `lift` is an error.
 
+**Counting.** `size(S)` is the number of members of a finite set or type. Equal members count once, so for a quotient it is the number of classes:
+
+```
+size({1, 2, 3})    =  3
+size(×({1, 2, 3}, {true, false}))    =  6
+size(functions({1, 2, 3}, {0, 1}))    =  8
+size({0, 1, 2, 3, 4, 5} / fn((x, y), mod(x - y, 3) = 0))    =  3
+size(Integer / fn((x, y), mod(x - y, 12) = 0))    =  12
+size(Integer)    -- ERROR: it is not seen to be finite
+```
+
+There are infinitely many whole numbers, but only 12 classes modulo 12. To count them, a class that is not in the list yet is added to it, until it is proven that there is no other. If neither works, because there are infinitely many members or too many to look at, the call is an error, and the checker gives a warning before. This happens for the numbers modulo 24 already.
+
+`examples/lib/quotient.axm` counts cosets with this. `index(S, op, e)(K)` is the number of cosets of the subgroup `K`. `lagrange(S, op, e)(K)` says whether `size(S)` is `size(K)` times that number, and `orbit_stabilizer(S, op, e)(X, act)(x)` says the same about an action. Lagrange's theorem is that this is `true` for every finite group. These functions count it for the group that they are given; they do not prove it for all groups. `examples/counting.axm` shows them.
+
 Not there yet: laws about lists of classes, and about all `n` at once. The same relation for pairs of complex numbers, each a pair of numbers itself, has too many cases, so it is not proven to be transitive. An inverse of the multiplication modulo a prime is only found if `S` is finite, as in `{0, 1, 2, 3, 4} / congruent(5)`.
 
 ### Laws about All Structures
