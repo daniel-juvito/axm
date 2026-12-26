@@ -92,3 +92,7 @@ CI runs the build, the tests and the examples on every pull request and on every
 | `examples/lib/statistics.axm` | Exact probability and statistics, with dice and Bayes in `examples/statistics.axm` |
 | `examples/lib/distributions.axm` | The binomial, hypergeometric and geometric distributions, with coins, cards and dice in `examples/distributions.axm` |
 | `examples/permutation_test.axm` | Whether two groups differ or it is chance, with `permutation_test` of `examples/lib/statistics.axm` |
+
+## License
+
+[MIT](LICENSE)
