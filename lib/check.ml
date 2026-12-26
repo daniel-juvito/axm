@@ -202,9 +202,6 @@ let nil = List ([], End)
 let some_list ?(ends = false) elt = List ([], More { elt; ends })
 let number_ = Num Range.any
 
-(* From the first code of a character to the last. *)
-let codes = Range.between ~whole:true (Some (Q.zero, false)) (Some (Q.of_int 0x10ffff, false))
-
 (* Text from outside. *)
 let string_ = some_list ~ends:true (Char None)
 let ready v = { state = Done v; label = ""; unheard = None; code = None }
@@ -3143,8 +3140,8 @@ and run_builtin st name args =
   | "code", [ v ] ->
     each st v (function
       | Char (Some c) -> Num (Is (Q.of_int c))
-      | Char None -> Num codes
-      | Any -> unsure st; Num codes
+      | Char None -> Num Range.codes
+      | Any -> unsure st; Num Range.codes
       | v -> fail st "`code` expects Char, got %s" (describe v))
   | "char", [ v ] ->
     each st v (function
@@ -3155,7 +3152,7 @@ and run_builtin st name args =
       | Num n when List.for_all (fun r -> Range.meet r n = None) Range.scalar_values ->
         fail st "no character has the code %s" (hole "Number")
       | Num n ->
-        if not (Range.whole n && List.exists (fun r -> Range.covers r n) Range.scalar_values) then
+        if not (Range.code n) then
           unproven st "%s" "a number that is the code of no character";
         Char None
       | Any -> unsure st; Char None

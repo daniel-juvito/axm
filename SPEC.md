@@ -738,7 +738,7 @@ Char(97)       =  false
 Char("a")      =  false    -- a List; 'a' is a Char
 ```
 
-`char(-1)` and `char(55296)` are errors, because no character has that number. There is no arithmetic and no order on Chars themselves; go through `code`:
+`char(-1)` and `char(55296)` are errors, because no character has that number. The checker knows that `code(c)` is the number of a character, so `char(code(c))` needs no proof, and it gives a warning for `char(code(c)(+)(1))`. There is no arithmetic and no order on Chars themselves; go through `code`:
 
 ```
 upper  => fn(c, let((n, code(c)), if(and(n(>)(96), n(<)(123)), char(n(-)(32)), c)))
