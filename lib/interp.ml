@@ -472,7 +472,7 @@ let run_file ?(args = []) ctx ~print path =
       let given = of_list (List.map of_string args) in
       let v =
         match v with
-        | v when is_function v ->
+        | v when is_function v && not (is_class v) ->
           let fits = takes ctx v given in
           ctx.pos <- Ast.no_pos;
           if fits then apply ctx v given else fail ctx "%s" not_a_program

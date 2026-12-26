@@ -230,6 +230,8 @@ union(map(("debug", false)), map(("debug", true)))("debug")  =  true
 -(3)                   -- ERROR: needs two arguments, use neg(3)
 ```
 
+If the first argument is a type or a set, `/` gives a quotient type (section 15).
+
 ### Infix — `a op b`
 
 Every operator and every function of two arguments can stand between two values. `a op b` is another way to write `op(a, b)`:
@@ -1026,7 +1028,7 @@ String([0])     =  false    -- 0 is a Number, not a Char
 =(String, List(Char))  =  true
 ```
 
-One `false` is enough for `false`. If the question cannot be decided it is an error, as for `sub`.
+Quotients and classes have an `=` of their own (section 15). One `false` is enough for `false`. If the question cannot be decided it is an error, as for `sub`.
 
 Equal values can replace each other: no function gives different results for them. That sets two limits.
 
@@ -1105,6 +1107,9 @@ Some functions are only defined for part of their type:
 | `on(A, f)(x)` | `x` is in `A` |
 | `inverse(S, op, e)` | `(S, op, e)` is a Group |
 | `inverse(S, op, e)(x)` | `x` is in `S` |
+| `quotient(S, r)`, also written `S / r` | `Equivalence(S, r)` |
+| `class(S / r)(x)` | `x` is in `S` |
+| `lift(A, f)` | `f` gives the same result for equal classes (section 15) |
 
 The checker proves this from the code around the call: from conditions, from the branches of a `get`, and from what functions such as `len` and `mod` return. With `s` the content of a file:
 
@@ -2430,6 +2435,73 @@ The checker uses the same solution in laws, for example that `solve` gives a sol
 ```
 proof(×(Number, NonZero), fn((a, b), =(solve(Number, +, 0, *, 1)(a, b)(*)(b), a)))  =  ()
 ```
+
+### Quotient Types
+
+A quotient `S / r` counts the members of `S` that are related by `r` as one. `r` must be an equivalence relation on `S`, and the members of `S / r` are its classes. A clock is the example that everybody knows: 5 and 17 are the same hour.
+
+```
+congruent  =>  fn(n, fn((x, y), mod(x - y, n) = 0))
+
+Z12  =>  Integer / congruent(12)
+hour  =>  class(Z12)
+
+(hour(17) = hour(5))    =  true
+(hour(17) = hour(6))    =  false
+Z12(hour(5))            =  true
+Z12(5)                  =  false    -- 5 is a number, and no class
+```
+
+`S / r`, `/(S, r)` and `quotient(S, r)` are the same. On numbers `/` is still division. `S` is a type or a set.
+
+`class(Q)` takes a member of `S` to its class. `=` on two classes of one quotient asks whether their members are related. A class is the set of everything related to `x`, so it can be called, and it answers for every value:
+
+```
+hour(5)(17)     =  true
+hour(5)(6)      =  false
+hour(5)("a")    =  false
+```
+
+Classes can be keys of a map, which are found with `=`:
+
+```
+map(hour(5) => "five", hour(3) => "three")(hour(17))    =  "five"
+```
+
+**`lift` gives functions on classes.** `lift(A, f)` is `f` on the members of the classes in `A`. `A` is a quotient, or a product with quotients in it. The parts of that product that are no quotient stay as they are.
+
+```
+plus  =>  lift(×(Z12, Z12), fn((a, b), hour(a + b)))
+
+((hour(9) plus hour(5)) = hour(2))    =  true
+
+lift(Z12, fn(x, mod(x, 4)))(hour(23))    =  3
+```
+
+This is only a function on classes if it does not matter which member is taken: if `x` and `y` are related, then `f(x) = f(y)`. For a product all the parts may change at once. `mod(x, 4)` is the same for all members of a class, because 4 divides 12, but `mod(x, 5)` is not:
+
+```
+lift(Z12, fn(x, mod(x, 5)))    -- ERROR: 0 and another member of its class give different results
+```
+
+Both duties, of `quotient` and of `lift`, have the three answers of `proof`. A relation or function that is found to be wrong is an error. What is not proven is a warning, and the program goes on. If `f` then does depend on the member, so does the result, and equal classes may give different results. The fractions are such a case. With `a / b = c / d` as the relation all is proven. With `a * d = b * c` there is a warning that it is not proven to be transitive:
+
+```
+Pairs  =>  ×(Integer, fn(n, and(Integer(n), n > 0)))
+Ratio  =>  Pairs / fn((p, q), (fst(p) / snd(p)) = (fst(q) / snd(q)))
+ratio  =>  class(Ratio)
+
+(ratio(2, 4) = ratio(1, 2))    =  true
+lift(Ratio, fn((a, b), a / b))(ratio(2, 4))    =  1/2
+```
+
+Equal values can replace each other, and that sets limits:
+
+- No function gives the member that a class was made from, because equal classes can be made from different ones. `lift` is the only way to use it, and `show(hour(5))` is an error.
+- A class is equal to no other function, also if both have the same members. `hour(5) = fn(x, and(Integer(x), mod(x - 5, 12) = 0))` is `false`.
+- Two quotients are equal if their sets are, and if the relations say the same about all members of the set. Classes of quotients that are not equal are not equal.
+
+Not there yet: laws about all members of a quotient, so `Group(Z12, plus, hour(0))` cannot be decided, and a set of classes as a type.
 
 ### Laws about All Structures
 

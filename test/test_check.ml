@@ -4241,6 +4241,103 @@ let list_induction () =
   check "generated laws about recursion over lists" (!proven > 40 && !refuted > 80) (fun () ->
       p "%d proven, %d refuted" !proven !refuted)
 
+(* S / r, class and lift. *)
+let quotients () =
+  let clock body =
+    "cong => fn(n, fn((x, y), mod(x - y, n) = 0))\nZ12 => Integer / cong(12)\nhour => class(Z12)\n\
+     plus => lift(×(Z12, Z12), fn((a, b), hour(a + b)))\ntimes => lift(×(Z12, Z12), fn((a, b), hour(a * b)))\n" ^ body
+  in
+  let ok body = passed (clock body) and no body = rejected (clock body) and maybe body = warned (clock body) in
+  ok "(hour(17) = hour(5), hour(17) = hour(6), hour(-7) = hour(5))" "(true, false, true)";
+  ok "((hour(9) plus hour(5)) = hour(2), (hour(9) times hour(5)) = hour(9))" "(true, true)";
+  ok "(hour(5)(17), hour(5)(6), hour(5)(\"a\"), hour(5)(1 / 2), hour(5)(hour(5)))" "(true, false, false, false, false)";
+  ok "(Z12(hour(3)), Z12(5), Z12(neg), Z12(class(Integer / cong(6))(3)))" "(true, false, false, false)";
+  (* Three ways to write it, also with a relation that is written in another way *)
+  ok "and(Z12 = quotient(Integer, cong(12)), Z12 = /(Integer, cong(12)), Z12 = (Integer / fn((x, y), mod(y - x, 12) = 0)))"
+    "true";
+  ok "[Z12 = (Integer / cong(6)), Z12 = Integer, Integer = Z12, Z12 = ({1} / =)]" "[false, false, false, false]";
+  ok "class(Integer / fn((x, y), mod(y - x, 12) = 0))(3) = hour(15)" "true";
+  ok "class(Integer / cong(6))(3) = hour(3)" "false";
+  (* A class is no other value. *)
+  ok "(hour(5) = 5, hour(5) = cong(12), hour(5) = fn(x, and(Integer(x), cong(12)(5, x))), hour(5) = map(5 => true), hour ≠ hour(5))"
+    "(false, false, false, false, true)";
+  ok "((hour(1), [hour(2)]) = (hour(13), [hour(14)]), just(hour(1)) = just(hour(13)))" "(true, true)";
+  (* Keys *)
+  ok "map(hour(5) => \"five\", hour(3) => \"three\", _ => \"?\")(hour(17))" "\"five\"";
+  ok "let(m => map(hour(5) => 1, 5 => 2, _ => 3), (m(hour(17)), m(5), m(hour(4)), m(17), m(neg)))" "(1, 2, 3, 3, 3)";
+  ok "({hour(1), hour(2)} = {hour(14), hour(13)}, {hour(1)}(hour(13)), {hour(1)}(hour(2)), {hour(1)}(1))" "(true, true, false, false)";
+  ok "map((hour(1), 2) => 3)(hour(13), 2)" "3";
+  no "map(hour(5) => 1, hour(17) => 2)" "is bound twice in one map";
+  no "map(hour(5) => 1)(hour(6))" "is not in the domain of the map";
+  rejected "map(fn(x, x) => 1)" "function fn(x, ...) cannot be a map key";
+  no "has({hour(1)}, hour(1))" "`=` cannot decide about class";
+  (* The member stays inside. *)
+  no "show(hour(5))" "`show` expects a number";
+  no "hour(5) + 1" "`+` expects Number";
+  no "hour(\"a\")" "is not in the domain Integer";
+  no "hour(1 / 2)" "is not in the domain Integer";
+  no "3 plus hour(4)" "is not in the domain";
+  no "hour(3) plus class(Integer / cong(6))(4)" "is not in the domain";
+  (* The duty of the relation *)
+  rejected "Number / <" "is not in the domain Equivalence: it is not reflexive for";
+  rejected "Number / fn((x, y), not(x > y))" "it is not symmetric for";
+  rejected "quotient(Number, fn((x, y), abs(x - y) < 1))" "it is not transitive for";
+  rejected "Number / 5" "`quotient` expects a relation, got Number 5";
+  rejected "5 / Number" "`/` expects Number, got function Number";
+  rejected "class(Number)" "`class` expects a quotient, got function Number";
+  let ratio r body =
+    "Pairs => ×(Integer, fn(n, and(Integer(n), n > 0)))\nRatio => Pairs / fn((p, q), let((a, b) => p, (c, d) => q, " ^ r
+    ^ "))\nratio => class(Ratio)\nvalue => lift(Ratio, fn((a, b), a / b))\n" ^ body
+  in
+  warned (ratio "(a * d) = (b * c)" "ratio(2, 4) = ratio(1, 2)") "is not proven to be in the domain Equivalence: transitivity" "true";
+  passed (ratio "(a / b) = (c / d)" "(ratio(2, 4) = ratio(1, 2), value(ratio(2, 4)))") "(true, 1/2)";
+  (* The duty of the function *)
+  ok "lift(Z12, fn(x, mod(x, 4)))(hour(23))" "3";
+  no "lift(Z12, fn(x, mod(x, 5)))" "stand for the same argument, but this function gives different results for them";
+  no "lift(Z12, id)" "different results";
+  no "lift(×(Z12, Z12), fn((a, b), div(a + b, 12)))" "different results";
+  ok "lift(×(Z12, Number), fn((a, n), (hour(a), n)))(hour(13), 5) = (hour(1), 5)" "true";
+  no "lift(×(Z12, Number), fn((a, n), a + n))" "different results";
+  ok "lift(×(×(Z12, Z12), Z12), fn((p, c), hour(fst(p) + snd(p) + c)))((hour(1), hour(2)), hour(9)) = hour(0)" "true";
+  ok "lift(Z12, class(Integer / cong(4)))(hour(23)) = class(Integer / cong(4))(3)" "true";
+  no "lift(Z12, class(Integer / cong(5)))" "different results";
+  ok "lift(Z12, fn(x, hour(x) plus hour(1)))(hour(12)) = hour(1)" "true";
+  no "lift(Integer, neg)" "`lift` expects a quotient, or a product with a quotient in it, got function Integer";
+  no "lift(Z12, 5)" "`lift` expects a function, got Number 5";
+  (* It is not found that this is wrong. Then the answer depends on the member. *)
+  let first body = warned (ratio "(a / b) = (c / d)" body) "`lift`: it is not proven that this function gives the same result" in
+  first "let(up => lift(Ratio, fst), (up(ratio(2, 4)), up(ratio(1, 2))))" "(2, 1)";
+  maybe "lift(Z12, fn(x, let(f => fn(n, if(n = 0, 0, f(n - 1))), f(abs(x)))))(hour(3))" "`lift`: it is not proven" "0";
+  (* Finite sets *)
+  passed "Q => {0, 1, 2, 3} / fn((x, y), mod(x - y, 2) = 0)\n\n(class(Q)(0) = class(Q)(2), lift(Q, fn(x, (x * 2) - (x * 2)))(class(Q)(3)))"
+    "(true, 0)";
+  rejected "Q => {0, 1, 2, 3} / fn((x, y), mod(x - y, 2) = 0)\nlift(Q, id)" "0 and 2 stand for the same argument";
+  (* A quotient of a quotient: nothing is known about all of its members. *)
+  maybe "let(q => class(Z12 / fn((a, b), a = b)), q(hour(1)) = q(hour(13)))" "is not proven" "true";
+  (* Laws about members *)
+  ok "proof(Integer, fn(x, hour(x) = hour(x + 12)))" "()";
+  no "proof(Integer, fn(x, hour(x) = hour(x + 6)))" "the law does not hold for";
+  ok "proof(Integer, fn(x, and(Z12(hour(x)), hour(x)(x), hour(x) ≠ 5)))" "()";
+  ok "proof(×(Integer, Integer), fn((x, y), (hour(x) plus hour(y)) = (hour(y) plus hour(x))))" "()";
+  ok "(sub(hour(3), Integer), functions(Integer, Z12)(hour))" "(true, true)";
+  (* In functions, with values that are not known *)
+  passed "f => fn((x, y), 1 + (x / y))\nf(6, 3)" "3";
+  passed "f => fn((s, r), s / r)\nclass(f(Integer, fn((x, y), true)))(4)(7)" "true";
+  passed "f => fn((s, r, x, y), let(q => class(s / r), q(x) = q(y)))\nf(Integer, fn((x, y), true), 4, 7)" "true";
+  let sum n = Printf.sprintf "sum_to => fn((n, acc), if(n = 0, acc, sum_to(n - 1, acc plus hour(n))))\nsum_to(%d, hour(0)) = hour(%d)" n (n * (n + 1) / 2) in
+  ok (sum 20) "true";
+  ok (sum 200) "true";
+  passed (clock "async(read(\"in\"), fn(s, log(show(hour(len(s)) = hour(4)))))") "";
+  passed (clock "async(read(\"in\"), fn(s, log(show(map(hour(len(s)) => 1, _ => 2)(hour(4))))))") "";
+  (* lift(Integer / cong(n), fn(x, k x mod m)) is right only if m divides k n. *)
+  for n = 2 to 9 do
+    for m = 2 to 9 do
+      let k = 1 + Random.int 5 in
+      let src = Printf.sprintf "lift(Integer / cong(%d), fn(x, mod(%d * x, %d)))(class(Integer / cong(%d))(1))" n k m n in
+      if k * n mod m = 0 then ok src (string_of_int (k mod m)) else no src "different results"
+    done
+  done
+
 (* A proven law is known to the proofs after it. *)
 let lemmas () =
   let p = Printf.sprintf in
@@ -4383,7 +4480,7 @@ let () =
       ("laws_of_types", laws_of_types); ("membership", membership); ("polynomials", polynomials);
       ("comparisons", comparisons); ("integers", integers); ("solutions", solutions); ("claims", claims);
       ("categories", categories); ("functions", functions); ("axm", axm); ("restrictions", restrictions);
-      ("inverses", inverses); ("between_sets", between_sets); ("characters", characters); ("all_structures", all_structures); ("all_rings", all_rings);
+      ("inverses", inverses); ("quotients", quotients); ("between_sets", between_sets); ("characters", characters); ("all_structures", all_structures); ("all_rings", all_rings);
       ("random_subtypes", random_subtypes); ("recursive_types", recursive_types); ("laws", laws);
       ("endings", endings); ("sessions", sessions); ("subgroups", subgroups); ("metrics", metrics);
       ("alphabets", alphabets); ("unknown_lists", unknown_lists); ("induction", induction);

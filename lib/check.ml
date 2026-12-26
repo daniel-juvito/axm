@@ -316,7 +316,9 @@ let plain s =
 let builtin_name name show = function
   | None -> name
   | Some (Tuple _ as ts) when List.mem name [ "product"; "functions"; "on" ] -> name ^ show ts
-  | Some (Tuple _ as ts) when name = "inverse" -> name ^ show ts
+  | Some (Tuple _ as ts) when name = "inverse" || name = "lift" -> name ^ show ts
+  | Some (Tuple [ set; rel; _ ]) when name = "quotient" -> name ^ show (Tuple [ set; rel ])
+  | Some (Tuple [ q; x ]) when name = "class" -> name ^ "(" ^ show q ^ ")(" ^ show x ^ ")"
   | Some a -> name ^ "(" ^ show a ^ ")"
 
 (* The characters, if this is all there is and each is known. *)
@@ -374,7 +376,7 @@ let rec show see v =
     "map(" ^ String.concat ", " (List.map entry (m.entries @ Option.to_list default)) ^ ")"
   | Fn { params = [ x ]; _ } -> "fn(" ^ x ^ ", ...)"
   | Fn c -> "fn((" ^ String.concat ", " c.params ^ "), ...)"
-  | Builtin { name = "on"; arg = Some (Tuple [ _; (Builtin { name = "inverse"; arg = Some _ } as f) ]) } ->
+  | Builtin { name = "on"; arg = Some (Tuple [ _; (Builtin { name = "inverse" | "class" | "lift"; arg = Some _ } as f) ]) } ->
     show f
   | Builtin b -> builtin_name b.name show b.arg
   | Op o -> o
@@ -391,8 +393,12 @@ let cut s =
     ^ if List.mem 0 (List.filteri (fun i _ -> i < 57) cs) then "" else "..."
   | _ -> s
 
+(* A class is class(q)(x), and class(q) gives one. *)
+let is_class = function Builtin { name = "class"; arg = Some (Tuple _) } -> true | _ -> false
+
 let describe v =
   match v with
+  | v when is_class v -> cut (show `Done v)
   | Any | Union _ -> hole (plain (show `Done v))
   | Num (In _) | Char None | Bool None -> kind v ^ hole ""
   | Kind k -> k ^ hole ""
@@ -523,6 +529,7 @@ let rec widen depth v =
       (* Whether it is empty matters more than how long it is. *)
       List ((if cells = [] then [] else [ elt ]), More { elt; ends })
     | Tuple vs -> Tuple (List.map go vs)
+    | Builtin { name = "class"; arg = Some (Tuple [ q; x ]) } -> Builtin { name = "class"; arg = Some (Tuple [ q; go x ]) }
     | Map { entries = [ ((Sym _ as k), { state = Done p; _ }) ]; default = None; universe } ->
       Map { entries = [ (k, ready (go p)) ]; default = None; universe }
     | Union u -> join_all ~soft:u.soft (List.map go u.members)
@@ -598,6 +605,7 @@ let rec coarse = function
   | Bool _ -> Bool None
   | List _ -> some_list Any
   | Tuple vs -> Tuple (List.map (function Num _ -> number_ | _ -> Any) vs)
+  | Builtin { name = "class"; arg = Some (Tuple [ q; x ]) } -> Builtin { name = "class"; arg = Some (Tuple [ q; coarse x ]) }
   | Fn _ | Builtin _ | Op _ | Composite _ | Seed _ | Kind "function" -> Kind "function"
   | Union { members; soft } -> join_all ~soft (List.map coarse members)
   | _ -> Any
@@ -629,6 +637,10 @@ let rec general depth a b =
     | Seq (x, o), Seq (y, p) ->
       let x' = go x y and o' = go o p in
       if x' == x && o' == o then a else Seq (x', o')
+    | Builtin { name = "class"; arg = Some (Tuple [ q; x ]) }, Builtin { name = "class"; arg = Some (Tuple [ r; y ]) }
+      when same q r ->
+      let x' = go x y in
+      if x' == x then a else Builtin { name = "class"; arg = Some (Tuple [ q; x' ]) }
     | Fn x, Fn y when x.body == y.body -> (
       match general_env (depth - 1) x.env y.env with
       | Some env when same_folds x.folds y.folds -> if env == x.env then a else Fn { x with env }
@@ -1312,6 +1324,7 @@ let possible_kinds k v =
 (* Filled in below, where `sub` is. *)
 let same_type : (state_ -> v -> v -> [ `Answer of bool | `Not_types | `Undecided ]) ref =
   ref (fun _ _ _ -> assert false)
+let same_quotient : (state_ -> v -> v -> bool option) ref = ref (fun _ _ _ -> assert false)
 
 (* Some b, or None when it is not known. *)
 let rec equal st a b =
@@ -1372,6 +1385,22 @@ and equal_types st a b =
   | Builtin x, Builtin y when x.name = y.name && x.arg = None && y.arg = None -> Some true
   | Op x, Op y when x = y -> Some true
   | Kind _, _ | _, Kind _ -> unsure st; None
+  | Builtin { name = "class"; arg = Some (Tuple [ p; x ]) }, Builtin { name = "class"; arg = Some (Tuple [ q; y ]) } -> (
+    match !same_quotient st p q, p with
+    | Some false, _ -> Some false
+    | known, Builtin { name = "quotient"; arg = Some (Tuple [ _; rel; _ ]) } -> (
+      let pos = st.pos in
+      let r = strict st (!apply_hook st rel (Tuple [ x; y ])) in
+      st.pos <- pos;
+      match r with
+      | Bool r when known <> None || r = Some false -> r
+      | Bool _ | Any | Union _ -> unsure st; None
+      | v -> fail st "`=` expects Boolean, got %s" (describe v))
+    | _ -> assert false)
+  | Builtin { name = "quotient"; arg = Some _ }, Builtin { name = "quotient"; arg = Some _ } ->
+    !same_quotient st a b
+  | c, f when is_class c || is_class f ->
+    if is_open c || is_open f then (unsure st; None) else Some false
   | _ -> (
     match !same_type st a b with
     | `Answer r -> Some r
@@ -1416,7 +1445,7 @@ and find st m k =
         in
         if List.exists (fun a -> dup (a, r)) acc then acc else acc @ [ r ])
       [] found
-  | _ when is_function k && not (is_open k) -> [ `Miss ]
+  | _ when is_function k && not (is_open k || is_class k || k = Kind "function") -> [ `Miss ]
   | _ ->
     let rec go acc = function
       | [] -> List.rev (`Miss :: acc)
@@ -1948,7 +1977,10 @@ and key st env (e : Ast.t) =
     | _ -> ()
   in
   match strict st (eval st env e) with
-  | (Wild | Fn _ | Builtin _ | Op _ | Composite _ | Seed _ | Kind "function") as k ->
+  (* It may be a class. *)
+  | Kind "function" as k -> unsure st; k
+  | k when is_class k -> k
+  | (Wild | Fn _ | Builtin _ | Op _ | Composite _ | Seed _) as k ->
     fail_at st e.pos "%s cannot be a map key" (describe k)
   | List (Char _ :: _, _) as k -> spine 0 k; key_of k
   | k -> k
@@ -2637,6 +2669,17 @@ and apply_builtin st name partial arg =
   | "functions", Some (Tuple [ a; b ]) -> is_function_of st a b arg
   | "on", Some (Tuple [ a; f ]) -> apply st f (restrict st a arg)
   | "inverse", Some (Tuple [ set; op; e ]) -> inverse st set op e (strict st arg)
+  | "quotient", (Some (Tuple [ _; _; _ ]) as q) ->
+    each st (pure st arg) (function
+      | Builtin { name = "class"; arg = Some (Tuple [ p; _ ]) } ->
+        Bool (!same_quotient st (Builtin { name; arg = q }) p)
+      | Any | Kind "function" -> unsure st; Bool None
+      | v when is_open v -> unsure st; Bool None
+      | _ -> Bool (Some false))
+  | "class", Some (Tuple [ Builtin { arg = Some (Tuple [ set; rel; _ ]); _ }; x ]) ->
+    apply st (in_class set rel x) arg
+  | "class", Some q -> Builtin { name; arg = Some (Tuple [ q; arg ]) }
+  | "lift", Some (Tuple [ a; f ]) -> each st (representative st (shape st a) arg) (apply st f)
   | _ -> (
     let b =
       match Hashtbl.find_opt Eval.builtins name with
@@ -2660,6 +2703,90 @@ and apply_builtin st name partial arg =
           if b.strict then
             spread st (List.map (strict st) args) (run_builtin st name)
           else run_builtin st name args))
+
+(* The members of the class of x. *)
+and in_class set rel x =
+  match Structure.in_class.node with
+  | Fn (params, body) ->
+    let env = { modul = no_module; vars = [ ("S", set); ("r", rel); ("x", x) ]; known = [] } in
+    Fn { params; body; env; folds = [] }
+  | _ -> assert false
+
+and shape st t : v Structure.shape =
+  match (match t with Deferred _ -> pure st t | t -> t) with
+  | Builtin { name = "quotient"; arg = Some (Tuple [ set; rel; _ ]) } -> Quotient { set; rel }
+  | Builtin { name = "product"; arg = Some (Tuple ts) } -> Parts (List.map (shape st) ts)
+  | t -> Plain t
+
+and representative st (shape : v Structure.shape) v =
+  match shape with
+  | Plain _ -> v
+  | Quotient _ ->
+    each st (pure st v) (function
+      | Builtin { name = "class"; arg = Some (Tuple [ _; x ]) } -> x
+      | _ -> unsure st; Any)
+  | Parts ps ->
+    each st (pure st v) (function
+      | Tuple vs when List.compare_lengths ps vs = 0 -> Tuple (List.map2 (representative st) ps vs)
+      | _ -> unsure st; Any)
+
+(* s / r, as in Builtins. *)
+and quotient st set rel =
+  let set = as_type st "quotient" set in
+  match set, rel with
+  | _, (Any | Kind "function") -> unsure st; Kind "function"
+  | _ when not (is_function rel) -> fail st "`quotient` expects a relation, got %s" (describe rel)
+  | None, _ -> unsure st; Kind "function"
+  | Some set, _ ->
+    let _, proven = restricted st (Builtin { name = "Equivalence"; arg = None }) (Tuple [ set; rel ]) in
+    Builtin { name = "quotient"; arg = Some (Tuple [ set; rel; Bool (Some proven) ]) }
+
+and lift st a f =
+  let known = as_type st "lift" a in
+  (match f with
+   | Any | Map _ | Kind "Map" -> ()
+   | f when is_function f -> ()
+   | f -> fail st "`lift` expects a function, got %s" (describe f));
+  match known with
+  | None | Some (Kind _) -> unsure st; Kind "function"
+  | Some a ->
+    let shape = shape st a in
+    let rec unknown : v Structure.shape -> bool = function
+      | Plain (Any | Kind _ | Union _) -> true
+      | Parts ps -> List.exists unknown ps
+      | _ -> false
+    in
+    if unknown shape then (unsure st; Kind "function")
+    else begin
+      if not (Structure.has_quotient shape) then
+        fail st "%s, got %s" Structure.no_quotient (describe a);
+      let types, law, rels = Structure.lift_law shape in
+      let law =
+        match law.node with
+        | Fn (params, body) ->
+          let env = { modul = no_module; vars = ("f", f) :: rels; known = [] } in
+          Fn { params; body; env; folds = [] }
+        | _ -> assert false
+      in
+      let domain = match types with [ t ] -> t | ts -> Builtin { name = "product"; arg = Some (Tuple ts) } in
+      let duty = (Builtin { name = "lift"; arg = None }, Tuple [ a; f ]) in
+      let pos = st.pos in
+      if not (List.exists (fun (b, w) -> same (fst duty) b && same (snd duty) w) st.members) then begin
+        match aside st (fun () -> Subtype.decide (predicates st) domain law) with
+        | `Proven -> st.members <- duty :: List.filteri (fun i _ -> i < 30) st.members
+        | `Not v -> fail_at st pos "%s" (hole (Structure.not_lifted shape v))
+        | `Undecided ->
+          if !Value.asking then (give_up st; raise Diverges);
+          unsure st;
+          if not st.assumed then
+            warn st
+              (issue st pos
+                 "`lift`: it is not proven that this function gives the same result for equal classes; if not, the result depends on how the class was made")
+      end;
+      st.pos <- pos;
+      let f = Builtin { name = "lift"; arg = Some (Tuple [ a; f ]) } in
+      Builtin { name = "on"; arg = Some (Tuple [ a; f ]) }
+    end
 
 (* The y with op(x, y) = e, in a group. *)
 and inverse st set op e x =
@@ -3058,8 +3185,15 @@ and predicates st : v Subtype.world =
         Builtin { name = "functions"; arg = Some (Tuple b) } )
     | Builtin { name = "on"; arg = Some (Tuple a) }, Builtin { name = "on"; arg = Some (Tuple b) }
     | ( Builtin { name = "inverse"; arg = Some (Tuple a) },
-        Builtin { name = "inverse"; arg = Some (Tuple b) } ) ->
+        Builtin { name = "inverse"; arg = Some (Tuple b) } )
+    | Builtin { name = "class"; arg = Some (Tuple a) }, Builtin { name = "class"; arg = Some (Tuple b) }
+    | Builtin { name = "lift"; arg = Some (Tuple a) }, Builtin { name = "lift"; arg = Some (Tuple b) } ->
       n > 0 && List.compare_lengths a b = 0 && List.for_all2 (same (n - 1)) a b
+    | ( Builtin { name = "quotient"; arg = Some (Tuple [ s; r; _ ]) },
+        Builtin { name = "quotient"; arg = Some (Tuple [ t; q; _ ]) } ) ->
+      n > 0 && same (n - 1) s t && same (n - 1) r q
+    | Builtin { name = "class"; arg = Some a }, Builtin { name = "class"; arg = Some b } ->
+      n > 0 && same (n - 1) a b
     | Fn x, Fn y ->
       x == y
       || n > 0 && x.body == y.body && same_module x.env.modul y.env.modul
@@ -3084,6 +3218,13 @@ and predicates st : v Subtype.world =
     | _ -> false
   in
   let inside env e = Option.map opened (quietly (fun () -> eval st env e)) in
+  let members_of = function
+    | Builtin { arg = Some (Tuple [ Builtin { arg = Some (Tuple [ s; r; _ ]); _ }; x ]); _ } -> (
+      match in_class s r x with
+      | Fn { params; body; env; _ } -> (params, body, inside env)
+      | _ -> assert false)
+    | _ -> assert false
+  in
   { assumed = []; pending = []; laws = [];
     same = same 4;
     name = (function
@@ -3099,6 +3240,11 @@ and predicates st : v Subtype.world =
         | Composite fs -> Some (`Chain fs)
         | Builtin { name = "on"; arg = Some (Tuple [ a; f ]) } -> Some (`On (a, f))
         | Builtin { name = "inverse"; arg = Some (Tuple [ s; op; e ]) } -> Some (`Inverse (s, op, e))
+        | Builtin { name = "quotient"; arg = Some (Tuple [ s; r; Bool (Some proven) ]) } ->
+          Some (`Quotient (s, r, proven))
+        | Builtin { name = "class"; arg = Some (Tuple [ q; x ]) } -> Some (`Class (q, x))
+        | Builtin { name = "class"; arg = Some q } -> Some (`Class_of q)
+        | Builtin { name = "lift"; arg = Some (Tuple [ a; f ]) } -> Some (`Lift (a, f))
         | List ([], End) -> Some `Empty
         | List (cells, End) -> Some (`Cells cells)
         | Map ({ entries = _ :: _ as entries; _ } as m)
@@ -3109,6 +3255,7 @@ and predicates st : v Subtype.world =
         | _ -> None);
     code = (function
         | Fn { params; body; env; _ } -> Some (params, body, inside env)
+        | c when is_class c -> Some (members_of c)
         | _ -> None);
     view = (function
         | Builtin { name = "String"; arg = None } -> Elem char
@@ -3117,6 +3264,9 @@ and predicates st : v Subtype.world =
         | Builtin { name = "functions"; arg = Some (Tuple [ a; b ]) } -> Arrow (opened a, opened b)
         | Builtin { name = ("Number" | "Integer" | "Char" | "Tagged" | "Theory") as n; _ } -> Prim n
         | Fn { params = [ x ]; body; env; _ } -> Rule (x, body, inside env)
+        | c when is_class c ->
+          let ys, body, inside = members_of c in
+          Rule (List.hd ys, body, inside)
         | Map { entries; default; _ } -> (
           let answer t =
             match quietly (fun () -> strict st (force st t)) with
@@ -3185,6 +3335,18 @@ and run_builtin st name args =
     in
     Num (Range.sub (range a) (range b))
   | "-", ([ Char _; _ ] | [ _; Char _ ]) -> no_operation st name (List.hd args) (List.nth args 1)
+  | ("quotient" | "/"), [ (Map _ | Kind "Map") as a; b ] -> quotient st a b
+  | ("quotient" | "/"), [ a; b ] when is_function a -> quotient st a b
+  | "quotient", [ a; b ] -> quotient st a b
+  | "/", [ Any; b ] when is_function b -> unsure st; Kind "function"
+  | "/", [ Any; Any ] -> join_all ~soft:true [ arithmetic st name args; Kind "function" ]
+  | "class", [ q ] -> (
+    match q with
+    | Builtin { name = "quotient"; arg = Some (Tuple [ set; _; _ ]) } ->
+      Builtin { name = "on"; arg = Some (Tuple [ set; Builtin { name; arg = Some q } ]) }
+    | Any | Kind "function" -> unsure st; Kind "function"
+    | q -> fail st "`class` expects a quotient, got %s" (describe q))
+  | "lift", [ a; f ] -> lift st a f
   | ("-" | "/" | "div" | "mod"), _ -> arithmetic st name args
   | "divmod", _ -> arithmetic st name args
   | ("<" | ">"), [ a; b ] -> comparison st name a b
@@ -3546,7 +3708,30 @@ and force_all st v =
 let () = apply_hook := apply
 
 let () =
-  same_type := fun st a b -> aside st (fun () -> Subtype.same_type (predicates st) a b)
+  same_type := (fun st a b -> aside st (fun () -> Subtype.same_type (predicates st) a b));
+  (* As in Builtins. *)
+  same_quotient := fun st a b ->
+    if (predicates st).same a b then Some true
+    else
+      match a, b with
+      | ( Builtin { name = "quotient"; arg = Some (Tuple [ s; r; _ ]) },
+          Builtin { name = "quotient"; arg = Some (Tuple [ t; q; _ ]) } ) -> (
+        let undecided () = unsure st; None in
+        match !same_type st s t with
+        | `Answer false -> Some false
+        | `Not_types | `Undecided -> undecided ()
+        | `Answer true -> (
+          match Structure.same_relation.node with
+          | Fn (params, body) -> (
+            let env = { modul = no_module; vars = [ ("r", r); ("s", q) ]; known = [] } in
+            let law = Fn { params; body; env; folds = [] } in
+            let pairs = Builtin { name = "product"; arg = Some (Tuple [ s; s ]) } in
+            match aside st (fun () -> Subtype.decide (predicates st) pairs law) with
+            | `Proven -> Some true
+            | `Not _ -> Some false
+            | `Undecided -> undecided ())
+          | _ -> assert false))
+      | _ -> unsure st; None
 
 (* ---- modules ---- *)
 
@@ -3976,7 +4161,7 @@ let file ?args path =
       let given args = List (List.map of_string args, End) in
       let v =
         match v, args with
-        | v, Some args when is_function v ->
+        | v, Some args when is_function v && not (is_class v) ->
           let fits = takes st v (given args) in
           st.pos <- Ast.no_pos;
           if fits then apply st v (given args) else fail st "%s" Interp.not_a_program
