@@ -4270,7 +4270,12 @@ let quotients () =
   no "map(hour(5) => 1, hour(17) => 2)" "is bound twice in one map";
   no "map(hour(5) => 1)(hour(6))" "is not in the domain of the map";
   rejected "map(fn(x, x) => 1)" "function fn(x, ...) cannot be a map key";
-  no "has({hour(1)}, hour(1))" "`=` cannot decide about class";
+  (* A set of classes is a type. *)
+  ok "(has({hour(1)}, hour(13)), has({hour(1)}, hour(2)), has({hour(1), 5}, 5), has({hour(1)}, 1), has({(hour(1), 2)}, (hour(13), 2)))"
+    "(true, false, true, false, true)";
+  ok "(sub({hour(1), hour(2)}, Z12), sub({hour(1), 2}, Z12), sub(Z12, {hour(1)}), has(diff(Z12, {hour(0)}), hour(12)))"
+    "(true, false, false, false)";
+  no "has({hour(1), neg}, 1)" "cannot be a map key";
   (* The member stays inside. *)
   no "show(hour(5))" "`show` expects a number";
   no "hour(5) + 1" "`+` expects Number";
@@ -4312,14 +4317,55 @@ let quotients () =
   passed "Q => {0, 1, 2, 3} / fn((x, y), mod(x - y, 2) = 0)\n\n(class(Q)(0) = class(Q)(2), lift(Q, fn(x, (x * 2) - (x * 2)))(class(Q)(3)))"
     "(true, 0)";
   rejected "Q => {0, 1, 2, 3} / fn((x, y), mod(x - y, 2) = 0)\nlift(Q, id)" "0 and 2 stand for the same argument";
-  (* A quotient of a quotient: nothing is known about all of its members. *)
-  maybe "let(q => class(Z12 / fn((a, b), a = b)), q(hour(1)) = q(hour(13)))" "is not proven" "true";
+  (* A quotient of a quotient *)
+  ok "let(q => class(Z12 / fn((a, b), a = b)), q(hour(1)) = q(hour(13)))" "true";
+  no "Z12 / fn((a, b), or(a = b, a = hour(0), b = hour(0)))" "it is not transitive for tuple (class(";
+  (* Laws about all classes *)
+  ok "Ring(Z12, plus, hour(0), times, hour(1))" "true";
+  ok "[Group(Z12, times, hour(1)), Field(Z12, plus, hour(0), times, hour(1)), Monoid(Z12, plus, hour(1)), Group({hour(0), hour(4), hour(8)}, plus, hour(0)), Group({hour(0), hour(4)}, plus, hour(0))]"
+    "[false, false, false, true, false]";
+  (* Only a function that is written with fn can be claimed, as for other operations. *)
+  ok "let(also => fn((g, h), g plus h), claim(Semigroup(Z12, also), (hour(5) also hour(6) also hour(7)) = hour(6)))" "true";
+  ok "proof(diff(Z12, {hour(0)}), fn(c, c ≠ hour(12)))" "()";
+  no "proof(diff(Z12, {hour(0)}), fn(c, c ≠ hour(1)))" "the law does not hold for class(";
+  no "proof(inter(Z12, fn(c, (c plus c) = hour(0))), fn(c, c = hour(0)))" "the law does not hold for class(";
+  ok "proof(×(Z12, Number), fn((c, n), (c, n + 0) = (c plus hour(12), n)))" "()";
+  no "proof(×(Z12, Number), fn((c, n), (c, n) = (c, n + 1)))" "the law does not hold for tuple (class(";
+  ok "[sub(Z12, Integer), sub(Z12, Z12), functions(Z12, Z12)(fn(c, c plus hour(1))), functions(Z12, Integer)(fn(c, c))]"
+    "[false, true, true, false]";
+  ok "[iso(Z12, Z12, fn(c, c plus hour(1)), fn(c, c plus hour(11))), injective(Z12, Z12, fn(c, c times hour(5))), injective(Z12, Z12, fn(c, c times hour(4)))]"
+    "[true, true, false]";
+  (* Inverses *)
+  ok "let(i => inverse(Z12, plus, hour(0)), (i(hour(3)) = hour(9), i(hour(0)) = hour(0)))" "(true, true)";
+  no "inverse(Z12, plus, hour(0))(3)" "is not in the domain";
+  no "inverse(Z12, times, hour(1))" "is not in the domain Group";
+  ok "proof(Z12, fn(c, (c plus inverse(Z12, plus, hour(0))(c)) = hour(0)))" "()";
+  ok "let(W => ×(Z12, Integer), f => fn((p, q), (fst(p) plus fst(q), snd(p) + snd(q))), \
+      (Group(W, f, (hour(0), 0)), inverse(W, f, (hour(0), 0))(hour(3), 4) = (hour(9), -4)))" "(true, true)";
+  passed (clock "async(read(\"in\"), fn(s, log(show(inverse(Z12, plus, hour(0))(hour(len(s))) = hour(8)))))") "";
+  let mod5 body =
+    "Q => {0, 1, 2, 3, 4} / fn((x, y), mod(x - y, 5) = 0)\nc => class(Q)\nadd => lift(×(Q, Q), fn((a, b), c(mod(a + b, 5))))\n\
+     mul => lift(×(Q, Q), fn((a, b), c(mod(a * b, 5))))\n" ^ body
+  in
+  passed (mod5 "Field(Q, add, c(0), mul, c(1))") "true";
+  passed (mod5 "inverse(diff(Q, {(c(0))}), mul, c(1))(c(3)) = c(2)") "true";
+  (* Turns modulo a whole turn: Number / Integer *)
+  passed "R => Number / fn((a, b), Integer(a - b))\nt => class(R)\nadd => lift(×(R, R), fn((a, b), t(a + b)))\n[Abelian(R, add, t(0)), (t(1 / 2) add t(1 / 2)) = t(0)]"
+    "[true, true]";
+  passed "R => Number / fn((a, b), Integer(a - b))\nt => class(R)\nadd => lift(×(R, R), fn((a, b), t(a + b)))\ninverse(R, add, t(0))(t(1 / 3)) = t(2 / 3)" "true";
+  (* It is wrong, but that is not found. *)
+  warned "R => Number / fn((a, b), Integer(a - b))\nt => class(R)\nlift(×(R, R), fn((a, b), t(a * b)))(t(0), t(1 / 2)) = t(0)" "it is not proven that this function" "true";
   (* Laws about members *)
   ok "proof(Integer, fn(x, hour(x) = hour(x + 12)))" "()";
   no "proof(Integer, fn(x, hour(x) = hour(x + 6)))" "the law does not hold for";
   ok "proof(Integer, fn(x, and(Z12(hour(x)), hour(x)(x), hour(x) ≠ 5)))" "()";
   ok "proof(×(Integer, Integer), fn((x, y), (hour(x) plus hour(y)) = (hour(y) plus hour(x))))" "()";
   ok "(sub(hour(3), Integer), functions(Integer, Z12)(hour))" "(true, true)";
+  (* With conditions, and with steps *)
+  ok "proof(Z12, fn(x, assume(x = hour(3), (x plus x) = hour(6))))" "()";
+  no "proof(Z12, fn(x, assume(x = hour(3), (x plus x) = hour(7))))" "(3)";
+  ok "proof(Z12, fn(x, claim((x plus hour(0)) = x, (x plus (x plus hour(0))) = (x plus x))))" "()";
+  no "proof(Z12, fn(x, claim(x = hour(0), (x plus hour(0)) = x)))" "the claim at ";
   (* In functions, with values that are not known *)
   passed "f => fn((x, y), 1 + (x / y))\nf(6, 3)" "3";
   passed "f => fn((s, r), s / r)\nclass(f(Integer, fn((x, y), true)))(4)(7)" "true";
@@ -4336,7 +4382,26 @@ let quotients () =
       let src = Printf.sprintf "lift(Integer / cong(%d), fn(x, mod(%d * x, %d)))(class(Integer / cong(%d))(1))" n k m n in
       if k * n mod m = 0 then ok src (string_of_int (k mod m)) else no src "different results"
     done
-  done
+  done;
+  (* a c + b = d c + e for all classes c modulo n, if n divides a - d and b - e *)
+  let decided = ref 0 in
+  for _ = 1 to 60 do
+    let n = 2 + Random.int 6 and r () = Random.int 9 - 4 in
+    let a = r () and b = r () in
+    let d = if Random.bool () then a + (n * (Random.int 3 - 1)) else r () in
+    let e = if Random.bool () then b + (n * (Random.int 3 - 1)) else r () in
+    let src =
+      Printf.sprintf
+        "cong => fn(n, fn((x, y), mod(x - y, n) = 0))\nQ => Integer / cong(%d)\nc => class(Q)\nadd => lift(×(Q, Q), fn((a, b), c(a + b)))\n\
+         mul => lift(×(Q, Q), fn((a, b), c(a * b)))\nclaim(proof(Q, fn(x, ((c(%d) mul x) add c(%d)) = ((c(%d) mul x) add c(%d)))), 1)"
+        n a b d e
+    in
+    let holds = (a - d) mod n = 0 && (b - e) mod n = 0 in
+    let v, _, _ = both (prelude ^ "\n" ^ src) in
+    (match v with Passed | Rejected _ -> incr decided | Warned _ -> ());
+    check ("a law about classes: " ^ src) (match v with Passed -> holds | Rejected _ -> not holds | Warned _ -> true) (fun () -> shown v)
+  done;
+  check "laws about classes are decided" (!decided = 60) (fun () -> string_of_int !decided)
 
 (* A proven law is known to the proofs after it. *)
 let lemmas () =

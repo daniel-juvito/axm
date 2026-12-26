@@ -102,6 +102,19 @@ let in_class set rel x =
     Closure { params; body; env = { modul = Subtype.no_module; vars }; folds = [] }
   | _ -> assert false
 
+(* The class of x in the quotient q. *)
+let class_value q x =
+  match q with
+  | Builtin { made = Quotient_of { set; rel; _ }; name; _ } ->
+    let has = in_class set rel x in
+    Builtin
+      { name = "class(" ^ name ^ ")(" ^ show (fun _ -> None) x ^ ")"; arity = 1; strict = false;
+        made = Class_of { quotient = q; member = x };
+        run = (fun ctx -> function [ y ] -> apply ctx has y | _ -> assert false) }
+  | _ -> assert false
+
+let product_hook : (t list -> t) ref = ref (fun _ -> assert false)
+
 (* Type predicates as Subtype sees them. *)
 let predicates ctx : t Subtype.world =
   let builtin = Hashtbl.find Eval.builtins in
@@ -161,7 +174,64 @@ let predicates ctx : t Subtype.world =
       | _ -> assert false)
     | _ -> assert false
   in
-  { assumed = []; pending = []; laws = []; steps = Subtype.no_steps;
+  let rec covered t : t Structure.covered =
+    match opened t with
+    | Builtin { made = Quotient_of { set; _ }; _ } as q ->
+      let of_ =
+        Builtin
+          { name = "class"; arity = 1; strict = false; made = Class_maker q;
+            run = (fun _ -> function [ x ] -> class_value q x | _ -> assert false) }
+      in
+      Classes { of_; members = covered set }
+    | Builtin { made = Product_of ts; _ } -> Tuples (List.map covered ts)
+    | Closure { env = { modul; vars }; _ } when modul == Subtype.no_module && List.mem_assoc "k" vars ->
+      (match List.assoc "k" vars with
+       | Map m as at ->
+         let places = List.map (fun (k, _) -> (k, ready (Bool true))) m.entries in
+         Listed { places = Map (make_map ~default:(ready (Bool false)) places); at }
+       | _ -> Itself t)
+    | Closure { params = [ "x" ]; body; env = { modul; vars }; _ } when modul == Subtype.no_module -> (
+      match Subtype.asks body with
+      | None -> Itself t
+      | Some tests -> (
+        let tests = List.map (fun (x, yes) -> (List.assoc_opt x vars, yes)) tests in
+        if List.exists (fun (t, _) -> t = None) tests then Itself t
+        else
+          let tests = List.map (fun (t, yes) -> (Option.get t, yes)) tests in
+          let is_quotient (t, yes) = yes && Structure.is_covered (covered t) in
+          match List.partition is_quotient tests with
+          | (all, _) :: more, others -> Some_of { all = covered all; tests = more @ others }
+          | [], _ -> Itself t))
+    | _ -> Itself t
+  in
+  let cover t =
+    match covered t with
+    | c when not (Structure.is_covered c) -> None
+    | c ->
+      let types, test, law, vars = Structure.cover c in
+      let function_ (e : Ast.t) vars =
+        match e.node with
+        | Fn (params, body) -> Closure { params; body; env = { modul = Subtype.no_module; vars }; folds = [] }
+        | _ -> assert false
+      in
+      let base = !product_hook types in
+      let base =
+        match test with
+        | None -> base
+        | Some test ->
+          let logic = List.map (fun n -> (n, builtin n)) [ "and"; "or"; "not" ] in
+          Closure
+            { params = [ "x" ]; body = Subtype.algebra "inter" Ast.no_pos 2; folds = [];
+              env = { modul = Subtype.no_module; vars = (Subtype.part 1, base) :: (Subtype.part 2, function_ test vars) :: logic } }
+      in
+      let onto f = function_ law (("law", f) :: vars) in
+      let member v =
+        let id = builtin "id" in
+        Option.value (Subtype.quietly ctx (fun () -> pure ctx (apply ctx (onto id) v))) ~default:v
+      in
+      Some { Subtype.base; onto; member; written = member }
+  in
+  { cover; assumed = []; pending = []; laws = []; steps = Subtype.no_steps;
     same = same 4;
     name = (function
         | Operator o -> Some o.op
@@ -338,10 +408,30 @@ let is_type = function Map m -> m.default <> None | v -> is_function v
 let sets_or_types ctx who v =
   if not (is_type v) then ignore (finite_map ctx who v)
 
+let rec has_class = function
+  | Tuple vs -> List.exists has_class vs
+  | Cons { head; rest } -> has_class head || has_class rest
+  | v -> is_class v
+
 (* A set read as a type: its members are in, everything else is out. That
    needs members that `=` can compare with any value. *)
 let as_type ctx who v =
   match v with
+  | Map ({ default = None; _ } as m) when List.exists (fun (k, _) -> has_class k) m.entries ->
+    let is_in (k, t) =
+      settle ctx who k;
+      match strict ctx (force ctx t) with
+      | Bool yes -> if yes then Some k else None
+      | v -> fail ctx "`%s` expects a type or a set, got a map to %s" who (describe v)
+    in
+    let ks = List.filter_map is_in m.entries in
+    let at = Map (make_map (List.mapi (fun i k -> (int i, ready k)) ks)) in
+    if ks = [] then Map (make_map ~default:(ready (Bool false)) [])
+    else (
+      match (Structure.one_of (List.length ks)).node with
+      | Fn (params, body) ->
+        Closure { params; body; env = { modul = Subtype.no_module; vars = [ ("k", at) ] }; folds = [] }
+      | _ -> assert false)
   | Map ({ default = None; _ } as m) ->
     let member (k, _) =
       settle ctx who k;
@@ -778,7 +868,11 @@ let inverse =
             let pos = ctx.pos in
             let env = { modul = Subtype.no_module; vars = [ ("op", op); ("e", e); ("x", x) ] } in
             let is = eval ctx env Structure.inverts in
-            let y = Subtype.inverse (predicates ctx) (set, op, e) (Lazy.force f') ~is x in
+            let w = predicates ctx in
+            let y =
+              if w.cover set = None then Subtype.inverse w (set, op, e) (Lazy.force f') ~is x
+              else Subtype.inverse_class w (set, op, e) (Lazy.force f') ~is x
+            in
             ctx.pos <- pos;
             match y with
             | Some y -> y
@@ -850,17 +944,9 @@ let quotient =
 
 (* class(q)(x) is the set of all y with r(x, y). *)
 let class_ ctx = function
-  | Builtin { made = Quotient_of { set; rel; _ }; _ } as q ->
+  | Builtin { made = Quotient_of { set; _ }; _ } as q ->
     let name = show_call "class" [ q ] in
-    let class_of _ = function
-      | [ x ] ->
-        let has = in_class set rel x in
-        Builtin
-          { name = name ^ "(" ^ show (fun _ -> None) x ^ ")"; arity = 1; strict = false;
-            made = Class_of { quotient = q; member = x };
-            run = (fun ctx -> function [ y ] -> apply ctx has y | _ -> assert false) }
-      | _ -> assert false
-    in
+    let class_of _ = function [ x ] -> class_value q x | _ -> assert false in
     restrict ~name set (Builtin { name; arity = 1; strict = false; made = Class_maker q; run = class_of })
   | v -> fail ctx "`class` expects a quotient, got %s" (describe v)
 
@@ -1024,6 +1110,7 @@ let register () =
     Eval.same_type := same_type;
     Eval.same_quotient := same_quotient;
     quotient_hook := quotient;
+    product_hook := product;
     Symbolic.register ();
     List.iter (fun o -> Hashtbl.replace symbols o.op (Operator o)) operators;
     List.iter (fun b -> Hashtbl.replace symbols b.name (Builtin b)) binary;
