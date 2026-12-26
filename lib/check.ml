@@ -3514,6 +3514,11 @@ and predicates st : v Subtype.world =
           let entry = function Sym s, t -> (s, get t) | _ -> assert false in
           Some (`Record (List.map entry entries, Option.map get m.default))
         | _ -> None);
+    derive = (fun f params body binds ->
+        match f with
+        | Fn { env; _ } -> Some (Fn { params; body; env = { env with vars = binds @ env.vars }; folds = [] })
+        | _ -> None);
+    product = (function [ t ] -> t | ts -> Builtin { name = "product"; arg = Some (Tuple ts) });
     code = (function
         | Fn { params; body; env; _ } -> Some (params, body, inside env)
         | c when is_class c -> Some (members_of c)
@@ -3829,6 +3834,19 @@ and run_builtin st name args =
       Builtin { name = "on"; arg = Some (Tuple [ set; Builtin { name; arg = Some (Tuple [ set; op; e ]) } ]) }
     | Some set -> Builtin { name = "on"; arg = Some (Tuple [ set; Kind "function" ]) }
     | None -> Kind "function")
+  | "size", [ s ] -> (
+    let pos = st.pos in
+    let set_of ks =
+      as_type st "size" (Map { empty_map with entries = List.map (fun k -> (k, ready (Bool (Some true)))) ks })
+    in
+    let n =
+      Option.bind (as_type st "size" s) (fun set ->
+          aside st (fun () -> Subtype.size (predicates st) ~equal:(equal st) ~set_of set))
+    in
+    st.pos <- pos;
+    match n with
+    | Some n -> Num (Is (Q.of_int n))
+    | None -> unproven st "%s" "a set that is not seen to be finite"; Num (Range.at_least 0))
   | "same", [ t ] -> each st t (same_in st)
   | "Number", [ v ] -> has_kind st (function Num _ -> true | _ -> false) v
   | "Integer", [ v ] ->

@@ -1566,6 +1566,29 @@ proof(Natural, fn(n, claim((2 * sum_to(n)) = (n * (n + 1)),
 - A step that is false for some value rejects the law, because a false claim is an error there. The message has the value and the place of the step.
 - A `claim` inside a function in the law, such as `f` in `lmap(f, xs)`, is no step. It must hold wherever the function is called, and gives a warning if that is not proven.
 
+### For All, Inside For All
+
+A type in a law can depend on a value that the law is about. Then `sub` stands inside the law:
+
+```
+Word   => fn((a, n), fn(xs, and(List(a)(xs), len(xs) = n)))    -- the lists of n elements
+plus   => fn((xs, ys), if(or(xs = [], ys = []), [],
+            [head(xs) + head(ys)] ++ plus(tail(xs), tail(ys))))
+
+proof(Natural, fn(n, sub(×(Word(Number, n), Word(Number, n)),
+  fn((x, y), plus(x, y) = plus(y, x)))))                          -- passed: for every n
+```
+
+The checker reads this as one law about `n`, `x` and `y`, where what the types say is given: `len(x) = n` and `len(y) = n`. So `n` is `len(x)`, and what is left is a law about two lists with `len(y) = len(x)`. That one is proven by induction on `x`.
+
+The law may be inside a function, such as `Metric` in `examples/lib/metric.axm`, which has four of them:
+
+```
+proof(Natural, fn(n, Metric(Word(Char, n), hamming)))    -- passed
+```
+
+A law about lists of one given length, such as `Metric(Word(Char, 3), hamming)`, is also proven if it holds for every length. If it does not, that says nothing about length 3, so it is never a reason to reject the law.
+
 ### Proofs and Theorems
 
 `proof(assumption, claim, steps)` proves a claim, and its value is a `Theorem`:
@@ -2643,6 +2666,21 @@ has({hour(0), hour(6)}, hour(18))    =  true
 ```
 
 `examples/lib/quotient.axm` has `modulo(n)`, the ring of the whole numbers modulo `n`, and `quotient_group(S, op, e)(N)`, the group of the cosets of `N`. `N` must be a normal subgroup. If it is not, the product of two cosets depends on the members, and `lift` is an error.
+
+**Counting.** `size(S)` is the number of members of a finite set or type. Equal members count once, so for a quotient it is the number of classes:
+
+```
+size({1, 2, 3})    =  3
+size(×({1, 2, 3}, {true, false}))    =  6
+size(functions({1, 2, 3}, {0, 1}))    =  8
+size({0, 1, 2, 3, 4, 5} / fn((x, y), mod(x - y, 3) = 0))    =  3
+size(Integer / fn((x, y), mod(x - y, 12) = 0))    =  12
+size(Integer)    -- ERROR: it is not seen to be finite
+```
+
+There are infinitely many whole numbers, but only 12 classes modulo 12. To count them, a class that is not in the list yet is added to it, until it is proven that there is no other. If neither works, because there are infinitely many members or too many to look at, the call is an error, and the checker gives a warning before. This happens for the numbers modulo 24 already.
+
+`examples/lib/quotient.axm` counts cosets with this. `index(S, op, e)(K)` is the number of cosets of the subgroup `K`. `lagrange(S, op, e)(K)` says whether `size(S)` is `size(K)` times that number, and `orbit_stabilizer(S, op, e)(X, act)(x)` says the same about an action. Lagrange's theorem is that this is `true` for every finite group. These functions count it for the group that they are given; they do not prove it for all groups. `examples/counting.axm` shows them.
 
 Not there yet: laws about lists of classes, and about all `n` at once. The same relation for pairs of complex numbers, each a pair of numbers itself, has too many cases, so it is not proven to be transitive. An inverse of the multiplication modulo a prime is only found if `S` is finite, as in `{0, 1, 2, 3, 4} / congruent(5)`.
 

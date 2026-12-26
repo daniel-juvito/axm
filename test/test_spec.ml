@@ -291,6 +291,12 @@ let () =
   holds ~defs "(inverse(Z12, plus, hour(0))(hour(3)) = hour(9))    =  true";
   holds ~defs "Group({hour(0), hour(6)}, plus, hour(0))    =  true";
   holds ~defs "has({hour(0), hour(6)}, hour(18))    =  true";
+  List.iter holds
+    [ "size({1, 2, 3})    =  3"; "size(×({1, 2, 3}, {true, false}))    =  6";
+      "size(functions({1, 2, 3}, {0, 1}))    =  8";
+      "size({0, 1, 2, 3, 4, 5} / fn((x, y), mod(x - y, 3) = 0))    =  3";
+      "size(Integer / fn((x, y), mod(x - y, 12) = 0))    =  12" ];
+  fails "size(Integer)" "it is not seen to be finite";
   let ratio =
     [ "Pairs  =>  ×(Integer, fn(n, and(Integer(n), n > 0)))";
       "Ratio  =>  Pairs / fn((p, q), (fst(p) * snd(q)) = (snd(p) * fst(q)))"; "ratio  =>  class(Ratio)" ]
@@ -1094,6 +1100,12 @@ power  =>  on(Monoid, fn((S, op, e), fn((x, n), get(map(\n\
   List.iter quoted after;
   prints ~defs (Printf.sprintf "claim(%s, 1)" (String.concat ", " after)) "1";
   holds "proof(Number, fn(x, or(true, 1(/)(x) = 0)))";
+  holds
+    ~defs:
+      (natural
+       ^ "\nWord   => fn((a, n), fn(xs, and(List(a)(xs), len(xs) = n)))\n\
+          plus   => fn((xs, ys), if(or(xs = [], ys = []), [],\n            [head(xs) + head(ys)] ++ plus(tail(xs), tail(ys))))")
+    "proof(Natural, fn(n, sub(×(Word(Number, n), Word(Number, n)),\n  fn((x, y), plus(x, y) = plus(y, x)))))";
   holds ~defs:"Pairs  => ×(Integer, Integer)" "proof(Pairs, fn((n, k), assume(n = ((2 * k) + 1), not(mod(n * n, 2) = 0))))";
   rejects "proof(Integer, fn(n, assume(n > 3, n > 4)))" "the law does not hold for Number 4";
   holds "proof(×(Number, Number), fn((x, y), assume(x < y, y < x, false)))";

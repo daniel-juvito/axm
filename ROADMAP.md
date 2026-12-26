@@ -91,6 +91,7 @@ What is not proven is a warning (section 8 of the spec). Limits so far:
 - [x] Quotient types `S / r`, with `class` and `lift` (issue 27)
 - [x] Laws about the members of a quotient: `modulo(12)` is proven to be a ring, `examples/lib/quotient.axm`
 - [x] What follows from equations between products: fractions as pairs with `a * d = b * c` are proven to be a field
+- [x] `size(S)`, how many members a finite set has, also of classes. `index`, `lagrange` and `orbit_stabilizer` in `examples/lib/quotient.axm` count for one group
 - [x] `code` and `char` undo each other, so that `Char` is proven to be isomorphic to its code points
 - [x] Laws about lists with unknown elements or of unknown length, without induction
 - [x] A law that fails for some values is not proven, also where the failing part does not matter for the answer
@@ -98,6 +99,7 @@ What is not proven is a warning (section 8 of the spec). Limits so far:
 - [x] Proof by induction on a list, such as for functors with a recursive `fmap`
 - [x] A proven law can be used by the laws after it
 - [x] Steps in a proof, with `assume` and `claim` inside a law (issue 52)
+- [x] For all inside for all: laws about lists of `n` elements for every `n`, such as `Metric(Word(Char, n), hamming)`
 - [x] `proof(assumption, claim, steps)`, which gives a `Theorem` that other proofs can use (issue 91)
 - [ ] Only that form: rewrite `proof(T, law)` and remove `assume` (issue 91)
 
@@ -117,7 +119,7 @@ Pieces written in axm itself. They do not belong to one stage.
 - [x] A small library in axm, `examples/lib/prelude.axm`, with helpers for lists, `Maybe`, text and structures. The checker proves its laws, such as that `List` is a functor. `sort` comes later (Stage 5).
 - [x] A library for subgroups, cosets, actions and orbits, `examples/lib/group.axm`, that works over every group. Quotient groups are in `examples/lib/quotient.axm`.
 - [x] Graphs and combinatorics (issue 46): `examples/lib/graph.axm`, `matrix.axm` and `combinatorics.axm`. Formal power series are in `examples/lib/series.axm`, over any ring. Their laws are proven for polynomials with a few coefficients, not for infinite series, which `=` cannot decide.
-- [x] Distances, `examples/lib/metric.axm`: `Metric(S, d)`, and `nearest` and `ball` for every metric. The laws are proven for numbers, Chars, pairs of numbers and finite sets, but not yet for all texts of one length. The distance in a finite graph is one of them, with `Inf` where there is no way.
+- [x] Distances, `examples/lib/metric.axm`: `Metric(S, d)`, and `nearest` and `ball` for every metric. The laws are proven for numbers, Chars, pairs of numbers, finite sets, and with `hamming` for all texts of one length, whatever the length is. The distance in a finite graph is one of them, with `Inf` where there is no way.
 - [x] Moving characters, `examples/lib/alphabet.axm`: `offset` along Unicode and `rotate` around in an alphabet. For the ten digits it is proven that the numbers modulo 10 act on them. For 24 or 26 letters it is proven that the whole numbers act on the places and that letters and places match one to one, but `Action` on the letters itself is not decided.
 - [x] Hypercomplex numbers, `examples/lib/hypercomplex.axm`: one construction gives the complex, dual and split-complex numbers, the quaternions, the octonions and the sedenions, with their laws (issue 40). The complex numbers are proven to be a Field, through sums of squares (issue 29).
 - [x] Exact derivatives, `examples/lib/derivative.axm`: `derivative(f)` for functions written for every ring, also applied twice, and `rational_derivative(f)` for functions that divide (issue 39). The rules for sums, products and quotients are proven for all rings or fields. The chain rule is proven for single functions only. `sin`, `exp` and limits wait for the real numbers.
