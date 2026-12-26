@@ -291,6 +291,12 @@ let () =
   holds ~defs "(inverse(Z12, plus, hour(0))(hour(3)) = hour(9))    =  true";
   holds ~defs "Group({hour(0), hour(6)}, plus, hour(0))    =  true";
   holds ~defs "has({hour(0), hour(6)}, hour(18))    =  true";
+  List.iter holds
+    [ "size({1, 2, 3})    =  3"; "size(×({1, 2, 3}, {true, false}))    =  6";
+      "size(functions({1, 2, 3}, {0, 1}))    =  8";
+      "size({0, 1, 2, 3, 4, 5} / fn((x, y), mod(x - y, 3) = 0))    =  3";
+      "size(Integer / fn((x, y), mod(x - y, 12) = 0))    =  12" ];
+  fails "size(Integer)" "it is not seen to be finite";
   let ratio =
     [ "Pairs  =>  ×(Integer, fn(n, and(Integer(n), n > 0)))";
       "Ratio  =>  Pairs / fn((p, q), (fst(p) * snd(q)) = (snd(p) * fst(q)))"; "ratio  =>  class(Ratio)" ]
