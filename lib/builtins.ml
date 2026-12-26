@@ -165,7 +165,7 @@ let predicates ctx : t Subtype.world =
           in
           cells [] l
         | Map ({ entries = _ :: _ as entries; _ } as m)
-          when List.for_all (function Value.Sym _, _ -> true | _ -> false) entries ->
+          when List.for_all (function Value.Sym _, _ -> true | _ -> false) entries && not (is_plain_set entries) ->
           let get t () = Subtype.quietly ctx (fun () -> force ctx t) in
           let entry = function Value.Sym s, t -> (s, get t) | _ -> assert false in
           Some (`Record (List.map entry entries, Option.map get m.default))
@@ -189,12 +189,11 @@ let predicates ctx : t Subtype.world =
           in
           let entry (k, t) =
             ignore (Subtype.quietly ctx (fun () -> settle ctx "sub" k));
-            if Subtype.comparable k then (k, answer t) else raise Exit
+            if Subtype.comparable k then (of_key k, answer t) else raise Exit
           in
-          let known (k, yes) = yes && match k with Sym _ -> false | _ -> true in
           match (List.map entry entries, Option.map answer default) with
           | entries, Some d -> Table (entries, d)
-          | entries, None when List.for_all known entries -> Table (entries, false)
+          | entries, None when List.for_all snd entries -> Table (entries, false)
           | _ -> Other
           | exception Exit -> Other)
         | _ -> Other);
@@ -317,12 +316,9 @@ let as_type ctx who v =
   match v with
   | Map ({ default = None; _ } as m) ->
     let member (k, _) =
-      match k with
-      | Sym s -> fail ctx "`%s` cannot use this set as a type: `%s` in it is a bare name" who s
-      | k ->
-        settle ctx who k;
-        if not (Subtype.comparable k) then
-          fail ctx "`%s` cannot use this set as a type: `=` cannot decide about %s" who (describe k)
+      settle ctx who k;
+      if not (Subtype.comparable k) then
+        fail ctx "`%s` cannot use this set as a type: `=` cannot decide about %s" who (describe k)
     in
     let answer (_, t) =
       match strict ctx (force ctx t) with
@@ -345,17 +341,13 @@ let algebra ctx who args =
       env = { modul = Subtype.no_module; vars }; folds = [] }
 
 (* What two maps say about a key: `or` or `and` if both answers are Boolean,
-   else the first. [open_] is the answer that leaves it to the other map. A
-   bare name is a key of a record, where the first is kept. Nothing is
-   evaluated before the key is looked up. *)
-let joined ctx open_ k t u =
-  match k with
-  | Sym _ -> t
-  | _ ->
-    suspend (fun () ->
-        match force ctx t with
-        | Bool b when b = open_ -> (match force ctx u with Bool b -> Bool b | _ -> Bool open_)
-        | v -> v)
+   else the first. [open_] is the answer that leaves it to the other map. Nothing
+   is evaluated before the key is looked up. *)
+let joined ctx open_ t u =
+  suspend (fun () ->
+      match force ctx t with
+      | Bool b when b = open_ -> (match force ctx u with Bool b -> Bool b | _ -> Bool open_)
+      | v -> v)
 
 let union =
   operator "union" ~identity:(fun () -> Map empty_map)
@@ -368,7 +360,7 @@ let union =
         if a.universe then a else if b.universe then b
         else
           let also other (k, t) =
-            (k, match other with Some u -> joined ctx false k t u | None -> t)
+            (k, match other with Some u -> joined ctx false t u | None -> t)
           in
           let left (k, t) =
             also (match find ctx b k with None -> b.default | u -> u) (k, t)
@@ -376,7 +368,7 @@ let union =
           let fresh = List.filter (fun (k, _) -> find ctx a k = None) b.entries in
           let default =
             match a.default, b.default with
-            | Some t, Some u -> Some (joined ctx false Wild t u)
+            | Some t, Some u -> Some (joined ctx false t u)
             | None, d | d, None -> d
           in
           make_map ?default (List.map left a.entries @ List.map (also a.default) fresh)
@@ -396,7 +388,7 @@ let inter =
       | first :: rest ->
         let meet a b =
           let shared (k, t) =
-            Option.map (fun u -> (k, joined ctx true k t u)) (find ctx b k)
+            Option.map (fun u -> (k, joined ctx true t u)) (find ctx b k)
           in
           make_map (List.filter_map shared a.entries)
         in
@@ -491,7 +483,7 @@ let tag_of ctx = function
   | v -> fail ctx "expected a tagged value such as ok(x), got %s" (describe v)
 
 let match_tag ctx m r =
-  let t = Sym (tag_of ctx r) in
+  let t = of_string (tag_of ctx r) in
   apply ctx (apply ctx m t) (apply ctx r t)
 
 (* ---- symbols ---- *)
@@ -821,7 +813,6 @@ let functions =
           let stays (k, _) =
             match k, find ctx b k with
             | _, None -> true
-            | Sym _, Some _ -> false
             | _, Some u -> (match force ctx u with Bool b -> not b | _ -> false)
           in
           Map (make_map (List.filter stays a.entries)));
@@ -836,7 +827,7 @@ let functions =
           { label = ""; state = Pending (fun () -> apply ctx f self) }
         and self = Deferred t in
         force ctx t);
-    fn1 "tag" ~strict:false (fun ctx v -> Sym (tag_of ctx v));
+    fn1 "tag" ~strict:false (fun ctx v -> of_string (tag_of ctx v));
     fn2 "match" ~strict:false match_tag;
     fn1 "read" (fun ctx path ->
         let path = string ctx "read" path in

@@ -80,13 +80,13 @@ let(
     proof(Chance, fn(p,
       =(expected_tries(p), 1(+)(1(-)(p)(*)(expected_tries(p)))))),
 
-    map(
-      binomial => binomial,
-      hypergeometric => hypergeometric,
-      geometric => geometric,
-      endless_geometric => endless_geometric,
-      Chance => Chance,
-      expected_tries => expected_tries
+    export(
+      binomial,
+      hypergeometric,
+      geometric,
+      endless_geometric,
+      Chance,
+      expected_tries
     )
   )
 )

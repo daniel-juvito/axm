@@ -122,23 +122,23 @@ let(
   sin  => cat([0], defer(tail(integral(cos, 0)))),
   cos  => cat([1], defer(tail(integral(scale(-1, sin), 1)))),
 
-  map(
-    series => series,
-    series_with_inverse => series_with_inverse,
-    plus => plus,
-    minus => minus,
-    times => times,
-    scale => scale,
-    reciprocal => reciprocal,
-    to_power => to_power,
-    monomial => monomial,
-    product_all => product_all,
-    coefficient => coefficient,
-    terms => terms,
-    slope => slope,
-    integral => integral,
-    exp => exp,
-    sin => sin,
-    cos => cos
+  export(
+    series,
+    series_with_inverse,
+    plus,
+    minus,
+    times,
+    scale,
+    reciprocal,
+    to_power,
+    monomial,
+    product_all,
+    coefficient,
+    terms,
+    slope,
+    integral,
+    exp,
+    sin,
+    cos
   )
 )

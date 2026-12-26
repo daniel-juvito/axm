@@ -84,6 +84,7 @@ let rec equal ctx a b =
   | Wild, Wild | Nil, Nil -> true
   | Tuple x, Tuple y ->
     List.length x = List.length y && List.for_all2 (equal ctx) x y
+  | Sym s, (Cons _ as l) | (Cons _ as l), Sym s -> equal ctx (of_string s) l
   | Cons x, Cons y -> x == y || (equal ctx x.head y.head && equal ctx x.rest y.rest)
   | Map x, Map y ->
     let same t u = equal ctx (force ctx t) (force ctx u) in
@@ -113,7 +114,7 @@ let rec equal ctx a b =
 
 (* Look a key up without falling back to `_`. *)
 and find ctx m k =
-  match scalar k with
+  match scalar (key_of k) with
   | Some s -> SMap.find_opt s m.index
   | None when is_open k && List.exists (fun (k', _) -> kind k' = "Map") m.entries ->
     fail ctx "cannot decide whether two maps are equal"
@@ -153,10 +154,10 @@ let lookup env name =
     | Some t -> Some t
     | None -> Option.map ready (Hashtbl.find_opt builtins name))
 
-(* M(name) and get(M, name) when M has the bare name as a key. *)
+(* M("name") and get(M, "name"), without making a list of the text first. *)
 let named_key f (arg : Ast.t) =
   match f, arg.node with
-  | Map m, Name x -> symbol m x
+  | Map m, Str x -> symbol m x
   | _ -> None
 
 let bind ctx c arg =
@@ -266,7 +267,7 @@ and run ctx env (e : Ast.t) rest =
     let pairs = keyed ctx env map in
     let by_name =
       match key.node with
-      | Name x -> List.find_opt (function Sym s, _ -> s = x | _ -> false) pairs
+      | Str x -> List.find_opt (function Sym s, _ -> s = x | _ -> false) pairs
       | _ -> None
     in
     match by_name with
@@ -347,14 +348,18 @@ and called ctx env (e : Ast.t) f args rest =
   | Seed (x, Operator ({ stop = Some b; _ } as o)), [ _ ] when truth ctx o x = b ->
     finish ctx (Value.Bool b) rest
   | _ -> (
-    match by_name ctx env f args with
+    match by_name ctx f args with
     | Some v -> finish ctx v rest
     | None -> args_from ctx env e f [] args rest)
+
+(* defer(x) stands for map("deferred" => x), so asking it for "deferred" gives
+   the suspended computation without running it. *)
+and is_deferred ctx k = equal ctx (Sym "deferred") k
 
 and applied ctx (e : Ast.t) f arg rest =
   call_from ctx e.pos;
   match f, arg with
-  | (Deferred _ | Io _ | Seq _), Sym "deferred" -> finish ctx f rest
+  | (Deferred _ | Io _ | Seq _), Cons _ when is_deferred ctx arg -> finish ctx f rest
   | _ ->
     let rec call f =
       match pure ctx f with
@@ -371,27 +376,16 @@ and truth ctx o v =
   | Value.Bool b -> b
   | v -> fail ctx "`%s` expects Boolean, got %s" o.op (describe v)
 
-(* f(name), when f has the bare name as a key. defer(x) stands for
-   map((deferred, x)), so asking it for `deferred` gives the suspended
-   computation without running it. *)
-and by_name ctx env f args =
-  match f, args with
-  | (Deferred _ | Io _ | Seq _), [ { node = Name "deferred"; _ } ] -> Some f
-  | (Deferred _ | Seq _), [ { node = Name x; _ } ] -> (
-    match Option.map (force ctx) (lookup env x) with
-    | Some (Sym "deferred") -> Some f
-    | _ -> Option.map (force ctx) (named_key (pure ctx f) (List.hd args)))
-  | _, [ a ] -> Option.map (force ctx) (named_key f a)
-  | _ -> None
+and by_name ctx f args =
+  match args with [ a ] -> Option.map (force ctx) (named_key f a) | _ -> None
 
 and key ctx env (e : Ast.t) =
-  match e.node with
-  | Name x -> Sym x
-  | _ -> (
-    match strict ctx (eval ctx env e) with
-    | (Wild | Closure _ | Builtin _ | Operator _ | Composite _ | Seed _) as k ->
-      Ast.fail_at e.pos "%s cannot be a map key" (describe k)
-    | k -> k)
+  let rec spine n = function Cons c when n < max_key -> spine (n + 1) (strict ctx c.rest) | _ -> () in
+  match strict ctx (eval ctx env e) with
+  | (Wild | Closure _ | Builtin _ | Operator _ | Composite _ | Seed _) as k ->
+    Ast.fail_at e.pos "%s cannot be a map key" (describe k)
+  | Cons { head = Char _; _ } as k -> spine 0 k; key_of k
+  | k -> k
 
 (* Keys are eager: all of them are evaluated, and must differ, even when the
    map is only matched on. Values stay as expressions. *)
@@ -423,20 +417,18 @@ and pick ctx env pos (m : Ast.map) pairs (k : Ast.t) v =
     if is_set ctx entries then { k with node = Ast.Bool false } else missing pos kv
 
 (* A map is a set if all its values are true. It answers `false` for what is
-   not in it. With a bare name as a key it is a record, or a tagged value such
-   as ok(true). A value that fails is not true. *)
+   not in it. A value that fails is not true. *)
 and is_set ctx entries =
   let is_true t =
     match Subtype.attempt ~real:true ctx (fun () -> strict ctx (force ctx t)) with
     | Ok (Value.Bool b) -> b
     | _ -> false
   in
-  List.for_all (function Sym _, _ -> false | _ -> true) entries
-  && List.for_all (fun (_, t) -> is_true t) entries
+  List.for_all (fun (_, t) -> is_true t) entries
 
 and apply ctx f arg =
   match f, arg with
-  | (Deferred _ | Io _ | Seq _), Sym "deferred" -> f
+  | (Deferred _ | Io _ | Seq _), Cons _ when is_deferred ctx arg -> f
   | _ -> (
     match pure ctx f with
     | Closure c when is_fold ctx c arg -> fold_closure ctx c arg

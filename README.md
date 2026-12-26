@@ -34,7 +34,7 @@ dune exec bin/main.exe check examples/tour.axm    # only check it
 
 A file is checked before it runs. A program that certainly fails is rejected; code that may fail gives a warning and the program still runs. A division, `head` or `get` that is not proven safe is such a warning.
 
-A file is one expression. Running it checks its claims and then looks at its value: an effect is run, a function is called with the arguments as a list of texts, and anything else is printed. A library ends in a map of the names that it exports. `examples/hello.axm` ends in an error on purpose, to show `err` stopping a sequence.
+A file is one expression. Running it checks its claims and then looks at its value: an effect is run, a function is called with the arguments as a list of texts, and anything else is printed. A library ends in `export(x, y)`, a map of the names that it exports. `examples/hello.axm` ends in an error on purpose, to show `err` stopping a sequence.
 
 CI runs the build, the tests and the examples on every pull request and on every push to `main`. A new example that fails on purpose must be listed in `test/examples.sh`. `examples/lib/prelude.axm` is a small library, and `examples/prelude.axm` shows what it gives. In the same way `examples/lib/group.axm` has subgroups, cosets, actions and orbits, shown in `examples/group.axm`. `examples/lib/hypercomplex.axm` has the complex, dual and split-complex numbers, the quaternions, the octonions and the sedenions, and `examples/hypercomplex.axm` shows them.
 

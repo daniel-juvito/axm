@@ -5,7 +5,7 @@ type t =
   | Char of int  (* a Unicode scalar value: 0..1114111 without the surrogates *)
   | Bool of bool
   | Wild
-  | Sym of string  (* a bare name used as a map key *)
+  | Sym of string  (* a text as the key of a map, see [key_of]; no other value *)
   | Tuple of t list  (* the empty tuple is the unit () *)
   | Nil  (* also the empty string *)
   | Cons of cell
@@ -136,9 +136,8 @@ let kind = function
   | Char _ -> "Char"
   | Bool _ -> "Boolean"
   | Wild -> "wildcard"
-  | Sym _ -> "name"
   | Tuple _ -> "tuple"
-  | Nil | Cons _ -> "List"
+  | Nil | Cons _ | Sym _ -> "List"
   | Map _ -> "Map"
   | Closure _ | Builtin _ | Composite _ -> "function"
   | Operator { monoid = false; _ } -> "relation"
@@ -209,8 +208,26 @@ let scalar = function
 let empty_map =
   { entries = []; index = SMap.empty; default = None; universe = false }
 
+(* A text is kept as a key in one piece, so that it is found without comparing
+   lists. A list with a part that is not evaluated yet, or a very long text,
+   stays a list; Eval.equal knows both forms. *)
+let max_key = 10_000
+
+let key_of v =
+  let b = Buffer.create 8 in
+  let rec go n = function
+    | Nil -> n > 0
+    | Cons { head = Char c; rest; _ } when n < max_key -> Buffer.add_string b (Lexer.encode c); go (n + 1) rest
+    | Deferred { state = Done v; _ } -> go n v
+    | _ -> false
+  in
+  match v with Cons _ when go 0 v -> Sym (Buffer.contents b) | v -> v
+
+let of_key = function Sym s -> of_string s | v -> v
+
 (* Keys must be distinct. *)
 let make_map ?default entries =
+  let entries = List.map (fun (k, t) -> (key_of k, t)) entries in
   let add ix (k, t) =
     match scalar k with Some s -> SMap.add s t ix | None -> ix
   in
@@ -219,6 +236,13 @@ let make_map ?default entries =
 
 let symbol m name = SMap.find_opt ("s" ^ name) m.index
 let tagged tag v = Map (make_map [ (Sym tag, ready v) ])
+(* Texts that all map to `true`: more likely a set than a record. With one text
+   it is also the tagged value ok(true). *)
+let is_plain_set = function
+  | _ :: _ :: _ as entries ->
+    List.for_all (function _, { state = Done (Bool true); _ } -> true | _ -> false) entries
+  | _ -> false
+
 let ok v = tagged "ok" v
 let err msg = tagged "err" (of_string msg)
 
@@ -295,7 +319,7 @@ let show force =
   | Char c -> [ Text (show_char c) ]
   | Bool b -> [ Text (string_of_bool b) ]
   | Wild -> [ Text "_" ]
-  | Sym s -> [ Text s ]
+  | Sym s -> [ Text (show_string (Option.value (Lexer.decode s) ~default:[])) ]
   | Tuple vs -> (Text "(" :: all_inside vs) @ [ Text ")" ]
   | Nil -> [ Text "[]" ]
   | Cons _ as v -> (

@@ -25,7 +25,7 @@ let(
   -- 14. Modules
   Math  => import("lib/math"),
   open(Math, double, square, inc),
-  MathInterface  => set(double, square, inc),
+  MathInterface  => set("double", "square", "inc"),
 
   claim(
     -- 1. Calling convention
@@ -83,12 +83,12 @@ let(
     =(*(1, 2, 3, 4), 24),
 
     -- 13. Handling tagged values
-    =(match(map(ok => fn(v, v(+)(1)), err => fn(m, m)), ok(1)), 2),
+    =(match(map("ok" => fn(v, v(+)(1)), "err" => fn(m, m)), ok(1)), 2),
 
     -- 14. Modules
     sub(MathInterface, domain(Math)),
-    =(Math(double)(3), 6),
-    =(Math(square)(4), 16),
+    =(Math("double")(3), 6),
+    =(Math("square")(4), 16),
     =(square(double(1)), 4),
 
     -- 17. Constants are identities

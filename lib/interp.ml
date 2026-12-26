@@ -76,7 +76,7 @@ let rec around (e : Ast.t) =
 let exports (e : Ast.t) =
   match e.node with
   | Map { pairs; default = None } ->
-    let name ((k : Ast.t), _) = match k.node with Name x -> x | _ -> raise Exit in
+    let name ((k : Ast.t), _) = match k.node with Str x -> x | _ -> raise Exit in
     (try Some (List.map name pairs) with Exit -> None)
   | _ -> None
 
@@ -119,7 +119,7 @@ let names_of pos file =
   in
   match read pos file with
   | None, _, _ ->
-    Ast.fail_at pos "%s does not end in a map of names, as map(x => x); list the names, as in open(P, x, y)"
+    Ast.fail_at pos "%s does not end in export(x, y); list the names, as in open(P, x, y)"
       (shown file)
   | Some names, _, _ ->
     let found = visit 0 [] [ (pos, file) ] in
@@ -161,8 +161,12 @@ let rec resolve ~dir ~imports ~opened ~bound ~import scope (e : Ast.t) =
   in
   let go = within [] in
   let is_known x = List.mem x scope || bound x || Hashtbl.mem builtins x in
-  (* A position where a bare name may stand for itself. *)
-  let key (e : Ast.t) = match e.node with Name _ -> () | _ -> go e in
+  let key (e : Ast.t) =
+    match e.node with
+    | Name x when not (is_known x || List.mem x Parser.reserved) ->
+      Ast.fail_at e.pos "`%s` is not bound; a key that is a text needs quotes, as in \"%s\"" x x
+    | _ -> go e
+  in
   match e.node with
   | Wild -> Ast.fail_at e.pos "`_` is not a value; it only stands for anything as a key of a map or as a parameter"
   | Num _ | Chr _ | Str _ | Bool _ | Op _ -> ()
@@ -183,7 +187,6 @@ let rec resolve ~dir ~imports ~opened ~bound ~import scope (e : Ast.t) =
     Option.iter go default
   | Fn (ps, body) -> within ps body
   | Get (f, k) -> go f; key k
-  | Call (f, [ a ]) -> go f; key a
   | Call (f, args) -> go f; List.iter go args
   | Import path -> import e.pos path
   | Let b ->
@@ -368,9 +371,9 @@ let values_in ~value claims =
       | x :: qs -> note (Num (List.fold_left (if o = "+" then Q.add else Q.mul) x qs))
       | [] | (exception Exit) -> None)
     | Call (f, es) -> ignore_all (f :: es)
-    | Get (f, k) -> ignore_all (f :: key k)
+    | Get (f, k) -> ignore_all [ f; k ]
     | Map { pairs; default } ->
-      ignore_all (List.concat_map (fun (k, v) -> key k @ [ v ]) pairs @ Option.to_list default)
+      ignore_all (List.concat_map (fun (k, v) -> [ k; v ]) pairs @ Option.to_list default)
     | Fn (ps, body) -> ignore (go (ps @ scope) body); None
     | Let { items; body } ->
       let scope = Ast.names_of_let items @ scope in
@@ -382,8 +385,7 @@ let values_in ~value claims =
       List.iter (fun e -> ignore (go scope e)) (List.concat_map item items @ [ body ]);
       None
     | Wild | Op _ | Defer _ | Import _ | Import_dyn _ | From _ -> None
-  (* A bare name is the key itself. *)
-  and key (k : Ast.t) = match k.node with Name _ -> [] | _ -> [ k ] in
+  in
   List.iter (fun e -> ignore (go [] e)) claims;
   Subtype.distinct (List.rev !found)
 

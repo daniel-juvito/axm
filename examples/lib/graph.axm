@@ -49,7 +49,7 @@ let(
   -- The semiring of path lengths, for lib/matrix. A length is a number that is
   -- not negative, or Inf, which means "no way". It adds with `nearer`, the least
   -- of two lengths, and multiplies with `then`, one path after the other.
-  Inf      => map((inf, ())),
+  Inf      => map(("inf", ())),
   Length   => union(fn(x, and(Number(x), not(x(<)(0)))), {(Inf)}),
   nearer   => fn((x, y), if(=(x, Inf), y, if(=(y, Inf), x, min(x, y)))),
   then     => fn((x, y), if(or(=(x, Inf), =(y, Inf)), Inf, x(+)(y))),
@@ -58,19 +58,19 @@ let(
   claim(
     Semiring(lengths),
 
-    map(
-      undirected => undirected,
-      homomorphism => homomorphism,
-      coloring => coloring,
-      neighbors => neighbors,
-      layers => layers,
-      layers_from => layers_from,
-      reachable => reachable,
-      distance => distance,
-      index_where => index_where,
-      connected => connected,
-      Inf => Inf,
-      lengths => lengths
+    export(
+      undirected,
+      homomorphism,
+      coloring,
+      neighbors,
+      layers,
+      layers_from,
+      reachable,
+      distance,
+      index_where,
+      connected,
+      Inf,
+      lengths
     )
   )
 )

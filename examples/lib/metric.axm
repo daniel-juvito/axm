@@ -47,7 +47,7 @@ let(
   -- The least number of steps from u to v in a graph, or Inf if there is no way.
   -- V is the list of the vertices, as for distance(V, edge) itself.
   graph_distance  => fn((V, edge), fn((u, v), match(
-                       map(just => id, nothing => fn((), Inf)),
+                       map("just" => id, "nothing" => fn((), Inf)),
                        distance(V, edge)(u, v)
                      ))),
 
@@ -74,18 +74,18 @@ let(
     Metric(×(Number, Number), taxicab),
     Metric(Char, char_distance),
 
-    map(
-      Metric => Metric,
-      number_distance => number_distance,
-      char_distance => char_distance,
-      discrete => discrete,
-      taxicab => taxicab,
-      Word => Word,
-      SameLength => SameLength,
-      hamming => hamming,
-      graph_distance => graph_distance,
-      nearest => nearest,
-      ball => ball
+    export(
+      Metric,
+      number_distance,
+      char_distance,
+      discrete,
+      taxicab,
+      Word,
+      SameLength,
+      hamming,
+      graph_distance,
+      nearest,
+      ball
     )
   )
 )

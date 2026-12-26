@@ -10,9 +10,9 @@ open Support
 let prelude = {|Any    => fn(_, true)
 Even   => fn(x, and(Number(x), =(mod(x,2), 0)))
 Unit   => fn(x, not(≠(x, ())))
-Maybe  => fn(a, fn(m, and(Tagged(m), match(map((nothing, Unit), (just, a), (_, fn(_, false))), m))))
-Effect => fn(a, fn(m, and(Tagged(m), match(map((err, String), (ok, a), (deferred, fn(_, true)), (_, fn(_, false))), m))))
-M      => map((double, fn(x, x(*)(2))), (inc, fn(x, x(+)(1))))
+Maybe  => fn(a, fn(m, and(Tagged(m), match(map(("nothing", Unit), ("just", a), (_, fn(_, false))), m))))
+Effect => fn(a, fn(m, and(Tagged(m), match(map(("err", String), ("ok", a), ("deferred", fn(_, true)), (_, fn(_, false))), m))))
+M      => map(("double", fn(x, x(*)(2))), ("inc", fn(x, x(+)(1))))
 fact   => fn(n, get(map((0, 1), (_, n(*)(fact(n(-)(1))))), n))
 count  => fn(n, if(=(n, 0), "done", count(pred(n))))
 nat    => cat([0], defer(lmap(succ, nat)))
@@ -90,7 +90,7 @@ let fixtures () =
   rejected {|1(<)("a")|} "`<` is not defined for Number 1 and List \"a\"";
   rejected "x => 1\ny => x(cat)([2])" "`cat` expects a List";
   rejected "and(true, 1)" "`and` expects Boolean";
-  rejected "M(double)(1, 2)(+)(true)" "`*` expects Number";
+  rejected "M(\"double\")(1, 2)(+)(true)" "`*` expects Number";
   rejected "fn((a, b), a)(1, 2, 3)" "takes 2 argument(s), got 3";
   rejected ".(swap, neg)(3)" "`swap` takes 2 argument(s), got 1";
   rejected "1(2)" "is a value";
@@ -111,14 +111,38 @@ let fixtures () =
   (* Maps, tags and modules *)
   rejected "get(map((1, 2)), 3)" "key 3 is not in the domain";
   rejected "map((1, 2), (1, 3))" "key 1 is bound twice";
-  rejected "M(\"double\")" "key \"double\" is not in the domain";
+  rejected "M(\"dbl\")" "key \"dbl\" is not in the domain";
+  passed "M(\"double\")(4)" "8";
   rejected "M(triple)" "`triple` is not bound";
-  rejected {|match(map((ok, neg)), err("no"))|} "key err is not in the domain";
-  rejected "match(map((ok, neg)), 1)" "expected a tagged value";
-  rejected "claim(sub(set(double, triple), domain(M)))" "unification of false and true fails";
+  rejected {|match(map(("ok", neg)), err("no"))|} "key \"err\" is not in the domain";
+  rejected "match(map((\"ok\", neg)), 1)" "expected a tagged value";
+  rejected "claim(sub(set(\"double\", \"triple\"), domain(M)))" "unification of false and true fails";
   rejected "claim(=(1(+)(1), 3))" "unification of 2 and 3 fails";
   rejected "import(\"no such module\")" "cannot load module";
-  passed "match(map((ok, neg)), ok(1))" "-1";
+  passed "match(map((\"ok\", neg)), ok(1))" "-1";
+
+  (* A bare name is a variable, and a key that is a text has quotes. *)
+  passed "let(m => map(\"k\" => 1, \"x\" => 2), f => fn(k, m(k)), f(\"x\"))" "2";
+  passed "let(k => \"x\", map(k => 1))" "map((\"x\", 1))";
+  passed "let(m => map(\"ab\" => 1), m(cat(\"a\", \"b\")))" "1";
+  passed "map(cat(\"a\", \"b\") => 1) = map(\"ab\" => 1)" "true";
+  passed "map(\"ab\" => 1)(['a', 'b'])" "1";
+  passed "force(defer(3)(\"deferred\"))" "3";
+  passed "force(defer(3)(cat(\"defer\", \"red\")))" "3";
+  passed "tag(ok(1)) = \"ok\"" "true";
+  passed "ok(true) = {\"ok\"}" "true";
+  passed "sub({\"a\"}, {\"a\", \"b\"})" "true";
+  passed "sub({\"a\", \"c\"}, {\"a\", \"b\"})" "false";
+  passed "sub({\"a\", \"b\"}, String)" "true";
+  passed "claim(proof({\"a\", \"b\"}, fn(x, len(x) = 1)), 1)" "1";
+  rejected "claim(proof({\"a\", \"bc\"}, fn(x, len(x) = 1)), 1)" "the law does not hold";
+  rejected "map(double => 1)(\"double\")" "`double` is not bound; a key that is a text needs quotes, as in \"double\"";
+  rejected "map(\"a\" => 1, cat(\"\", \"a\") => 2)" "key \"a\" is bound twice";
+  passed "let(x => 1, y => 2, export(x, y))" "map((\"x\", 1), (\"y\", 2))";
+  rejected "export(1)" "`export` takes names";
+  rejected "let(x => 1, export(x, x))" "key \"x\" is bound twice";
+  rejected "let(x => 1, export(x, z))" "`z` is not bound";
+  rejected "let(export => 1, 2)" "export";
 
   (* Predicates stay total *)
   passed {|Even("a")|} "false";
@@ -298,7 +322,7 @@ loop => fn(n, if(=(n, 0), ok(()), effect(defer(loop(n(-)(1))), ok(n))))|}
   (* Issue 15 *)
   passed
     {|safe_div => fn((x, y), if(=(y, 0), err("division by zero"), ok(x(/)(y))))
-match(map((ok, fn(v, log("ok"))), (err, fn(msg, log(msg))), (deferred, fn(f, force(f)))), safe_div(10, 0))|}
+match(map(("ok", fn(v, log("ok"))), ("err", fn(msg, log(msg))), ("deferred", fn(f, force(f)))), safe_div(10, 0))|}
     ""
 
 (* Whatever numbers two ranges stand for, the result of an operation on them
@@ -727,9 +751,9 @@ OneOrTwo => map((1, true), (2, true), (_, false))|} in
   types "diff(map((1, false)), {2})(1)" "false";
   types {|inter(map((1, "a")), map((1, "b")))|} {|map((1, "a"))|};
   types {|diff(map((1, "a"), (2, "b")), map((1, "c")))|} {|map((2, "b"))|};
-  types "get(inter(map((ok, true)), map((ok, false))), ok)" "true";
+  types "get(inter(map((\"ok\", true)), map((\"ok\", false))), \"ok\")" "false";
   types {|union(map((1, "a"), (_, "z")), map((1, "b"), (2, "c")))|} {|map((1, "a"), (2, "c"), (_, "z"))|};
-  types "get(union(map((ok, false)), map((ok, true), (_, true))), ok)" "false";
+  types "get(union(map((\"ok\", false)), map((\"ok\", true), (_, true))), \"ok\")" "true";
   types "sub(union(OneOrTwo, {({1})}), union({({1})}, OneOrTwo))" "true";
   types "sub(comp(union(Even, String)), inter(comp(Even), comp(String)))" "true";
   types "sub(inter(comp(Even), comp(String)), comp(union(Even, String)))" "true";
@@ -739,16 +763,17 @@ OneOrTwo => map((1, true), (2, true), (_, false))|} in
   types "has(Number, 5)" "true";
   types "has(map((1, false)), 1)" "false";
   passed "{1, 2}(5)" "false";
-  rejected "<({Number}, Any)" "`<` cannot use this set as a type: `Number` in it is a bare name";
-  rejected "sub(Number, {Number})" "`sub` cannot use this set as a type";
-  rejected "inter({Number}, Number)" "`inter` cannot use this set as a type";
-  rejected "comp({Number})" "`comp` cannot use this set as a type";
-  rejected "List({Number})" "`List` cannot use this set as a type";
-  rejected "has({Number}, 1)" "`has` cannot use this set as a type";
+  rejected "<({Number}, Any)" "function Number cannot be a map key";
+  passed "<({\"Number\"}, Any)" "true";
+  rejected "sub(Number, {Number})" "function Number cannot be a map key";
+  rejected "inter({Number}, Number)" "function Number cannot be a map key";
+  rejected "comp({Number})" "function Number cannot be a map key";
+  rejected "List({Number})" "function Number cannot be a map key";
+  rejected "has({Number}, 1)" "function Number cannot be a map key";
   rejected "{(Number)}" "cannot be a map key";
   rejected "sub({[Number]}, Any)" "`sub` cannot use this set as a type: `=` cannot decide about List";
   rejected "sub({(1, [fn(x, x)])}, Any)" "`=` cannot decide about tuple";
-  rejected "sub({(map((ok, len)))}, Any)" "`=` cannot decide about Map";
+  rejected "sub({(map((\"ok\", len)))}, Any)" "`=` cannot decide about Map";
   rejected "sub(map((1, 5)), Any)" "`sub` expects a type or a set, got a map to Number 5";
   rejected "sub(Number, 5)" "`sub` expects a type or a set, got Number 5";
   (* A map with `_` is a type too *)
@@ -782,7 +807,7 @@ OneOrTwo => map((1, true), (2, true), (_, false))|} in
      map or a function with the same answers. *)
   types "=(OneOrTwo, map((2, true), (1, true), (_, false)))" "true";
   types "=(OneOrTwo, map((1, true), (2, true), (5, false), (_, false)))" "false";
-  types "=(OneOrTwo, map((1, true), (2, true), (a, false), (_, false)))" "false";
+  types "=(OneOrTwo, map((1, true), (2, true), (\"a\", false), (_, false)))" "false";
   types "=(OneOrTwo, fn(x, or(=(x, 1), =(x, 2))))" "false";
   types "=({1, 2}, OneOrTwo)" "false";
   types "=(List({1, 2}), List(OneOrTwo))" "true";
@@ -916,7 +941,7 @@ let laws_of_types () =
   bool "[×]" "[product]";
   bool "[×(Number, String)]" "[product(Number, String)]";
   rejected "×(Number, 3)" "`product` expects a type or a set, got Number 3";
-  rejected "×(Number, {a})" "in it is a bare name";
+  passed "×(Number, {\"a\"})(1, \"a\")" "true";
   (* Subtypes, part by part *)
   bool "sub(×(Even, String), ×(Number, List(Any)))" "true";
   bool "sub(×(Number, String), ×(Even, String))" "false";
@@ -1120,8 +1145,9 @@ let membership () =
   rejected "map((1, true), (2, 1(/)(0)))(3)" (key "3");
   rejected "map((1, 1(/)(0)), (2, true))(3)" (key "3");
   rejected "get(map((1, 2)), 3)" (key "3");
-  rejected "{red, green}((1))" (key "1");
-  rejected "ok(true)(5)" (key "5");
+  passed "{\"red\", \"green\"}((1))" "false";
+  passed "ok(true)(5)" "false";
+  rejected "ok(1)(5)" (key "5");
   rejected "if(5, 1, 2)" (key "5");
   (* So is an `if`, but its condition is meant to be a Boolean. *)
   let condition = "an `if` condition that is not a Boolean is possible" in
@@ -1606,7 +1632,7 @@ let functions () =
       let r, _ = run (defs ^ "sub(→(Two, Two), fn(f, " ^ law ^ "))") in
       check ("not decided: " ^ law) (match r with Error m -> contains m "cannot decide whether" | _ -> false) (fun () -> show r))
     [ "not(=(f, " ^ more ^ "))"; "map((" ^ more ^ ", false), (_, true))(f)" ];
-  wrong "proof(→({}, Two), fn(f, not(Tagged(f))))" "the law does not hold for Map map((ok, 1))";
+  wrong "proof(→({}, Two), fn(f, not(Tagged(f))))" "the law does not hold for Map map((\"ok\", 1))";
   passed (defs ^ "proof(→(Two, Two), fn(f, not(=(f, 3))))") "()";
   passed (defs ^ "proof(→({}, Two), fn(f, →({}, {})(f)))") "()";
   (let r, _ = run (defs ^ "T => fn(x, or(=(x, 1), →(Two, defer(T))(x)))\nU => fn(x, or(=(x, 1), →(Two, defer(U))(x), =(x, 2)))\nsub(T, U)") in
@@ -1627,14 +1653,14 @@ let functions () =
 
 let axm () =
   let defs =
-    "Either => fn((e, a), fn(m, and(Tagged(m), match(map((left, e), (right, a), (_, fn(_, false))), m))))\n\
-     may => fn(f, fn(m, match(map((just, .(just, f)), (nothing, fn((), nothing))), m)))\n\
-     eit => fn(f, fn(m, match(map((right, .(right, f)), (left, left)), m)))\n\
-     eff => fn(f, fn(e, match(map((ok, .(ok, f)), (err, err), (deferred, fn(d, async(d, .(ok, f))))), e)))\n\
+    "Either => fn((e, a), fn(m, and(Tagged(m), match(map((\"left\", e), (\"right\", a), (_, fn(_, false))), m))))\n\
+     may => fn(f, fn(m, match(map((\"just\", .(just, f)), (\"nothing\", fn((), nothing))), m)))\n\
+     eit => fn(f, fn(m, match(map((\"right\", .(right, f)), (\"left\", left)), m)))\n\
+     eff => fn(f, fn(e, match(map((\"ok\", .(ok, f)), (\"err\", err), (\"deferred\", fn(d, async(d, .(ok, f))))), e)))\n\
      lis => fn(f, fn(xs, lmap(f, xs)))\nLL => (List, lis)\n\
      duo => fn(f, fn((x, y), (f(x), f(y))))\nDuo => fn(a, ×(a, a))\nDD => (Duo, duo)\nMM => (Maybe, may)\nII => (fn(a, a), fn(f, f))\n\
      Obj => fn((o, h, c, i), o)(Axm)\nOne => ({1}, fn((a, b), {()}), fn((f, g), ()), fn(a, ()))\n\
-     Or => fn(t, (fn(a, fn(m, and(Tagged(m), match(map((left, t), (right, a)), m)))), eit))\n"
+     Or => fn(t, (fn(a, fn(m, and(Tagged(m), match(map((\"left\", t), (\"right\", a)), m)))), eit))\n"
   in
   let is claim = passed (defs ^ claim) "true"; passed (defs ^ "claim(" ^ claim ^ ")") "" in
   let wrong claim why = passed (defs ^ claim) "false"; rejected (defs ^ "claim(" ^ claim ^ ")") why in
@@ -1647,14 +1673,14 @@ let axm () =
       "fn(a, Maybe(Maybe(a))), .(may, may)"; "fn(a, Maybe(×(a, a))), .(may, duo)";
       "fn(a, →(Number, a)), fn(f, fn(g, .(f, g)))"; "fn(a, Number), fn(f, id)";
       "fn(a, →(Number, ×(a, Number))), fn(f, fn(s, fn(n, fn((x, m), (f(x), m))(s(n)))))";
-      "Maybe, fn(f, fn(m, match(map((just, fn(x, just(f(x)))), (_, fn(x, nothing))), m)))";
+      "Maybe, fn(f, fn(m, match(map((\"just\", fn(x, just(f(x)))), (_, fn(x, nothing))), m)))";
       "fn(a, Maybe({})), fn(f, fn(x, nothing))"; "fn(a, {1, 2}), fn(f, fn(x, if(=(x, 1), 1, 2)))" ];
   is "Functor(Axm, One, fn(a, 1), fn(f, ()))";
   List.iter
     (fun f -> is (natural f))
     [ "II, II, fn(a, id)"; "II, MM, fn(a, just)"; "II, MM, fn(a, fn(x, nothing))"; "DD, II, fn(a, fst)"; "DD, DD, fn(a, swap)";
       "DD, DD, fn(a, fn((x, y), (x, x)))"; "II, DD, fn(a, fn(x, (x, x)))";
-      "(fn(a, Maybe(Maybe(a))), .(may, may)), MM, fn(a, fn(m, match(map((just, id), (nothing, fn((), nothing))), m)))" ];
+      "(fn(a, Maybe(Maybe(a))), .(may, may)), MM, fn(a, fn(m, match(map((\"just\", id), (\"nothing\", fn((), nothing))), m)))" ];
   (* False for some types *)
   wrong "Category(fn((o, h, c, i), (o, h, .., i))(Axm))" "the composition is not a morphism for tuple";
   wrong "Category(fn((o, h, c, i), (o, h, c, fn(a, fn(x, 0))))(Axm))" "the identity is not a morphism from Map map((false, true), (true, true)) to itself";
@@ -1668,17 +1694,17 @@ let axm () =
   wrong (natural "II, MM, fn(a, fn(x, if(Number(x), nothing, just(x))))") "η is not natural for";
   wrong (natural "DD, II, fn(a, if(a(0), fst, snd))") "η is not natural for";
   wrong (natural "MM, II, fn(a, id)") "η does not give a morphism for Map map((0, true), (1, true))";
-  wrong (functor_ "fn(a, Either(a, a)), fn(f, fn(m, match(map((right, .(left, f)), (left, .(right, f))), m)))")
+  wrong (functor_ "fn(a, Either(a, a)), fn(f, fn(m, match(map((\"right\", .(left, f)), (\"left\", .(right, f))), m)))")
     "fmap does not keep the identity of";
   is (natural "Or({1}), Or({1}), fn(a, id)");
   wrong (natural "Or({1}), Or({2}), fn(a, id)") "η does not give a morphism for";
-  is (functor_ "fn(a, fn(m, and(Tagged(m), match(map((some, a)), m)))), fn(f, fn(m, match(map((some, fn(x, map((some, f(x)))))), m)))");
+  is (functor_ "fn(a, fn(m, and(Tagged(m), match(map((\"some\", a)), m)))), fn(f, fn(m, match(map((\"some\", fn(x, map((\"some\", f(x)))))), m)))");
   wrong (natural "II, DD, fn(a, fn(x, (x, 0)))") "η does not give a morphism for";
   wrong
     (functor_
-       "fn(a, fn(m, and(Tagged(m), match(map((just, a), (_, fn(_, true))), m)))), fn(f, fn(m, match(map((just, .(just, f)), (_, fn(x, nothing))), m)))")
+       "fn(a, fn(m, and(Tagged(m), match(map((\"just\", a), (_, fn(_, true))), m)))), fn(f, fn(m, match(map((\"just\", .(just, f)), (_, fn(x, nothing))), m)))")
     "fmap does not keep the identity of";
-  open_ (functor_ "Effect, fn(f, fn(e, match(map((ok, .(ok, f)), (err, err), (deferred, fn(d, map((deferred, d))))), e)))")
+  open_ (functor_ "Effect, fn(f, fn(e, match(map((\"ok\", .(ok, f)), (\"err\", err), (\"deferred\", fn(d, map((\"deferred\", d))))), e)))")
     "fmap gives morphisms, fmap keeps the identities, fmap keeps the composition";
   (* Lists *)
   List.iter
@@ -1690,7 +1716,7 @@ let axm () =
   List.iter
     (fun f -> is (natural f))
     [ "LL, MM, fn(a, fn(xs, get(map(([], nothing), (_, just(head(xs)))), xs)))"; "II, LL, fn(a, fn(x, [x]))";
-      "DD, LL, fn(a, fn((x, y), [x, y, x]))"; "MM, LL, fn(a, fn(m, match(map((just, fn(x, [x])), (nothing, fn((), []))), m)))";
+      "DD, LL, fn(a, fn((x, y), [x, y, x]))"; "MM, LL, fn(a, fn(m, match(map((\"just\", fn(x, [x])), (\"nothing\", fn((), []))), m)))";
       "LL, LL, fn(a, fn(xs, if(=(xs, []), [], tail(xs))))"; "LL, LL, fn(a, fn(xs, if(≠(xs, []), [head(xs), head(xs)], xs)))" ];
   wrong (functor_ "List, fn(f, fn(xs, []))") "fmap does not keep the identity of";
   wrong (functor_ "List, fn(f, fn(xs, xs))") "fmap does not give a morphism for";
@@ -1774,7 +1800,7 @@ let categories () =
   (* Infinitely many objects: rejected with a counterexample, else open *)
   wrong "Number, before, only, top" "the identity is not a morphism from Number 0 to itself";
   open_ "Number, fn((a, b), if(=(a, b), {()}, {})), only, top" "the composition of two morphisms is a morphism";
-  open_ "{1}, fn((a, b), {neg}), ., fn(a, id)" "the identities are morphisms";
+  open_ "{1}, fn((a, b), fn(f, =(f, neg))), ., fn(a, id)" "the identities are morphisms";
   is "{1}, fn((a, b), List(Number)), cat, fn(a, [])" true;
   open_ "{1}, fn((a, b), List(Number)), fn((x, y), fold(fn((l, c), [c] ++ l), y, fold(fn((l, c), [c] ++ l), [], x))), fn(a, [])" "neutral identities, associativity";
   rejected (defs ^ "claim(Category({1}, 3, only, top))") "`Category` expects a function, got Number 3";
@@ -1829,7 +1855,7 @@ let categories () =
   rejected (defs ^ "claim(Functor(Add, Mul, i))") "`Functor` takes 4 argument(s), got 3";
   rejected (defs ^ "claim(Functor(Add, Mul, 1, i))") "`Functor` expects a function, got Number 1";
   rejected (defs ^ "claim(NatTrans(Add, Add, i, i, i))") "the first functor of `NatTrans` takes 2 argument(s), got 1";
-  warned (defs ^ "claim(Functor(Add, ({1}, fn((a, b), {neg}), ., fn(a, id)), fn(a, 1), fn(x, neg)))")
+  warned (defs ^ "claim(Functor(Add, ({1}, fn((a, b), fn(f, =(f, neg))), ., fn(a, id)), fn(a, 1), fn(x, neg)))")
     "the claim Functor is not proven: the identities in the second category are morphisms" "";
   (* A set that depends on something unknown is one of several sets. *)
   passed "f => fn(a, sub({1, 2}, fn(b, has(if(>(a, b), {}, {3}), 3))))\nsub({0, 1}, f)" "true";
@@ -2013,12 +2039,12 @@ let claims () =
   let write src = let oc = open_out_bin lib in output_string oc (library_of src); close_out oc in
   let import = Printf.sprintf "L => import(\"%s\")\nZ => {0, 1, 2}\n" lib in
   let max = "max => fn((x, y), if(x(>)(y), x, y))\n" in
-  write "let(max => fn((x, y), if(x(>)(y), x, y)), claim(Semigroup({0, 1, 2}, max), map(max => max)))";
-  passed (import ^ "get(L, max)(1, 2, 0)") "2";
+  write "let(max => fn((x, y), if(x(>)(y), x, y)), claim(Semigroup({0, 1, 2}, max), export(max)))";
+  passed (import ^ "get(L, \"max\")(1, 2, 0)") "2";
   write max;
-  passed (import ^ "m => get(L, max)\nclaim(Semigroup(Z, m))\nm(1, 2, 0)") "2";
+  passed (import ^ "m => get(L, \"max\")\nclaim(Semigroup(Z, m))\nm(1, 2, 0)") "2";
   (* As lines of a session, only for the functions that the session defines. *)
-  rejected (import ^ "m => get(L, max)\nclaim(Semigroup(Z, m))\n1\nm(1, 2, 0)") arity;
+  rejected (import ^ "m => get(L, \"max\")\nclaim(Semigroup(Z, m))\n1\nm(1, 2, 0)") arity;
   Sys.remove lib;
   (* A session can claim it later, and a claim that fails leaves no mark. *)
   let c = Check.session () in
@@ -2706,7 +2732,7 @@ let random ?(library = false) times () =
         let a = pick vars in
         p "if(or(<(%s, 1), =(mod(%s, 2), 0)), 1, get(map((1, 2), (3, 4), (_, 1(/)(%s))), %s))" a a a a
       | 18 -> p "get(map((0, %s), (1, %s), (2, 5)), mod(%s, 3))" (n ()) (n ()) (n ())
-      | 12 -> p "match(map((ok, neg), (err, len)), %s)" (tag (d - 1) vars)
+      | 12 -> p "match(map((\"ok\", neg), (\"err\", len)), %s)" (tag (d - 1) vars)
       | _ -> n ()
   and bool d vars =
     if Random.int 25 = 0 then any d vars
@@ -2918,7 +2944,7 @@ let sessions () =
   warned (Printf.sprintf "open(%s)\nlen([])" import) hides "7";
   passed (Printf.sprintf "open(%s, len)\nlen([])" import) "7";
   passed (Printf.sprintf "open(%s)\nopen(%s, len)\nlen([])" import import) "7";
-  passed (Printf.sprintf "L => %s\nopen(L)\nlen => L(len)\nlen([])" import) "7";
+  passed (Printf.sprintf "L => %s\nopen(L)\nlen => L(\"len\")\nlen([])" import) "7";
   rejected (Printf.sprintf "open(%s, half)\nhalf(0)" import) "division by zero";
   warned (Printf.sprintf "open(%s, half)\nasync(read(\"in\"), fn(s, log(half(len(s)))))" import)
     "division by zero is possible" "";
@@ -3212,11 +3238,11 @@ let metrics () =
   is "[Word(Char, 2)(\"ab\"), Word(Char, 2)(\"abc\"), Word(Char, 2)([1, 2]), Word(Char, 2)(2)]"
     "[true, false, false, false]";
   (* The nearest: the first of several, and only for a metric. *)
-  is "nearest(Number, number_distance)(5, [6, 4])" "map((just, 6))";
-  is "nearest(Number, number_distance)(5, [9, 4, 6])" "map((just, 4))";
-  is "nearest(Number, number_distance)(5, [])" "map((nothing, ()))";
-  is "nearest(Number, discrete)(5, [6, 5])" "map((just, 5))";
-  is "nearest(Char, char_distance)('d', \"ahez\")" "map((just, 'e'))";
+  is "nearest(Number, number_distance)(5, [6, 4])" "map((\"just\", 6))";
+  is "nearest(Number, number_distance)(5, [9, 4, 6])" "map((\"just\", 4))";
+  is "nearest(Number, number_distance)(5, [])" "map((\"nothing\", ()))";
+  is "nearest(Number, discrete)(5, [6, 5])" "map((\"just\", 5))";
+  is "nearest(Char, char_distance)('d', \"ahez\")" "map((\"just\", 'e'))";
   no "nearest(Number, -)(5, [6, 4])" "is not in the domain";
   no "nearest(Integer, number_distance)(1, [1(/)(2)])" "is not in the domain";
   is "lmap(ball(Number, number_distance)(5, 1), [3, 4, 5, 6, 7])" "[false, true, true, true, false]";
@@ -3228,20 +3254,20 @@ let metrics () =
      path => fn((u, v), =(abs(u(-)(v)), 1))\n\
      pairs => fn((u, v), and(path(u, v), ≠(u(+)(v), 5)))\n\
      arrow => fn((u, v), =(v, u(+)(1)))\n\
-     Inf => map((inf, ()))\n"
+     Inf => map((\"inf\", ()))\n"
   in
   is (graphs ^ "[graph_distance(V, path)(1, 4), graph_distance(V, pairs)(1, 2), graph_distance(V, path)(3, 3)]") "[3, 1, 0]";
   is (graphs ^ "=(graph_distance(V, pairs)(1, 3), Inf)") "true";
   is (graphs ^ "Metric(S, graph_distance(V, path))") "true";
   is (graphs ^ "Metric(S, graph_distance(V, pairs))") "true";
   is (graphs ^ "Metric(S, graph_distance(V, arrow))") "false";
-  is (graphs ^ "nearest(S, graph_distance(V, pairs))(1, [3, 4, 2])") "map((just, 2))";
-  is (graphs ^ "nearest(S, graph_distance(V, pairs))(1, [3, 4])") "map((just, 3))";
+  is (graphs ^ "nearest(S, graph_distance(V, pairs))(1, [3, 4, 2])") "map((\"just\", 2))";
+  is (graphs ^ "nearest(S, graph_distance(V, pairs))(1, [3, 4])") "map((\"just\", 3))";
   is (graphs ^ "filter(ball(S, graph_distance(V, path))(1, 2), V)") "[1, 2, 3]";
   is (graphs ^ "filter(ball(S, graph_distance(V, pairs))(1, 100), V)") "[1, 2]";
   is (graphs ^ "filter(ball(S, graph_distance(V, pairs))(1, Inf), V)") "[1, 2, 3, 4]";
   (* Not proven for all texts of one length, so a warning. *)
-  open_ "nearest(Word(Char, 3), hamming)(\"cat\", [\"dog\", \"cot\"])" "map((just, \"cot\"))";
+  open_ "nearest(Word(Char, 3), hamming)(\"cat\", [\"dog\", \"cot\"])" "map((\"just\", \"cot\"))";
   warned (defs ^ "proof({0}, fn(_, Metric(Word(Char, 3), hamming)))") "this law is not proven" "()";
   is "proof({0}, fn(_, Metric(Word(Char, 1), hamming)))" "()";
   is "proof({0}, fn(_, Metric(Word({'a', 'b'}, 2), hamming)))" "()"
@@ -3383,7 +3409,7 @@ let hypercomplex () =
   passed (import ^ "=([reciprocal(dual)((0, 1)), reciprocal(split_complex)((1, 1)), reciprocal(complex)((0, 0))], [nothing, nothing, nothing])")
     "true";
   passed (import ^ "reciprocal(quaternion)(((1, 1), (1, 1)))")
-    "map((just, ((1/4, -1/4), (-1/4, -1/4))))"
+    "map((\"just\", ((1/4, -1/4), (-1/4, -1/4))))"
 
 (* examples/lib/derivative.axm *)
 let derivatives () =
@@ -3423,7 +3449,7 @@ let derivatives () =
   holds
     (Printf.sprintf "H => import(\"%s\")\n" (lib "hypercomplex")
     ^ "(T, p, z, m, e) => dual(numbers)\n\
-       proof(×(T, T), fn((x, y), and(=(H(plus)(H(dual))(x, y), p(x, y)), =(H(times)(H(dual))(x, y), m(x, y)))))")
+       proof(×(T, T), fn((x, y), and(=(H(\"plus\")(H(\"dual\"))(x, y), p(x, y)), =(H(\"times\")(H(\"dual\"))(x, y), m(x, y)))))")
 
 (* examples/lib/geometry.axm *)
 let geometry () =
@@ -3445,7 +3471,7 @@ let geometry () =
   no "bisector((1, 2), (1, 2))" "is not in the domain";
   is "[on_line((1, 1, 4))((1, 3)), on_line((1, 1, 4))((1, 2)), on_line((1, 1, 4))(\"a\")]" "[true, false, false]";
   (* Lines that meet, parallel lines, and one line twice. *)
-  is "meet((1, 1, 4), (1, -1, 0))" "map((just, (2, 2)))";
+  is "meet((1, 1, 4), (1, -1, 0))" "map((\"just\", (2, 2)))";
   is "[meet((1, 1, 4), (1, 1, 5)) = nothing, meet((0, 1, 4), (0, 1, 4)) = nothing]" "[true, true]";
   is "[parallel((1, 1, 4), (1, 1, 5)), parallel((1, 1, 4), (1, -1, 4)), perpendicular((1, 1, 4), (1, -1, 4))]"
     "[true, false, true]";
@@ -3509,9 +3535,9 @@ let quantum () =
   (* The same numbers as the complex numbers of hypercomplex.axm. *)
   passed
     (defs ^ Printf.sprintf "H => import(\"%s\")\n" (lib "hypercomplex")
-    ^ "proof(×(Amplitude, Amplitude), fn((x, y), and(mul(x, y) = H(complex_mul)(x, y), \
-       add(x, y) = H(complex_add)(x, y), conj(x) = H(conjugate)(H(complex))(x), \
-       size2(x) = H(norm_of)(H(complex))(x))))")
+    ^ "proof(×(Amplitude, Amplitude), fn((x, y), and(mul(x, y) = H(\"complex_mul\")(x, y), \
+       add(x, y) = H(\"complex_add\")(x, y), conj(x) = H(\"conjugate\")(H(\"complex\"))(x), \
+       size2(x) = H(\"norm_of\")(H(\"complex\"))(x))))")
     "()";
   (* The first value of an inner product is conjugated, the second is not. *)
   is "[braket(scale(i, up), up), braket(up, scale(i, up))]" "[(0, -1), (0, 1)]";
@@ -3673,7 +3699,7 @@ let series () =
   is "(T, p, z, m, e) => series({0, 1}, fn((x, y), mod(x + y, 2)), 0, *, 1)\nm(m([1, 1], [1, 1]), [1, 1])" "[1, 1, 1, 1]";
   is
     (Printf.sprintf "D => import(\"%s\")\nf => fn((S, add, zero, mul, one), fn(x, mul(x, mul(x, x))))\n\
-                     D(derivative)(f)(series(Number, +, 0, *, 1))([1, 1])" (lib "derivative"))
+                     D(\"derivative\")(f)(series(Number, +, 0, *, 1))([1, 1])" (lib "derivative"))
     "[3, 6, 3]";
   (* The dimensions of a string, and its algebra. *)
   let energy = "bosonic => fn(D, (D - 2) * (-1 / 24))\n" in
@@ -3694,7 +3720,7 @@ let series () =
 let infinities () =
   let defs =
     "max => fn((x, y), if(x(>)(y), x, y))\nmin => fn((x, y), if(x(<)(y), x, y))\n\
-     Inf => map((inf, ()))\nNegInf => map((neginf, ()))\n\
+     Inf => map((\"inf\", ()))\nNegInf => map((\"neginf\", ()))\n\
      Up => union(Number, {(Inf)})\nExtended => union(Number, {(Inf), (NegInf)})\n\
      Length => union(fn(x, and(Number(x), not(x(<)(0)))), {(Inf)})\n\
      Steps => union(fn(x, and(Integer(x), not(x(<)(0)))), {(Inf)})\n\
@@ -3725,10 +3751,10 @@ let infinities () =
   holds "proof(union(Number, {(1, 2)}), fn(x, or(Number(x), =(x, (1, 2)))))";
   holds "proof(union(Number, {(just(1)), (just(2))}), fn(x, or(Number(x), =(x, just(1)), =(x, just(1(+)(1))))))";
   wrong "proof(union(Number, {(just(1)), (just(2))}), fn(x, or(Number(x), =(x, just(1)))))" "just";
-  wrong "proof(Up, fn(x, ≠(x, Inf)))" "the law does not hold for Map map((inf, ()))";
+  wrong "proof(Up, fn(x, ≠(x, Inf)))" "the law does not hold for Map map((\"inf\", ()))";
   wrong "proof(Up, fn(x, =(plus(x, 1), x)))" "the law does not hold for Number 0";
   wrong "proof(Up, fn(x, or(=(x, Inf), x(<)(1000003))))" "the law does not hold for Number";
-  wrong "proof(×(Up, Up), fn((x, y), or(Number(x), Number(y))))" "the law does not hold for tuple (map((inf, ())), map((inf, ())))";
+  wrong "proof(×(Up, Up), fn((x, y), or(Number(x), Number(y))))" "the law does not hold for tuple (map((\"inf\", ())), map((\"inf\", ())))";
   (* For Inf this is an error, so there is no answer. *)
   open_ "proof(Up, fn(x, =(x(+)(0), x)))";
   claimed "Monoid(Up, near, Inf)";
@@ -3739,7 +3765,7 @@ let infinities () =
   claimed "Semiring(Length, near, Inf, plus, 0)";
   claimed "Semiring(Steps, near, Inf, plus, 0)";
   false_ "Monoid(Up, near, 0)" "the identity is not neutral for";
-  false_ "Group(Up, plus, 0)" "there is no inverse for Map map((inf, ()))";
+  false_ "Group(Up, plus, 0)" "there is no inverse for Map map((\"inf\", ()))";
   false_ "Semigroup(Number, fn((x, y), Inf))" "the operation leaves the set for";
   (* Too many forms to look at: no answer. *)
   let six = "Six => union(Number, {(just(1)), (just(2)), (just(3)), (just(4)), (just(5))})\n" in
@@ -3803,7 +3829,7 @@ let unknown_lists () =
      size => fn(xs, if(=(xs, []), 0, 1 + size(tail(xs))))\n\
      rev => fn(xs, get(map(([], []), (_, cat(rev(tail(xs)), [head(xs)]))), xs))\n\
      zip => fn((xs, ys), if(or(=(xs, []), =(ys, [])), [], cat([(head(xs), head(ys))], defer(zip(tail(xs), tail(ys))))))\n\
-     Nat => fn(n, and(Integer(n), not(n < 0)))\nInf => map((inf, ()))\nUp => union(Number, {(Inf)})\n\
+     Nat => fn(n, and(Integer(n), not(n < 0)))\nInf => map((\"inf\", ()))\nUp => union(Number, {(Inf)})\n\
      Word => fn((a, n), fn(xs, and(List(a)(xs), =(len(xs), n))))\nBool => {true, false}\n"
   in
   let law t body = defs ^ p "proof(%s, %s)" t body in
