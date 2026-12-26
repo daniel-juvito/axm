@@ -31,7 +31,7 @@ A `symbol` is a value like any other. `+ * . ..` are operators, `=` is a relatio
 file      = { newline | blank } item { newline | blank } ;        (* [D6] *)
 ```
 
-A file is one `item` and nothing else. Definitions stand in a `let`, claims in a `claim`, and exports in a `map` at the end (section 14 of `SPEC.md`).
+A file is one `item` and nothing else. Definitions stand in a `let`, claims in a `claim`, and exports in an `export` at the end (section 14 of `SPEC.md`).
 
 ## Sessions
 
@@ -103,7 +103,7 @@ set      = "set" "(" [ args ] ")" ;           (* same as { ... } *)
 - `claim(c, d, body)` rejects the program unless `c` and `d` are true, and is `body` otherwise. **[D13]**
 - `{a, b}` and `set(a, b)` are the same form.
 - `and` and `or` are not forms. They are ordinary values whose evaluation stops early (section 2 of `SPEC.md`), so the parser does not know about them.
-- `export(x, y)` is `map("x" => x, "y" => y)`. **[D10]**
+- `export(x, y)` gives a Theory, with the names `x` and `y` as texts. It takes only names, each once. **[D17]**
 - `open(M, x, y)` is read as the bindings `x => M("x")` and `y => M("y")`, and `open(M)` as one for every name of `M`. It is an entry of a `let` or a line of a session, not an expression. **[D14]**
 - `import("literal")` is resolved before the program runs. `import(expr)` with anything else is an effect.
 - `fn let claim map set defer if get import export open true false _` are reserved and cannot be bound. **[D12]**
@@ -121,13 +121,14 @@ set      = "set" "(" [ args ] ")" ;           (* same as { ... } *)
 | D7 | **Decided.** `f(x) => body` does **not** define a function. Write `f => fn(x, body)`. | The spec writes `if(cond, x, y) = ...` and `Vec(n) = ...` as explanation, but real definitions such as `fact` use `fn`. | Make it sugar for `f => fn(x, body)`. |
 | D8 | **Decided.** No trailing comma. | Not in the spec. | - |
 | D9 | **Decided.** `_` is an ignored parameter, inside a tuple pattern or as the whole pattern: `fn(_, 7)`. It is also the default key of a map. Anywhere else it is an error, because it is a pattern and not a value; this is reported before the program runs, like an unbound name. | It matches anything, as in a map. | - |
-| D10 | **Decided.** A bare name is always a variable, also as a key and in `M(name)`. A key that is a text has quotes: `map("ok" => x)`, `Math("double")`. `export(x, y)` writes each name once where a library needs `map("x" => x, "y" => y)`. | A name has one meaning everywhere. There are no values besides the text for the name of a key. | A bare name as a key is the name itself, as it was. Then `M(k)` in a function depends on the names that `M` happens to have, and a parameter `k` could be ignored. |
+| D10 | **Decided.** A bare name is always a variable, also as a key and in `M(name)`. A key that is a text has quotes: `map("ok" => x)`, `Math("double")`. | A name has one meaning everywhere. There are no values besides the text for the name of a key. | A bare name as a key is the name itself, as it was. Then `M(k)` in a function depends on the names that `M` happens to have, and a parameter `k` could be ignored. |
 | D11 | **Decided.** Functions are written `fn(x, e)`; `map(...)` is data only. No arrow syntax. | `map(x, e)` used to mean both. | - |
 | D12 | **Decided.** The reserved words listed above, `fn` included. `if` and `get` stay special forms, because as ordinary functions they break tests: `if` would evaluate both branches, and `get` would lose tail calls in its branches. | They do not evaluate all their arguments first. | - |
 | D13 | **Decided.** `let((x, value), body)` is the only way to name a value inside an expression; `fn` never names one. In a session a line `x => value` does the same. The names of one `let` see each other, so functions can be recursive. `claim(c, body)` is the only way to make a claim inside one. Both take any number of entries and then a body. | A file is one expression, so a `let` has to hold everything that a file defines. Pairs show which value belongs to which name. | `x := value` inside `let`; it needs a new symbol. `let(x, value, body)`; commas have to be counted. Claims among the names; then it does not show where they hold. `assume`; it says that nothing is checked. |
 | D14 | **Decided.** `open(M, x, y)` and `open(M)` bind names of a module. They are only notation for `x => M("x")`, so a name that is bound twice has to have equal values. Without a list, `M` is an `import("literal")` or a name bound to one, and that file ends in `export(x, y)`, because the names have to be known before the program runs. | Every imported name needed a line of its own, with the name written twice. | `(x, y) => (M("x"), M("y"))`, which still has each name twice. |
 | D15 | **Decided.** `a => b` is the pair `(a, b)`, and `↦` is another way to write `=>`. `a => b => c` is an error. | `let` and `map` take pairs, and this needs fewer brackets. | `:`; it is kept free for types. `->`; it is too close to `→`, the set of functions. |
 | D16 | **Decided.** Any operator or function may stand between two values: `a op b` is `op(a, b)`. With more, `a op b op c` is `op(a, b, c)`, and `op` must be associative (`+ * . .. and or cat ++ union inter effect`, or a claim such as `Semigroup(T, op)`) or a transitive relation (`= < > sub`, or a claim `Transitive(T, op)`). Different operators need brackets, and so does an operand `x(op)(y)` where both operators compute. | For an associative operator it does not matter where brackets would go, and a transitive relation holds for all neighbours. So neither a direction nor a precedence has to be chosen. | `a(op)(b)`, which is wrong for functions, types and sets (section 1 of `SPEC.md`). Left to right for all operators; then `1 + 2 * 3` is 9. A table of precedence. |
+| D17 | **Decided.** `export(x, y)` takes names and gives a Theory, a kind of value of its own. | It says what a library is for, and writes each name once. A name that is not there is always an error. | `map("x" => x, "y" => y)`, which has each name twice, and is a set if all values are `true`. `module(x, y)`; `Module` is already a structure of algebra. |
 
 ## Notation in the spec that is not accepted
 

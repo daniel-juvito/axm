@@ -93,14 +93,15 @@ let call fn args =
     | Name "if", _ -> wrong "if" 3
     | Name "get", [ m; k ] -> Get (m, k)
     | Name "get", _ -> wrong "get" 2
-    (* export(x, y) is map("x" => x, "y" => y). *)
     | Name "export", _ ->
-      let entry e =
+      let add seen e =
         match e.node with
-        | Name x when not (List.mem x reserved) -> ({ e with node = Str x }, e)
+        | Name x when List.mem x seen -> fail_at e.pos "`%s` is exported twice" x
+        | Name x when not (List.mem x reserved) -> x :: seen
         | _ -> fail_at e.pos "`export` takes names, as in export(x, y)"
       in
-      Map { pairs = List.map entry args; default = None }
+      ignore (List.fold_left add [] args);
+      Export args
     | Name "import", [ { node = Str p; _ } ] -> Import p
     | Name "import", [ e ] -> Import_dyn e
     | Name "import", _ -> wrong "import" 1

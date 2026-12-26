@@ -802,11 +802,11 @@ let modules () =
   closed "another value" "open(import(\"lib\"), two)\ntwo => 3\n1" "main.axm:3:1: `two` is bound twice: unification of 2 and 3 fails";
   closed "another function" "inc => fn(x, x)\nopen(import(\"lib\"))\n1"
     "main.axm:3:1: `inc` is bound twice: cannot decide whether two functions are equal";
-  closed "a name that is not there" "open(import(\"lib\"), tow)\n1" "main.axm:2:21: key \"tow\" is not in the domain";
+  closed "a name that is not there" "open(import(\"lib\"), tow)\n1" "main.axm:2:21: the Theory does not export \"tow\"";
   closed "a module that is not there" "open(import(\"gone\"))\n1" "main.axm:2:6: cannot load module";
   closed "a map without a list" "m => map((\"a\", 1))\nopen(m)\n1" "main.axm:3:6: `open` can only take all names of an import";
   closed "the first binding counts" "L => 1\nL => import(\"lib\")\nopen(L)\n1" "main.axm:4:6: `open` can only take all names";
-  closed "not a module" "open(3, a)\n1" "main.axm:2:9: `open` expects a module, got Number 3";
+  closed "not a module" "open(3, a)\n1" "main.axm:2:9: `open` expects a Theory or a map, got Number 3";
   good "open: names go on through a module that opens another"
     [ ("main.axm", "open(import(\"a\"))\nx(+)(y)"); ("a.axm", "let(open(import(\"b\")), y => 1, export(x, y))"); ("b.axm", "x => 2") ]
     "3";
@@ -895,8 +895,13 @@ let modules () =
     [ ("main.axm", "let(x => 1, claim(=(x, 1), let(y => x(+)(1), claim(=(y, 2), [x, y]))))") ] "[1, 2]";
   (* What a library exports *)
   let user = ("main.axm", "let(open(import(\"lib\")), f(1))") in
-  good "file: a map under a key of another name" [ user; ("lib.axm", "let(g => succ, map(\"f\" => g))") ] "2";
-  bad "file: a library that ends in another value" [ user; ("lib.axm", "let(f => succ, union(export(f), map(\"g\" => 1)))") ]
+  bad "file: a map is not a Theory" [ user; ("lib.axm", "let(g => succ, map(\"f\" => g))") ] "list the names" "";
+  good "file: a map, if the names are listed" [ ("main.axm", "let(open(import(\"lib\"), f), f(1))"); ("lib.axm", "map(\"f\" => succ)") ] "2";
+  good "file: the names of an empty Theory" [ ("main.axm", "let(open(import(\"lib\")), import(\"lib\"))"); ("lib.axm", "export()") ] "export()";
+  good "file: only `export` gives a Theory"
+    [ ("main.axm", "(Theory(import(\"a\")), Theory(import(\"b\")), import(\"a\") = import(\"b\"))");
+      ("a.axm", "let(x => 1, export(x))"); ("b.axm", "map(\"x\" => 1)") ] "(true, false, false)";
+  bad "file: a library that ends in another value" [ user; ("lib.axm", "let(f => succ, union(map(\"f\" => f), map(\"g\" => 1)))") ]
     "list the names" "";
   good "file: any map, if the names are listed"
     [ ("main.axm", "let(open(import(\"lib\"), f), f(1))"); ("lib.axm", "union(map(\"f\" => succ), map(\"g\" => 1))") ] "2";

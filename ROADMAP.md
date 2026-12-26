@@ -13,7 +13,7 @@ The five stages come from section 18 of `SPEC.md`. Time estimates and deliverabl
 - [x] Recursion via `fix` and `defer`
 - [x] Effect monoid — `ok`, `err`, `deferred`
 - [x] Basic I/O via named deferred effects
-- [x] Module system — maps, `import`, `open`, filesystem
+- [x] Module system — `export`, Theory, `import`, `open`, filesystem
 - [x] REPL and file execution
 
 Limits of this stage:

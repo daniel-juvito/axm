@@ -44,10 +44,11 @@ let rejects ?(defs = "") src why = quoted src; fails ~defs src why
 let derived ?(defs = "") src = accept defs src
 
 (* Definitions, themselves quoted from the spec. *)
-let math = {|Math  =>  map(
-           ("double",  fn(x, x(*)(2))),
-           ("square",  fn(x, x(*)(x))),
-           ("inc",     fn(x, x(+)(1)))
+let math = {|Math  =>  let(
+           double  =>  fn(x, x(*)(2)),
+           square  =>  fn(x, x(*)(x)),
+           inc     =>  fn(x, x(+)(1)),
+           export(double, square, inc)
          )|}
 let max = "max  =>  fn((x,y), get(map((true, x), (false, y)), x(>)(y)))"
 let naturals = "naturals  =>  cat([0], defer(lmap(inc, naturals)))"
@@ -441,7 +442,7 @@ let () =
           "Even"; "fn((a, b), a)"; "1(+)"; "..(neg, abs)"; "ok(1)"; "err(1)"; "just(neg)";
           "nothing"; "left(())"; "right([2])"; "ok(ok(1))"; "defer(5)"; "defer(ok(1))";
           {|log("x")|}; {|read("in")|}; {|effect(log("x"), ok(1))|}; "tag(ok(1))"; "inter()" ])
-    [ "Number"; "Tagged"; "Any"; "Even"; "Positive"; "Unit"; "Char"; "String"; "List(Even)";
+    [ "Number"; "Tagged"; "Theory"; "Any"; "Even"; "Positive"; "Unit"; "Char"; "String"; "List(Even)";
       "List(Any)"; "Vec(2)"; "Maybe(Even)"; "Maybe(Maybe(Even))"; "Either(Even, String)";
       "Effect(Even)"; "Effect(Unit)"; "OneOrTwo"; "Range(1, 5)"; "map((1, true), (2, true), (_, false))" ];
   holds "{1, 2}(1)    =  true";
@@ -601,6 +602,12 @@ let () =
   (* 14. Modules *)
   holds ~defs:math "Math(\"double\")(3)    =  6";
   holds ~defs:math "Math(\"square\")(4)    =  16";
+  holds ~defs:math "Theory(Math)                      =  true";
+  holds "Theory(map((\"a\", 1)))             =  false";
+  holds "let(a => 1, export(a)(\"a\"))       =  1";
+  holds "let(a => 1, export(a) = map((\"a\", 1)))         =  false";
+  holds "let(a => 1, b => 2, export(a, b) = export(b, a))  =  true";
+  rejects "let(yes => true, export(yes))(\"no\")" "the Theory does not export \"no\"";
   holds ~defs:(math ^ "\nMathInterface  =>  set(\"double\", \"square\", \"inc\")")
     "sub(MathInterface, domain(Math))  =  true";
   let opened = math ^ "\nopen(Math, double, square)" in

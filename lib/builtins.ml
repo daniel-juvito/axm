@@ -91,7 +91,7 @@ let subset ctx a b =
 let rec settle ctx who = function
   | Tuple vs -> List.iter (settle ctx who) vs
   | Cons c -> settle ctx who c.head; settle ctx who (list ctx who c.rest)
-  | Map m -> List.iter (fun (_, t) -> settle ctx who (force ctx t)) m.entries
+  | Map m | Theory m -> List.iter (fun (_, t) -> settle ctx who (force ctx t)) m.entries
   | _ -> ()
 
 (* Type predicates as Subtype sees them. *)
@@ -178,7 +178,7 @@ let predicates ctx : t Subtype.world =
         | Builtin { made = List_of a; _ } -> Elem (opened a)
         | Builtin { made = Product_of ts; _ } -> Product (List.map opened ts)
         | Builtin { made = Arrow_of (a, b); _ } -> Arrow (opened a, opened b)
-        | Builtin { name = ("Number" | "Integer" | "Char" | "Tagged") as n; _ } -> Prim n
+        | Builtin { name = ("Number" | "Integer" | "Char" | "Tagged" | "Theory") as n; _ } -> Prim n
         | Closure { params = [ x ]; body; env; _ } ->
           Rule (x, body, inside env)
         | Map { entries; default; _ } -> (
@@ -558,6 +558,7 @@ let types =
         Bool (match pure ctx v with Num _ -> true | _ -> false));
     fn1 "Integer" ~strict:false (fun ctx v ->
         Bool (match pure ctx v with Num q -> Range.is_whole q | _ -> false));
+    fn1 "Theory" ~strict:false (fun ctx v -> Bool (match pure ctx v with Theory _ -> true | _ -> false));
     fn1 "Tagged" ~strict:false (fun ctx v ->
         if is_open v then fail ctx "cannot decide whether a function is Tagged";
         Bool (has_tag v));
@@ -790,9 +791,9 @@ let functions =
     fn2 "sum" sum;
     fn1 "domain" (fun ctx v ->
         match v with
-        | Map ({ default = None; _ } as m) ->
+        | Map ({ default = None; _ } as m) | Theory m ->
           Map (make_map (List.map (fun (k, _) -> (k, ready (Bool true))) m.entries))
-        | _ -> fail ctx "`domain` expects a finite Map, got %s" (describe v));
+        | _ -> fail ctx "`domain` expects a finite Map or a Theory, got %s" (describe v));
     fn2 "has" ~strict:false (fun ctx s x ->
         Bool (boolean ctx "has" (strict ctx (apply ctx (as_type ctx "has" (strict ctx s)) x))));
     fn2 "on" (fun ctx a f ->

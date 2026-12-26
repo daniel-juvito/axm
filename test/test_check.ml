@@ -138,11 +138,43 @@ let fixtures () =
   rejected "claim(proof({\"a\", \"bc\"}, fn(x, len(x) = 1)), 1)" "the law does not hold";
   rejected "map(double => 1)(\"double\")" "`double` is not bound; a key that is a text needs quotes, as in \"double\"";
   rejected "map(\"a\" => 1, cat(\"\", \"a\") => 2)" "key \"a\" is bound twice";
-  passed "let(x => 1, y => 2, export(x, y))" "map((\"x\", 1), (\"y\", 2))";
+  passed "let(x => 1, y => 2, export(x, y))" "export(x, y)";
   rejected "export(1)" "`export` takes names";
-  rejected "let(x => 1, export(x, x))" "key \"x\" is bound twice";
+  rejected "let(x => 1, export(x, x))" "`x` is exported twice";
   rejected "let(x => 1, export(x, z))" "`z` is not bound";
   rejected "let(export => 1, 2)" "export";
+
+  (* `export` gives a Theory, which is no map. *)
+  let theory body = "let(a => 1, b => 2, yes => true, M => export(a, b), T => export(yes), " ^ body ^ ")" in
+  let is body want = passed (theory body) want and not_ body why = rejected (theory body) why in
+  is "M(\"b\")" "2";
+  is "M(cat(\"\", \"b\"))" "2";
+  is "get(M, \"a\")" "1";
+  is "(Theory(M), Theory(map(\"a\" => 1)), Theory({1}), Theory(ok(1)), Theory(id), Theory(export()))"
+    "(true, false, false, false, false, true)";
+  is "(M = export(b, a), M = export(a), M = map(\"a\" => 1, \"b\" => 2), T = {\"yes\"}, export() = map())"
+    "(true, false, false, false, false)";
+  is "domain(M) = {\"a\", \"b\"}" "true";
+  is "(domain(export()) = {}, {M}(M), {M}(T))" "(true, true, false)";
+  is "let(a => 3, M(\"a\"))" "1";
+  is "(Tagged(T), (Number → Number)(M), List(Theory)([M, T]))" "(false, false, true)";
+  is "(sub(Theory, Theory), sub(Theory, Number), sub(Theory, Tagged), sub(Tagged, Theory), sub({M}, Theory), sub({1}, Theory))"
+    "(true, false, false, false, true, false)";
+  is "(sub(inter(Theory, Number), {}), sub(inter(Theory, String), {}), sub(inter(Theory, Tagged), {}), sub(inter(Theory, union(Theory, Number)), {}))"
+    "(true, true, true, false)";
+  passed "claim(proof(Theory, fn(t, not(Number(t)))), 1)" "1";
+  rejected "claim(proof(Theory, fn(t, t = export())), 1)" "the law does not hold";
+  not_ "T(\"no\")" "the Theory does not export \"no\"";
+  not_ "let(f => fn(k, T(k)), f(\"no\"))" "the Theory does not export \"no\"";
+  not_ "T(1)" "the Theory does not export 1";
+  not_ "export()(\"a\")" "the Theory does not export \"a\"";
+  not_ "union(M, map(1 => 1))" "got Theory export(a, b)";
+  not_ "sub(T, Any)" "got Theory export(yes)";
+  not_ "neg . M" "composition expects functions";
+  not_ "on(Number, M)" "`on` expects a function";
+  not_ "tag(T)" "expected a tagged value";
+  not_ "match(M, ok(1))" "the Theory does not export \"ok\"";
+  not_ "1(+)(M)" "`+` expects Number, got Theory";
 
   (* Predicates stay total *)
   passed {|Even("a")|} "false";

@@ -715,7 +715,7 @@ let run w ~choose sets law =
       | Some (`On (a, g)) -> apply (On (Known a, Known g)) arg
       | _ ->
       match w.view f, w.code f, name f with
-      | (Table _ | Prim ("Number" | "Integer" | "Char") | Elem _), _, _ -> member t arg
+      | (Table _ | Prim ("Number" | "Integer" | "Char" | "Theory") | Elem _), _, _ -> member t arg
       | _, Some (ps, body, outside), _ -> enter ps body { vars = []; outside; from = Some f } arg
       | _, None, Some name -> builtin name arg
       | _ -> raise No_answer)

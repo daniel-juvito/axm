@@ -26,6 +26,7 @@ type v =
   | Tuple of v list
   | List of v list * tail  (* the known elements *)
   | Map of map
+  | Theory of map
   | Fn of closure
   | Builtin of { name : string; arg : v option }  (* arg: split(2), List(a) *)
   | Op of string
@@ -296,6 +297,7 @@ let kind = function
   | Tuple _ -> "tuple"
   | List _ | Sym _ -> "List"
   | Map _ -> "Map"
+  | Theory _ -> "Theory"
   | Fn _ | Builtin _ | Composite _ -> "function"
   | Op "=" -> "relation"
   | Op _ -> "operator"
@@ -358,6 +360,8 @@ let rec show see v =
       "[" ^ commas cells
       ^ if whole = `Whole then "]" else ", ...]")
   | Map { universe = true; _ } -> "U"
+  | Theory { entries; _ } ->
+    "export(" ^ String.concat ", " (List.map (function Sym s, _ -> s | k, _ -> show k) entries) ^ ")"
   | Map m ->
     let entry (k, t) =
       "(" ^ show k ^ ", "
@@ -446,7 +450,7 @@ let rec same a b =
         | More x, More y -> x.ends = y.ends && same x.elt y.elt
         | Later t, Later u -> same_thunk t u
         | _ -> false)
-  | Map x, Map y ->
+  | Map x, Map y | Theory x, Theory y ->
     x.universe = y.universe
     && List.compare_lengths x.entries y.entries = 0
     && List.for_all2 (fun (k, t) (l, u) -> same k l && same_thunk t u) x.entries y.entries
@@ -645,7 +649,7 @@ let rec general depth a b =
         let vs = List.map2 go x y in
         if t' == t && List.for_all2 ( == ) vs x then a else List (vs, Later t')
       | None -> merged ())
-    | Map x, Map y
+    | Map x, Map y | Theory x, Theory y
       when x.universe = y.universe
            && List.compare_lengths x.entries y.entries = 0
            && List.for_all2 (fun (k, _) (l, _) -> same k l) x.entries y.entries
@@ -664,7 +668,7 @@ let rec general depth a b =
         | d, _ -> d
       in
       if default == x.default && List.for_all2 ( == ) entries x.entries then a
-      else Map { x with entries; default }
+      else (match a with Theory _ -> Theory { x with entries } | _ -> Map { x with entries; default })
     | _ -> merged ()
 
 and general_thunk depth t u =
@@ -728,7 +732,7 @@ let rec split_up v =
   | Any ->
     [ number_; Char None; Bool (Some true); Bool (Some false); Wild; unit;
       Kind "tuple"; nil; List ([ Any ], More { elt = Any; ends = false });
-      Kind "Map"; Kind "function"; Kind "deferred" ]
+      Kind "Map"; Kind "Theory"; Kind "function"; Kind "deferred" ]
   | Bool None -> [ Bool (Some true); Bool (Some false) ]
   | List ([], (More m as t)) -> [ nil; List ([ m.elt ], t) ]
   | Union u -> List.concat_map split_up u.members
@@ -1338,7 +1342,7 @@ let rec equal st a b =
     else all (List.map2 (fun a b () -> equal st a b) x y)
   | List _, List _ -> equal_lists st 0 a b
   | Sym s, (List _ as l) | (List _ as l), Sym s -> equal_lists st 0 (text_value s) l
-  | Map x, Map y ->
+  | Map x, Map y | Theory x, Theory y ->
     if x == y then Some true
     else if List.compare_lengths x.entries y.entries <> 0 then Some false
     else
@@ -1470,7 +1474,7 @@ let lookup env name =
     | None -> Option.map ready (of_builtin name))
 
 let named_key f (arg : Ast.t) =
-  match f, arg.node with Map m, Str x -> entry m x | _ -> None
+  match f, arg.node with (Map m | Theory m), Str x -> entry m x | _ -> None
 
 let pack = function [ v ] -> v | vs -> Tuple vs
 (* The names of a let, and what they stand for. Filled in below. *)
@@ -1492,7 +1496,8 @@ let unpack st who want arg =
     | _ -> arity_error st (who ()) want 1
 
 (* A value, as the checker describes it. *)
-let rec describe_value = function
+let rec describe_value whole =
+  match whole with
   | Value.Num q -> Num (Is q)
   | Char c -> Char (Some c)
   | Bool b -> Bool (Some b)
@@ -1503,7 +1508,7 @@ let rec describe_value = function
     match describe_value c.rest with
     | List (cells, t) -> List (describe_value c.head :: cells, t)
     | _ -> Any)
-  | Map m ->
+  | Map m | Theory m ->
     let entry (k, (t : Value.thunk)) =
       let result =
         match t.state with
@@ -1515,7 +1520,8 @@ let rec describe_value = function
       (describe_value k, result)
     in
     let default = Option.map (fun t -> snd (entry (Value.Wild, t))) m.default in
-    Map { empty_map with entries = List.map entry m.entries; default }
+    let m = { empty_map with entries = List.map entry m.entries; default } in
+    (match whole with Value.Theory _ -> Theory m | _ -> Map m)
   | Closure { params; body; env; _ }
     when body == Value.table_body || body == Value.constant_body
          || (env.modul == Subtype.no_module && env.vars = []) ->
@@ -1529,7 +1535,7 @@ let rec free (e : Ast.t) =
   | Num _ | Chr _ | Str _ | Bool _ | Wild | Op _ | Import _ | Fn _ | Let _ -> []
   | Paren e | Infix (_, e) | Defer e | Import_dyn e | From (e, _) -> free e
   | Call (f, es) -> List.concat_map free (f :: es)
-  | Tuple es | List es -> List.concat_map free es
+  | Tuple es | List es | Export es -> List.concat_map free es
   | Get (a, b) -> free a @ free b
   | Map { pairs; default } ->
     List.concat_map (fun (k, v) -> free k @ free v) pairs
@@ -1711,6 +1717,9 @@ and eval_here st env (e : Ast.t) =
     Fn c
   | Defer e -> Deferred (later st env e)
   | Map m -> build_map st env m
+  | Export names ->
+    let entry (e : Ast.t) = match e.node with Name x -> (Sym x, later st env e) | _ -> assert false in
+    Theory { empty_map with entries = List.map entry names }
   | Let b -> eval st (!enter_let st env b) b.body
   | Import path -> !static_import st env.modul path
   | Import_dyn e ->
@@ -1721,8 +1730,8 @@ and eval_here st env (e : Ast.t) =
     each st (strict st (eval st env m)) (fun v ->
         st.pos <- e.pos;
         match v with
-        | Map _ | Any -> apply st v (Sym x)
-        | v -> fail st "`open` expects a module, got %s" (describe v))
+        | Map _ | Theory _ | Any | Kind ("Map" | "Theory") -> apply st v (Sym x)
+        | v -> fail st "`open` expects a Theory or a map, got %s" (describe v))
   | Get ({ node = Map m; _ }, k) -> select st env e.pos m k
   | Get (m, k) ->
     each st (strict st (eval st env m)) (fun m ->
@@ -2105,7 +2114,7 @@ and apply st f arg =
   | _ -> (
     match pure st f with
     | Union _ as f -> each st f (fun f -> apply st f arg)
-    | Any | Kind ("function" | "Map" | "deferred") -> give_up st; Any
+    | Any | Kind ("function" | "Map" | "Theory" | "deferred") -> give_up st; Any
     | Fn c -> (
       if List.length c.params = 1 then enter_fn st c [ arg ]
       else
@@ -2135,6 +2144,7 @@ and apply st f arg =
     | Composite fs -> List.fold_left (fun v g -> apply st g v) arg fs
     | Seed (x, op) -> fold_from st x op arg
     | Map m -> apply_map st m arg
+    | Theory m -> apply_theory st m arg
     | Io _ | Seq _ ->
       let pos = st.pos in
       each st (pure st arg) (function
@@ -2223,6 +2233,18 @@ and apply_map st m arg =
         | `No, _ when soft -> unproven_key st (List.map fst m.entries); None
         | `No, k -> Some (fun () -> missing st pos k)
         | `Unknown, _ -> Some (fun () -> maybe_missing st pos)))
+  in
+  match List.filter_map hit (find st m k) with
+  | [] -> unsure st; Any
+  | fs -> branches ~soft st fs
+
+and apply_theory st m arg =
+  let k = pure st arg in
+  let soft = is_soft k and pos = st.pos in
+  let hit = function
+    | `Hit t -> Some (fun () -> force st t)
+    | `Miss when soft -> unproven st "a name that the Theory does not export"; None
+    | `Miss -> Some (fun () -> fail_at st pos "the Theory does not export %s" (show `None k))
   in
   match List.filter_map hit (find st m k) with
   | [] -> unsure st; Any
@@ -2466,7 +2488,7 @@ and settle st = function
   | List (cells, tail) ->
     List.iter (settle st) cells;
     (match tail with Later t -> settle st (strict st (force st t)) | _ -> ())
-  | Map m -> List.iter (fun (_, t) -> settle st (force st t)) m.entries
+  | Map m | Theory m -> List.iter (fun (_, t) -> settle st (force st t)) m.entries
   | _ -> ()
 
 (* A set read as a type, as in Builtins. None when it is not known. *)
@@ -2996,13 +3018,14 @@ and exact st v : Value.t option =
   | List (cells, End) -> Option.map Value.of_list (all cells)
   | List (cells, Later { state = Done (List (more, tail)); _ }) ->
     exact st (List (cells @ more, tail))
-  | Map { entries; default = None; _ } ->
+  | Map { entries; default = None; _ } | Theory { entries; _ } ->
     let keys = all (List.map fst entries) in
     let done_ = function _, { state = Done v; _ } -> v | _ -> Any in
     let values = all (List.map done_ entries) in
     (match keys, values with
      | Some ks, Some vs ->
-       Some (Value.Map (Value.make_map (List.map2 (fun k v -> (k, Value.ready v)) ks vs)))
+       let m = Value.make_map (List.map2 (fun k v -> (k, Value.ready v)) ks vs) in
+       Some (match v with Theory _ -> Value.Theory m | _ -> Value.Map m)
      | _ -> None)
   | _ -> None
 
@@ -3092,7 +3115,7 @@ and predicates st : v Subtype.world =
         | Builtin { name = "List"; arg = Some a } -> Elem (opened a)
         | Builtin { name = "product"; arg = Some (Tuple ts) } -> Product (List.map opened ts)
         | Builtin { name = "functions"; arg = Some (Tuple [ a; b ]) } -> Arrow (opened a, opened b)
-        | Builtin { name = ("Number" | "Integer" | "Char" | "Tagged") as n; _ } -> Prim n
+        | Builtin { name = ("Number" | "Integer" | "Char" | "Tagged" | "Theory") as n; _ } -> Prim n
         | Fn { params = [ x ]; body; env; _ } -> Rule (x, body, inside env)
         | Map { entries; default; _ } -> (
           let answer t =
@@ -3255,8 +3278,9 @@ and run_builtin st name args =
     match v with
     | Map ({ default = None; _ } as m) ->
       Map { m with entries = List.map (fun (k, _) -> (k, ready (Bool (Some true)))) m.entries }
-    | Any | Kind "Map" -> unsure st; Kind "Map"
-    | v -> fail st "`domain` expects a finite Map, got %s" (describe v))
+    | Theory m -> Map { m with entries = List.map (fun (k, _) -> (k, ready (Bool (Some true)))) m.entries }
+    | Any | Kind ("Map" | "Theory") -> unsure st; Kind "Map"
+    | v -> fail st "`domain` expects a finite Map or a Theory, got %s" (describe v))
   | "has", [ s; x ] -> (
     each st (strict st s) @@ fun s ->
     match as_type st "has" s with
@@ -3387,6 +3411,8 @@ and run_builtin st name args =
       | Num n when Range.whole n -> Bool (Some true)
       | Num n when Range.(meet n (between ~whole:true None None)) <> None -> Bool None
       | _ -> Bool (Some false))
+  | "Theory", [ v ] ->
+    has_kind st (function Theory _ | Kind "Theory" -> true | _ -> false) v
   | "Tagged", [ v ] ->
     each st v (function
       | Deferred _ | Io _ | Seq _ | Kind "deferred" -> Bool (Some true)
@@ -3510,7 +3536,7 @@ and force_all st v =
     List.iter (force_all st)
       (List.rev (go Value.print_limit [] (List (cells, tail))))
   | Map { universe = true; _ } -> ()
-  | Map m ->
+  | Map m | Theory m ->
     List.iter (fun (_, t) -> force_all st (force st t)) m.entries;
     Option.iter (fun t -> force_all st (force st t)) m.default
   | Any | Kind _ | Union _ -> unsure st

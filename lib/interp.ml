@@ -72,12 +72,10 @@ let opened_file dir imports (m : Ast.t) =
 let rec around (e : Ast.t) =
   match e.node with Let b -> let blocks, v = around b.body in (b :: blocks, v) | _ -> ([], e)
 
-(* The names in a map that ends a file, if it has nothing but names. *)
+(* The names in the `export` that ends a file. *)
 let exports (e : Ast.t) =
   match e.node with
-  | Map { pairs; default = None } ->
-    let name ((k : Ast.t), _) = match k.node with Str x -> x | _ -> raise Exit in
-    (try Some (List.map name pairs) with Exit -> None)
+  | Export names -> Some (List.map (fun (e : Ast.t) -> match e.node with Name x -> x | _ -> assert false) names)
   | _ -> None
 
 (* All names that a file gives, each with how many files lie between it and a
@@ -181,7 +179,7 @@ let rec resolve ~dir ~imports ~opened ~bound ~import scope (e : Ast.t) =
   | Infix (_, { node = Name x; _ }) when not (is_known x || List.mem x Parser.reserved) ->
     Ast.fail_at e.pos "`%s` is not bound; it stands where an operator would, so a comma may be missing before it" x
   | Paren e | Infix (_, e) | Defer e | Import_dyn e | From (e, _) -> go e
-  | Tuple es | List es -> List.iter go es
+  | Tuple es | List es | Export es -> List.iter go es
   | Map { pairs; default } ->
     List.iter (fun (k, v) -> key k; go v) pairs;
     Option.iter go default
@@ -384,7 +382,7 @@ let values_in ~value claims =
       in
       List.iter (fun e -> ignore (go scope e)) (List.concat_map item items @ [ body ]);
       None
-    | Wild | Op _ | Defer _ | Import _ | Import_dyn _ | From _ -> None
+    | Wild | Export _ | Op _ | Defer _ | Import _ | Import_dyn _ | From _ -> None
   in
   List.iter (fun e -> ignore (go [] e)) claims;
   Subtype.distinct (List.rev !found)
