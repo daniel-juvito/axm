@@ -1559,6 +1559,29 @@ proof(n => Natural,
 - A step that is false for some value rejects the proof. The message has the value and the place of the step.
 - A `claim` may stand in the claim or the steps of a proof too. If it holds for the variables of the proof, it is a step. If it is inside a function, such as `f` in `lmap(f, xs)`, it must hold wherever the function is called, and leaves a gap if that is not proven.
 
+### For All, Inside For All
+
+A type in a law can depend on a value that the law is about. Then `sub` stands inside the law:
+
+```
+Word   => fn((a, n), fn(xs, and(List(a)(xs), len(xs) = n)))    -- the lists of n elements
+plus   => fn((xs, ys), if(or(xs = [], ys = []), [],
+            [head(xs) + head(ys)] ++ plus(tail(xs), tail(ys))))
+
+proof(n => Natural, sub(×(Word(Number, n), Word(Number, n)),
+  fn((x, y), plus(x, y) = plus(y, x))))                           -- passed: for every n
+```
+
+The checker reads this as one law about `n`, `x` and `y`, where what the types say is given: `len(x) = n` and `len(y) = n`. So `n` is `len(x)`, and what is left is a law about two lists with `len(y) = len(x)`. That one is proven by induction on `x`.
+
+The law may be inside a function, such as `Metric` in `examples/lib/metric.axm`, which has four of them:
+
+```
+proof(n => Natural, Metric(Word(Char, n), hamming))    -- passed
+```
+
+A law about lists of one given length, such as `Metric(Word(Char, 3), hamming)`, is also proven if it holds for every length. If it does not, that says nothing about length 3, so it is never a reason to reject the law.
+
 ### Theorems
 
 A theorem can be a step of another proof. `product(x + 1, y + 1)` is what `product` says about `x + 1` and `y + 1`. Then it only has to be proven that both are in the types of `product`:

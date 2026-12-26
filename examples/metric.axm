@@ -2,7 +2,7 @@
 -- works for each of them. If a claim is false, the program is rejected.
 import(
   "lib/metric" => Metrics(
-    Metric, number_distance, char_distance, taxicab, hamming, graph_distance, nearest, ball),
+    Metric, number_distance, char_distance, taxicab, Word, hamming, graph_distance, nearest, ball),
 
 let(
   -- ---- numbers ----
@@ -10,6 +10,8 @@ let(
   squared  => fn((x, y), let(n => x(-)(y), n(*)(n))),
 
   -- ---- texts ----
+
+  Natural  => fn(n, and(Integer(n), not(n < 0))),
 
   -- For a set, every pair and every triple is checked.
   Words  => {"cat", "cot", "dog", "dot"},
@@ -39,6 +41,8 @@ let(
 
     =(hamming("karolin", "kathrin"), 3),
     Metric(Words, hamming),
+    proof(n => Natural, Metric(Word(Char, n), hamming)),    -- by induction, for texts of every length
+    =(nearest(Word(Char, 5), hamming)("house", ["horse", "mouth"]), just("horse")),
     =(nearest(Words, hamming)("cat", ["dog", "dot", "cot"]), just("cot")),
     =(filter(ball(Words, hamming)("dot", 1), ["cat", "cot", "dog"]), ["cot", "dog"]),
 

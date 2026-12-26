@@ -1099,6 +1099,12 @@ power  =>  on(Monoid, fn((S, op, e), fn((x, n), get(map(\n\
   holds "proof((n => Integer, k => Integer, n = ((2 * k) + 1)), not(mod(n * n, 2) = 0))";
   rejects "proof((n => Integer, n > 3), n > 4)" "the law does not hold for Number 4";
   holds "proof((x => Number, y => Number, x < y, y < x), false)";
+  holds
+    ~defs:
+      (natural
+       ^ "\nWord   => fn((a, n), fn(xs, and(List(a)(xs), len(xs) = n)))\n\
+          plus   => fn((xs, ys), if(or(xs = [], ys = []), [],\n            [head(xs) + head(ys)] ++ plus(tail(xs), tail(ys))))")
+    "proof(n => Natural, sub(×(Word(Number, n), Word(Number, n)),\n  fn((x, y), plus(x, y) = plus(y, x))))";
   holds ~defs
     "proof(n => Natural, \n  cubes(n) = (sum_to(n) * sum_to(n)), (2 * sum_to(n)) = (n * (n + 1)))";
   let three =

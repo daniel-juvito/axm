@@ -3293,7 +3293,6 @@ let metrics () =
   let defs = taking library ^ "\n" in
   let is src want = passed (defs ^ src) want in
   let no src want = rejected (defs ^ src) want in
-  let open_ src out = warned (defs ^ src) "not proven" out in
   (* Each law can fail alone. *)
   is "Metric(Number, fn((x, y), \"a\"))" "false";
   is "Metric(Number, fn((x, y), 0))" "false";
@@ -3339,9 +3338,13 @@ let metrics () =
   is (graphs ^ "filter(ball(S, graph_distance(V, path))(1, 2), V)") "[1, 2, 3]";
   is (graphs ^ "filter(ball(S, graph_distance(V, pairs))(1, 100), V)") "[1, 2]";
   is (graphs ^ "filter(ball(S, graph_distance(V, pairs))(1, Inf), V)") "[1, 2, 3, 4]";
-  (* Not proven for all texts of one length, so a warning. *)
-  open_ "nearest(Word(Char, 3), hamming)(\"cat\", [\"dog\", \"cot\"])" "map((\"just\", \"cot\"))";
-  rejected (defs ^ "proof(_ => {0}, Metric(Word(Char, 3), hamming))") "this proof has a gap";
+  (* For all texts of one length, and for every length at once *)
+  is "nearest(Word(Char, 3), hamming)(\"cat\", [\"dog\", \"cot\"])" "map((\"just\", \"cot\"))";
+  is "Metric(Word(Char, 5), hamming)" "true";
+  let every_length metric = "proof(n => fn(n, and(Integer(n), not(n < 0))), Metric(Word(" ^ metric ^ "))" in
+  is (every_length "Char, n), hamming") "Theorem";
+  is (every_length "Number, n), hamming") "Theorem";
+  no (every_length "Number, n), fn((x, y), hamming(x, y) + 1)") "the law does not hold for Number 0";
   is "proof(_ => {0}, Metric(Word(Char, 1), hamming))" "Theorem";
   (* Here the limit is reached in the middle of a proof by cases. *)
   rejected (defs ^ "proof(_ => {0, 1, 2, 3}, Metric(Word(Char, 1), hamming))") "this proof has a gap";
@@ -4872,6 +4875,97 @@ let trials () =
       ("×(Number, Number → Number)", "fn((x, f), f(x + 1) = f(x))", "fn((x, f), Number(f(x)))");
       ("inter(×(Number, Number), fn((x, y), and((x + y) = 1000, (x - y) = 10)))", "fn((x, y), x ≠ 505)", "fn((x, y), x = 505)") ]
 
+(* For all, inside for all. *)
+let nested () =
+  let p = Printf.sprintf in
+  let defs =
+    "Nat => fn(n, and(Integer(n), not(n < 0)))\nBelow => fn(n, fn(m, and(Nat(m), m < n)))\n\
+     Word => fn((a, n), fn(xs, and(List(a)(xs), len(xs) = n)))\nNums => List(Number)\n\
+     Longer => fn(xs, fn(ys, and(List(Number)(ys), len(ys) > len(xs))))\n\
+     total => fn(xs, if(xs = [], 0, head(xs) + total(tail(xs))))\nrev => fn(xs, if(xs = [], [], rev(tail(xs)) ++ [head(xs)]))\n\
+     plus => fn((xs, ys), if(or(xs = [], ys = []), [], [head(xs) + head(ys)] ++ plus(tail(xs), tail(ys))))\n\
+     apart => fn((xs, ys), if(or(xs = [], ys = []), 0, if(head(xs) = head(ys), 0, 1) + apart(tail(xs), tail(ys))))\n\
+     Commutes => fn((T, op), sub(×(T, T), fn((x, y), op(x, y) = op(y, x))))\n"
+  in
+  let law t body = defs ^ proof t body in
+  let ok t body = passed (law t body) "Theorem" in
+  let open_ t body = rejected (law t body) "this proof has a gap" in
+  let wrong t body why = rejected (law t body) why in
+  ok "Nat" "fn(n, sub(Nat, fn(m, not((n + m) < n))))";
+  ok "Nat" "fn(n, sub(Below(n), fn(m, not((m + 1) > n))))";
+  ok "Nat" "fn(n, sub(Below(n), fn(m, sub(Below(m), fn(k, k < n)))))";
+  ok "Nat" "fn(n, and(sub(Below(n), fn(m, m < n)), n > -1))";
+  ok "Nat" "fn(n, sub(×(Word(Number, n), Word(Number, n)), fn((x, y), plus(x, y) = plus(y, x))))";
+  ok "Nat" "fn(n, sub(×(Word(Number, n), Word(Number, n)), fn((x, y), total(plus(x, y)) = (total(x) + total(y)))))";
+  ok "Nat" "fn(n, sub(Word(Char, n), fn(x, len(rev(x)) = n)))";
+  ok "Nat" "fn(n, sub(Word(Char, n), fn(x, apart(x, x) = 0)))";
+  ok "Nat" "fn(n, sub(×(Word(Char, n), Word(Char, n), Word(Char, n)), fn((x, y, z), not(apart(x, z) > (apart(x, y) + apart(y, z))))))";
+  ok "Nums" "fn(xs, sub(Longer(xs), fn(ys, ≠(ys, xs))))";
+  (* Through a function, with an operation that is given *)
+  ok "Nat" "fn(n, Commutes(Word(Number, n), plus))";
+  ok "Nat" "fn(n, Commutes(Below(n), +))";
+  (* A length that is given, longer than what is tried one by one *)
+  ok "×(Word(Char, 20), Word(Char, 20))" "fn((x, y), apart(x, y) = apart(y, x))";
+  (* It holds for this length only, so the law for every length is no proof of it. *)
+  open_ "Word(Number, 20)" "fn(x, or(≠(len(rev(x)), 21), total(x) = 0))";
+  (* Wrong laws *)
+  wrong "Nat" "fn(n, sub(Nat, fn(m, (n + m) > n)))" "the law does not hold for Number 0";
+  wrong "Nat" "fn(n, sub(Below(n), fn(m, (m + 1) < n)))" "the law does not hold for Number 1";
+  wrong "Nat" "fn(n, sub(Word(Number, n), fn(x, rev(x) = x)))" "the law does not hold for Number 2";
+  wrong "Nat" "fn(n, Commutes(Word(Number, n), fn((x, y), x)))" "the law does not hold for Number 1";
+  wrong "Nat" "fn(n, sub(×(Word(Number, n), Word(Number, n + 1)), fn((x, y), total(x) = total(y))))" "the law does not hold for Number 0";
+  Random.init 62;
+  let pick l = List.nth l (Random.int (List.length l)) in
+  let types =
+    [ ("Word(Number, n)", `List); ("Word(Number, n)", `List); ("Word(Number, n + 1)", `List); ("Word(Number, 2)", `List); ("Nums", `List);
+      ("Below(n)", `Number); ("Nat", `Number); ("Below(n + 2)", `Number) ]
+  in
+  let number x = function
+    | `Number -> pick [ x; x ^ " + 1"; "2 * " ^ x; "mod(" ^ x ^ ", 2)" ]
+    | `List -> pick [ "len(" ^ x ^ ")"; "total(" ^ x ^ ")"; "len(rev(" ^ x ^ "))"; "total(rev(" ^ x ^ "))"; "apart(" ^ x ^ ", " ^ x ^ ")" ]
+  in
+  let body (_, s) (_, t) =
+    let a = number "x" s and b = number "y" t in
+    let compared () = p "(%s) %s (%s)" (pick [ a; b; "n"; "0" ]) (pick [ "="; "<"; ">" ]) (pick [ a; b; "n"; "n + 1"; "2" ]) in
+    let own =
+      match s, t with
+      | `List, `List ->
+        [ "apart(x, y) = apart(y, x)"; "plus(x, y) = plus(y, x)"; "not(apart(x, y) > n)"; "len(plus(x, y)) = n"; "len(plus(x, y)) = len(x)";
+          "(apart(x, y) = 0) = (x = y)"; "total(plus(x, y)) = (total(x) + total(y))"; "len(x) = len(y)"; "≠(x, y)";
+          "rev(plus(x, y)) = plus(rev(x), rev(y))"; "total(x ++ y) = (total(y) + total(x))"; "len(x ++ y) = (2 * n)" ]
+      | _ -> [ p "not(%s)" (compared ()); "(x = y) = (y = x)"; "or(x = y, ≠(x, y))" ]
+    in
+    pick [ pick own; pick own; compared (); p "or(%s, %s)" (compared ()) (compared ()); p "or(not(%s), %s)" (compared ()) (compared ());
+           p "not(%s)" (compared ()) ]
+  in
+  let values = function
+    | `Number -> [ "0"; "1"; "2"; "3"; "5" ]
+    | `List -> [ "[]"; "[0]"; "[1]"; "[-2]"; "[0, 1]"; "[1, 0]"; "[2, 2]"; "[-1, 3]"; "[1, 2, 3]"; "[1, 0, 3]" ]
+  in
+  let proven = ref 0 and refuted = ref 0 in
+  for _ = 1 to 250 do
+    let s = pick types and t = pick types in
+    let body = body s t in
+    let src = p "%sproof(n => Nat, sub(×(%s, %s), fn((x, y), %s)))" defs (fst s) (fst t) body in
+    match verdict_of src with
+    | Passed ->
+      incr proven;
+      let session = Interp.session (Interp.create (fst (recorder []))) in
+      let all =
+        List.concat_map (fun n -> List.concat_map (fun x -> List.map (fun y -> p "L((%s, %s, %s))" n x y) (values (snd t))) (values (snd s)))
+          [ "0"; "1"; "2"; "3" ]
+      in
+      let r =
+        Result.map (String.concat "\n")
+          (Interp.eval_source session
+             (p "%sL => fn((n, x, y), or(not(%s(x)), not(%s(y)), %s))\nand(%s)" defs (fst s) (fst t) body (String.concat ", " all)))
+      in
+      check ("proven: " ^ src) (r = Ok "true") (fun () -> match r with Ok s | Error s -> s)
+    | Rejected i when not (is_gap i) -> incr refuted
+    | Rejected _ | Warned _ -> ()
+  done;
+  check "generated laws inside laws" (!proven > 40 && !refuted > 40) (fun () -> p "%d proven, %d refuted" !proven !refuted)
+
 (* With names of groups as arguments, only those run. The slow ones come first, so
    that none of them is left alone at the end. *)
 let () =
@@ -4889,7 +4983,7 @@ let () =
       ("random_subtypes", random_subtypes); ("laws", laws);
       ("endings", endings); ("sessions", sessions); ("subgroups", subgroups); ("metrics", metrics);
       ("alphabets", alphabets); ("unknown_lists", unknown_lists);
-      ("list_induction", list_induction); ("steps", steps); ("theorems", theorems); ("products", products); ("trials", trials);
+      ("list_induction", list_induction); ("steps", steps); ("nested", nested); ("theorems", theorems); ("products", products); ("trials", trials);
       ("squares", squares); ("hypercomplex", hypercomplex); ("derivatives", derivatives);
       ("geometry", geometry); ("quantum", quantum); ("series", series); ("linear", linear); ("long_loops", long_loops);
       ("random_loops", fun () -> random_loops 250) ]);
