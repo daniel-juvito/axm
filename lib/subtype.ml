@@ -152,7 +152,7 @@ let about v f =
 let failure text =
   if !opened || Value.is_undecided text then `Unknown else `Fails
 
-let rec strip (e : Ast.t) = match e.node with Paren e | Infix e -> strip e | _ -> e
+let rec strip (e : Ast.t) = match e.node with Paren e | Infix (_, e) -> strip e | _ -> e
 
 let mentions = Ast.mentions
 
@@ -257,6 +257,10 @@ let parts ?(yes = true) w x body eval =
         if (op = "and") = yes then List.concat_map (go yes) es
         else [ Either (List.map (go yes) es) ]
       | Some op, [ a; b ] when is_comparison (Some op) -> [ compare yes op a b ]
+      | Some (("<" | ">" | "=") as op), _ ->
+        (* a < b < c is a < b and b < c. *)
+        let rec pairs = function a :: (b :: _ as rest) -> compare yes op a b :: pairs rest | _ -> [] in
+        if yes then pairs es else [ Either (List.map (fun p -> [ p ]) (pairs es)) ]
       | _ -> [ Opaque ])
     | _ -> [ Opaque ]
   in
@@ -1009,8 +1013,7 @@ let run_law ?(assume = false) ?(result = ignore) w { type_of; letter_of; integer
     else
       match e.node with
       | Name x -> List.assoc x scope.vars
-      | Paren e -> eval scope e
-      | Infix e -> (match eval scope e with Lambda _ -> raise No_answer | f -> f)
+      | Paren e | Infix (_, e) -> eval scope e
       | Tuple es -> pack (List.map (eval scope) es)
       | Fn (ps, body) -> Lambda (ps, body, scope)
       | Get ({ node = Map { pairs; default = None }; _ }, k) -> (
@@ -1244,6 +1247,8 @@ let run_law ?(assume = false) ?(result = ignore) w { type_of; letter_of; integer
     | "≠", [ a; b ] -> Truth (Option.map not (equal a b))
     | "<", [ a; b ] -> Truth (negative (difference a b))
     | ">", [ a; b ] -> Truth (negative (difference b a))
+    | ("<" | ">"), a :: (b :: _ :: _ as rest) ->
+      logic true [ (fun () -> builtin name [ a; b ]); (fun () -> builtin name rest) ]
     | "and", _ -> logic true (List.map (fun t () -> t) args)
     | "or", _ -> logic false (List.map (fun t () -> t) args)
     | "not", [ a ] -> Truth (Option.map not (truth a))

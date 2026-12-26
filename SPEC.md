@@ -79,7 +79,7 @@ fn(x, 7)(+)    =  7        -- called with +
 {1}(union)     =  false    -- a set is a function too: is union a member? no
 ```
 
-So an operator on functions, types, sets or maps is written in front, or between them without brackets if it is associative (section 3):
+So an operator on functions, types, sets or maps is written in front, or between them without brackets (section 3):
 
 ```
 .(neg, abs)(3)     =  -3
@@ -210,7 +210,7 @@ get(union(map((debug, false)), map((debug, true))), debug)  =  false
 
 ### Binary Functions
 
-`-`, `/`, `<`, `>` and `≠` are written with symbols but are not operators. They have no identity element and are not associative, so they are ordinary functions of exactly two arguments:
+`-`, `/`, `<`, `>` and `≠` are written with symbols but are not operators. They have no identity element and are not associative, so they are ordinary functions of two arguments. Only `<` and `>` take more, because they are transitive (see Infix below):
 
 ```
 -(10, 3)       =  7
@@ -221,35 +221,67 @@ get(union(map((debug, false)), map((debug, true))), debug)  =  false
 
 ### Infix — `a op b`
 
-An associative operator can stand between its arguments. `a op b op c` is another way to write `op(a, b, c)`:
+Every operator and every function of two arguments can stand between two values. `a op b` is another way to write `op(a, b)`:
+
+```
+8 - 3                =  5
+7 mod 5              =  2
+"a" cat "b"          =  "ab"
+{1} union {2}        =  {1, 2}
+(Number × String)((1, "a"))  =  true
+```
+
+With more values, `a op b op c` is `op(a, b, c)`. That needs a reason why no brackets are needed, and there are two.
+
+**The operator is associative.** Then it does not matter where the brackets would go:
 
 ```
 1 + 2 + 3            =  6
 [1] cat [2] cat [3]  =  [1, 2, 3]
 (neg . abs)(3)       =  -3
 (neg .. abs)(3)      =  3
-{1} union {2}        =  {1, 2}
 ```
 
-Because the operator is associative, it does not matter where brackets would go. So there is no direction to remember. There is no precedence either: two different operators next to each other are an error, and brackets say what is meant:
+**It is a transitive relation.** Then it holds for all neighbours, and so for any two of the values in their order. From `a < b < c` follows `a < c`:
+
+```
+1 < 2 < 3            =  true     -- 1 < 2 and 2 < 3
+1 < 5 < 3            =  false
+2 = 2 = 2            =  true
+<(1, 2, 3)           =  true
+{1} < {1, 2} < Number  =  true
+```
+
+The built-in transitive relations are `=`, `<`, `>` and `sub`. Anything else needs brackets:
+
+```
+8 - 3 - 2    -- ERROR: a - b - c needs brackets
+1 ≠ 2 ≠ 1    -- ERROR: `≠` is not known to be associative or transitive
+```
+
+`1 ≠ 2 ≠ 1` could be read as saying that all three differ, but `≠` is not transitive and does not say that. `(A × B) × C` and `×(A, B, C)` are different types, so `A × B × C` is an error too.
+
+A function of the program can stand in such a chain if it is claimed to be associative or transitive (see User-Defined Operators below):
+
+```
+claim(Semigroup(Number, max), 3 max 5 max 4)  =  5
+claim(Transitive(Number, le), 1 le 2 le 2)    =  true
+```
+
+There is no precedence. Two different operators next to each other are an error, and brackets say what is meant:
 
 ```
 1 + (2 * 3)    =  7
 (1 + 2) * 3    =  9
 1 + 2 * 3      -- ERROR: `*` after `+` needs brackets
+(1 + 2) = 3    =  true
 ```
 
 A call binds tighter, so `f(x) + g(y)` is `+(f(x), g(y))`. A pair binds less tight, so `x => 1 + 2` gives `x` the value 3.
 
-A function of the program can stand there too, if it is claimed to be associative (see User-Defined Operators below). It has to be, also between two arguments:
+`n -1` is an error, because `-1` is a number. Write `n - 1`. `x(op)(y)` is read from the left and stays as it is. If its operator computes a value, it needs brackets next to an infix operator that does so too, as in `2 * (3(+)(1))`, because `2 * 3(+)(1)` looks as if the multiplication came first.
 
-```
-claim(Semigroup(Number, max), 3 max 5 max 4)  =  5
-7 mod 5    -- ERROR: `mod` is not known to be associative
-5 - 3      -- ERROR: `-` is not known to be associative
-```
-
-`- / < > ≠ × →` are not associative and `=` is a relation, so they are never infix. `n -1` is an error as well, because `-1` is a number; `n + -1` works. `x(op)(y)` is read from the left and stays as it is. Next to an infix operator it needs brackets around it if its operator computes a value, as in `2 * (3(+)(1))`, because `2 * 3(+)(1)` looks as if the multiplication came first. A comparison such as `x(>)(0) and x(<)(10)` needs none.
+All values of a chain are evaluated first, as for any call. Only `and` and `or` stop early.
 
 ### `=` is a Relation
 
@@ -298,6 +330,15 @@ claim(Semigroup(T, op), body)      -- op stays inside T and is associative
 claim(Monoid(T, op, e), body)      -- and e is neutral
 ```
 
+A relation can be claimed to be transitive instead: if `r(x, y)` and `r(y, z)`, then `r(x, z)`.
+
+```
+le  =>  fn((x, y), not(x > y))
+
+claim(Transitive(Number, le), le(1, 2, 2))    =  true     -- le(1, 2) and le(2, 2)
+claim(Transitive(Number, le), 1 le 3 le 2)    =  false
+```
+
 In `body`, `op` may then take more than two arguments.
 
 What `op(x, y, z)` does depends on the claim:
@@ -309,7 +350,9 @@ What `op(x, y, z)` does depends on the claim:
 | not proven | the fold `op(op(x, y), z)`, with a warning |
 | proven | the fold `op(op(x, y), z)`, passed if `x`, `y` and `z` are proven to be in `T`, and otherwise a warning |
 
-`x op y op z` means the same, and needs the claim even as `x op y`. The other forms need no claim. `op(x, y)` is a plain call, and `x(op)(y)(op)(z)` and `x(op)(y, z)` say themselves that they are read from the left. They are for values that are not functions or maps (section 1).
+For a claim `Transitive(T, op)` it is the same, with `and(op(x, y), op(y, z))` in place of the fold. A function that is claimed to be both has two meanings with three arguments, so there that is an error. Equality of Booleans is an example: `=(=(false, true), false)` is `true`, but the three values are not equal.
+
+`x op y op z` means the same. The other forms need no claim. `op(x, y)` and `x op y` are a plain call, and `x(op)(y)(op)(z)` and `x(op)(y, z)` say themselves that they are read from the left. They are for values that are not functions or maps (section 1).
 
 **`op()`** is the identity `e` that a claim such as `Monoid(T, op, e)` gives, just as `+()` is 0. Without such a claim it is an error, because `op` takes two arguments. An operation can be a monoid on several types. If the claims then give different identities, `op()` is an error, because it does not say which type is meant. A function of one parameter takes `()` like any other value, so there `op()` stays a plain call.
 
@@ -2007,6 +2050,8 @@ scale(r * s, v)  =  scale(r, scale(s, v))
 scale(1, v)      =  v
 ```
 
+`Transitive(S, r)` stands apart, because `r` is a relation: it asks that `r(x, y)` and `r(y, z)` together give `r(x, z)`, for all members of `S`.
+
 Being a Field is a condition on the scalars of a vector space. A vector space itself is not a field: it has no multiplication of two vectors.
 
 ### All Structures are Types
@@ -2660,7 +2705,7 @@ id      =  .()               -- fn(x, x), and nothing else
 
 **Scope:**
 - Calling convention `x(op)(args...)` as foldl
-- Infix `a op b op c` for associative operators
+- Infix `a op b`, and `a op b op c` for associative operators and transitive relations
 - Variadic monoid operators with built-in identity
 - Immutable bindings, topological evaluation order
 - Maps as the one data structure

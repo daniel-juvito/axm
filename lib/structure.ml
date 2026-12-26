@@ -59,6 +59,10 @@ let commutative o =
   law ("commutativity" ^ of_ o) [ o.set; o.set ] (fill o "fn((x, y), =($(x, y), $(y, x)))")
     (( ^ ) (it o ^ " is not commutative for "))
 
+let transitive =
+  law "transitivity" [ "S"; "S"; "S" ] "fn((x, y, z), or(not(and(rel(x, y), rel(y, z))), rel(x, z)))"
+    (( ^ ) "it is not transitive for ")
+
 let semigroup o = [ closed o; associative o ]
 let monoid o = semigroup o @ [ member o; neutral o ]
 
@@ -252,7 +256,8 @@ let all =
     [ Several ("first category", [ "Obj"; "Hom"; "comp"; "id" ]);
       Several ("second category", [ "Obj2"; "Hom2"; "comp2"; "id2" ]) ]
   in
-  [ ("Magma", (ones [ "S"; "op" ], [ closed one ]));
+  [ ("Transitive", (ones [ "S"; "rel" ], [ transitive ]));
+    ("Magma", (ones [ "S"; "op" ], [ closed one ]));
     ("Semigroup", (ones [ "S"; "op" ], semigroup one));
     ("Monoid", (ones [ "S"; "op"; "e" ], monoid one));
     ("Group", (ones [ "S"; "op"; "e" ], group one));
@@ -361,6 +366,7 @@ let describe v =
 (* The question that a structure answers. *)
 let question = function
   | "iso" -> "these are inverse functions"
+  | "Transitive" -> "this relation is transitive"
   | ("injective" | "surjective") as name -> "this is " ^ name
   | name -> "this is a " ^ name
 
@@ -414,9 +420,9 @@ let claimed ~bound (l : Ast.t) (r : Ast.t) =
     Some (s, args)
   | _ -> None
 
-(* A function that a claim allows to fold: on which set of the structure, and
-   what its identity is. *)
-type fold = { operation : string; on : string; identity : Ast.t option }
+(* A function that a claim allows to take more than two arguments: on which set
+   of the structure, whether it is a relation, and what its identity is. *)
+type fold = { operation : string; on : string; relation : bool; identity : Ast.t option }
 
 let folds ~bound l r =
   match claimed ~bound l r with
@@ -438,11 +444,11 @@ let folds ~bound l r =
           let fold on e =
             match e with
             | { Ast.node = Name operation; _ } ->
-              fun id -> Some { operation; on; identity = List.assoc_opt id named }
+              fun id -> Some { operation; on; relation = x = "rel"; identity = List.assoc_opt id named }
             | _ -> fun _ -> None
           in
           match x with
-          | "op" -> fold "S" e "e"
+          | "op" | "rel" -> fold "S" e "e"
           | "add" -> fold ring e "zero"
           | "mul" -> fold ring e "one"
           | _ -> None)

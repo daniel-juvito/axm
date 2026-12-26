@@ -225,14 +225,16 @@ and atom ctx env (e : Ast.t) =
     match lookup env x with
     | Some t -> force ctx t
     | None -> fail ctx "`%s` is not bound" x)
-  | Infix e -> (
+  | Infix (2, e) -> atom ctx env e
+  | Infix (_, e) -> (
     let v = atom ctx env e in
     ctx.pos <- e.pos;
     match pure ctx v with
-    | Operator { monoid = true; _ } | Closure { folds = _ :: _; _ } -> v
+    | Operator _ | Closure { folds = _ :: _; _ } -> v
+    | Builtin { made = Itself; name; _ } when Ast.is_relation name -> v
     | v ->
       let x = match e.node with Name x -> x | _ -> assert false in
-      fail ctx "%s" (Ast.not_infix x ~claim:(match v with Closure _ -> true | _ -> false)))
+      fail ctx "%s" (Ast.no_chain x ~claim:(match v with Closure _ -> true | _ -> false)))
   | Fn (params, body) -> Closure { params; body; env; folds = [] }
   | Defer e -> Deferred (suspend_expr ctx env e)
   | _ -> assert false
@@ -469,6 +471,7 @@ and apply_map ctx m arg =
 and apply_builtin ctx b arg =
   let partial name run = Builtin { b with name; arity = 1; run } in
   match b.name, if b.arity = 2 then pure ctx arg else arg with
+  | name, Tuple (_ :: _ :: _ :: _ as args) when b.made = Itself && Ast.is_relation name -> chain ctx (Builtin b) args
   (* The two partial applications the spec uses. *)
   | "duplicate", (Num q as n) ->
     partial ("duplicate(" ^ Q.to_string q ^ ")") (fun ctx a -> b.run ctx (n :: a))
@@ -490,7 +493,7 @@ and apply_operator ctx o args =
   | [ x ] when o.op <> "=" -> x
   | _ -> o.fold ctx args
 
-(* f(x, y, z) = f(f(x, y), z), if f is claimed to be associative. *)
+(* f(x, y, z) means something if f is claimed to be associative or transitive. *)
 and is_fold ctx c arg =
   c.folds <> [] && List.length c.params = 2
   && match pure ctx arg with Tuple (_ :: _ :: _ :: _) -> true | _ -> false
@@ -515,9 +518,29 @@ and claimed_identity ctx c =
     e
 
 and fold_closure ctx c arg =
+  let relations, operations = List.partition (fun (a : claim) -> a.relation) c.folds in
   match items (pure ctx arg) with
+  | _ when relations <> [] && operations <> [] -> fail ctx "%s %s" (describe (Closure c)) Ast.two_meanings
+  | args when relations <> [] -> chain ctx (Closure c) args
   | x :: rest -> fold_from ctx x (Closure c) rest
   | [] -> assert false
+
+(* r(a, b, c) is r(a, b) and r(b, c), for a transitive relation. *)
+and chain ctx r args =
+  let pos = ctx.pos in
+  let rec go = function
+    | a :: (b :: rest as next) -> (
+      ctx.pos <- pos;
+      match strict ctx (apply ctx r (Value.Tuple [ a; b ])) with
+      | Value.Bool false as v -> v
+      | Bool true when rest <> [] -> go next
+      | Bool true as v -> v
+      | v ->
+        ctx.pos <- pos;
+        fail ctx "%s is claimed to be a relation, but it gives %s" (describe r) (describe v))
+    | _ -> assert false
+  in
+  go args
 
 (* x(op)(args...) = foldl(op, x, args) *)
 and fold_from ctx x op args =

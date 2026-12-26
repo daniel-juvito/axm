@@ -40,9 +40,10 @@ and node =
      name itself, a parenthesised one is evaluated. *)
   | Paren of t
   | Call of t * t list
-  (* The name between a and b in a op b, which is op(a, b). It has the value of
-     the name, and that must be an associative operation. *)
-  | Infix of t
+  (* The name in a op b, which is op(a, b), with the number of arguments. It has
+     the value of the name. For a op b op c that must be an operation that is
+     associative or transitive. *)
+  | Infix of int * t
   | Tuple of t list
   | List of t list
   | Map of map
@@ -80,9 +81,21 @@ let names_of_let items =
       | Claim _ | Expr _ -> [])
     items
 
-let not_infix x ~claim =
-  Printf.sprintf "`%s` is not known to be associative, so it cannot stand between its arguments; write %s(a, b)%s" x x
-    (if claim then Printf.sprintf ", or claim Semigroup(T, %s)" x else "")
+let compares x = List.mem x [ "="; "≠"; "<"; ">" ]
+
+let no_chain x ~claim =
+  let p = Printf.sprintf in
+  p "`%s` is not known to be associative or transitive, so a %s b %s c needs brackets, as in %s%s" x x x
+    (if compares x then p "(a %s b) and (b %s c)" x x else p "(a %s b) %s c" x x)
+    (if x = "×" then ", which is not ×(a, b, c)"
+     else if claim then p "; or claim Semigroup(T, %s) or Transitive(T, %s)" x x
+     else "")
+
+let two_meanings = "is claimed to be both associative and transitive, so with more than two arguments it has two meanings"
+
+(* The built-in functions of two values that are transitive relations. For them
+   r(a, b, c) is r(a, b) and r(b, c), as it is for `=`. *)
+let is_relation x = List.mem x [ "<"; ">"; "sub" ]
 
 let pattern = function [ x ] -> x | xs -> "(" ^ String.concat ", " xs ^ ")"
 
@@ -91,7 +104,7 @@ let rec mentions x (e : t) =
   match e.node with
   | Name y -> x = y
   | Num _ | Chr _ | Str _ | Bool _ | Wild | Op _ | Import _ -> false
-  | Paren e | Infix e | Defer e | Import_dyn e | From (e, _) -> mentions x e
+  | Paren e | Infix (_, e) | Defer e | Import_dyn e | From (e, _) -> mentions x e
   | Call (f, es) -> any (f :: es)
   | Tuple es | List es -> any es
   | Get (a, b) -> any [ a; b ]

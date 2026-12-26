@@ -63,6 +63,7 @@ and claim = {
   at : Ast.pos;
   operation : string;
   on : string;
+  relation : bool;
   neutral : thunk option;
   mutable proven_for : v option;
 }
@@ -1502,7 +1503,7 @@ let rec free (e : Ast.t) =
   match e.node with
   | Name x -> [ x ]
   | Num _ | Chr _ | Str _ | Bool _ | Wild | Op _ | Import _ | Fn _ | Let _ -> []
-  | Paren e | Infix e | Defer e | Import_dyn e | From (e, _) -> free e
+  | Paren e | Infix (_, e) | Defer e | Import_dyn e | From (e, _) -> free e
   | Call (f, es) -> List.concat_map free (f :: es)
   | Tuple es | List es -> List.concat_map free es
   | Get (a, b) -> free a @ free b
@@ -1514,8 +1515,8 @@ let rec free (e : Ast.t) =
 let rec same_ast (a : Ast.t) (b : Ast.t) =
   let all = List.equal same_ast in
   match a.node, b.node with
-  | (Paren a | Infix a), _ -> same_ast a b
-  | _, (Paren b | Infix b) -> same_ast a b
+  | (Paren a | Infix (_, a)), _ -> same_ast a b
+  | _, (Paren b | Infix (_, b)) -> same_ast a b
   | Num x, Num y -> Q.equal x y
   | Chr x, Chr y -> x = y
   | Str x, Str y | Op x, Op y | Name x, Name y -> x = y
@@ -1534,7 +1535,7 @@ let rec parts_of (e : Ast.t) =
   in
   match e.node with
   | Num q -> ([], [ q ])
-  | Paren e | Infix e -> parts_of e
+  | Paren e | Infix (_, e) -> parts_of e
   | Call (f, es) -> let calls, qs = many (f :: es) in (e :: calls, qs)
   | Tuple es | List es -> many es
   | Get (a, b) -> many [ a; b ]
@@ -1561,7 +1562,7 @@ let rec calls_in (body : Ast.t) e =
   ||
   let any = List.exists (fun b -> calls_in b e) in
   match body.node with
-  | Paren b | Infix b | Defer b | Import_dyn b -> calls_in b e
+  | Paren b | Infix (_, b) | Defer b | Import_dyn b -> calls_in b e
   | Call (f, es) -> any (f :: es)
   | Tuple es | List es -> any es
   | Get (a, b) -> any [ a; b ]
@@ -1682,16 +1683,18 @@ and eval_here st env (e : Ast.t) =
     | Some t -> force st t
     | None -> fail st "`%s` is not bound" x)
   | Paren e -> eval st env e
-  | Infix e ->
+  | Infix (2, e) -> eval st env e
+  | Infix (_, e) ->
     each st (eval st env e) (fun v ->
         st.pos <- e.pos;
         match pure st v with
-        | Op o when o <> "=" -> v
+        | Op _ -> v
+        | Builtin { name; arg = None } when Ast.is_relation name -> v
         | Fn { folds = _ :: _; _ } -> v
         | Any | Kind "function" -> unsure st; v
         | w ->
           let x = match e.node with Name x -> x | _ -> assert false in
-          fail st "%s" (Ast.not_infix x ~claim:(match w with Fn _ -> true | _ -> false)))
+          fail st "%s" (Ast.no_chain x ~claim:(match w with Fn _ -> true | _ -> false)))
   | Tuple es -> Tuple (eval_all st env es)
   | List es -> List (eval_all st env es, End)
   | Fn (params, body) ->
@@ -2105,8 +2108,12 @@ and apply st f arg =
         each st (pure st arg) (function
           | Tuple [] when has_identity c -> claimed_identity st c
           | Tuple (x :: (_ :: _ :: _ as rest) as args) when c.folds <> [] ->
+            let relations, operations = List.partition (fun (a : claim) -> a.relation) c.folds in
+            if relations <> [] && operations <> [] then
+              fail st "%s %s" (describe (Fn c)) Ast.two_meanings;
             judge_later st `Call c.folds args;
-            List.fold_left (fun acc a -> enter_fn st c [ acc; a ]) x rest
+            if relations <> [] then chain st (Fn c) args
+            else List.fold_left (fun acc a -> enter_fn st c [ acc; a ]) x rest
           | arg ->
             enter_fn st c
               (unpack st (fun () -> describe (Fn c)) (List.length c.params) arg)))
@@ -2138,6 +2145,31 @@ and apply st f arg =
         | arg when is_function arg -> Seed (v, arg)
         | Any -> unsure st; Any
         | _ -> not_callable ()))
+
+(* As in Eval. *)
+and chain st r args =
+  let pos = st.pos in
+  let rec go = function
+    | a :: (b :: rest as next) -> (
+      st.pos <- pos;
+      let v =
+        each st (strict st (apply st r (Tuple [ a; b ]))) (fun v ->
+            match v with
+            | Bool _ -> v
+            | Any -> unsure st; Bool None
+            | v ->
+              st.pos <- pos;
+              fail st "%s is claimed to be a relation, but it gives %s" (describe r) (describe v))
+      in
+      if rest = [] then v
+      else
+        match v with
+        | Bool (Some false) -> v
+        | Bool (Some true) -> go next
+        | _ -> branches st [ (fun () -> Bool (Some false)); (fun () -> go next) ])
+    | _ -> assert false
+  in
+  go args
 
 (* A fold is only as good as the claims about its operation. *)
 and judge_later st how claims args =
@@ -2597,6 +2629,7 @@ and apply_builtin st name partial arg =
     each st (if b.arity > 1 then arg else Tuple [ arg ]) (fun arg ->
         match name, arg with
         | ("duplicate" | "split"), Num _ -> Builtin { name; arg = Some arg }
+        | _, Tuple (_ :: _ :: _ :: _ as args) when Ast.is_relation name -> chain st (Builtin { name; arg = None }) args
         | _ ->
           let args =
             match b.arity, arg with
@@ -3528,9 +3561,9 @@ let hidden_builtins st ~bound stmts whole =
 
 let is_bound env x = List.mem_assoc x env.vars || find_binding env.modul x <> None
 
-let claim_of st env (at, { Structure.operation; on; identity }) =
+let claim_of st env (at, { Structure.operation; on; relation; identity }) =
   let suspended (e : Ast.t) = suspend_code st e.pos (fun () -> eval st env e) in
-  { at; operation; on; neutral = Option.map suspended identity; proven_for = None }
+  { at; operation; on; relation; neutral = Option.map suspended identity; proven_for = None }
 
 let bind_names st env ~site stmts =
   let m = env.modul in
@@ -3644,6 +3677,13 @@ let check_folds st =
         warn st
           (issue st pos
              (match how, proven with
+              | `Call, [] when (List.hd claims : claim).relation ->
+                Printf.sprintf "%d arguments are in a chain, but `%s` is not proven to be transitive"
+                  (List.length args) (List.hd claims).operation
+              | `Call, _ when (List.hd claims : claim).relation ->
+                Printf.sprintf
+                  "%d arguments are in a chain, but they are not proven to be in the type of the claim"
+                  (List.length args)
               | `Call, [] ->
                 Printf.sprintf "%d arguments are folded, but `%s` is not proven to be associative"
                   (List.length args) (List.hd claims).operation

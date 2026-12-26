@@ -381,8 +381,7 @@ let run w ~choose sets law =
       match e.node with
       | Name x -> (match List.assoc_opt x scope.vars with Some t -> t | None -> raise No_answer)
       | Op o -> Builtin o
-      | Paren e -> eval scope e
-      | Infix e -> (match eval scope e with Lambda _ -> raise No_answer | f -> f)
+      | Paren e | Infix (_, e) -> eval scope e
       | Tuple es -> pack (List.map (eval scope) es)
       | List es -> List.fold_right (fun e rest -> Cons (eval scope e, rest)) es Nil
       | Fn (ps, body) -> Lambda (ps, body, scope)
