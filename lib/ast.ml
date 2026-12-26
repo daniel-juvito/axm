@@ -40,6 +40,9 @@ and node =
      name itself, a parenthesised one is evaluated. *)
   | Paren of t
   | Call of t * t list
+  (* The name between a and b in a op b, which is op(a, b). It has the value of
+     the name, and that must be an associative operation. *)
+  | Infix of t
   | Tuple of t list
   | List of t list
   | Map of map
@@ -77,6 +80,10 @@ let names_of_let items =
       | Claim _ | Expr _ -> [])
     items
 
+let not_infix x ~claim =
+  Printf.sprintf "`%s` is not known to be associative, so it cannot stand between its arguments; write %s(a, b)%s" x x
+    (if claim then Printf.sprintf ", or claim Semigroup(T, %s)" x else "")
+
 let pattern = function [ x ] -> x | xs -> "(" ^ String.concat ", " xs ^ ")"
 
 let rec mentions x (e : t) =
@@ -84,7 +91,7 @@ let rec mentions x (e : t) =
   match e.node with
   | Name y -> x = y
   | Num _ | Chr _ | Str _ | Bool _ | Wild | Op _ | Import _ -> false
-  | Paren e | Defer e | Import_dyn e | From (e, _) -> mentions x e
+  | Paren e | Infix e | Defer e | Import_dyn e | From (e, _) -> mentions x e
   | Call (f, es) -> any (f :: es)
   | Tuple es | List es -> any es
   | Get (a, b) -> any [ a; b ]

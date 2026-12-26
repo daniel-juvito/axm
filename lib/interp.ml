@@ -160,18 +160,21 @@ let rec resolve ~dir ~imports ~opened ~bound ~import scope (e : Ast.t) =
     resolve ~dir ~imports ~opened ~bound ~import (names @ scope)
   in
   let go = within [] in
+  let is_known x = List.mem x scope || bound x || Hashtbl.mem builtins x in
   (* A position where a bare name may stand for itself. *)
   let key (e : Ast.t) = match e.node with Name _ -> () | _ -> go e in
   match e.node with
   | Wild -> Ast.fail_at e.pos "`_` is not a value; it only stands for anything as a key of a map or as a parameter"
   | Num _ | Chr _ | Str _ | Bool _ | Op _ -> ()
   | Name x ->
-    if not (List.mem x scope || bound x || Hashtbl.mem builtins x)
+    if not (is_known x)
     then
       if List.mem x Parser.reserved then
         Ast.fail_at e.pos "`%s` is syntax and must be called" x
       else Ast.fail_at e.pos "`%s` is not bound" x
-  | Paren e | Defer e | Import_dyn e | From (e, _) -> go e
+  | Infix { node = Name x; _ } when not (is_known x || List.mem x Parser.reserved) ->
+    Ast.fail_at e.pos "`%s` is not bound; it stands where an operator would, so a comma may be missing before it" x
+  | Paren e | Infix e | Defer e | Import_dyn e | From (e, _) -> go e
   | Tuple es | List es -> List.iter go es
   | Map { pairs; default } ->
     List.iter (fun (k, v) -> key k; go v) pairs;
@@ -346,7 +349,7 @@ let values_in ~value claims =
     | Str s -> note (Value.of_string s)
     | Bool b -> note (Bool b)
     | Name x -> if List.mem x scope then None else Option.bind (value x) note
-    | Paren e -> go scope e
+    | Paren e | Infix e -> go scope e
     | Tuple es -> whole (fun vs -> Value.Tuple vs) es
     | List es -> whole Value.of_list es
     | Call ({ node = Call (x, [ { node = Name o | Op o; _ } ]); _ }, [ y ]) -> (
@@ -356,6 +359,11 @@ let values_in ~value claims =
       | "*", Some (Num a), Some (Num b) -> note (Num (Q.mul a b))
       | "/", Some (Num a), Some (Num b) when Q.sign b <> 0 -> note (Num (Q.div a b))
       | _ -> None)
+    | Call ({ node = Op (("+" | "*") as o); _ }, es) -> (
+      let number = function Some (Value.Num q) -> q | _ -> raise Exit in
+      match List.map number (go_all es) with
+      | x :: qs -> note (Num (List.fold_left (if o = "+" then Q.add else Q.mul) x qs))
+      | [] | (exception Exit) -> None)
     | Call (f, es) -> ignore_all (f :: es)
     | Get (f, k) -> ignore_all (f :: key k)
     | Map { pairs; default } ->

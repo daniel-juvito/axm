@@ -152,7 +152,7 @@ let about v f =
 let failure text =
   if !opened || Value.is_undecided text then `Unknown else `Fails
 
-let rec strip (e : Ast.t) = match e.node with Paren e -> strip e | _ -> e
+let rec strip (e : Ast.t) = match e.node with Paren e | Infix e -> strip e | _ -> e
 
 let mentions = Ast.mentions
 
@@ -1010,6 +1010,7 @@ let run_law ?(assume = false) ?(result = ignore) w { type_of; letter_of; integer
       match e.node with
       | Name x -> List.assoc x scope.vars
       | Paren e -> eval scope e
+      | Infix e -> (match eval scope e with Lambda _ -> raise No_answer | f -> f)
       | Tuple es -> pack (List.map (eval scope) es)
       | Fn (ps, body) -> Lambda (ps, body, scope)
       | Get ({ node = Map { pairs; default = None }; _ }, k) -> (

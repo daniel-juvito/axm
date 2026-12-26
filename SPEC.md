@@ -79,7 +79,7 @@ fn(x, 7)(+)    =  7        -- called with +
 {1}(union)     =  false    -- a set is a function too: is union a member? no
 ```
 
-So an operator on functions, types, sets or maps is written in front:
+So an operator on functions, types, sets or maps is written in front, or between them without brackets if it is associative (section 3):
 
 ```
 .(neg, abs)(3)     =  -3
@@ -88,7 +88,7 @@ union({1}, {2})    =  {1, 2}
 <(Even, Number)    =  true
 ```
 
-`neg(.)(abs)` is not a composition. It is `neg(.)`, an error because `.` is not a number, and the result would then be called with `abs`. An effect is a map as well (section 13): write `effect(e1, e2)`.
+`neg(.)(abs)` is not a composition. It is `neg(.)`, an error because `.` is not a number, and the result would then be called with `abs`. An effect is a map as well (section 13): write `effect(e1, e2)`, or `e1 effect e2`.
 
 ### An Argument List is a Tuple
 
@@ -219,6 +219,38 @@ get(union(map((debug, false)), map((debug, true))), debug)  =  false
 -(3)                   -- ERROR: needs two arguments, use neg(3)
 ```
 
+### Infix — `a op b`
+
+An associative operator can stand between its arguments. `a op b op c` is another way to write `op(a, b, c)`:
+
+```
+1 + 2 + 3            =  6
+[1] cat [2] cat [3]  =  [1, 2, 3]
+(neg . abs)(3)       =  -3
+(neg .. abs)(3)      =  3
+{1} union {2}        =  {1, 2}
+```
+
+Because the operator is associative, it does not matter where brackets would go. So there is no direction to remember. There is no precedence either: two different operators next to each other are an error, and brackets say what is meant:
+
+```
+1 + (2 * 3)    =  7
+(1 + 2) * 3    =  9
+1 + 2 * 3      -- ERROR: `*` after `+` needs brackets
+```
+
+A call binds tighter, so `f(x) + g(y)` is `+(f(x), g(y))`. A pair binds less tight, so `x => 1 + 2` gives `x` the value 3.
+
+A function of the program can stand there too, if it is claimed to be associative (see User-Defined Operators below). It has to be, also between two arguments:
+
+```
+claim(Semigroup(Number, max), 3 max 5 max 4)  =  5
+7 mod 5    -- ERROR: `mod` is not known to be associative
+5 - 3      -- ERROR: `-` is not known to be associative
+```
+
+`- / < > ≠ × →` are not associative and `=` is a relation, so they are never infix. `n -1` is an error as well, because `-1` is a number; `n + -1` works. `x(op)(y)` is read from the left and stays as it is. Next to an infix operator it needs brackets around it if its operator computes a value, as in `2 * (3(+)(1))`, because `2 * 3(+)(1)` looks as if the multiplication came first. A comparison such as `x(>)(0) and x(<)(10)` needs none.
+
 ### `=` is a Relation
 
 `=` takes any number of arguments, like an operator, but it is a relation and not a monoid. `=(x, y, z)` asks whether all of its arguments are the same (section 5). It is not a fold, because `=` is not associative:
@@ -277,7 +309,7 @@ What `op(x, y, z)` does depends on the claim:
 | not proven | the fold `op(op(x, y), z)`, with a warning |
 | proven | the fold `op(op(x, y), z)`, passed if `x`, `y` and `z` are proven to be in `T`, and otherwise a warning |
 
-The other forms need no claim. `op(x, y)` is a plain call, and `x(op)(y)(op)(z)` and `x(op)(y, z)` say themselves that they are read from the left. They are for values that are not functions or maps (section 1).
+`x op y op z` means the same, and needs the claim even as `x op y`. The other forms need no claim. `op(x, y)` is a plain call, and `x(op)(y)(op)(z)` and `x(op)(y, z)` say themselves that they are read from the left. They are for values that are not functions or maps (section 1).
 
 **`op()`** is the identity `e` that a claim such as `Monoid(T, op, e)` gives, just as `+()` is 0. Without such a claim it is an error, because `op` takes two arguments. An operation can be a monoid on several types. If the claims then give different identities, `op()` is an error, because it does not say which type is meant. A function of one parameter takes `()` like any other value, so there `op()` stays a plain call.
 
@@ -2628,6 +2660,7 @@ id      =  .()               -- fn(x, x), and nothing else
 
 **Scope:**
 - Calling convention `x(op)(args...)` as foldl
+- Infix `a op b op c` for associative operators
 - Variadic monoid operators with built-in identity
 - Immutable bindings, topological evaluation order
 - Maps as the one data structure

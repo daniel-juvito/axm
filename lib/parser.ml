@@ -185,7 +185,52 @@ let let_form s pos parts =
   end
   else whole
 
+(* x(op)(y), where op computes. Next to an infix operator it would look as if
+   one of the two came first. *)
+let is_section (e : Ast.t) =
+  match e.node with
+  | Call ({ node = Call (_, [ { node = Op o | Name o; _ } ]); _ }, _) ->
+    List.mem o [ "+"; "-"; "*"; "/"; "."; ".."; "and"; "or"; "cat"; "union"; "inter"; "effect" ]
+  | _ -> false
+
+(* Nothing follows, so a name before it is no operator: a comma is missing. *)
+let ends : Lexer.token -> bool = function
+  | Punct (")" | "]" | "}" | "," | "=>") | Newline | Blank | Eof -> true
+  | _ -> false
+
+(* The operator that comes next, if there is one. *)
+let infix s =
+  match peek s with
+  | Operator (("+" | "*" | "." | "..") as o), pos -> Some (o, { pos; node = Op o })
+  | Operator o, pos when o <> "=" -> fail_at pos "%s" (not_infix o ~claim:false)
+  | Number q, pos when Q.sign q < 0 ->
+    let n = Q.to_string (Q.neg q) in
+    fail_at pos "-%s is a number here; write a + -%s, or -(a, %s)" n n n
+  | Ident x, pos when not (List.mem x reserved || ends (fst (List.nth s.toks 1))) ->
+    Some (x, { pos; node = Infix { pos; node = Name x } })
+  | _ -> None
+
+(* a op b op c is op(a, b, c). There is no precedence. *)
 let rec expr s =
+  let first = operand s in
+  match infix s with
+  | None -> first
+  | Some (o, op) ->
+    let rec go acc =
+      match infix s with
+      | None -> List.rev acc
+      | Some (p, { pos; _ }) when p <> o ->
+        fail_at pos "`%s` after `%s` needs brackets, as in (a %s b) %s c" p o o p
+      | Some _ -> ignore (next s); go (operand s :: acc)
+    in
+    let args = go [ first ] in
+    let bare (e : Ast.t) =
+      if is_section e then fail_at e.pos "x(op)(y) next to `%s` needs brackets around it" o
+    in
+    List.iter bare args;
+    { pos = first.pos; node = Call (op, args) }
+
+and operand s =
   let rec postfix e =
     if is s (Punct "(") then begin
       ignore (next s);
