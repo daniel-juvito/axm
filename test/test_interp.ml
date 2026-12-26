@@ -375,6 +375,18 @@ let infix () =
   prints "2 * (3(+)(1))" "8";
   prints "double(1) + square(3) + fact(3)" "17";
   prints "\"a\" cat \"b\" cat show(1)" "\"ab1\"";
+  (* ++ is cat, and never two + *)
+  prints "[1]++[2]++[3]" "[1, 2, 3]";
+  prints "[1](++)([2])" "[1, 2]";
+  prints "[++, cat]" "[cat, cat]";
+  prints "sum(++, [[1], [2, 3]])" "[1, 2, 3]";
+  prints "let(cat => 1, [cat] ++ [2])" "[1, 2]";
+  prints "nat => [0] ++ defer(lmap(inc, nat))\ntake(3, nat)" "[0, 1, 2]";
+  prints "2 + +(1)" "3";
+  prints "1(+)(+(2))" "3";
+  fails "2 ++(1)" "`cat` expects a List, got Number 2";
+  fails "[1] ++ [2] + 3" "`+` after `++` needs brackets, as in (a ++ b) + c";
+  fails "[1](++)([2]) ++ [3]" "x(op)(y) next to `++` needs brackets";
   prints "1(<)(2) and 2(<)(3) and =(1, 1)" "true";
   prints "false and 1(/)(0)(>)(1)" "false";
   prints "true or (=(1(/)(0), 1) and true)" "true";

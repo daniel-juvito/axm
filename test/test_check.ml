@@ -307,6 +307,10 @@ let infix () =
   passed "1 + 2 + 3" "6";
   passed "fn(x, x + x)(4)" "8";
   passed "f => fn((op, a), a op a)\nf(+, 3)" "6";
+  passed "[1] ++ [2] ++ []" "[1, 2]";
+  passed "f => fn((op, a), a op a)\nf(++, \"ab\")" "\"abab\"";
+  passed "[Monoid(List(Number), ++, []), ++ = cat]" "[true, true]";
+  rejected "\"a\" ++ 1" "`cat` expects a List, got Number 1";
   passed "proof(Number, fn(x, =((x + 1) * (x + 1), (x * x) + (2 * x) + 1)))" "()";
   passed "proof(Monoid, fn((S, op, e), sub(S, fn(x, =(x op e, x)))))" "()";
   passed "proof(Ring, fn((S, add, z, mul, one), sub(×(S, S), fn((x, y), =(x mul (x add y), (x mul x) add (x mul y))))))" "()";
@@ -348,7 +352,7 @@ let infix () =
     [| ([| "+"; "*"; "max"; "g" |], [| "0"; "1"; "-2"; "n"; "neg(n)" |]);
        ([| "<"; ">"; "="; "le" |], [| "0"; "1"; "-2"; "n"; "neg(n)" |]);
        ([| "and"; "or" |], [| "true"; "false"; "b"; "=(1(/)(n), 1)" |]);
-       ([| "cat" |], [| "[]"; "[n]"; "[b, 1]"; "\"x\"" |]);
+       ([| "cat"; "++" |], [| "[]"; "[n]"; "[b, 1]"; "\"x\"" |]);
        ([| "union"; "inter" |], [| "{}"; "{n}"; "{1, 2}"; "Number"; "inter()" |]);
        ([| "effect" |], [| "ok(1)"; "err(2)"; "log(\"a\")" |]) |]
   in

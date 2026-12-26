@@ -14,7 +14,7 @@ string   = '"' { character | escape } '"' ;
 char     = "'" ( character | escape ) "'" ;
 escape   = "\" ( "n" | "t" | "\" | '"' | "'" ) ;                  (* [D2] *)
 name     = letter { letter | digit | "_" { "_" } ( letter | digit ) } ;                            (* [D3] *)
-symbol   = "+" | "-" | "*" | "/" | "." | ".." | "<" | ">" | "="
+symbol   = "+" | "++" | "-" | "*" | "/" | "." | ".." | "<" | ">" | "="
          | "≠" | "×" | "→" ;                                     (* [D4] *)
 comment  = "--" { any character except newline } ;
 newline  = end of line, outside all brackets ;                    (* [D5] *)
@@ -23,7 +23,7 @@ blank    = an empty line, outside all brackets ;
 
 Spaces, tabs, comments, and newlines inside brackets separate tokens and are otherwise ignored.
 
-A `symbol` is a value like any other. `+ * . ..` are operators, `=` is a relation, `- / < > ≠` are functions of two arguments, `×` is another name for `product`, and `→` for `functions`. `and`, `or`, `cat`, `union`, `inter` and `effect` are operators written as ordinary names.
+A `symbol` is a value like any other. `+ * . ..` are operators, `=` is a relation, `- / < > ≠` are functions of two arguments, `++` is another name for `cat`, `×` for `product`, and `→` for `functions`. The longest symbol is read first, so `++` is never two `+`. `and`, `or`, `cat`, `union`, `inter` and `effect` are operators written as ordinary names.
 
 ## Files
 
@@ -126,7 +126,7 @@ set      = "set" "(" [ args ] ")" ;           (* same as { ... } *)
 | D13 | **Decided.** `let((x, value), body)` is the only way to name a value inside an expression; `fn` never names one. In a session a line `x => value` does the same. The names of one `let` see each other, so functions can be recursive. `claim(c, body)` is the only way to make a claim inside one. Both take any number of entries and then a body. | A file is one expression, so a `let` has to hold everything that a file defines. Pairs show which value belongs to which name. | `x := value` inside `let`; it needs a new symbol. `let(x, value, body)`; commas have to be counted. Claims among the names; then it does not show where they hold. `assume`; it says that nothing is checked. |
 | D14 | **Decided.** `open(M, x, y)` and `open(M)` bind names of a module. They are only notation for `x => M(x)`, so a name that is bound twice has to have equal values. Without a list, `M` is an `import("literal")` or a name bound to one, and that file ends in `map(x => x, ...)`, because the names have to be known before the program runs. | Every imported name needed a line of its own, with the name written twice. | `(x, y) => (M(x), M(y))`, which still has each name twice. |
 | D15 | **Decided.** `a => b` is the pair `(a, b)`, and `↦` is another way to write `=>`. `a => b => c` is an error. | `let` and `map` take pairs, and this needs fewer brackets. | `:`; it is kept free for types. `->`; it is too close to `→`, the set of functions. |
-| D16 | **Decided.** Any operator or function may stand between two values: `a op b` is `op(a, b)`. With more, `a op b op c` is `op(a, b, c)`, and `op` must be associative (`+ * . .. and or cat union inter effect`, or a claim such as `Semigroup(T, op)`) or a transitive relation (`= < > sub`, or a claim `Transitive(T, op)`). Different operators need brackets, and so does an operand `x(op)(y)` where both operators compute. | For an associative operator it does not matter where brackets would go, and a transitive relation holds for all neighbours. So neither a direction nor a precedence has to be chosen. | `a(op)(b)`, which is wrong for functions, types and sets (section 1 of `SPEC.md`). Left to right for all operators; then `1 + 2 * 3` is 9. A table of precedence. |
+| D16 | **Decided.** Any operator or function may stand between two values: `a op b` is `op(a, b)`. With more, `a op b op c` is `op(a, b, c)`, and `op` must be associative (`+ * . .. and or cat ++ union inter effect`, or a claim such as `Semigroup(T, op)`) or a transitive relation (`= < > sub`, or a claim `Transitive(T, op)`). Different operators need brackets, and so does an operand `x(op)(y)` where both operators compute. | For an associative operator it does not matter where brackets would go, and a transitive relation holds for all neighbours. So neither a direction nor a precedence has to be chosen. | `a(op)(b)`, which is wrong for functions, types and sets (section 1 of `SPEC.md`). Left to right for all operators; then `1 + 2 * 3` is 9. A table of precedence. |
 
 ## Notation in the spec that is not accepted
 
