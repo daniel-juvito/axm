@@ -237,8 +237,11 @@ Some symbols dispatch by domain — same symbol, different behavior:
 | Symbol   | Domain           | Operation          |
 |----------|------------------|--------------------|
 | `<`      | (Number, Number) | numeric less-than  |
+| `<`      | (Char, Char)     | less-than of the codes |
 | `<`      | (Type, Type)     | strict subtype     |
 | `<`      | (Set, Set)       | strict subset      |
+| `-`      | (Number, Number) | subtraction        |
+| `-`      | (Char, Char)     | difference of the codes, a Number |
 | `=`      | (Number, Number) | numeric equality   |
 | `=`      | (Type, Type)     | type equality      |
 | `=`      | (a, a)           | structural equality|
@@ -738,7 +741,18 @@ Char(97)       =  false
 Char("a")      =  false    -- a List; 'a' is a Char
 ```
 
-`char(-1)` and `char(55296)` are errors, because no character has that number. The checker knows that `code(c)` is the number of a character, so `char(code(c))` needs no proof, and it gives a warning for `char(code(c)(+)(1))`. There is no arithmetic and no order on Chars themselves; go through `code`:
+`char(-1)` and `char(55296)` are errors, because no character has that number. The checker knows that `code(c)` is the number of a character, so `char(code(c))` needs no proof, and it gives a warning for `char(code(c)(+)(1))`.
+
+Chars have the order of their codes, and the difference of two Chars is a whole number:
+
+```
+'a'(<)('b')      =  true
+'c'(-)('a')      =  2
+'a'(-)('c')      =  -2
+'c'(-)(1)        -- ERROR: not defined for a Char and a Number
+```
+
+There is no other arithmetic on Chars. To get from one Char to another, go through `code`:
 
 ```
 upper  => fn(c, let((n, code(c)), if(and(n(>)(96), n(<)(123)), char(n(-)(32)), c)))

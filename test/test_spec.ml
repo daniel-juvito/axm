@@ -358,6 +358,8 @@ let () =
       "Char(97)       =  false"; {|Char("a")      =  false|} ];
   derived "Char(neg) = false";
   derived {|List(Char)("a") = true|};
+  List.iter holds [ "'a'(<)('b')      =  true"; "'c'(-)('a')      =  2"; "'a'(-)('c')      =  -2" ];
+  rejects "'c'(-)(1)" "`-` is not defined for Char 'c' and Number 1";
   rejects "char(-1)" "no character has the code -1";
   rejects "char(55296)" "no character has the code 55296";
   let upper = "upper  =>  fn(c, let((n, code(c)), if(and(n(>)(96), n(<)(123)), char(n(-)(32)), c)))" in

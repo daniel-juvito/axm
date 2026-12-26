@@ -202,6 +202,8 @@ let nil = List ([], End)
 let some_list ?(ends = false) elt = List ([], More { elt; ends })
 let number_ = Num Range.any
 
+let code_range = function Some c -> Range.Is (Q.of_int c) | None -> Range.codes
+
 (* Text from outside. *)
 let string_ = some_list ~ends:true (Char None)
 let ready v = { state = Done v; label = ""; unheard = None; code = None }
@@ -3084,7 +3086,10 @@ and compare_types st decide a b =
 and comparison st name a b =
   match a, b with
   | Num x, Num y -> Bool (if name = "<" then Range.less x y else Range.less y x)
-  | (Num _ | Any), (Num _ | Any) ->
+  | Char x, Char y ->
+    let x = code_range x and y = code_range y in
+    Bool (if name = "<" then Range.less x y else Range.less y x)
+  | (Num _ | Any), (Num _ | Any) | Char _, Any | Any, Char _ ->
     unsure st;
     Bool None
   | _ when (let possible = function Map _ -> true | v -> is_type v = Some true in
@@ -3099,12 +3104,22 @@ and comparison st name a b =
     unsure st; Bool None
   | Any, f when is_function f -> unsure st; Bool None
   | f, Any when is_function f -> unsure st; Bool None
-  | _ -> fail st "`%s` is not defined for %s and %s" name (describe a) (describe b)
+  | _ -> no_operation st name a b
+
+and no_operation : 'a. state_ -> string -> v -> v -> 'a = fun st name a b ->
+  fail st "`%s` is not defined for %s and %s" name (describe a) (describe b)
 
 and run_builtin st name args =
   match name, args with
   | "id", [ v ] -> v
   | ("neg" | "abs" | "succ" | "pred"), _ -> arithmetic st name args
+  | "-", [ (Char _ | Any) as a; (Char _ | Any) as b ] when a <> Any || b <> Any ->
+    let range = function
+      | Char c -> code_range c
+      | _ -> unsure st; Range.codes
+    in
+    Num (Range.sub (range a) (range b))
+  | "-", ([ Char _; _ ] | [ _; Char _ ]) -> no_operation st name (List.hd args) (List.nth args 1)
   | ("-" | "/" | "div" | "mod"), _ -> arithmetic st name args
   | "divmod", _ -> arithmetic st name args
   | ("<" | ">"), [ a; b ] -> comparison st name a b

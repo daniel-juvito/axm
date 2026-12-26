@@ -51,7 +51,13 @@ let values () =
   prints "sub(Char, {'a', 'b'})" "false";
   prints "sub(String, List(Number))" "false";
   fails "'a'(+)(1)" "`+` expects Number, got Char 'a'";
-  fails "'a'(<)('b')" "`<` is not defined for Char 'a' and Char 'b'";
+  prints "['a'(<)('b'), 'b'(<)('a'), 'a'(<)('a'), 'a'(>)('b'), 'b'(>)('a')]" "[true, false, false, false, true]";
+  prints "['c'(-)('a'), 'a'(-)('c'), 'a'(-)('a'), char(57344)(-)(char(55295))]" "[2, -2, 0, 2049]";
+  prints "'c'(-)('a', 1)" "1";
+  fails "'c'(-)(1)" "`-` is not defined for Char 'c' and Number 1";
+  fails "1(-)('c')" "`-` is not defined for Number 1 and Char 'c'";
+  fails "'c'(<)(1)" "`<` is not defined for Char 'c' and Number 1";
+  fails "'c'(>)(\"a\")" "`>` is not defined for Char 'c' and List";
   fails "char(1(/)(2))" "no character has the code 1/2";
   fails "char(1114112)" "no character has the code 1114112";
   fails "char(57343)" "no character has the code 57343";

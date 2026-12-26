@@ -941,6 +941,11 @@ let run_law ?(assume = false) ?(result = ignore) w { type_of; letter_of; integer
   let items = function Parts ts -> ts | t -> [ t ] in
   let pack = function [ t ] -> t | ts -> Parts ts in
   let poly = function Poly p -> p | _ -> raise No_answer in
+  let difference a b =
+    match a, b with
+    | Letter a, Letter b -> Poly.sub a b
+    | _ -> Poly.sub (poly a) (poly b)
+  in
   let truth = function Truth b -> b | _ -> raise No_answer in
   let is_function = function
     | Lambda _ | Chain _ -> true
@@ -1205,7 +1210,7 @@ let run_law ?(assume = false) ?(result = ignore) w { type_of; letter_of; integer
     match name, args with
     | "+", _ -> Poly (List.fold_left (fun a t -> Poly.add a (poly t)) Poly.zero args)
     | "*", _ -> Poly (List.fold_left (fun a t -> Poly.mul a (poly t)) (Poly.constant Q.one) args)
-    | "-", [ a; b ] -> Poly (Poly.sub (poly a) (poly b))
+    | "-", [ a; b ] -> Poly (difference a b)
     | "/", [ a; b ] -> (
       match zero (poly b) with
       | Some false -> Poly (over (poly a) (poly b))
@@ -1236,8 +1241,8 @@ let run_law ?(assume = false) ?(result = ignore) w { type_of; letter_of; integer
     | "pred", [ a ] -> Poly (Poly.sub (poly a) (Poly.constant Q.one))
     | "=", a :: (_ :: _ as rest) -> Truth (all (List.map (fun b () -> equal a b) rest))
     | "≠", [ a; b ] -> Truth (Option.map not (equal a b))
-    | "<", [ a; b ] -> Truth (negative (Poly.sub (poly a) (poly b)))
-    | ">", [ a; b ] -> Truth (negative (Poly.sub (poly b) (poly a)))
+    | "<", [ a; b ] -> Truth (negative (difference a b))
+    | ">", [ a; b ] -> Truth (negative (difference b a))
     | "and", _ -> logic true (List.map (fun t () -> t) args)
     | "or", _ -> logic false (List.map (fun t () -> t) args)
     | "not", [ a ] -> Truth (Option.map not (truth a))

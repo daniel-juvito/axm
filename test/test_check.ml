@@ -2189,6 +2189,25 @@ let characters () =
   holds "Char" "fn(c, ≠(c, code(c)))";
   holds "union(Char, Number)" "fn(x, or(Number(x), =(char(code(x)), x)))";
   holds "×(Char, Char)" "fn((c, d), or(≠(code(c), code(d)), =(c, d)))";
+  (* Order and difference *)
+  holds "×(Char, Char)" "fn((c, d), =(c(<)(d), d(-)(c)(>)(0)))";
+  holds "×(Char, Char, Char)" "fn((c, d, e), =(e(-)(d)(+)(d(-)(c)), e(-)(c)))";
+  holds "×(Char, Char, Char)" "fn((c, d, e), or(not(c(<)(d)), not(d(<)(e)), c(<)(e)))";
+  holds "×(Char, Char)" "fn((c, d), =(char(code(c)(+)(d(-)(c))), d))";
+  holds "fn(c, and(Char(c), not(c(<)('a')), not(c(>)('z'))))" "fn(c, Lower(c))";
+  no "×(Char, Char)" "fn((c, d), or(c(<)(d), d(<)(c)))" "tuple ('a', 'a')";
+  let read f = Printf.sprintf {|async(read("in"), fn(s, log(lmap(fn(c, %s), s))))|} f in
+  passed (read "c(-)('a')") "";
+  passed (read "1(/)(c(-)('a')(+)(2000000))") "";
+  passed (read "c(<)('b')") "";
+  warned (read "1(/)(c(-)('b'))") "division by zero is possible" "";
+  let fails f why =
+    match both (read f) with
+    | Warned is, Error _, _ when List.exists (fun (i : Check.issue) -> contains i.text why) is -> ()
+    | v, r, _ -> check ("fails: " ^ f) false (fun () -> shown v ^ "\n     interpreter: " ^ show r)
+  in
+  fails "c(-)(1)" "`-` is not defined for Char and Number 1";
+  fails "1(<)(c)" "`<` is not defined for Number 1 and Char";
   (* What is proven holds for characters at every edge, and for others. *)
   Random.init 43;
   let p = Printf.sprintf in
@@ -2196,12 +2215,12 @@ let characters () =
   let edges = [ 0; 31; 32; 64; 65; 90; 91; 96; 97; 98; 122; 123; 55264; 55294; 55295; 57344; 57345; 57376; 1114079; 1114111 ] in
   let number () =
     let c = pick [ "c"; "d" ] in
-    pick [ p "code(%s)" c; p "code(%s)(+)(%d)" c (pick [ -32; -1; 1; 32 ]); string_of_int (pick edges); p "mod(code(%s), 2)" c ]
+    pick [ p "code(%s)" c; p "code(%s)(+)(%d)" c (pick [ -32; -1; 1; 32 ]); string_of_int (pick edges); "d(-)(c)"; "c(-)('Z')"; p "mod(code(%s), 2)" c ]
   in
   let letter () = pick [ "c"; "d"; "'a'"; "'Z'"; p "char(%s)" (number ()); p "char(code(c)(+)(%d))" (pick [ -32; 1; 32 ]) ] in
   let rec test d =
     match Random.int (if d = 0 then 4 else 7) with
-    | 0 -> p "=(%s, %s)" (letter ()) (letter ())
+    | 0 -> p "%s(%s)(%s)" (letter ()) (pick [ "="; "<"; ">" ]) (letter ())
     | 1 -> p "=(%s, %s)" (number ()) (number ())
     | 2 -> p "%s(<)(%s)" (number ()) (number ())
     | 3 -> p "%s(%s)" (pick [ "Char"; "Code"; "Upper"; "Lower" ]) (letter ())
@@ -2544,6 +2563,7 @@ let random ?(library = false) times () =
     else
       let n () = num (d - 1) vars and l () = list (d - 1) vars and b () = bool (d - 1) vars in
       match Random.int 21 with
+      | 19 when Random.bool () -> p "%s(-)(%s)" (char (d - 1) vars) (char (d - 1) vars)
       | 19 -> p "code(%s)" (char (d - 1) vars)
       | 0 | 1 -> p "+(%s, %s)" (n ()) (n ())
       | 2 -> p "%s(*)(%s)" (n ()) (n ())
