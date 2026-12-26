@@ -1,5 +1,7 @@
 open Axm
 
+let () = Trial.start ()
+
 let failures = ref 0
 let total = ref 0
 
@@ -11,6 +13,8 @@ let check name ok detail =
   end
 
 let finish suite =
+  Trial.report suite;
+  List.iteri (fun i w -> if i < 20 then check "proven" false (fun () -> w)) (List.rev !Trial.wrong);
   Printf.printf "%s: %d checks, %d failed\n" suite !total !failures;
   if !failures > 0 then exit 1
 
@@ -209,6 +213,7 @@ let as_file name src =
 
 (* Run src in a fresh session: the last printed expression, and the effects. *)
 let run ?(files = [ ("in", "data") ]) src =
+  Trial.source := src;
   let rt, trace = recorder files in
   let r = Interp.eval_source (Interp.session (Interp.create rt)) src in
   let verdict = Check.source (Check.session ()) src in
