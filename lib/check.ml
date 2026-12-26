@@ -1511,22 +1511,6 @@ let rec free (e : Ast.t) =
     List.concat_map (fun (k, v) -> free k @ free v) pairs
     @ (match default with Some e -> free e | None -> [])
 
-(* The same code, wherever it stands. *)
-let rec same_ast (a : Ast.t) (b : Ast.t) =
-  let all = List.equal same_ast in
-  match a.node, b.node with
-  | (Paren a | Infix (_, a)), _ -> same_ast a b
-  | _, (Paren b | Infix (_, b)) -> same_ast a b
-  | Num x, Num y -> Q.equal x y
-  | Chr x, Chr y -> x = y
-  | Str x, Str y | Op x, Op y | Name x, Name y -> x = y
-  | Bool x, Bool y -> x = y
-  | Wild, Wild -> true
-  | Call (f, xs), Call (g, ys) -> same_ast f g && all xs ys
-  | Tuple xs, Tuple ys | List xs, List ys -> all xs ys
-  | Get (a, b), Get (c, d) -> same_ast a c && same_ast b d
-  | _ -> false
-
 (* The calls in e, and the numbers written in it. *)
 let rec parts_of (e : Ast.t) =
   let many es =
@@ -1726,7 +1710,7 @@ and eval_here st env (e : Ast.t) =
           apply st m k)
   | Call (f, args) -> (
     let v = each st (eval st env f) (fun f -> call st env e f args) in
-    match List.find_opt (fun (t, _) -> same_ast t e) env.known with
+    match List.find_opt (fun (t, _) -> Ast.same t e) env.known with
     | None -> v
     | Some (_, w) -> (
       match v, w with

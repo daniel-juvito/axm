@@ -33,6 +33,9 @@ type 'f term =
       (* lmap(f, xs), and the type of the elements of xs, which is unknown *)
   | Lambda of string list * Ast.t * 'f scope
   | Chain of 'f term list  (* in execution order *)
+  | Single of 'f term * 'f term list * int
+      (* what f does with one element of the list in this place, if it is a
+         function that goes through a list as lmap does: see [by_elements] *)
   | Record of (string * 'f lazy_term) list * 'f lazy_term option  (* map((just, ...), (_, ...)) *)
   | Same of 'f term  (* see Builtins.same_in *)
   | Builtin of string
@@ -90,6 +93,8 @@ let run w ~choose sets law =
   let nonzero = ref [] in
   (* Whether a value is only being tried, see [has_member] *)
   let trying = ref false in
+  (* Calls for the rest of a list, that are not followed. See [by_elements]. *)
+  let assumed = ref [] in
   (* The symbols for values that exist where the law is now. *)
   let here = ref [] in
   let name f = w.name f in
@@ -125,6 +130,7 @@ let run w ~choose sets law =
     | Cons (x, xs), Cons (y, ys) -> same x y && same xs ys
     | Mapped (f, xs, _), Mapped (g, ys, _) -> same f g && same xs ys
     | Many a, Many b -> same a b
+    | Single (f, a, i), Single (g, b, j) -> i = j && same f g && all_same a b
     | Type i, Type j | Var (i, _), Var (j, _) -> i = j
     | Operation s, Operation t | Inverse s, Inverse t | Plus s, Plus t | Times s, Times t
     | Negative s, Negative t | Reciprocal s, Reciprocal t -> same s.set t.set
@@ -417,8 +423,17 @@ let run w ~choose sets law =
         match named f with
         | Some "and" -> logic true (List.map (fun e () -> eval scope e) es)
         | Some "or" -> logic false (List.map (fun e () -> eval scope e) es)
+        | Some "cat" ->
+          let now (e : Ast.t) = match (strip e).node with Defer e -> eval scope e | _ -> eval scope e in
+          List.fold_right joined (List.map now es) Nil
         | _ -> apply f (pack (List.map (eval scope) es)))
       | _ -> raise No_answer)
+  and joined a b =
+    match resolve a, resolve b with
+    | Nil, b -> b
+    | Cons (x, xs), _ -> Cons (x, joined xs b)
+    | a, Nil -> (match each a with Some _ -> a | None -> raise No_answer)
+    | _ -> raise No_answer
   and named = function Known f -> name f | Builtin s -> Some s | _ -> None
   and pack = function [ t ] -> t | ts -> Tuple ts
   (* `and` if [unit], and `or` if not. *)
@@ -609,9 +624,54 @@ let run w ~choose sets law =
   and enter ps body scope arg =
     let args = match ps with [ _ ] -> [ arg ] | _ -> items (List.length ps) arg in
     eval { scope with vars = List.combine ps args @ scope.vars } body
+  (* A function that calls itself, with an unknown list xs as an argument. If
+     f([]) is [], and f(x, ...rest) is g(x) and then f(rest), it is lmap(g, xs), by
+     induction on the length of xs. Here g(x) is the element of f([x]). *)
+  and by_elements f arg =
+    let args = match resolve arg with Tuple ts -> ts | t -> [ t ] in
+    let is_this (g, given, _) = same f g && all_same args given in
+    let rec first i = function
+      | [] -> None
+      | t :: rest -> (match each t with Some found -> Some (i, found) | None -> first (i + 1) rest)
+    in
+    match List.find_opt is_this !assumed with
+    | Some (_, _, t) -> Some t
+    | None -> (
+      match first 0 args with
+      | Some (i, (element, _, t)) when calls_itself f ->
+        let put list = List.mapi (fun j t -> if i = j then list else t) args in
+        let call list = apply f (pack (put list)) in
+        let one = Single (f, put Nil, i) in
+        let step x =
+          let x = element x in
+          let rest = fresh Anything in
+          let result = fresh (Many Anything) in
+          let before = !assumed in
+          assumed := (f, put rest, result) :: before;
+          let all = Fun.protect ~finally:(fun () -> assumed := before) (fun () -> call (Cons (x, rest))) in
+          match resolve all with
+          | Cons (y, more) when same more result && same y (apply one x) -> Truth true
+          | _ -> raise No_answer
+        in
+        if not (is_nil (call Nil)) then raise No_answer;
+        ignore (every t step);
+        Some (lmap one (List.nth args i))
+      | _ -> None)
+  and calls_itself f =
+    match resolve f with
+    | Known f -> recursive w f
+    | Lambda (_, _, { from = Some f; _ }) -> recursive w f
+    | _ -> false
   and apply f arg =
+    match by_elements f arg with Some t -> t | None -> follow f arg
+  and follow f arg =
     if not (spend ()) then raise No_answer;
     match resolve f with
+    | Single (f, args, i) -> (
+      let list = Cons (arg, Nil) in
+      match resolve (apply f (pack (List.mapi (fun j t -> if i = j then list else t) args))) with
+      | Cons (y, rest) when is_nil rest -> y
+      | _ -> raise No_answer)
     | Lambda (ps, body, scope) -> enter ps body scope arg
     | Chain fs -> List.fold_left (fun x f -> apply f x) arg fs
     | Builtin name -> builtin name arg
@@ -758,6 +818,7 @@ let run w ~choose sets law =
       | Known t, _ -> (
         match holds w t (value arg) with Some b -> Truth b | None -> raise No_answer)
       | _ -> raise No_answer)
+  and is_nil t = match resolve t with Nil -> true | _ -> false
   and is_list = function Nil | Cons _ -> true | _ -> false
   and is_in t arg = match member t arg with r -> r | exception No_answer -> apply t arg
   and builtin name arg =
@@ -794,6 +855,7 @@ let run w ~choose sets law =
       | Num _ | Truth _ | Tuple _ | Nil | Cons _ -> Truth false
       | _ -> raise No_answer)
     | "lmap" -> let f, xs = two () in lmap f xs
+    | "cat" -> List.fold_right joined (all ()) Nil
     | "head" -> (match look arg with Cons (x, _) -> x | _ -> raise No_answer)
     | "tail" -> (match look arg with Cons (_, xs) -> xs | _ -> raise No_answer)
     | "fst" -> fst (two ())

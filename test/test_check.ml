@@ -318,7 +318,7 @@ let infix () =
   passed "on(Monoid, fn((S, op, e), fn((a, b), a op b op e)))(Number, +, 0)(4, 5)" "9";
   passed "total => fn(n, if(=(n, 0), 0, n + total(n + -1)))\ntotal(10)" "55";
   (* Not proven to be associative, so there is a warning, as for f(1, 2, 3). *)
-  warned "f => fn((x, y), fold(fn((l, c), l ++ [c]), x, y))\nclaim(Semigroup(List(Number), f), [1] f [2] f [3])" "the claim Semigroup is not proven" "[1, 2, 3]";
+  warned "f => fn((x, y), fold(fn((l, c), [c] ++ l), y, fold(fn((l, c), [c] ++ l), [], x)))\nclaim(Semigroup(List(Number), f), [1] f [2] f [3])" "the claim Semigroup is not proven" "[1, 2, 3]";
   rejected "1 + true" "`+` expects Number, got Boolean true";
   passed "[7 mod 5, 8 - 3]" "[2, 5]";
   passed "f => fn((op, a), a op a)\nf(-, 3)" "0";
@@ -1748,7 +1748,7 @@ let categories () =
   open_ "Number, fn((a, b), if(=(a, b), {()}, {})), only, top" "the composition of two morphisms is a morphism";
   open_ "{1}, fn((a, b), {neg}), ., fn(a, id)" "the identities are morphisms";
   is "{1}, fn((a, b), List(Number)), cat, fn(a, [])" true;
-  open_ "{1}, fn((a, b), List(Number)), fn((x, y), fold(fn((l, c), l ++ [c]), x, y)), fn(a, [])" "the composition of two morphisms is a morphism";
+  open_ "{1}, fn((a, b), List(Number)), fn((x, y), fold(fn((l, c), [c] ++ l), y, fold(fn((l, c), [c] ++ l), [], x))), fn(a, [])" "neutral identities, associativity";
   rejected (defs ^ "claim(Category({1}, 3, only, top))") "`Category` expects a function, got Number 3";
   rejected (defs ^ "claim(Category(3, under, only, top))") "`Category` expects a type or a set, got Number 3";
   rejected (defs ^ "claim(Category({1}, under, only))") "`Category` takes 4 argument(s), got 3";
@@ -2069,7 +2069,7 @@ let restrictions () =
   let defs =
     "Positive => fn(x, and(Number(x), x(>)(0)))\nnonzero => fn((a, b), ≠(b, 0))\nNat => fn(x, and(Integer(x), not(<(x, 0))))\n\
      total => on(Monoid, fn((S, op, e), fn(xs, fold(op, e, xs))))\ninv => on(Positive, fn(x, 1(/)(x)))\n\
-     join => fn((x, y), fold(fn((l, c), l ++ [c]), x, y))\nduo => fn((p, q), (join(fst(p), fst(q)), join(snd(p), snd(q))))\nD => (×(String, String), duo, ([], []))\n"
+     join => fn((x, y), fold(fn((l, c), [c] ++ l), y, fold(fn((l, c), [c] ++ l), [], x)))\nduo => fn((p, q), (join(fst(p), fst(q)), join(snd(p), snd(q))))\nD => (×(String, String), duo, ([], []))\n"
   in
   let ok src want = passed (defs ^ src) want in
   let no src why = rejected (defs ^ src) why in
@@ -2122,7 +2122,7 @@ let restrictions () =
   no "total(Number, +, 1)([1])" "is not in the domain Monoid: the identity is not neutral for";
   no "total(Number, +)([1])" "`Monoid` takes 3 argument(s), got 2";
   no "total(3, +, 0)([1])" "`Monoid` expects a type or a set, got Number 3";
-  let undecided = "is not proven to be in the domain Monoid: the operation stays in the set, associativity" in
+  let undecided = "is not proven to be in the domain Monoid: associativity, the identity is neutral" in
   open_ "total(D)([(\"a\", \"b\"), (\"c\", \"d\")])" undecided "(\"ac\", \"bd\")";
   (* The question is asked again when the value is needed. *)
   open_ "u => total(D)([])\nproof({1, 2}, fn(x, =(u, u)))\nu" undecided "();([], [])";
@@ -3768,9 +3768,10 @@ let unknown_lists () =
   ok "Word(Number, 3)" "fn(xs, =(rev(rev(xs)), xs))";
   ok "Word(Char, 2)" "fn(xs, =([head(xs), head(tail(xs))], xs))";
   no "Word(Number, 3)" "fn(xs, =(len(xs), 2))" "[0, 0, 0]";
-  (* These need induction. *)
-  open_ "List(Number)" "fn(xs, =(size(xs), len(xs)))";
-  open_ "List(Number)" "fn(xs, =(app(xs, []), xs))";
+  (* By induction, see [list_induction] *)
+  ok "List(Number)" "fn(xs, =(size(xs), len(xs)))";
+  ok "List(Number)" "fn(xs, =(app(xs, []), xs))";
+  (* This needs another law first. *)
   open_ "List(Number)" "fn(xs, =(rev(rev(xs)), xs))";
   (* Not every length is tried. *)
   open_ "List(Number)" "fn(xs, ≠(len(xs), 700))";
@@ -3941,6 +3942,146 @@ let induction () =
   check "generated laws with recursion" (!proven > 40 && !refuted > 80) (fun () ->
       p "%d proven, %d refuted" !proven !refuted)
 
+(* Laws about lists of any length, by induction on the length. *)
+let list_induction () =
+  let p = Printf.sprintf in
+  let defs =
+    "Nat => fn(n, and(Integer(n), not(n < 0)))\nNums => List(Number)\nTwo => ×(List(Number), List(Number))\n\
+     size => fn(xs, if(xs = [], 0, 1 + size(tail(xs))))\n\
+     app => fn((xs, ys), if(xs = [], ys, [head(xs)] ++ app(tail(xs), ys)))\n\
+     rev => fn(xs, if(xs = [], [], rev(tail(xs)) ++ [head(xs)]))\n\
+     onto => fn((xs, done), if(xs = [], done, onto(tail(xs), [head(xs)] ++ done)))\n\
+     total => fn(xs, if(xs = [], 0, head(xs) + total(tail(xs))))\n\
+     map2 => fn((f, xs), if(xs = [], [], [f(head(xs))] ++ map2(f, tail(xs))))\n\
+     fmap => fn(f, fn(xs, if(xs = [], [], [f(head(xs))] ++ fmap(f)(tail(xs)))))\n\
+     up_to => fn(n, if(n = 0, [], up_to(n - 1) ++ [n]))\n\
+     copies => fn((n, x), if(n = 0, [], [x] ++ copies(n - 1, x)))\n\
+     sum_to => fn(n, if(n = 0, 0, n + sum_to(n - 1)))\n\
+     evens => fn(xs, if(xs = [], true, and(mod(head(xs), 2) = 0, evens(tail(xs)))))\n\
+     zip2 => fn((xs, ys), if(or(xs = [], ys = []), [], [(head(xs), head(ys))] ++ zip2(tail(xs), tail(ys))))\n\
+     lost => fn(xs, lost(xs) ++ [1])\nhole => fn(xs, if(xs = [], 0, (1 / head(xs)) + hole(tail(xs))))\n\
+     twice => fn(f, fn(xs, if(xs = [], [], [f(head(xs)), f(head(xs))] ++ twice(f)(tail(xs)))))\n\
+     same => fn(xs, if(xs = [], [], [head(xs)] ++ same(tail(xs))))\n"
+  in
+  let law t body = defs ^ p "proof(%s, %s)" t body in
+  let ok t body = passed (law t body) "()" in
+  let open_ ?(why = "this law is not proven") t body = warned (law t body) why "()" in
+  ok "Nums" "fn(xs, size(xs) = len(xs))";
+  ok "Two" "fn((xs, ys), app(xs, ys) = (xs ++ ys))";
+  ok "Two" "fn((xs, ys), size(xs ++ ys) = (size(xs) + size(ys)))";
+  ok "Two" "fn((xs, ys), rev(xs ++ ys) = (rev(ys) ++ rev(xs)))";
+  ok "×(Nums, Number)" "fn((xs, a), rev(xs ++ [a]) = ([a] ++ rev(xs)))";
+  ok "Nums" "fn(xs, len(rev(xs)) = len(xs))";
+  ok "String" "fn(s, len(rev(s)) = len(s))";
+  ok "Nums" "fn(xs, same(xs) = xs)";
+  ok "Two" "fn((xs, ys), not(len(zip2(xs, ys)) > len(xs)))";
+  ok "List(Nat)" "fn(xs, not(total(xs) < 0))";
+  (* The other list changes on the way. *)
+  ok "Two" "fn((xs, ys), onto(xs, ys) = (rev(xs) ++ ys))";
+  (* Built-in functions that go through a list *)
+  ok "Nums" "fn(xs, total(xs) = fold(+, 0, xs))";
+  ok "Two" "fn((xs, ys), fold(+, 0, xs ++ ys) = (fold(+, 0, xs) + fold(+, 0, ys)))";
+  ok "Two" "fn((xs, ys), fold(*, 1, xs ++ ys) = (fold(*, 1, xs) * fold(*, 1, ys)))";
+  ok "×(Number, Nums)" "fn((a, xs), fold(fn((n, x), n + 1), a, xs) = (a + len(xs)))";
+  ok "Nums" "fn(xs, lmap(id, xs) = xs)";
+  ok "Nums" "fn(xs, len(lmap(fn(x, x > 1), xs)) = len(xs))";
+  ok "Nums" "fn(xs, lmap(fn(x, x + 1), lmap(fn(x, 2 * x), xs)) = lmap(fn(x, (2 * x) + 1), xs))";
+  ok "Two" "fn((xs, ys), lmap(fn(x, 2 * x), xs ++ ys) = (lmap(fn(x, 2 * x), xs) ++ lmap(fn(x, 2 * x), ys)))";
+  ok "×(Number, Nums)" "fn((k, xs), fold(+, 0, lmap(fn(x, k * x), xs)) = (k * fold(+, 0, xs)))";
+  ok "×(Number, Nums)" "fn((k, xs), map2(fn(x, k * x), xs) = lmap(fn(x, x * k), xs))";
+  ok "Nums" "fn(xs, not(len(filter(fn(x, x > 0), xs)) > len(xs)))";
+  ok "Nums" "fn(xs, fold(+, 0, filter(fn(x, x > 0), xs)) > -1)";
+  ok "List(Integer)" "fn(xs, evens(lmap(fn(x, 2 * x), xs)))";
+  ok "List(List(Number))" "fn(xs, len(fold(cat, [], xs)) = fold(+, 0, lmap(len, xs)))";
+  (* A list made from a number *)
+  ok "Nat" "fn(n, len(up_to(n)) = n)";
+  ok "Nat" "fn(n, fold(+, 0, up_to(n)) = sum_to(n))";
+  ok "×(Nat, Number)" "fn((n, x), total(copies(n, x)) = (n * x))";
+  (* A wrong law is rejected only with a counterexample. *)
+  rejected (law "Nums" "fn(xs, rev(xs) = xs)") "the law does not hold for List [1, 2]";
+  rejected (law "Two" "fn((xs, ys), rev(xs ++ ys) = (rev(xs) ++ rev(ys)))") "the law does not hold for tuple ([0], [1])";
+  rejected (law "Nums" "fn(xs, not(total(xs) < 0))") "the law does not hold for List [-1]";
+  (* True, but it takes another law first. *)
+  open_ "Nums" "fn(xs, rev(rev(xs)) = xs)"
+    ~why:"induction on xs: proven for xs = [], but not the step to one more element";
+  open_ "String" "fn(s, rev(s) = onto(s, []))" ~why:"induction on s: proven for s = []";
+  open_ "Nums" "fn(xs, fold(fn((n, x), n + 1), 0, xs) = len(xs))" ~why:"induction on xs";
+  (* What has no result, or none for some lists, proves nothing. *)
+  open_ "Nums" "fn(xs, lost(xs) = (lost(xs) ++ [1]))";
+  open_ "Nums" "fn(xs, hole(xs) = hole(xs))";
+  open_ "Nums" "fn(xs, or(hole(xs) = 0, true))";
+  open_ "Nums" "fn(xs, len(lmap(fn(x, 1 / x), xs)) = len(xs))";
+  open_ "Nums" "fn(xs, len(filter(fn(x, (1 / x) > 0), xs)) < (len(xs) + 1))";
+  open_ "Nums" "fn(xs, or(fold(fn((a, x), a / x), 1, xs) = 0, true))";
+  (* `=` may not compare the elements. *)
+  open_ "List(fn(x, true))" "fn(xs, lmap(id, xs) = xs)";
+  (* For all types: a recursive function that does what lmap does is lmap. *)
+  passed (defs ^ "claim(Functor(Axm, Axm, List, fmap))") "";
+  passed (defs ^ "claim(Functor(Axm, Axm, List, fn(f, fn(xs, map2(f, xs)))))") "";
+  passed (defs ^ "claim(NatTrans(Axm, Axm, (List, fmap), (List, fn(f, fn(xs, lmap(f, xs)))), fn(a, id)))") "";
+  passed (defs ^ "claim(NatTrans(Axm, Axm, (List, fmap), (List, fmap), fn(a, same)))") "";
+  rejected (defs ^ "claim(Functor(Axm, Axm, List, twice))") "fmap does not keep the identity";
+  warned (defs ^ "claim(NatTrans(Axm, Axm, (List, fmap), (List, fmap), fn(a, rev)))") "naturality" "";
+  (* Generated: what is proven holds for the lists that are tried here. *)
+  Random.init 59;
+  let pick l = List.nth l (Random.int (List.length l)) in
+  let small () = string_of_int (Random.int 4 - 1) in
+  let number_step () =
+    pick
+      [ "head(xs) + f(tail(xs))"; "f(tail(xs)) + 1"; "2 * f(tail(xs))"; "(head(xs) * head(xs)) + f(tail(xs))";
+        "f(tail(xs)) - head(xs)"; "0 - f(tail(xs))"; "if(head(xs) > 0, 1 + f(tail(xs)), f(tail(xs)))";
+        "head(xs)"; "if(tail(xs) = [], 1, f(tail(tail(xs))))"; "len(xs) + f(tail(xs))"; "head(xs) * f(tail(xs))";
+        "abs(f(tail(xs)) - 1)"; "1 / head(xs)" ]
+  and list_step () =
+    pick
+      [ "[head(xs)] ++ f(tail(xs))"; "f(tail(xs)) ++ [head(xs)]"; "[2 * head(xs)] ++ f(tail(xs))"; "f(tail(xs))";
+        "[head(xs), head(xs)] ++ f(tail(xs))"; "[0] ++ f(tail(xs))"; "if(head(xs) > 0, [head(xs)] ++ f(tail(xs)), f(tail(xs)))";
+        "[len(xs)] ++ f(tail(xs))"; "[head(xs)] ++ f(f(tail(xs)))"; "tail(xs)"; "tail(f(tail(xs)))";
+        "lmap(fn(x, x + 1), f(tail(xs)))"; "f(tail(xs)) ++ f(tail(xs))" ]
+  in
+  let number_law () =
+    let c = small () and d = small () in
+    pick
+      [ "f(xs ++ ys) = (f(xs) + f(ys))"; "f(xs) = fold(+, 0, xs)"; p "f(xs) = ((%s * len(xs)) + %s)" c d;
+        p "f(xs) > %s" c; "f(xs ++ ys) = f(ys ++ xs)"; p "f([%s] ++ xs) = (f(xs) + %s)" c d; "not(f(xs) > len(xs))";
+        "f(lmap(fn(x, 2 * x), xs)) = (2 * f(xs))"; "f(xs) = f(xs ++ [0])"; "f(xs) = f(filter(fn(x, x > 0), xs))";
+        "f(xs) = fold(fn((a, x), a + x), 0, xs)"; "f(xs ++ [a]) = (f(xs) + a)"; "f(xs) = f(lmap(id, xs))" ]
+  and list_law () =
+    let c = small () in
+    pick
+      [ "f(xs ++ ys) = (f(xs) ++ f(ys))"; "f(xs ++ ys) = (f(ys) ++ f(xs))"; "f(xs) = xs"; "len(f(xs)) = len(xs)";
+        "not(len(f(xs)) > len(xs))"; p "len(f(xs)) = (%s * len(xs))" c; "f(xs) = lmap(fn(x, 2 * x), xs)";
+        "f(f(xs)) = f(xs)"; "f(xs) = filter(fn(x, x > 0), xs)"; "fold(+, 0, f(xs)) = fold(+, 0, xs)";
+        "f(xs ++ [a]) = ([a] ++ f(xs))"; "f(lmap(fn(x, 3 * x), xs)) = lmap(fn(x, 3 * x), f(xs))"; "f(xs) = []";
+        p "f([a] ++ xs) = ([%s * a] ++ f(xs))" c ]
+  in
+  let words = [ "[]"; "[0]"; "[1]"; "[0, 1]"; "[1, 1]"; "[2, 0, 1]"; "[1(/)(2), 3, 0, 0]"; "[-1, 2, -3, 1, 5]" ] in
+  let values =
+    List.concat_map
+      (fun x -> List.concat_map (fun y -> List.map (fun a -> p "L(%s, %s, %s)" x y a) [ "0"; "3" ]) words) words
+  in
+  let proven = ref 0 and refuted = ref 0 in
+  for _ = 1 to 400 do
+    let f, body =
+      if Random.bool () then (p "f => fn(xs, if(xs = [], %s, %s))" (pick [ "0"; "0"; "1"; small () ]) (number_step ()), number_law ())
+      else (p "f => fn(xs, if(xs = [], %s, %s))" (pick [ "[]"; "[]"; "[]"; "[1]" ]) (list_step ()), list_law ())
+    in
+    let src = p "%s\nL => fn((xs, ys, a), %s)\nproof(×(List(Number), List(Number), Number), L)" f body in
+    match verdict_of src with
+    | Passed ->
+      incr proven;
+      let session = Interp.session (Interp.create (fst (recorder []))) in
+      let r =
+        Result.map (String.concat "\n")
+          (Interp.eval_source session (p "%s\nL => fn((xs, ys, a), %s)\nand(%s)" f body (String.concat ", " values)))
+      in
+      check ("proven: " ^ src) (r = Ok "true") (fun () -> match r with Ok s | Error s -> s)
+    | Rejected _ -> incr refuted
+    | Warned _ -> ()
+  done;
+  check "generated laws about recursion over lists" (!proven > 40 && !refuted > 80) (fun () ->
+      p "%d proven, %d refuted" !proven !refuted)
+
 (* With names of groups as arguments, only those run. *)
 let () =
   groups
@@ -3953,6 +4094,7 @@ let () =
       ("random_subtypes", random_subtypes); ("recursive_types", recursive_types); ("laws", laws);
       ("endings", endings); ("sessions", sessions); ("subgroups", subgroups); ("metrics", metrics);
       ("alphabets", alphabets); ("unknown_lists", unknown_lists); ("induction", induction);
+      ("list_induction", list_induction);
       ("squares", squares); ("hypercomplex", hypercomplex); ("derivatives", derivatives);
       ("geometry", geometry); ("quantum", quantum); ("linear", linear); ("long_loops", long_loops);
       ("random_loops", fun () -> random_loops 250); ("random", random 30_000);

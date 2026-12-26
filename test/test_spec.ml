@@ -999,7 +999,14 @@ power  =>  on(Monoid, fn((S, op, e), fn((x, n), get(map(\n\
   let rev = "rev  => fn(xs, if(xs = [], [], rev(tail(xs)) ++ [head(xs)]))" in
   quoted rev;
   holds ~defs:(rev ^ "\n") "proof(×(Number, Number, Number), fn((a, b, c), rev([a, b, c]) = [c, b, a]))";
-  holds ~defs:(rev ^ "\n") "proof(List(Number), fn(xs, rev(rev(xs)) = xs))";
+  let numbers = "Numbers  => List(Number)" in
+  quoted numbers;
+  let defs = rev ^ "\n" ^ numbers ^ "\n" in
+  holds ~defs "proof(×(Numbers, Numbers), fn((xs, ys), rev(xs ++ ys) = (rev(ys) ++ rev(xs))))";
+  holds ~defs "proof(Numbers, fn(xs, len(rev(xs)) = len(xs)))";
+  holds ~defs "proof(×(Number, Numbers), fn((k, xs), fold(+, 0, lmap(fn(x, k * x), xs)) = (k * fold(+, 0, xs))))";
+  rejects ~defs "proof(Numbers, fn(xs, rev(xs) = xs))" "the law does not hold for List [1, 2]";
+  holds ~defs "proof(Numbers, fn(xs, rev(rev(xs)) = xs))";
   holds "proof(Number, fn(x, or(1(/)(x) = 0, true)))";
   let natural = "Natural  => fn(n, and(Integer(n), not(n < 0)))" and sum_to = "sum_to   => fn(n, if(n = 0, 0, n + sum_to(n - 1)))" in
   let pow = "pow      => fn((x, n), if(n = 0, 1, x * pow(x, n - 1)))" in
@@ -1084,6 +1091,9 @@ natural   =>  fn((Obj, Hom, comp, id), fn((Obj2, Hom2, comp2, id2), fn((F, fmap)
   quoted pair;
   let defs = from [ with_maybe; ""; list; ""; pair; ""; eta ] in
   holds ~defs "Functor(Axm, Axm, List, fmap_List)             =  true";
+  let recursive = "fmap_rec  => fn(f, fn(xs, if(xs = [], [], [f(head(xs))] ++ fmap_rec(f)(tail(xs)))))" in
+  quoted recursive;
+  holds ~defs:(recursive ^ "\n") "Functor(Axm, Axm, List, fmap_rec)  =  true";
   holds ~defs "NatTrans(Axm, Axm, list, maybe, η)             =  true";
   rejects ~defs "Functor(Axm, Axm, List, fn(f, fn(xs, [])))     =  true" "fmap does not keep the identity of";
   rejects ~defs "NatTrans(Axm, Axm, list, same, fn(a, head))    =  true" "η does not give a morphism for";

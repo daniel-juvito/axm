@@ -117,3 +117,23 @@ let rec mentions x (e : t) =
       | Claim (_, l, r) -> [ l; r ]
     in
     (not (List.mem x (names_of_let items))) && any (body :: List.concat_map item items)
+
+(* The same code, wherever it stands. *)
+let rec same (a : t) (b : t) =
+  let all = List.equal same in
+  match a.node, b.node with
+  | (Paren a | Infix (_, a)), _ -> same a b
+  | _, (Paren b | Infix (_, b)) -> same a b
+  | Num x, Num y -> Q.equal x y
+  | Chr x, Chr y -> x = y
+  | Str x, Str y | Op x, Op y | Name x, Name y -> x = y
+  | Bool x, Bool y -> x = y
+  | Wild, Wild -> true
+  | Call (f, xs), Call (g, ys) -> same f g && all xs ys
+  | Tuple xs, Tuple ys | List xs, List ys -> all xs ys
+  | Get (a, b), Get (c, d) -> same a c && same b d
+  | Fn (ps, a), Fn (qs, b) -> ps = qs && same a b
+  | Map { pairs; default }, Map { pairs = pairs'; default = default' } ->
+    List.equal (fun (k, v) (k', v') -> same k k' && same v v') pairs pairs'
+    && Option.equal same default default'
+  | _ -> false
