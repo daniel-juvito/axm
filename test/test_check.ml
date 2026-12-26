@@ -2072,6 +2072,53 @@ let inverses () =
   no "[on(diff(Number, {(0)}), id)(1), on(diff(Number, {(1)}), id)(1)]" "Number 1 is not in the domain";
   no "f = fn(z, inverse(diff(Number, {(z)}), *, 1))\n[f(0)(1), f(2)(1)]" "is not in the domain Group"
 
+(* injective, surjective and iso (section 16) *)
+let between_sets () =
+  let defs = "Two = {0, 1}\nBits = {true, false}\ndouble = fn(x, x(*)(2))\nhalf = fn(x, x(/)(2))\n" in
+  let holds src = passed (defs ^ src ^ " = true") "" in
+  let wrong src why =
+    passed (defs ^ src) "false";
+    rejected (defs ^ src ^ " = true") why
+  in
+  let open_ src what = warned (defs ^ src ^ " = true") what "" in
+  holds "iso(Number, Number, double, half)";
+  holds "iso(×(Number, Integer), ×(Integer, Number), swap, swap)";
+  holds "iso(Two, Bits, map((0, false), (1, true)), map((false, 0), (true, 1)))";
+  holds "iso({}, {}, id, id)";
+  (* Functions are compared by their results. *)
+  holds "iso(→(×(Two, Two), Two), →(Two, →(Two, Two)), fn(f, fn(a, fn(b, f(a, b)))), fn(h, fn((a, b), h(a)(b))))";
+  wrong "injective(→(Two, Two), →(Two, Two), fn(f, fn(x, 0)))" "f gives the same for both parts of tuple";
+  wrong "iso(Number, Number, double, id)" "the claim iso is false: g does not undo f for Number 1";
+  wrong "iso(Two, {0, 1, 2}, id, fn(x, if(=(x, 2), 0, x)))" "f does not undo g for Number 2";
+  wrong "iso(Two, {1}, id, id)" "f does not give a member of B for Number 0";
+  wrong "iso(Integer, Integer, double, half)" "g does not give a member of A for Number 1";
+  wrong "injective(Integer, {0, 1, 2}, fn(x, mod(x, 3)))" "f gives the same for both parts of tuple (0, 3)";
+  wrong "surjective(Two, Two, fn(x, 0), id)" "f does not undo g for Number 1";
+  (* What cannot be decided: a warning as a claim, and an error as a value *)
+  open_ "injective(Number, Number, fn(x, x(*)(x)(*)(x)))" "the claim injective is not proven: different members give different results";
+  open_ "injective(Char, Number, code)" "the claim injective is not proven";
+  let undecided src what =
+    let _, r, _ = both src in
+    check ("undecided: " ^ src) (match r with Error m -> contains m what | _ -> false) (fun () -> show r)
+  in
+  undecided "injective(Char, Number, code)" "cannot decide whether this is injective: ";
+  undecided "iso(Char, Number, code, char)" "cannot decide whether these are inverse functions: ";
+  rejected "iso(Number, Number, id) = true" "`iso` takes 4 argument(s), got 3";
+  rejected "iso(3, Number, id, id) = true" "`iso` expects a type or a set, got Number 3";
+  rejected "surjective(Number, Number, id, 3) = true" "`surjective` expects a function, got Number 3";
+  (* As a domain, and for all groups at once *)
+  let invert = "invert = on(iso, fn((A, B, f, g), (B, A, g, f)))\n" in
+  passed (invert ^ "iso(invert(Number, Number, succ, pred))") "true";
+  rejected (invert ^ "invert(Number, Number, succ, succ)") "is not in the domain iso: g does not undo f for Number 0";
+  let group law = "proof(Group, fn((S, op, e), " ^ law ^ "))" in
+  passed (group "sub(S, fn(a, iso(S, S, fn(x, op(a, x)), fn(x, op(inverse(S, op, e)(a), x)))))") "()";
+  passed (group "surjective(×(S, S), S, op, fn(x, (x, e)))") "()";
+  rejected (group "iso(S, S, inverse(S, op, e), id)") "the law does not hold for the structure ({0, 1, 2}";
+  rejected (group "sub(S, fn(a, injective(S, S, fn(x, e))))") "the law does not hold for the structure ({0, 1}";
+  rejected "proof(Monoid, fn((S, op, e), sub(S, fn(a, injective(S, S, fn(x, op(a, x)))))))" "the law does not hold for the structure";
+  (* The names are not reserved. *)
+  passed "iso = fn((a, b), a(+)(b))\niso(1, 2) = 3\nfn(injective, injective(+)(1))(2)" "3"
+
 let all_structures () =
   let proves t law = passed (Printf.sprintf "proof(%s, fn((S, op, e), %s))" t law) "()" in
   let open_ t law = warned (Printf.sprintf "proof(%s, fn((S, op, e), %s))" t law) "this law is not proven" "()" in
@@ -2940,6 +2987,6 @@ let infinities () =
       p "%d proven, %d refuted" !proven !refuted)
 
 let () =
-  fixtures (); ranges (); proofs (); contradictions (); infinities (); subtypes (); laws_of_types (); membership (); polynomials (); comparisons (); integers (); solutions (); claims (); categories (); functions (); axm (); restrictions (); inverses (); all_structures (); all_rings (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); groups (); long_loops (); random_loops 250; random 30_000 (); random ~library:true 6_000 ();
+  fixtures (); ranges (); proofs (); contradictions (); infinities (); subtypes (); laws_of_types (); membership (); polynomials (); comparisons (); integers (); solutions (); claims (); categories (); functions (); axm (); restrictions (); inverses (); between_sets (); all_structures (); all_rings (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); groups (); long_loops (); random_loops 250; random 30_000 (); random ~library:true 6_000 ();
   Sys.remove temp;
   finish "check"
