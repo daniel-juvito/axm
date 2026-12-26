@@ -3008,10 +3008,28 @@ let metrics () =
   no "nearest(Integer, number_distance)(1, [1(/)(2)])" "is not in the domain";
   is "lmap(ball(Number, number_distance)(5, 1), [3, 4, 5, 6, 7])" "[false, true, true, true, false]";
   is "ball(Number, number_distance)(5, 1)(\"a\")" "false";
-  is "sub(ball(Number, number_distance)(5, -1), {})" "true";
+  no "ball(Number, number_distance)(5, -1)" "is not in the domain";
+  (* In a graph. Inf is a distance too, but the way back has to be as long. *)
+  let graphs =
+    "V => [1, 2, 3, 4]\nS => {1, 2, 3, 4}\n\
+     path => fn((u, v), =(abs(u(-)(v)), 1))\n\
+     pairs => fn((u, v), and(path(u, v), ≠(u(+)(v), 5)))\n\
+     arrow => fn((u, v), =(v, u(+)(1)))\n\
+     Inf => map((inf, ()))\n"
+  in
+  is (graphs ^ "[graph_distance(V, path)(1, 4), graph_distance(V, pairs)(1, 2), graph_distance(V, path)(3, 3)]") "[3, 1, 0]";
+  is (graphs ^ "=(graph_distance(V, pairs)(1, 3), Inf)") "true";
+  is (graphs ^ "Metric(S, graph_distance(V, path))") "true";
+  is (graphs ^ "Metric(S, graph_distance(V, pairs))") "true";
+  is (graphs ^ "Metric(S, graph_distance(V, arrow))") "false";
+  is (graphs ^ "nearest(S, graph_distance(V, pairs))(1, [3, 4, 2])") "map((just, 2))";
+  is (graphs ^ "nearest(S, graph_distance(V, pairs))(1, [3, 4])") "map((just, 3))";
+  is (graphs ^ "filter(ball(S, graph_distance(V, path))(1, 2), V)") "[1, 2, 3]";
+  is (graphs ^ "filter(ball(S, graph_distance(V, pairs))(1, 100), V)") "[1, 2]";
+  is (graphs ^ "filter(ball(S, graph_distance(V, pairs))(1, Inf), V)") "[1, 2, 3, 4]";
   (* Not proven for all texts of one length, so a warning. *)
   open_ "nearest(Word(Char, 3), hamming)(\"cat\", [\"dog\", \"cot\"])" "map((just, \"cot\"))";
-  open_ "proof({0}, fn(_, Metric(Word(Char, 3), hamming)))" "()"
+  warned (defs ^ "proof({0}, fn(_, Metric(Word(Char, 3), hamming)))") "too long to follow" "()"
 
 (* Every law of examples/lib/hypercomplex.axm. Each is a program of its own,
    because one program with all of them is too long to follow. *)
