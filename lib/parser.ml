@@ -142,6 +142,23 @@ let imported files =
   let seen = ref [] in
   List.concat_map (one seen) files
 
+(* The files of an import, each a pair as in a let. *)
+let files parts =
+  List.map (function { node = Tuple [ l; r ]; _ } -> (l, r) | e -> import_usage e.pos) parts
+
+(* As in a let, what comes last is the body, also if it is a pair. *)
+let import_form pos parts =
+  match List.rev parts with
+  | body :: (_ :: _ as before) -> { pos; node = Let { items = imported (files (List.rev before)); body } }
+  | [ { node = Tuple _; _ } ] | [] -> import_usage pos
+  | [ e ] -> import_usage e.pos
+
+(* Does it look like a file and its names? *)
+let is_file (e : Ast.t) =
+  match e.node with
+  | Tuple [ { node = Str _ | Call ({ node = Str _; _ }, _); _ }; { node = Name _ | Call ({ node = Name _; _ }, _); _ } ] -> true
+  | _ -> false
+
 let is_names (e : Ast.t) =
   let name = function { node = Name _ | Wild; _ } -> true | _ -> false in
   name e || match e.node with Tuple es -> List.for_all name es | _ -> false
@@ -272,7 +289,7 @@ and operand s =
   let rec postfix e =
     if is s (Punct "(") then begin
       ignore (next s);
-      postfix (match e.node with Name "let" -> let_form s e.pos (list s ")") | Name "import" -> import_form s e.pos | _ -> call e (list s ")"))
+      postfix (match e.node with Name "let" -> let_form s e.pos (list s ")") | Name "import" -> import_form e.pos (list s ")") | _ -> call e (list s ")"))
     end
     else e
   in
@@ -292,26 +309,6 @@ and right s =
   if is s (Punct "=>") then
     fail_at (snd (peek s)) "a => b => c could mean two things; write (a => b) => c or a => (b => c)";
   b
-
-(* The files of an import, and its body if there is one. Only a file is written
-   with =>, so a pair as the body needs brackets. *)
-and import_parts s =
-  let rec go files =
-    let l = expr s in
-    if is s (Punct "=>") then begin
-      let files = (l, right s) :: files in
-      if is s (Punct ",") then (ignore (next s); go files)
-      else (expect s (Punct ")"); (List.rev files, None))
-    end
-    else if files = [] || not (is s (Punct ")")) then import_usage l.pos
-    else (ignore (next s); (List.rev files, Some l))
-  in
-  if is s (Punct ")") then import_usage (snd (peek s)) else go []
-
-and import_form s pos =
-  match import_parts s with
-  | files, Some body -> { pos; node = Let { items = imported files; body } }
-  | _, None -> import_usage pos
 
 (* Comma-separated expressions up to and including the closer. *)
 and list s close =
@@ -365,8 +362,10 @@ let entry s =
   | (Ident "import", _) :: (Punct "(", _) :: rest -> (
     let before = s.toks in
     s.toks <- rest;
-    match import_parts s with
-    | files, None -> imported files
+    match list s ")" with
+    (* Without a body the names are for the lines below. *)
+    | parts when parts <> [] && is_file (List.nth parts (List.length parts - 1)) && not (is s (Punct "(")) ->
+      imported (files parts)
     | _ ->
       s.toks <- before;
       [ Expr (item s) ])

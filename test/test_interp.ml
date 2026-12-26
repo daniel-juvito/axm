@@ -310,7 +310,7 @@ let grammar () =
   List.iter
     (fun s -> fails s "`import` takes files and then a body")
     [ "import()"; "import(\"m\")"; "x => import(\"m\")"; "import(cat(\"m\", \"n\"))"; "import(1, 2)"; "1 + import(\"m\" => M)";
-      "import(\"m\" => M, 1, 2)"; "import((\"m\", M), 1)" ];
+      "import(\"m\" => M, 1, 2)"; "1 + import((\"m\", M))"; "import((\"m\", M, N), 1)" ];
   fails "x => \"m\"\nimport(x => M, 1)" "`import` expects the path of a file as a text";
   List.iter
     (fun s -> fails s "`import` gives a file a name, and then takes names from it")
@@ -776,6 +776,12 @@ let modules () =
   good "import: inside a function and a let"
     (("main.axm", "[let(x => import(\"lib\" => L(inc, two), inc(two)), x), fn(two, import(\"lib\" => L(inc), let(a => inc(two), (two, a))))(7)]") :: lib)
     "[3, (7, 8)]";
+  (* a => b is the pair (a, b) *)
+  good "import: pairs" (("main.axm", "import((\"lib\", L), (\"lib\", M(inc, two)), [inc(two), L(\"two\")])") :: lib) "[3, 2]";
+  good "import: a pair as the body" (("main.axm", "[import(\"lib\" => L(two), two => 1), import((\"lib\", L(inc)), (\"a\", inc(1)))]") :: lib)
+    "[(2, 1), (\"a\", 2)]";
+  good "import: pairs on a line" (("main.axm", "import((\"lib\", L), (\"lib\", M(inc)))\ninc(L(\"two\"))") :: lib) "3";
+  good "import: a pair as the body on a line" (("main.axm", "import(\"lib\" => L(inc), ((\"a\", inc(1))))") :: lib) "(\"a\", 2)";
   bad "let: an error in a library"
     (("main.axm", "import(\"lib\" => L(half))\nlet((b, half(a)), (a, 0), b)") :: lib)
     "main.axm:3:9: division by zero\n  inside " "";

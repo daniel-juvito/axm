@@ -2081,6 +2081,7 @@ There are two forms:
 
 So `import` is a `let` whose first values are those of files. The rest follows from that:
 
+- `"m" => M` is the pair `("m", M)`, so a file can also be written as `("m", M)` or `("m", M(f, g))`. What comes last is the body, also if it is a pair.
 - The names in brackets are found by name, so `M(f, g)` and `M(g, f)` are the same.
 - They need a Theory. A file with another value, such as a map, a set or a function, only gets a name.
 - A name that the Theory does not export is an error, also if it is not used.

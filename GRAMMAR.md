@@ -47,6 +47,8 @@ files     = "import" "(" file { "," file } ")" ;                  (* [D14] *)
 
 A line that starts with `(` must be the first one or have a `blank` in the `separator` before it.
 
+An `import` on a line of its own is a `files` if its last part looks like a `file`. A pair such as `("a", x)` as its body needs a second pair of brackets there.
+
 After `=>` more newlines may follow, in files too.
 
 ## Expressions
@@ -97,7 +99,8 @@ key      = "_"                                (* default, at most once *)
          | expr ;                             (* evaluated *)  (* [D10] *)
 export   = "export" "(" [ name { "," name } ] ")" ;
 import   = "import" "(" file { "," file } "," expr ")" ;          (* [D14] *)
-file     = path "=>" name [ "(" name { "," name } ")" ] ;
+file     = path "=>" taken | "(" path "," taken ")" ;
+taken    = name [ "(" name { "," name } ")" ] ;
 path     = string [ "(" [ args ] ")" ] ;      (* arguments of the file *)
 set      = "set" "(" [ args ] ")" ;           (* same as { ... } *)
 ```
