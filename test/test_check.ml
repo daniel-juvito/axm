@@ -2691,7 +2691,33 @@ let random_loops n =
       (fun () -> shown v)
   done
 
+(* Every law of examples/lib/hypercomplex.axm. Each is a program of its own,
+   because one program with all of them is too long to follow. *)
+let hypercomplex () =
+  let lib = Filename.concat (Sys.getcwd ()) "../examples/lib/hypercomplex" in
+  let import = Printf.sprintf "open(import(\"%s\"))\n" lib in
+  let p = Printf.sprintf in
+  let proven law = List.iter (fun a -> passed (import ^ p "%s(%s) = true" law a) "") in
+  let associative = [ "dual"; "complex"; "split_complex"; "quaternion" ] in
+  List.iter (fun a -> proven "Ring" [ p "ring(%s)" a ]; proven "VectorSpace" [ p "space(%s)" a ]) associative;
+  proven "commutative" [ "dual"; "complex"; "split_complex" ];
+  proven "alternative" [ "quaternion"; "octonion" ];
+  proven "composition" (associative @ [ "octonion" ]);
+  proven "conjugates" (associative @ [ "octonion"; "sedenion" ]);
+  passed (import ^ "[commutative(quaternion), commutative(octonion)]") "[false, false]";
+  passed (import ^ "[Field(ring(dual)), Field(ring(split_complex))]") "[false, false]";
+  (* The named operations are folds, and the octonions have none. *)
+  let units = "i = ((0, 1), (0, 0))\nj = ((0, 0), (1, 0))\nk = ((0, 0), (0, 1))\n" in
+  passed (import ^ units ^ "[quaternion_mul(i, j, k), quaternion_mul()]") "[((-1, 0), (0, 0)), ((1, 0), (0, 0))]";
+  passed (import ^ "complex_mul((0, 1), (0, 1), (0, 1))") "(0, -1)";
+  rejected (import ^ units ^ "o = (i, j)\ntimes(octonion)(o, o, o)") "takes 2 argument(s), got 3";
+  (* A number without an inverse. *)
+  passed (import ^ "=([reciprocal(dual)((0, 1)), reciprocal(split_complex)((1, 1)), reciprocal(complex)((0, 0))], [nothing, nothing, nothing])")
+    "true";
+  passed (import ^ "reciprocal(quaternion)(((1, 1), (1, 1)))")
+    "map((just, ((1/4, -1/4), (-1/4, -1/4))))"
+
 let () =
-  fixtures (); ranges (); proofs (); subtypes (); laws_of_types (); membership (); polynomials (); comparisons (); integers (); solutions (); claims (); categories (); functions (); axm (); restrictions (); inverses (); all_structures (); all_rings (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); long_loops (); random_loops 250; random 30_000 (); random ~library:true 6_000 ();
+  fixtures (); hypercomplex (); ranges (); proofs (); subtypes (); laws_of_types (); membership (); polynomials (); comparisons (); integers (); solutions (); claims (); categories (); functions (); axm (); restrictions (); inverses (); all_structures (); all_rings (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); long_loops (); random_loops 250; random 30_000 (); random ~library:true 6_000 ();
   Sys.remove temp;
   finish "check"

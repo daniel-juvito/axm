@@ -96,9 +96,10 @@ What is not proven is a warning (section 8 of the spec). Limits so far:
 
 ## Using axm for axm
 
-Three pieces written in axm itself, in this order. They do not belong to one stage.
+Pieces written in axm itself, in this order. They do not belong to one stage.
 
 - [x] A small library in axm, `examples/lib/prelude.axm`, with helpers for lists, `Maybe`, text and structures. The checker proves its laws, such as that `List` is a functor. `sort` comes later (Stage 5).
+- [x] Hypercomplex numbers, `examples/lib/hypercomplex.axm`: one construction gives the complex, dual and split-complex numbers, the quaternions, the octonions and the sedenions, with their laws (issue 40).
 - [ ] Small programs with effects, such as Collatz with its results written to a file, or a summary of the output of `dune test`. They try out effects and strings.
 - [ ] A small evaluator for arithmetic expressions. A full interpreter in axm that replaces the one in OCaml is not planned.
 
