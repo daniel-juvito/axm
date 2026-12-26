@@ -48,6 +48,8 @@ CI runs the build, the tests and the examples on every pull request and on every
 
 `examples/lib/geometry.axm` has points, lines, circles, triangles and moves of the plane, all exact: midpoints, bisectors, tangents, the circle through three points, mirrors and turns. It works with squares of distances, because `Number` has no roots. `examples/geometry.axm` shows it, and proves theorems such as those of Pythagoras, Thales and Euler for all points.
 
+`examples/lib/series.axm` has formal power series, as lists of coefficients that may go on forever: products, `reciprocal`, `to_power`, infinite products, slopes and integrals, over the numbers or over any ring. `examples/series.axm` counts with them. `examples/string_theory.axm` builds on them: why strings need 26 or 10 dimensions, their numbers of states, and the Virasoro algebra. It says which parts are assumed from physics.
+
 ## Documents
 
 | File | Contents |

@@ -3467,6 +3467,55 @@ let geometry () =
   holds "×(Line, Point, Point, Point)" (areas "mirror(w)" "neg");
   wrong three "fn((p, q, r), let(m => mirror((0, 1, 0)), area(m(p), m(q), m(r)) = area(p, q, r)))"
 
+(* examples/lib/series.axm: laws for all polynomials of a few coefficients, and
+   the claims of examples/string_theory.axm with something wrong in them. *)
+let series () =
+  let lib name = Filename.concat (Sys.getcwd ()) ("../examples/lib/" ^ name) in
+  let defs = Printf.sprintf "open(import(\"%s\"))\n" (lib "series") in
+  let is src want = passed (defs ^ src) want and no src want = rejected (defs ^ src) want in
+  let law n body =
+    let t = String.concat ", " (List.init n (fun _ -> "Number")) in
+    let xs = String.concat ", " (List.init n (fun i -> String.make 1 (Char.chr (97 + i)))) in
+    Printf.sprintf "%sproof(×(%s), fn((%s), %s))" defs t xs body
+  in
+  let holds n body = passed (law n body) "()" in
+  let wrong n body = rejected (law n body) "the law does not hold for" in
+  holds 9 "(([a, b, c] times [d, e, f]) times [g, h, i]) = ([a, b, c] times ([d, e, f] times [g, h, i]))";
+  holds 6 "([a, b, c] times [d, e, f]) = ([d, e, f] times [a, b, c])";
+  holds 6 "([a, b] times ([c, d] plus [e, f])) = (([a, b] times [c, d]) plus ([a, b] times [e, f]))";
+  holds 3 "([1] times [a, b, c]) = [a, b, c]";
+  holds 6 "slope([a, b, c] times [d, e, f]) = (([a, b, c] times slope([d, e, f])) plus (slope([a, b, c]) times [d, e, f]))";
+  wrong 6 "slope([a, b, c] times [d, e, f]) = (slope([a, b, c]) times slope([d, e, f]))";
+  wrong 4 "([a, b] times [c, d]) = [a * c, b * d]";
+  holds 3 "slope(integral([a, b, c], 7)) = [a, b, c]";
+  no "reciprocal([0, 1])" "division by zero";
+  no "reciprocal([])" "`head` of an empty list";
+  no "to_power([1], 1 / 2)" "is not in the domain";
+  no "coefficient([1], -1)" "is not in the domain";
+  no "monomial(1, -1)" "is not in the domain";
+  (* A series that is given by its own reciprocal: f = 1 + x/f. *)
+  is "take(6, let(f => cat([1], defer(reciprocal(f))), f))" "[1, 1, -1, 2, -5, 14]";
+  (* Over other rings: the numbers modulo 2, and a function for every ring. *)
+  is "(T, p, z, m, e) => series({0, 1}, fn((x, y), mod(x + y, 2)), 0, *, 1)\nm(m([1, 1], [1, 1]), [1, 1])" "[1, 1, 1, 1]";
+  is
+    (Printf.sprintf "D => import(\"%s\")\nf => fn((S, add, zero, mul, one), fn(x, mul(x, mul(x, x))))\n\
+                     D(derivative)(f)(series(Number, +, 0, *, 1))([1, 1])" (lib "derivative"))
+    "[3, 6, 3]";
+  (* The dimensions of a string, and its algebra. *)
+  let energy = "bosonic => fn(D, (D - 2) * (-1 / 24))\n" in
+  is (energy ^ "proof(Number, fn(D, ((bosonic(D) + 1) = 0) = (D = 26)))") "()";
+  no (energy ^ "proof(Number, fn(D, ((bosonic(D) + 1) = 0) = (D = 25)))") "the law does not hold for";
+  let jacobi extra =
+    "bracket => fn((c, x, y), let((a, m, _) => x, (b, n, _) => y,\n\
+    \  (a * b * (m - n), m + n, if((m + n) = 0, a * b * c * " ^ extra ^ ", 0))))\n\
+     third => fn((c, x, y, z), let((_, _, r) => bracket(c, bracket(c, x, y), z), r))\n\
+     proof(×(Number, Integer, Integer, Integer), fn((c, l, m, n), let(\n\
+    \  (x, y, z) => ((1, l, 0), (1, m, 0), (1, n, 0)),\n\
+    \  (third(c, x, y, z) + third(c, y, z, x) + third(c, z, x, y)) = 0)))"
+  in
+  is (jacobi "((m * m * m) - m)") "()";
+  no (jacobi "(m * m)") "the law does not hold for"
+
 (* Types that are a number or one of a few other values. *)
 let infinities () =
   let defs =
@@ -3713,7 +3762,7 @@ let () =
       ("endings", endings); ("sessions", sessions); ("subgroups", subgroups); ("metrics", metrics);
       ("alphabets", alphabets); ("unknown_lists", unknown_lists);
       ("squares", squares); ("hypercomplex", hypercomplex); ("derivatives", derivatives);
-      ("geometry", geometry); ("long_loops", long_loops);
+      ("geometry", geometry); ("series", series); ("long_loops", long_loops);
       ("random_loops", fun () -> random_loops 250); ("random", random 30_000);
       ("random_library", random ~library:true 6_000) ];
   Sys.remove temp;
