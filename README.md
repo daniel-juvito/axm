@@ -83,3 +83,5 @@ CI runs the build, the tests and the examples on every pull request and on every
 | `test/test_interp.ml` | Everything else |
 | `test/examples.sh` | Runs every program in `examples/` with the real binary, and checks `examples/lib/` |
 | `examples/lib/statistics.axm` | Exact probability and statistics, with dice and Bayes in `examples/statistics.axm` |
+| `examples/lib/distributions.axm` | The binomial, hypergeometric and geometric distributions, with coins, cards and dice in `examples/distributions.axm` |
+| `examples/permutation_test.axm` | Whether two groups differ or it is chance, with `permutation_test` of `examples/lib/statistics.axm` |
