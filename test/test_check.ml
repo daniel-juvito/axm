@@ -2109,12 +2109,11 @@ let between_sets () =
   wrong "surjective(Two, Two, fn(x, 0), id)" "f does not undo g for Number 1";
   (* What cannot be decided: a warning as a claim, and an error as a value *)
   open_ "injective(Number, Number, fn(x, x(*)(x)(*)(x)))" "the claim injective is not proven: different members give different results";
-  open_ "injective(Char, Number, code)" "the claim injective is not proven";
   let undecided src what =
     let _, r, _ = both src in
     check ("undecided: " ^ src) (match r with Error m -> contains m what | _ -> false) (fun () -> show r)
   in
-  undecided "injective(Char, Number, code)" "cannot decide whether this is injective: ";
+  undecided "injective(Number, Number, fn(x, x(*)(x)(*)(x)))" "cannot decide whether this is injective: ";
   undecided "iso(Char, Number, code, char)" "cannot decide whether these are inverse functions: ";
   rejected "claim(iso(Number, Number, id))" "`iso` takes 4 argument(s), got 3";
   rejected "claim(iso(3, Number, id, id))" "`iso` expects a type or a set, got Number 3";
@@ -2131,6 +2130,95 @@ let between_sets () =
   rejected "proof(Monoid, fn((S, op, e), sub(S, fn(a, injective(S, S, fn(x, op(a, x)))))))" "the law does not hold for the structure";
   (* The names are not reserved. *)
   passed "iso => fn((a, b), a(+)(b))\nclaim(=(iso(1, 2), 3))\nfn(injective, injective(+)(1))(2)" "3"
+
+(* Laws about Char, where a character stands for its code *)
+let characters () =
+  let defs =
+    "Code => fn(n, and(Integer(n), not(n(<)(0)), n(<)(1114112), or(n(<)(55296), n(>)(57343))))\n\
+     Points => fn(n, and(Integer(n), not(n(<)(0)), n(<)(1114112)))\n\
+     Upper => fn(c, and(Char(c), code(c)(>)(64), code(c)(<)(91)))\n\
+     Lower => fn(c, and(Char(c), code(c)(>)(96), code(c)(<)(123)))\n"
+  in
+  let holds t law = passed (defs ^ Printf.sprintf "proof(%s, %s)" t law) "()" in
+  let open_ t law = warned (defs ^ Printf.sprintf "proof(%s, %s)" t law) "this law is not proven" "()" in
+  let no t law why = rejected (defs ^ Printf.sprintf "proof(%s, %s)" t law) ("the law does not hold for " ^ why) in
+  let claim c = passed (defs ^ "claim(" ^ c ^ ")") "" in
+  let warns c = warned (defs ^ "claim(" ^ c ^ ")") "is not proven" "" in
+  claim "iso(Char, Code, code, char)";
+  claim "iso(Code, Char, char, code)";
+  claim "iso(Upper, Lower, fn(c, char(code(c)(+)(32))), fn(c, char(code(c)(-)(32))))";
+  claim "injective(Char, Number, code)";
+  claim "iso(×(Char, Number), ×(Number, Char), swap, swap)";
+  (* The surrogates are the code of no character. *)
+  warns "iso(Char, Points, code, char)";
+  warns "iso(Char, Integer, code, char)";
+  warns "iso(Char, Char, fn(c, char(code(c)(+)(1))), fn(c, char(code(c)(-)(1))))";
+  holds "Char" "fn(c, or(code(c)(<)(55296), code(c)(>)(57343)))";
+  holds "Char" "fn(c, =(code(char(code(c))), code(c)))";
+  open_ "Points" "fn(n, =(code(char(n)), n))";
+  no "Char" "fn(c, ≠(code(c), 55295))" "Char";
+  no "Char" "fn(c, ≠(code(c), 57344))" "Char";
+  (* That there is a character is only true if its code is one. *)
+  holds "Code" "fn(n, not(sub(inter(Char, fn(c, =(code(c), n))), {})))";
+  no "Points" "fn(n, not(sub(inter(Char, fn(c, =(code(c), n))), {})))" "Number 55296";
+  no "×(Integer, Integer)" "fn((n, m), not(sub(inter(Char, fn(c, =(code(c), n))), {})))" "tuple (-1, 0)";
+  (* With characters written out, and other kinds of values *)
+  holds "Char" "fn(c, or(=(c, 'a'), ≠(code(c), 97)))";
+  no "Char" "fn(c, or(=(c, 'a'), ≠(code(c), 98)))" "Char 'b'";
+  holds "diff(Char, {('a')})" "fn(c, ≠(code(c), 97))";
+  holds "Upper" "fn(c, not(=(c, 'a')))";
+  holds "×(Char, Char)" "fn((c, d), =(c(=)(d), code(c)(=)(code(d))))";
+  no "Upper" "fn(c, code(c)(<)(90))" "Char 'Z'";
+  holds "Char" "fn(c, ≠(c, code(c)))";
+  holds "union(Char, Number)" "fn(x, or(Number(x), =(char(code(x)), x)))";
+  holds "×(Char, Char)" "fn((c, d), or(≠(code(c), code(d)), =(c, d)))";
+  (* What is proven holds for characters at every edge, and for others. *)
+  Random.init 43;
+  let p = Printf.sprintf in
+  let pick l = List.nth l (Random.int (List.length l)) in
+  let edges = [ 0; 31; 32; 64; 65; 90; 91; 96; 97; 98; 122; 123; 55264; 55294; 55295; 57344; 57345; 57376; 1114079; 1114111 ] in
+  let number () =
+    let c = pick [ "c"; "d" ] in
+    pick [ p "code(%s)" c; p "code(%s)(+)(%d)" c (pick [ -32; -1; 1; 32 ]); string_of_int (pick edges); p "mod(code(%s), 2)" c ]
+  in
+  let letter () = pick [ "c"; "d"; "'a'"; "'Z'"; p "char(%s)" (number ()); p "char(code(c)(+)(%d))" (pick [ -32; 1; 32 ]) ] in
+  let rec test d =
+    match Random.int (if d = 0 then 4 else 7) with
+    | 0 -> p "=(%s, %s)" (letter ()) (letter ())
+    | 1 -> p "=(%s, %s)" (number ()) (number ())
+    | 2 -> p "%s(<)(%s)" (number ()) (number ())
+    | 3 -> p "%s(%s)" (pick [ "Char"; "Code"; "Upper"; "Lower" ]) (letter ())
+    | 4 -> p "or(%s, %s)" (test (d - 1)) (test (d - 1))
+    | 5 -> p "and(%s, %s)" (test (d - 1)) (test (d - 1))
+    | _ -> p "not(%s)" (test (d - 1))
+  in
+  let law () =
+    let a = test 1 and b = test 1 and k = pick [ 1; 32 ] in
+    pick
+      [ a; p "or(%s, not(%s))" a a; p "=(or(%s, %s), or(%s, %s))" a b b a;
+        p "or(not(%s), %s)" a b; p "or(≠(code(c)(+)(%d), code(d)), =(char(code(c)(+)(%d)), d))" k k;
+        p "=(=(c, d), =(code(c), code(d)))" ]
+  in
+  let proven = ref 0 and refuted = ref 0 in
+  for _ = 1 to 400 do
+    let t = pick [ "×(Char, Char)"; "×(Upper, Char)"; "×(Lower, Upper)"; "×(diff(Char, {('a')}), Char)" ] and body = law () in
+    let defs = p "%sL => fn((c, d), %s)\nT => %s\n" defs body t in
+    let src = defs ^ "proof(T, L)" in
+    let v, r, _ = both src in
+    agree src v r;
+    match v with
+    | Passed ->
+      incr proven;
+      let pairs = List.concat_map (fun x -> List.map (fun y -> p "(char(%d), char(%d))" x y) edges) edges in
+      let each = List.map (fun v -> p "or(not(T%s), L%s)" v v) pairs in
+      let session = Interp.session (Interp.create (fst (recorder []))) in
+      let r = Result.map (String.concat "\n") (Interp.eval_source session (p "%sand(%s)" defs (String.concat ", " each))) in
+      check ("proven: " ^ src) (r = Ok "true") (fun () -> match r with Ok s | Error s -> s)
+    | Rejected _ -> incr refuted
+    | Warned _ -> ()
+  done;
+  check "generated laws about characters" (!proven > 80 && !refuted > 50) (fun () ->
+      p "%d proven, %d refuted" !proven !refuted)
 
 let all_structures () =
   let proves t law = passed (Printf.sprintf "proof(%s, fn((S, op, e), %s))" t law) "()" in
@@ -3025,7 +3113,7 @@ let () =
       ("laws_of_types", laws_of_types); ("membership", membership); ("polynomials", polynomials);
       ("comparisons", comparisons); ("integers", integers); ("solutions", solutions); ("claims", claims);
       ("categories", categories); ("functions", functions); ("axm", axm); ("restrictions", restrictions);
-      ("inverses", inverses); ("between_sets", between_sets); ("all_structures", all_structures); ("all_rings", all_rings);
+      ("inverses", inverses); ("between_sets", between_sets); ("characters", characters); ("all_structures", all_structures); ("all_rings", all_rings);
       ("random_subtypes", random_subtypes); ("recursive_types", recursive_types); ("laws", laws);
       ("endings", endings); ("sessions", sessions); ("subgroups", subgroups);
       ("hypercomplex", hypercomplex); ("long_loops", long_loops);

@@ -940,6 +940,10 @@ power  =>  on(Monoid, fn((S, op, e), fn((x, n), get(map(\n\
   rejects "injective(Number, Number, fn(x, x(*)(x)))   =  true" "f gives the same for both parts of tuple (1, -1)";
   rejects ~defs:doubled "surjective(Integer, Integer, double, half)  =  true"
     "g does not give a member of A for Number 1";
+  let points = "Code  => fn(n, and(Integer(n), not(n(<)(0)), n(<)(1114112), or(n(<)(55296), n(>)(57343))))" in
+  quoted points;
+  holds ~defs:points "iso(Char, Code, code, char)  =  true";
+  holds "proof(Char, fn(c, =(char(code(c)), c)))";
   holds "proof(Group, fn((S, op, e), iso(S, S, inverse(S, op, e), inverse(S, op, e))))  =  ()";
   (* The definitions in the spec, and what is built in. *)
   List.iter
