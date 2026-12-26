@@ -194,6 +194,27 @@ let aside st f =
   st.steps <- st.steps + spare - used;
   r
 
+(* What the tests ask about a proof, see Subtype.trying. It has the steps of a
+   program of its own, and leaves nothing behind. *)
+let apart st f =
+  let before = { st with pos = st.pos } in
+  st.steps <- 0;
+  st.spare <- 0;
+  st.quiet <- st.quiet + 1;
+  Fun.protect
+    (fun () -> try f before.pos with Tired | Stack_overflow -> ())
+    ~finally:(fun () ->
+      st.pos <- before.pos; st.own <- before.own; st.site <- before.site;
+      st.steps <- before.steps; st.spare <- before.spare;
+      st.level <- before.level; st.lowest <- before.lowest;
+      st.stack <- before.stack; st.active <- before.active; st.edges <- before.edges;
+      st.finished <- before.finished; st.finished_size <- before.finished_size;
+      st.may_fail <- before.may_fail; st.may_escape <- before.may_escape;
+      st.quiet <- before.quiet; st.asking <- before.asking; st.assumed <- before.assumed;
+      st.warnings <- before.warnings; st.folded <- before.folded;
+      st.fns <- before.fns; st.thunks <- before.thunks;
+      st.laws <- before.laws; st.members <- before.members)
+
 (* Something here is not known, so an earlier error is possible... *)
 let unsure st = st.may_fail <- true
 
@@ -3325,6 +3346,7 @@ and predicates st : v Subtype.world =
       Some { Subtype.base; onto; member; written = (fun v -> text (member v)) }
   in
   { cover; assumed = []; pending = []; laws = []; steps = Subtype.no_steps;
+    apart = apart st;
     same = same 4;
     name = (function
         | Op o -> Some o
@@ -3755,8 +3777,8 @@ and structure ?(laws = []) st name parts =
       | Fn (params, body) ->
         let test = Fn { params; body; env; folds = [] } in
         if List.exists is_objects sets then
-          if aside st (fun () -> Symbolic.proven (predicates st) sets test) then `Proven
-          else
+          let w = predicates st in
+          let try_types () =
             let fails v =
               attempt st (fun () -> Subtype.ask (fun () -> apply st test (describe_value v)))
               = Some (Bool (Some false))
@@ -3764,7 +3786,18 @@ and structure ?(laws = []) st name parts =
             Structure.try_types law ~fails
               ~inside:(fun e v ->
                 Option.value (attempt st (fun () -> inside e v)) ~default:`Undecided)
-        else if Structure.is_free law ~elements:(is_elements st) parts then `Proven
+          in
+          if aside st (fun () -> Symbolic.proven w sets test) then begin
+            Subtype.trying w (fun t ->
+                t.about_types w (name ^ law.about) (List.map snd parts) (fun () -> try_types () <> `Undecided));
+            `Proven
+          end
+          else try_types ()
+        else if Structure.is_free law ~elements:(is_elements st) parts then begin
+          let w = predicates st in
+          Subtype.trying w (fun trial -> trial.law w t test);
+          `Proven
+        end
         else aside st (fun () -> Subtype.decide { (predicates st) with laws } t test)
       | _ -> assert false
   and inside e v =
