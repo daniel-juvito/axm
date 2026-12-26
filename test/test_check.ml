@@ -364,6 +364,83 @@ let ranges () =
   done;
   check "ranges" true (fun () -> "")
 
+(* A law that is not proven is rejected if a claim next to it is about a value
+   for which it is false. *)
+let contradictions () =
+  let law = "P = fn(x, ≠(x(*)(x)(*)(x), 1000003(*)(1000003)(*)(1000003)))\n" in
+  let not_proven = "not proven" in
+  let wrong src why = rejected (law ^ src) why in
+  let open_ src out = warned (law ^ src) not_proven out in
+  let why = "the law does not hold for Number 1000003" in
+  open_ "proof(Number, P)" "()";
+  (* In either order, and in any form that tells the value *)
+  wrong "proof(Number, P)\nproof({1000003}, fn(x, not(P(x))))" why;
+  wrong "proof({1000003}, fn(x, not(P(x))))\nproof(Number, P)" why;
+  wrong "proof(Number, P)\nP(1000003) = false" why;
+  wrong "c = 1000003\nproof(Number, P)\nP(c) = false" why;
+  wrong "c = succ(1000002)\nproof(Number, P)\nP(c) = false" why;
+  wrong "proof(Number, P)\nP(1000000(+)(3)) = false" why;
+  wrong "claim(P(1000003)(=)(false), proof(Number, P), 1)" why;
+  wrong "f = fn(n, claim(P(1000003)(=)(false), proof(Number, P), n))\nf(1)" why;
+  wrong "sub(Number, P) = true\nP(1000003) = false" "unification of false and true fails";
+  (* As a part of what the law is about *)
+  wrong "proof(×(Number, Number), fn((x, y), or(P(x), =(y, 1))))\nP(1000003) = false" "tuple (1000003, ";
+  wrong "proof(List(Number), fn(l, or(=(l, []), P(head(l)))))\nP(1000003) = false" "1000003";
+  (* The claims of a structure *)
+  let near = "max = fn((x, y), if(x(>)(y), x, y))\nm = fn((x, y), if(and(=(x, 1000003), =(y, 1000003)), 0, max(x, y)))\n" in
+  wrong (near ^ "Semigroup(Number, m) = true\nm(1000003, 1000003) = 0") "it is not associative for";
+  (* Nothing is made up: what is not known to fail stays a warning. *)
+  open_ "proof(Number, P)\nP(1000002) = true" "()";
+  open_ "proof(Number, fn(x, or(P(x), =(x, 1000003))))\nP(1000003) = false" "()";
+  open_ "proof(Number, P)\n[1000003]" "();[1000003]";
+  open_ "f = fn((c, n), claim(proof(Number, P), n))\nf(1000003, 1)" "1";
+  open_ "proof(diff(Number, {1000003}), P)\nP(1000003) = false" "()";
+  (* A value that is not computed is not computed for this either. *)
+  open_ "proof(Number, P)\n=(if(true, 1, 5(/)(0)), 1) = true" "()";
+  open_ "far = cat([1], defer([1(/)(0)]))\nproof(Number, P)\n=(head(far), 1) = true" "()";
+  (* The search does not use up what the rest of the program needs. *)
+  wrong "slow = fn((x, n), if(=(n, 0), P(x), slow(x, n(-)(1))))\nQ = fn(x, or(slow(x, 30), =(x, 1000003)))\nproof(Number, Q)\nP(1000003) = false\n1(/)(0)"
+    "division by zero";
+  (* In a module: its claims are its own. *)
+  let lib = Filename.temp_file "axm" ".axm" in
+  let write src = Out_channel.with_open_bin lib (fun oc -> output_string oc (law ^ src)) in
+  let import = Printf.sprintf "L = import(\"%s\")\n" lib in
+  write "proof(Number, P)\nproof({1000003}, fn(x, not(P(x))))";
+  rejected (import ^ "1") why;
+  write "proof(Number, P)";
+  warned (law ^ import ^ "P(1000003) = false\n1") not_proven "1";
+  Sys.remove lib;
+  (* Generated: laws that fail for one far value, next to claims about others. *)
+  Random.init 51;
+  let pick l = List.nth l (Random.int (List.length l)) in
+  let p = Printf.sprintf in
+  for _ = 1 to 150 do
+    let c = 1_000 + Random.int 1_000_000 in
+    let other = c + pick [ 0; 0; 1; -1; 7 ] in
+    let bad = p "fn(x, ≠(x(*)(x)(*)(x), %d(*)(%d)(*)(%d)))" c c c in
+    let claim v =
+      pick
+        [ p "Q(%d) = %b" v (v <> c); p "proof({%d}, fn(x, =(Q(x), %b)))" v (v <> c);
+          p "=(Q(%d(+)(%d)), %b) = true" (v - 5) 5 (v <> c) ]
+    in
+    let use =
+      pick
+        [ "proof(Number, Q)"; "proof(Integer, Q)"; "sub(Integer, Q) = true";
+          "proof(×(Number, Bool), fn((x, b), or(b, Q(x))))"; "proof(List(Number), fn(l, or(=(l, []), Q(head(l)))))" ]
+    in
+    let lines = pick [ [ use; claim other ]; [ claim other; use ] ] in
+    let src = p "Bool = {true, false}\nQ = %s\n%s" bad (String.concat "\n" lines) in
+    let v, r, _ = both (prelude ^ "\n" ^ src) in
+    agree src v r;
+    check ("contradiction: " ^ src)
+      (match v with
+       | Rejected _ -> other = c
+       | Warned _ -> other <> c
+       (* An undecided `sub` is an error of the interpreter only. *)
+       | Passed -> other <> c && contains src "sub(")
+      (fun () -> shown v)
+  done
+
 let subtypes () =
   passed "<(String, List(Any))" "true";
   passed "sub(Char, Number)" "false";
@@ -1154,6 +1231,16 @@ let integers () =
   bool ("sub(×(Number, Number), " ^ omega ^ ")") "false";
   rejected "proof(Number, fn(x, or(not(Integer(x)), ≠(mod(x, 1000), 567), <(x, 5000))))" "the law does not hold for Number 5567";
   rejected "proof(Integer, fn(x, ≠(mod(x, 77), 60)))" "the law does not hold for Number";
+  (* Congruence, as in examples/lib/prelude.axm. Its laws are proven there. *)
+  let congruent = "congruent = fn(n, fn((a, b), =(mod(a(-)(b), n), 0)))\n" in
+  bool (congruent ^ "[congruent(5)(12, 2), congruent(12)(-7, 5), congruent(-5)(12, 2), congruent(12)(5, 6)]")
+    "[true, true, true, false]";
+  let implies n m =
+    Printf.sprintf "%sproof(×(Integer, Integer), fn((a, b), if(congruent(%d)(a, b), congruent(%d)(a, b), true)))" congruent n m
+  in
+  bool (implies 6 3) "()";
+  rejected (implies 3 6) "the law does not hold for tuple (0, 3)";
+  rejected (congruent ^ "congruent(0)(3, 3)") "division by zero";
   (* Linear.solve says yes and no exactly where there are and are not whole
      numbers. In a box they can all be tried. *)
   Random.init 16;
@@ -2691,84 +2778,63 @@ let random_loops n =
       (fun () -> shown v)
   done
 
-(* A law that is not proven is rejected if a claim next to it is about a value
-   for which it is false. *)
-let contradictions () =
-  let law = "P = fn(x, ≠(x(*)(x)(*)(x), 1000003(*)(1000003)(*)(1000003)))\n" in
-  let not_proven = "not proven" in
-  let wrong src why = rejected (law ^ src) why in
-  let open_ src out = warned (law ^ src) not_proven out in
-  let why = "the law does not hold for Number 1000003" in
-  open_ "proof(Number, P)" "()";
-  (* In either order, and in any form that tells the value *)
-  wrong "proof(Number, P)\nproof({1000003}, fn(x, not(P(x))))" why;
-  wrong "proof({1000003}, fn(x, not(P(x))))\nproof(Number, P)" why;
-  wrong "proof(Number, P)\nP(1000003) = false" why;
-  wrong "c = 1000003\nproof(Number, P)\nP(c) = false" why;
-  wrong "c = succ(1000002)\nproof(Number, P)\nP(c) = false" why;
-  wrong "proof(Number, P)\nP(1000000(+)(3)) = false" why;
-  wrong "claim(P(1000003)(=)(false), proof(Number, P), 1)" why;
-  wrong "f = fn(n, claim(P(1000003)(=)(false), proof(Number, P), n))\nf(1)" why;
-  wrong "sub(Number, P) = true\nP(1000003) = false" "unification of false and true fails";
-  (* As a part of what the law is about *)
-  wrong "proof(×(Number, Number), fn((x, y), or(P(x), =(y, 1))))\nP(1000003) = false" "tuple (1000003, ";
-  wrong "proof(List(Number), fn(l, or(=(l, []), P(head(l)))))\nP(1000003) = false" "1000003";
-  (* The claims of a structure *)
-  let near = "max = fn((x, y), if(x(>)(y), x, y))\nm = fn((x, y), if(and(=(x, 1000003), =(y, 1000003)), 0, max(x, y)))\n" in
-  wrong (near ^ "Semigroup(Number, m) = true\nm(1000003, 1000003) = 0") "it is not associative for";
-  (* Nothing is made up: what is not known to fail stays a warning. *)
-  open_ "proof(Number, P)\nP(1000002) = true" "()";
-  open_ "proof(Number, fn(x, or(P(x), =(x, 1000003))))\nP(1000003) = false" "()";
-  open_ "proof(Number, P)\n[1000003]" "();[1000003]";
-  open_ "f = fn((c, n), claim(proof(Number, P), n))\nf(1000003, 1)" "1";
-  open_ "proof(diff(Number, {1000003}), P)\nP(1000003) = false" "()";
-  (* A value that is not computed is not computed for this either. *)
-  open_ "proof(Number, P)\n=(if(true, 1, 5(/)(0)), 1) = true" "()";
-  open_ "far = cat([1], defer([1(/)(0)]))\nproof(Number, P)\n=(head(far), 1) = true" "()";
-  (* The search does not use up what the rest of the program needs. *)
-  wrong "slow = fn((x, n), if(=(n, 0), P(x), slow(x, n(-)(1))))\nQ = fn(x, or(slow(x, 30), =(x, 1000003)))\nproof(Number, Q)\nP(1000003) = false\n1(/)(0)"
-    "division by zero";
-  (* In a module: its claims are its own. *)
-  let lib = Filename.temp_file "axm" ".axm" in
-  let write src = Out_channel.with_open_bin lib (fun oc -> output_string oc (law ^ src)) in
-  let import = Printf.sprintf "L = import(\"%s\")\n" lib in
-  write "proof(Number, P)\nproof({1000003}, fn(x, not(P(x))))";
-  rejected (import ^ "1") why;
-  write "proof(Number, P)";
-  warned (law ^ import ^ "P(1000003) = false\n1") not_proven "1";
-  Sys.remove lib;
-  (* Generated: laws that fail for one far value, next to claims about others. *)
-  Random.init 51;
-  let pick l = List.nth l (Random.int (List.length l)) in
-  let p = Printf.sprintf in
-  for _ = 1 to 150 do
-    let c = 1_000 + Random.int 1_000_000 in
-    let other = c + pick [ 0; 0; 1; -1; 7 ] in
-    let bad = p "fn(x, ≠(x(*)(x)(*)(x), %d(*)(%d)(*)(%d)))" c c c in
-    let claim v =
-      pick
-        [ p "Q(%d) = %b" v (v <> c); p "proof({%d}, fn(x, =(Q(x), %b)))" v (v <> c);
-          p "=(Q(%d(+)(%d)), %b) = true" (v - 5) 5 (v <> c) ]
+(* examples/lib/group.axm, whose names come before each program. The program in
+   examples/group.axm shows what holds; these are mostly the ways to fail. *)
+let groups () =
+  let library = In_channel.with_open_bin "../examples/lib/group.axm" In_channel.input_all in
+  let defs =
+    library
+    ^ {|
+Z6      = {0, 1, 2, 3, 4, 5}
+plus6   = fn((x, y), mod(x(+)(y), 6))
+at      = fn((p, i), let(((a, b, c), p), get(map((0, a), (1, b), (2, c)), i)))
+after   = fn((p, q), let(((a, b, c), q), (at(p, a), at(p, b), at(p, c))))
+still   = (0, 1, 2)
+Turns   = {(0, 1, 2), (1, 2, 0), (2, 0, 1)}
+Flip    = {(0, 1, 2), (1, 0, 2)}
+S3      = union(Turns, {(1, 0, 2), (0, 2, 1), (2, 1, 0)})
+|}
+  in
+  (* The proofs of the library print (). *)
+  let is src want =
+    let v, r, _ = both (prelude ^ "\n" ^ defs ^ src) in
+    let ok =
+      v = Passed && match r with Ok out -> String.ends_with ~suffix:(";" ^ want) out | Error _ -> false
     in
-    let use =
-      pick
-        [ "proof(Number, Q)"; "proof(Integer, Q)"; "sub(Integer, Q) = true";
-          "proof(×(Number, Bool), fn((x, b), or(b, Q(x))))"; "proof(List(Number), fn(l, or(=(l, []), Q(head(l)))))" ]
-    in
-    let lines = pick [ [ use; claim other ]; [ claim other; use ] ] in
-    let src = p "Bool = {true, false}\nQ = %s\n%s" bad (String.concat "\n" lines) in
-    let v, r, _ = both (prelude ^ "\n" ^ src) in
-    agree src v r;
-    check ("contradiction: " ^ src)
-      (match v with
-       | Rejected _ -> other = c
-       | Warned _ -> other <> c
-       (* An undecided `sub` is an error of the interpreter only. *)
-       | Passed -> other <> c && contains src "sub(")
-      (fun () -> shown v)
-  done
+    check ("groups: " ^ src) ok (fun () -> shown v ^ "\n     interpreter: " ^ show r)
+  in
+  let no src want = rejected (defs ^ src) want in
+  (* A subgroup has members of the group only, e, all products and inverses. *)
+  is "Subgroup(Z6, plus6, 0)({0, 2, 4})" "true";
+  is "Subgroup(Z6, plus6, 0)({0, 6})" "false";
+  is "Subgroup(Z6, plus6, 0)({1, 3, 5})" "false";
+  is "Subgroup(Integer, +, 0)(fn(n, and(Integer(n), not(n(<)(0)))))" "false";
+  is "Subgroup(Number, +, 0)(Integer)" "true";
+  is "Subgroup(S3, after, still)({(0, 1, 2), (1, 2, 0)})" "false";
+  (* The functions work over a group only. *)
+  no "Subgroup(Number, *, 1)({1})" "is not in the domain Group";
+  no "coset({0, 1}, +, 0)({0})(0)" "is not in the domain Group";
+  no "coset(Z6, plus6, 0)({0, 3})(7)(1)" "is not in the domain";
+  (* Cosets. All of them have as many members as the subgroup. *)
+  is "lmap(coset(Z6, plus6, 0)({0, 2, 4})(1), [0, 1, 2, 3, 4, 5, 6])"
+    "[false, true, false, true, false, true, false]";
+  is "sub(coset(Integer, +, 0)(Even)(1), Integer)" "true";
+  is "same(coset(Integer, +, 0)(Even)(1), coset(Integer, +, 0)(Even)(2))" "false";
+  is "same(coset(S3, after, still)(Flip)((1, 2, 0)), {(1, 2, 0), (2, 1, 0)})" "true";
+  is "same(right_coset(S3, after, still)(Flip)((1, 2, 0)), {(1, 2, 0), (0, 2, 1)})" "true";
+  (* Each law of an action can fail alone. *)
+  is "Action(Integer, +, 0)({0, 1}, +)" "false";
+  is "Action(Z6, plus6, 0)(Number, fn((g, x), 0))" "false";
+  is "Action(S3, after, still)(S3, fn((g, x), after(x, g)))" "false";
+  is "Action(S3, after, still)(S3, fn((g, x), after(x, inverse(S3, after, still)(g))))" "true";
+  is "Action(S3, after, still)(S3, conjugate(S3, after, still))" "true";
+  (* The orbits of conjugation are the classes, and a stabilizer is a subgroup. *)
+  is "same(orbit(S3, after, still)(S3, conjugate(S3, after, still))((1, 2, 0)), {(1, 2, 0), (2, 0, 1)})"
+    "true";
+  is "orbit(Integer, +, 0)(Number, +)(1)(\"a\")" "false";
+  is "Subgroup(S3, after, still)(stabilizer(S3, after, still)({0, 1, 2}, at)(0))" "true"
 
 let () =
-  fixtures (); ranges (); proofs (); contradictions (); subtypes (); laws_of_types (); membership (); polynomials (); comparisons (); integers (); solutions (); claims (); categories (); functions (); axm (); restrictions (); inverses (); all_structures (); all_rings (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); long_loops (); random_loops 250; random 30_000 (); random ~library:true 6_000 ();
+  fixtures (); ranges (); proofs (); contradictions (); subtypes (); laws_of_types (); membership (); polynomials (); comparisons (); integers (); solutions (); claims (); categories (); functions (); axm (); restrictions (); inverses (); all_structures (); all_rings (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); groups (); long_loops (); random_loops 250; random 30_000 (); random ~library:true 6_000 ();
   Sys.remove temp;
   finish "check"
