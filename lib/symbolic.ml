@@ -722,7 +722,7 @@ let run w ~choose sets law =
   (* Do these parts follow the laws of a structure? *)
   and follows name parts =
     let vars = Structure.named name ~split:(fun _ n t -> items n t) parts in
-    let names = List.map (fun s -> (s, Builtin s)) [ "has"; "and"; "or"; "not"; "sub"; "inter" ] in
+    let names = List.map (fun s -> (s, Builtin s)) [ "has"; "and"; "or"; "not"; "sub"; "inter"; "same" ] in
     let scope = { vars = vars @ names; outside = (fun _ -> None); from = None } in
     let holds (law : Structure.law) =
       let sets = Product (List.map (fun x -> List.assoc x vars) law.sets) in
@@ -833,7 +833,7 @@ let run w ~choose sets law =
         when s.kind = Field && same set s.set && same e (one s)
              && (match resolve but with Set [ x ] -> same x (zero s) | _ -> false) -> Reciprocal s
       | _ -> raise No_answer)
-    | _ when List.mem_assoc name Structure.kinds || List.mem name [ "Module"; "VectorSpace" ] ->
+    | _ when List.mem_assoc name Structure.kinds || List.mem name [ "Module"; "VectorSpace"; "injective"; "surjective"; "iso" ] ->
       follows name (items (Structure.arity name) arg)
     | "sub" ->
       let a, b = two () in

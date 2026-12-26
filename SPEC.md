@@ -2180,7 +2180,7 @@ id         =  .() (already defined)
 
 A morphism from `a` to `b` is a function that gives a member of `b` for every member of `a`. Two of them are the same if they give the same result for every member of `a`. With that, all three category laws follow from what `.` means.
 
-The type of these morphisms is `→(a, b)` (section 10). `=` on two different functions is an error (section 5), so the laws of this section compare them in their own way: if `Hom(a, b)` is of the form `→(A, B)`, two morphisms from `a` to `b` are equal if they give equal results for every member of `A`. If `B` is of that form as well, its members are compared in the same way. For every other `Hom(a, b)`, and everywhere outside the claims `Category`, `Functor` and `NatTrans`, `=` keeps its meaning.
+The type of these morphisms is `→(a, b)` (section 10). `=` on two different functions is an error (section 5), so the laws of this section compare them in their own way: if `Hom(a, b)` is of the form `→(A, B)`, two morphisms from `a` to `b` are equal if they give equal results for every member of `A`. If `B` is of that form as well, its members are compared in the same way. For every other `Hom(a, b)`, and everywhere outside the claims `Category`, `Functor` and `NatTrans` and those of the next part, `=` keeps its meaning.
 
 With finitely many objects that are finite types, this is proven by checking all functions. Here the object `n` stands for the numbers from 0 up to `n`:
 
@@ -2214,6 +2214,50 @@ If a law looks into an unknown value, with `match` for example, it is run again 
 An unknown list is `[]`, or an element and the rest. For `lmap(f, xs)` with an unknown `xs` that is not needed: two such lists over the same `xs` are equal if they give the same for every element. So `lmap(id, xs)` is `xs`, and `lmap(f, lmap(g, xs))` is `lmap(.(f, g), xs)`. Functions that call themselves, `fold`, `filter`, `cat` and `len` are not understood, because a law about them needs a proof by induction.
 
 For other categories with infinite types, a claim about `→(A, B)` is rejected if a counterexample is found, and is a warning otherwise.
+
+### Injective, Surjective, Isomorphic
+
+Three claims about a function `f` from a set `A` to a set `B`:
+
+| Claim | Meaning |
+|-------|---------|
+| `injective(A, B, f)` | one-to-one: different members of `A` give different results |
+| `surjective(A, B, f, g)` | onto: every `y` in `B` is a result of `f`, namely `f(g(y))` |
+| `iso(A, B, f, g)` | `A` and `B` are isomorphic: `f` and `g` undo each other |
+
+`f` must give a member of `B` for every member of `A`, and `g` a member of `A` for every member of `B`. The three are built in, and mean the same as these definitions:
+
+```
+injective   =  fn((A, B, f), and(→(A, B)(f),
+                 sub(×(A, A), fn((x, y), or(≠(f(x), f(y)), =(x, y))))))
+surjective  =  fn((A, B, f, g), and(→(A, B)(f), →(B, A)(g),
+                 sub(B, fn(y, =(f(g(y)), y)))))
+iso         =  fn((A, B, f, g), and(surjective(A, B, f, g), surjective(B, A, g, f)))
+```
+
+If `A` or `B` is of the form `→(C, D)`, its members are compared by their results, as above. A claim has the three answers of `proof` (section 10). With `double = fn(x, x(*)(2))` and `half = fn(x, x(/)(2))`:
+
+```
+injective(Integer, Integer, double)         =  true
+surjective(Integer, Even, double, half)     =  true
+iso(Integer, Even, double, half)            =  true
+iso({true, false}, {0, 1}, fn(b, if(b, 1, 0)), fn(n, =(n, 1)))  =  true
+
+injective(Number, Number, fn(x, x(*)(x)))   =  true    -- rejected: f gives the same for both parts of tuple (1, -1)
+surjective(Integer, Integer, double, half)  =  true    -- rejected: g does not give a member of A for Number 1
+```
+
+`g` is a witness. `false` for `surjective(A, B, f, g)` says that this `g` does not show it, and another one may. If `iso(A, B, f, g)` is true, `f` is injective and surjective.
+
+`iso` is about sets, and not about operations on them. That `f` keeps an operation is a law of its own, `=(f(op(x, y)), op2(f(x), f(y)))`.
+
+They are also types, so `on(iso, ...)` takes only functions that undo each other, and a law can use them for all groups at once. In every group, taking the inverse is an isomorphism of its set with itself:
+
+```
+proof(Group, fn((S, op, e), iso(S, S, inverse(S, op, e), inverse(S, op, e))))  =  ()
+```
+
+`code` and `char` undo each other between `Char` and its code points, but the checker does not prove that yet, so a claim about them is a warning.
 
 ### Functors
 
@@ -2454,6 +2498,7 @@ id      =  .()               -- fn(x, x), and nothing else
 | vector space | `(G, R, scale) : VectorSpace`, where `R : Field` |
 | category | `(Obj, Hom, comp, id) : Category` |
 | functor | `(C, D, F, fmap) : Functor` |
+| isomorphism | `(A, B, f, g) : iso` |
 | natural transformation | `(C, D, (F, fmap), (G, gmap), η) : NatTrans` |
 | `proof of P for all of T` | `sub(T, P)` proven |
 | `program` | `proof of its specification` |
@@ -2532,6 +2577,7 @@ id      =  .()               -- fn(x, x), and nothing else
 - `op()` and `sum` for ordinary functions that are claimed to be a monoid
 - Generic algorithms over algebraic structures
 - Category, Functor, NatTrans
+- `injective`, `surjective` and `iso`, for functions between two sets
 
 **Deliverable:** axm becomes a full proof assistant. Programs are provably correct by construction. Equivalent to a cleaner, more unified Lean.
 
