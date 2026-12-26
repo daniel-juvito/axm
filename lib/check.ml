@@ -3078,6 +3078,7 @@ and predicates st : v Subtype.world =
         | Builtin { name = "on"; arg = Some (Tuple [ a; f ]) } -> Some (`On (a, f))
         | Builtin { name = "inverse"; arg = Some (Tuple [ s; op; e ]) } -> Some (`Inverse (s, op, e))
         | List ([], End) -> Some `Empty
+        | List (cells, End) -> Some (`Cells cells)
         | Map ({ entries = _ :: _ as entries; _ } as m)
           when List.for_all (function Sym _, _ -> true | _ -> false) entries ->
           let get t () = quietly (fun () -> force st t) in

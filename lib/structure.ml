@@ -67,7 +67,8 @@ let semigroup o = [ closed o; associative o ]
 let monoid o = semigroup o @ [ member o; neutral o ]
 
 (* The lists over a type are the free monoid on it: joining lists is
-   associative, and [] is neutral. That takes induction, so it is known here.
+   associative, and [] is neutral. Subtype proves it only for elements that `=`
+   can compare, so it is known here.
    [elements] tells whether a part is what it is in that monoid. *)
 let is_free law ~elements parts =
   let known = [ (closed, [ "S"; "op" ]); (associative, [ "S"; "op" ]); (member, [ "S"; "e" ]); (neutral, [ "S"; "op"; "e" ]) ] in

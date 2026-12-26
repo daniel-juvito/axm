@@ -990,6 +990,18 @@ power  =>  on(Monoid, fn((S, op, e), fn((x, n), get(map(\n\
   quoted points;
   holds ~defs:points "iso(Char, Code, code, char)  =  true";
   holds "proof(Char, fn(c, =(char(code(c)), c)))";
+  let lists = "Lists  => ×(List(Number), List(Number))" in
+  quoted lists;
+  holds ~defs:(lists ^ "\n") "proof(Lists, fn((xs, ys), len(xs ++ ys) = (len(xs) + len(ys))))";
+  holds "proof(×(Number, Number, Number), fn((a, b, c), ([a, b] ++ [c]) = [a, b, c]))";
+  rejects ~defs:lists "proof(Lists, fn((xs, ys), (xs ++ ys) = (ys ++ xs)))" "the law does not hold for tuple ([0], [1])";
+  holds "proof(List(Number), fn(xs, or(xs = [], ([head(xs)] ++ tail(xs)) = xs)))";
+  let rev = "rev  => fn(xs, if(xs = [], [], rev(tail(xs)) ++ [head(xs)]))" in
+  quoted rev;
+  holds ~defs:(rev ^ "\n") "proof(×(Number, Number, Number), fn((a, b, c), rev([a, b, c]) = [c, b, a]))";
+  holds ~defs:(rev ^ "\n") "proof(List(Number), fn(xs, rev(rev(xs)) = xs))";
+  holds "proof(Number, fn(x, or(1(/)(x) = 0, true)))";
+  holds "proof(Number, fn(x, or(true, 1(/)(x) = 0)))";
   holds "proof(Group, fn((S, op, e), iso(S, S, inverse(S, op, e), inverse(S, op, e))))  =  ()";
   (* The definitions in the spec, and what is built in. *)
   List.iter
