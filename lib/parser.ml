@@ -3,7 +3,7 @@ open Ast
 
 (* Names that are syntax and cannot be bound. *)
 let reserved =
-  [ "fn"; "let"; "claim"; "map"; "set"; "defer"; "if"; "get"; "import"; "open"; "true"; "false"; "_" ]
+  [ "fn"; "let"; "claim"; "map"; "set"; "defer"; "if"; "get"; "import"; "export"; "open"; "true"; "false"; "_" ]
 
 type state = {
   mutable toks : (Lexer.token * pos) list;
@@ -93,6 +93,14 @@ let call fn args =
     | Name "if", _ -> wrong "if" 3
     | Name "get", [ m; k ] -> Get (m, k)
     | Name "get", _ -> wrong "get" 2
+    (* export(x, y) is map("x" => x, "y" => y). *)
+    | Name "export", _ ->
+      let entry e =
+        match e.node with
+        | Name x when not (List.mem x reserved) -> ({ e with node = Str x }, e)
+        | _ -> fail_at e.pos "`export` takes names, as in export(x, y)"
+      in
+      Map { pairs = List.map entry args; default = None }
     | Name "import", [ { node = Str p; _ } ] -> Import p
     | Name "import", [ e ] -> Import_dyn e
     | Name "import", _ -> wrong "import" 1

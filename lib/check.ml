@@ -22,7 +22,7 @@ type v =
   | Char of int option
   | Bool of bool option
   | Wild
-  | Sym of string
+  | Sym of string  (* a text as the key of a map, as in Value *)
   | Tuple of v list
   | List of v list * tail  (* the known elements *)
   | Map of map
@@ -205,6 +205,30 @@ let number_ = Num Range.any
 
 let code_range = function Some c -> Range.Is (Q.of_int c) | None -> Range.codes
 
+let text_value s = List (List.map (fun c -> Char (Some c)) (Option.value (Lexer.decode s) ~default:[]), End)
+let of_key = function Sym s -> text_value s | v -> v
+
+let is_plain_set = function
+  | _ :: _ :: _ as entries ->
+    List.for_all (function _, { state = Done (Bool (Some true)); _ } -> true | _ -> false) entries
+  | _ -> false
+
+(* As Value.key_of: a text that is known, in one piece. *)
+let key_of v =
+  let rec go acc = function
+    | List (cells, tail) -> (
+      let char = function Char (Some c) -> Lexer.encode c | _ -> raise Exit in
+      let acc = List.rev_append (List.map char cells) acc in
+      match tail with
+      | End -> Sym (String.concat "" (List.rev acc))
+      | Later { state = Done v; _ } -> go acc v
+      | _ -> raise Exit)
+    | _ -> raise Exit
+  in
+  match v with
+  | List (_ :: _, _) -> (try go [] v with Exit -> v)
+  | v -> v
+
 (* Text from outside. *)
 let string_ = some_list ~ends:true (Char None)
 let ready v = { state = Done v; label = ""; unheard = None; code = None }
@@ -269,9 +293,8 @@ let kind = function
   | Char _ -> "Char"
   | Bool _ -> "Boolean"
   | Wild -> "wildcard"
-  | Sym _ -> "name"
   | Tuple _ -> "tuple"
-  | List _ -> "List"
+  | List _ | Sym _ -> "List"
   | Map _ -> "Map"
   | Fn _ | Builtin _ | Composite _ -> "function"
   | Op "=" -> "relation"
@@ -315,7 +338,7 @@ let rec show see v =
   | Num (Is q) -> Q.to_string q
   | Bool (Some b) -> string_of_bool b
   | Wild -> "_"
-  | Sym s -> s
+  | Sym s -> Value.show_string (Option.value (Lexer.decode s) ~default:[])
   | Tuple vs -> "(" ^ commas vs ^ ")"
   | List (cells, tail) -> (
     let rec go acc cells tail =
@@ -703,7 +726,7 @@ let general a b = general 12 a b
 let rec split_up v =
   match v with
   | Any ->
-    [ number_; Char None; Bool (Some true); Bool (Some false); Wild; Kind "name"; unit;
+    [ number_; Char None; Bool (Some true); Bool (Some false); Wild; unit;
       Kind "tuple"; nil; List ([ Any ], More { elt = Any; ends = false });
       Kind "Map"; Kind "function"; Kind "deferred" ]
   | Bool None -> [ Bool (Some true); Bool (Some false) ]
@@ -1314,6 +1337,7 @@ let rec equal st a b =
     if List.compare_lengths x y <> 0 then Some false
     else all (List.map2 (fun a b () -> equal st a b) x y)
   | List _, List _ -> equal_lists st 0 a b
+  | Sym s, (List _ as l) | (List _ as l), Sym s -> equal_lists st 0 (text_value s) l
   | Map x, Map y ->
     if x == y then Some true
     else if List.compare_lengths x.entries y.entries <> 0 then Some false
@@ -1376,7 +1400,7 @@ and equal_lists st n a b =
 
 (* The entries a key may lead to, without falling back to `_`. *)
 and find st m k =
-  match k with
+  match key_of k with
   | Union _ | Bool None | Num (In _) when (match alternatives k with [ _ ] -> false | _ -> true) ->
     let found = List.concat_map (find st m) (alternatives k) in
     List.fold_left
@@ -1446,7 +1470,7 @@ let lookup env name =
     | None -> Option.map ready (of_builtin name))
 
 let named_key f (arg : Ast.t) =
-  match f, arg.node with Map m, Name x -> entry m x | _ -> None
+  match f, arg.node with Map m, Str x -> entry m x | _ -> None
 
 let pack = function [ v ] -> v | vs -> Tuple vs
 (* The names of a let, and what they stand for. Filled in below. *)
@@ -1741,13 +1765,13 @@ and call st env (e : Ast.t) f args =
     end
   | Seed (_, Op ("and" | "or")), [ _ ] -> unsure st; Bool None
   | _ -> (
-    match by_name st env f args with
+    match by_name st f args with
     | Some v -> v
     | None -> (
       let arg = pack (eval_all st env args) in
       call_from st pos;
       match f, arg with
-      | (Deferred _ | Io _ | Seq _), Sym "deferred" -> f
+      | (Deferred _ | Io _ | Seq _), List _ when equal st (Sym "deferred") arg <> Some false -> apply st f arg
       | _ ->
         let rec go f arg =
           match pure st f with
@@ -1760,15 +1784,8 @@ and call st env (e : Ast.t) f args =
         in
         go f arg))
 
-and by_name st env f args =
-  match f, args with
-  | (Deferred _ | Io _ | Seq _), [ { node = Name "deferred"; _ } ] -> Some f
-  | (Deferred _ | Seq _), [ { node = Name x; _ } ] -> (
-    match Option.map (force st) (lookup env x) with
-    | Some (Sym "deferred") -> Some f
-    | _ -> Option.map (force st) (named_key (pure st f) (List.hd args)))
-  | _, [ a ] -> Option.map (force st) (named_key f a)
-  | _ -> None
+and by_name st f args =
+  match args with [ a ] -> Option.map (force st) (named_key f a) | _ -> None
 
 (* ---- and, or ---- *)
 
@@ -1916,13 +1933,16 @@ and narrow ?(points = []) st env (e : Ast.t) test =
 (* ---- maps ---- *)
 
 and key st env (e : Ast.t) =
-  match e.node with
-  | Name x -> Sym x
-  | _ -> (
-    match strict st (eval st env e) with
-    | (Wild | Fn _ | Builtin _ | Op _ | Composite _ | Seed _ | Kind "function") as k ->
-      fail_at st e.pos "%s cannot be a map key" (describe k)
-    | k -> k)
+  (* All of a text is evaluated here, as in Eval. *)
+  let rec spine n = function
+    | List (_, Later t) when n < walk st -> spine (n + 1) (strict st (force st t))
+    | _ -> ()
+  in
+  match strict st (eval st env e) with
+  | (Wild | Fn _ | Builtin _ | Op _ | Composite _ | Seed _ | Kind "function") as k ->
+    fail_at st e.pos "%s cannot be a map key" (describe k)
+  | List (Char _ :: _, _) as k -> spine 0 k; key_of k
+  | k -> k
 
 and keyed st env (m : Ast.map) =
   let add acc ((k : Ast.t), v) =
@@ -1958,7 +1978,7 @@ and select st env pos m (k : Ast.t) =
   let pairs = keyed st env m in
   let by_name =
     match k.node with
-    | Name x -> List.find_opt (function Sym s, _ -> s = x | _ -> false) pairs
+    | Str x -> List.find_opt (function Sym s, _ -> s = x | _ -> false) pairs
     | _ -> None
   in
   match by_name with
@@ -2019,7 +2039,7 @@ and select st env pos m (k : Ast.t) =
         let env =
           match c, k.node with
           | `Pair (k', _), Name x when kind k' <> "Map" && kind k' <> "tuple" ->
-            Some { env with vars = (x, k') :: env.vars }
+            Some { env with vars = (x, of_key k') :: env.vars }
           | _ -> narrow ~points st env k test
         in
         match env, c with
@@ -2058,8 +2078,7 @@ and is_set st entries =
         | _ -> give_up st; `Unknown))
   in
   let unknown = function Any | Union _ | Kind _ -> true | _ -> false in
-  if List.exists (function Sym _, _ -> true | _ -> false) entries then `No
-  else if entries = [] then `Yes
+  if entries = [] then `Yes
   else if st.asking then `Unknown
   else begin
     st.asking <- true;
@@ -2081,7 +2100,8 @@ and maybe_missing st pos =
 
 and apply st f arg =
   match f, arg with
-  | (Deferred _ | Io _ | Seq _), Sym "deferred" -> f
+  | (Deferred _ | Io _ | Seq _), List _ when equal st (Sym "deferred") arg <> Some false ->
+    if equal st (Sym "deferred") arg = Some true then f else (give_up st; Any)
   | _ -> (
     match pure st f with
     | Union _ as f -> each st f (fun f -> apply st f arg)
@@ -2464,13 +2484,10 @@ and as_type st who v =
     let known = ref true in
     let lose () = unsure st; known := false in
     let member (k, _) =
-      match k with
-      | Sym s -> fail st "`%s` cannot use this set as a type: `%s` in it is a bare name" who s
-      | k ->
-        settle st k;
-        if has_function k then
-          fail st "`%s` cannot use this set as a type: `=` cannot decide about %s" who (describe k);
-        if exact st k = None then lose ()
+      settle st k;
+      if has_function k then
+        fail st "`%s` cannot use this set as a type: `=` cannot decide about %s" who (describe k);
+      if exact st k = None then lose ()
     in
     let answer (_, t) =
       match strict st (force st t) with
@@ -2509,7 +2526,6 @@ and combine st o ms =
     in
     let closed () = Bool (Some (not open_)) in
     match k with
-    | Sym _ -> t
     | Any | Union _ -> raise Unknown
     | _ ->
       suspend (fun () ->
@@ -2552,7 +2568,6 @@ and combine st o ms =
       let stays (k, _) =
         match k, lookup b k with
         | _, None -> true
-        | Sym _, Some _ -> false
         | (Any | Union _), _ -> raise Unknown
         | _, Some u -> (
           match force st u with
@@ -3064,7 +3079,7 @@ and predicates st : v Subtype.world =
         | List ([], End) -> Some `Empty
         | List (cells, End) -> Some (`Cells cells)
         | Map ({ entries = _ :: _ as entries; _ } as m)
-          when List.for_all (function Sym _, _ -> true | _ -> false) entries ->
+          when List.for_all (function Sym _, _ -> true | _ -> false) entries && not (is_plain_set entries) ->
           let get t () = quietly (fun () -> force st t) in
           let entry = function Sym s, t -> (s, get t) | _ -> assert false in
           Some (`Record (List.map entry entries, Option.map get m.default))
@@ -3087,12 +3102,11 @@ and predicates st : v Subtype.world =
           in
           let entry (k, t) =
             ignore (quietly (fun () -> settle st k));
-            match exact st k with Some k -> (k, answer t) | None -> raise Exit
+            match exact st k with Some k -> (Value.of_key k, answer t) | None -> raise Exit
           in
-          let known (k, yes) = yes && match k with Value.Sym _ -> false | _ -> true in
           match (List.map entry entries, Option.map answer default) with
           | entries, Some d -> Table (entries, d)
-          | entries, None when List.for_all known entries -> Table (entries, false)
+          | entries, None when List.for_all snd entries -> Table (entries, false)
           | _ -> Other
           | exception Exit -> Other)
         | _ -> Other);
@@ -3278,17 +3292,17 @@ and run_builtin st name args =
     and self = Deferred t in
     force st t
   | "tag", [ v ] ->
-    each st v (fun v -> match tag_of st v with Some t -> Sym t | None -> Kind "name")
+    each st v (fun v -> match tag_of st v with Some t -> text_value t | None -> string_)
   | "match", [ m; r ] ->
     each st r (fun r ->
         match tag_of st r with
         | None -> give_up st; Any
         | Some t ->
-          let h = apply st m (Sym t) in
+          let h = apply st m (text_value t) in
           let x =
             match r with
             | Kind _ -> r
-            | r -> apply st r (Sym t)
+            | r -> apply st r (text_value t)
           in
           apply st h x)
   | "read", [ p ] -> text st "read" p; Io (Perform (ok string_))

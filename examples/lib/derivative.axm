@@ -104,16 +104,16 @@ let(
       ))
     ))),
 
-    map(
-      numbers => numbers,
-      dual => dual,
-      whole => whole,
-      derivative => derivative,
-      with_inverse => with_inverse,
-      numbers_with_inverse => numbers_with_inverse,
-      dual_with_inverse => dual_with_inverse,
-      rational_derivative => rational_derivative,
-      newton => newton
+    export(
+      numbers,
+      dual,
+      whole,
+      derivative,
+      with_inverse,
+      numbers_with_inverse,
+      dual_with_inverse,
+      rational_derivative,
+      newton
     )
   )
 )

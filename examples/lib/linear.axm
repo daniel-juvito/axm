@@ -140,21 +140,21 @@ let(
     least_squares(lmap(fn((x, y), powers(x, 0)), points), lmap(snd, points))
   ))),
 
-  map(
-    Matrix => Matrix,
-    Square => Square,
-    transpose => transpose,
-    row_reduce => row_reduce,
-    rank => rank,
-    mat_inverse => mat_inverse,
-    mat_apply => mat_apply,
-    Penrose => Penrose,
-    pseudo_inverse => pseudo_inverse,
-    System => System,
-    squared_error => squared_error,
-    least_squares => least_squares,
-    solvable => solvable,
-    Points => Points,
-    fit => fit
+  export(
+    Matrix,
+    Square,
+    transpose,
+    row_reduce,
+    rank,
+    mat_inverse,
+    mat_apply,
+    Penrose,
+    pseudo_inverse,
+    System,
+    squared_error,
+    least_squares,
+    solvable,
+    Points,
+    fit
   )
 )

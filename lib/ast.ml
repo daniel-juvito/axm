@@ -36,8 +36,6 @@ and node =
   | Wild
   | Op of string
   | Name of string
-  (* [(k)] is kept distinct from [k]: a bare name used as a map key is the
-     name itself, a parenthesised one is evaluated. *)
   | Paren of t
   | Call of t * t list
   (* The name in a op b, which is op(a, b), with the number of arguments. It has

@@ -26,17 +26,17 @@ let(
   -- ---- Maybe ----
 
   Maybe  => fn(a, fn(m, and(Tagged(m), match(map(
-               nothing => fn(x, not(≠(x, ()))),
-               just => a,
+               "nothing" => fn(x, not(≠(x, ()))),
+               "just" => a,
                _ => fn(_, false)
              ), m)))),
 
   maybe_map   => fn(f, fn(m, match(map(
-                    nothing => fn((), nothing),
-                    just => fn(x, just(f(x)))
+                    "nothing" => fn((), nothing),
+                    "just" => fn(x, just(f(x)))
                   ), m))),
-  maybe_then  => fn((m, f), match(map(nothing => fn((), nothing),  just => f), m)),
-  or_else     => fn((m, x), match(map(nothing => fn((), x),  just => id), m)),
+  maybe_then  => fn((m, f), match(map("nothing" => fn((), nothing),  "just" => f), m)),
+  or_else     => fn((m, x), match(map("nothing" => fn((), x),  "just" => id), m)),
 
   -- ---- lists ----
 
@@ -135,38 +135,38 @@ let(
     proof(Abelian, fn((S, op, e), sub(×(S, S), fn((x, y),
       =(power(S, op, e)(op(x, y), 3), op(power(S, op, e)(x, 3), power(S, op, e)(y, 3))))))),
 
-    map(
-      const => const,
-      flip => flip,
-      curry => curry,
-      uncurry => uncurry,
-      kernel => kernel,
-      max => max,
-      min => min,
-      gcd => gcd,
-      congruent => congruent,
-      Maybe => Maybe,
-      maybe_map => maybe_map,
-      maybe_then => maybe_then,
-      or_else => or_else,
-      list_map => list_map,
-      first => first,
-      reverse => reverse,
-      foldr => foldr,
-      concat => concat,
-      all => all,
-      any => any,
-      find => find,
-      drop => drop,
-      range => range,
-      iterate => iterate,
-      zip => zip,
-      take_while => take_while,
-      total => total,
-      fold_map => fold_map,
-      power => power,
-      join => join,
-      split_on => split_on
+    export(
+      const,
+      flip,
+      curry,
+      uncurry,
+      kernel,
+      max,
+      min,
+      gcd,
+      congruent,
+      Maybe,
+      maybe_map,
+      maybe_then,
+      or_else,
+      list_map,
+      first,
+      reverse,
+      foldr,
+      concat,
+      all,
+      any,
+      find,
+      drop,
+      range,
+      iterate,
+      zip,
+      take_while,
+      total,
+      fold_map,
+      power,
+      join,
+      split_on
     )
   )
 )

@@ -55,6 +55,7 @@ Places where the spec disagrees with itself. `SPEC-v0.md` is the original text; 
 | 47 | Section 14 had no way to use the names of a module without the module, except a binding `x = M(x)` for each | `open(M, x, y)` and `open(M)` are notation for those bindings (section 14) |
 | 48 | An error inside an imported file was reported there, and the call that caused it was not mentioned | The message starts with the last call in the program, and then gives the place in the module (section 14) |
 | 49 | `=` meant three things: a definition, a claim and a comparison. A file was a list of lines, with `main` and the last lines as special cases, and could not take a parameter | A file is one expression. `=` only compares, `=>` in a `let` gives a name its value, `claim` states what must hold, and a library ends in a map of its exports (sections 5, 7 and 14) |
+| 50 | A bare name as a key, or as the one argument of a map, was the name itself: `M(double)`. So in `let(m => map(k => 1, "x" => 2), f => fn(k, m(k)), f("x"))` the parameter `k` was passed over without a message, and the answer was 1 | A bare name is always a variable. A key that is a text has quotes, `M("double")`, and `export(x, y)` is `map("x" => x, "y" => y)`. There is no separate kind of value for names, so `ok(true)` is the set `{"ok"}`, and a set of texts is a type (sections 3, 7 and 14) |
 | 22 | `filter` was eager beside a lazy `lmap` | `filter` defers its tail (section 12) |
 
 All Stage 1 contradictions found so far are decided. The rest belong to later stages.
@@ -72,7 +73,7 @@ The spec was silent on these. All but N6 are now in `SPEC.md`.
 | N1 | Numbers are exact fractions | 8 |
 | N2 | Division is Euclidean: `mod` is never negative | 6 |
 | N3 | A repeated key in one `map(...)` is an error, even with equal values | 7 |
-| N4 | `union` and `inter` keep the left value. Boolean answers are joined with `or` and `and`, except under a bare name | 3, 8 |
+| N4 | `union` and `inter` keep the left value. Boolean answers are joined with `or` and `and` | 3, 8 |
 | N5 | I/O effects are never cached; only pure values are. This includes a dynamic `import`, which reads the file again | 2, 13 |
 | N6 | The REPL prints at most 100 newly computed elements of a list. This is not part of the language | - |
 | N7 | An argument list is a tuple: `f(a, b)` is `f((a, b))` and `f()` is `f(())` | 1 |

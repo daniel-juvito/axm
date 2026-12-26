@@ -36,7 +36,7 @@ let(
                   fst(fold(next, (0, []), range(1, n(+)(1))))
                 ))),
 
-  map(
-    bernoulli => bernoulli
+  export(
+    bernoulli
   )
 )

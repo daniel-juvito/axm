@@ -82,19 +82,19 @@ let(
     iso(Letters(digits), Places(digits), place(digits), letter(digits)),
     iso(Letters(greek), Places(greek), place(greek), letter(greek)),
 
-    map(
-      offset => offset,
-      Alphabet => Alphabet,
-      Letters => Letters,
-      Places => Places,
-      place => place,
-      letter => letter,
-      turn => turn,
-      rotate => rotate,
-      lowercase => lowercase,
-      uppercase => uppercase,
-      digits => digits,
-      greek => greek
+    export(
+      offset,
+      Alphabet,
+      Letters,
+      Places,
+      place,
+      letter,
+      turn,
+      rotate,
+      lowercase,
+      uppercase,
+      digits,
+      greek
     )
   )
 )

@@ -45,9 +45,9 @@ let derived ?(defs = "") src = accept defs src
 
 (* Definitions, themselves quoted from the spec. *)
 let math = {|Math  =>  map(
-           (double,  fn(x, x(*)(2))),
-           (square,  fn(x, x(*)(x))),
-           (inc,     fn(x, x(+)(1)))
+           ("double",  fn(x, x(*)(2))),
+           ("square",  fn(x, x(*)(x))),
+           ("inc",     fn(x, x(+)(1)))
          )|}
 let max = "max  =>  fn((x,y), get(map((true, x), (false, y)), x(>)(y)))"
 let naturals = "naturals  =>  cat([0], defer(lmap(inc, naturals)))"
@@ -72,7 +72,7 @@ let filter = {|filter  =>  fn((f,xs), get(map(
            ), xs))|}
 
 (* The spec names these functions without a module prefix in places. *)
-let names = math ^ "\ndouble => Math(double)\nsquare => Math(square)\ninc => Math(inc)"
+let names = math ^ "\ndouble => Math(\"double\")\nsquare => Math(\"square\")\ninc => Math(\"inc\")"
 
 let split_on sep s =
   let n = String.length sep in
@@ -111,7 +111,7 @@ let files () =
     check ("a file: " ^ src) (contains got want && trace () = log && (r = Ok ()) = (Axm.Check.file ~args path = Axm.Check.Passed))
       (fun () -> got ^ " / " ^ trace ())
   in
-  let import = {|import("lib/power")(Number, *, 1)(four)(3)|} in
+  let import = {|import("lib/power")(Number, *, 1)("four")(3)|} in
   quoted import;
   go import "81" "";
   go {|let(open(import("lib/numbers")), max(1, 9, 3))|} "9" "";
@@ -353,19 +353,19 @@ let () =
   (* x : T means T(x) = true, for Maybe and the others as well *)
   let unit = {|Unit    =>  fn(x, not(≠(x, ())))|} in
   let maybe = {|Maybe   =>  fn(a, fn(m, and(Tagged(m), match(map(
-             (nothing,  Unit),
-             (just,     a),
+             ("nothing",  Unit),
+             ("just",     a),
              (_,        fn(_, false))
            ), m))))|} in
   let either = {|Either  =>  fn((e, a), fn(m, and(Tagged(m), match(map(
-             (left,     e),
-             (right,    a),
+             ("left",     e),
+             ("right",    a),
              (_,        fn(_, false))
            ), m))))|} in
   let effect = {|Effect  =>  fn(a, fn(m, and(Tagged(m), match(map(
-             (err,      String),
-             (ok,       a),
-             (deferred, fn(_, true)),
+             ("err",      String),
+             ("ok",       a),
+             ("deferred", fn(_, true)),
              (_,        fn(_, false))
            ), m))))|} in
   List.iter quoted [ unit; maybe; either; effect ];
@@ -437,7 +437,7 @@ let () =
             ((r = Ok "true" || r = Ok "false") && r = r' && trace = "")
             (fun () -> show r ^ " / " ^ show r' ^ " [" ^ trace ^ "]"))
         [ "0"; "-3"; "1(/)(2)"; "true"; {|"a"|}; "[]"; "[1, true]"; "()"; "(1, 2)";
-          "map()"; "{1}"; "map((1, 2), (3, 4))"; "map((_, 1))"; "map((k, 1))"; "union"; "neg"; "=";
+          "map()"; "{1}"; "map((1, 2), (3, 4))"; "map((_, 1))"; "map((\"k\", 1))"; "union"; "neg"; "=";
           "Even"; "fn((a, b), a)"; "1(+)"; "..(neg, abs)"; "ok(1)"; "err(1)"; "just(neg)";
           "nothing"; "left(())"; "right([2])"; "ok(ok(1))"; "defer(5)"; "defer(ok(1))";
           {|log("x")|}; {|read("in")|}; {|effect(log("x"), ok(1))|}; "tag(ok(1))"; "inter()" ])
@@ -484,7 +484,10 @@ let () =
       "union(map((1, false), (_, true)), {1})(1)  =  true";
       "union({1}, map((1, false), (_, true)))(1)  =  true";
       "union(map((1, false)), map((1, true)))(1)  =  true";
-      "get(union(map((debug, false)), map((debug, true))), debug)  =  false";
+      "union(map((\"debug\", false)), map((\"debug\", true)))(\"debug\")  =  true";
+      "map((\"debug\", true), (\"fast\", true))(\"slow\")  =  false"; "ok(true)(\"err\")  =  false";
+      "map((\"double\", 2))(\"double\")  =  2";
+      "let((k, 5), map((k, \"five\"), (\"k\", \"a text\")))  =  map((5, \"five\"), (\"k\", \"a text\"))";
       "inter({1}, map((1, false)))(1)  =  false";
       "diff({1}, map((1, false)))  =  {1}";
       "has({1, 2}, 5)   =  false"; "has(Number, 5)   =  true";
@@ -492,7 +495,7 @@ let () =
       "<({1, 2}, Number)    =  true"; "<(Number, {1, 2})    =  false";
       "<({}, Number)        =  true"; "sub({}, {})          =  true";
       "<({}, {})            =  false" ];
-  rejects ~defs:any "sub({Number}, Any)" "is a bare name";
+  rejects ~defs:any "sub({Number}, Any)" "cannot be a map key";
   rejects ~defs:any "sub({[Number]}, Any)" "cannot decide";
   holds ~defs:"OneOrTwo  =>  map((1, true), (2, true), (_, false))" "sub(OneOrTwo, Number)  =  true";
   (* Operations that need a proof: checked in test_check.ml *)
@@ -586,8 +589,8 @@ let () =
   fails "+([1,2,3])" "`+` expects Number, got List";
 
   (* 13. Effects *)
-  derived "ok(1) = map((ok, 1))";
-  derived {|err("no") = map((err, "no"))|};
+  derived "ok(1) = map((\"ok\", 1))";
+  derived {|err("no") = map(("err", "no"))|};
   derived "effect() = ok(())";
   holds "effect(ok(1), ok(()))      =  ok(1)";
   holds "effect(ok(1), ok(2))       =  ok(2)";
@@ -596,15 +599,15 @@ let () =
   derived "effect(defer(ok(1)), ok(7)) = ok(7)";
 
   (* 14. Modules *)
-  holds ~defs:math "Math(double)(3)    =  6";
-  holds ~defs:math "Math(square)(4)    =  16";
-  holds ~defs:(math ^ "\nMathInterface  =>  set(double, square, inc)")
+  holds ~defs:math "Math(\"double\")(3)    =  6";
+  holds ~defs:math "Math(\"square\")(4)    =  16";
+  holds ~defs:(math ^ "\nMathInterface  =>  set(\"double\", \"square\", \"inc\")")
     "sub(MathInterface, domain(Math))  =  true";
   let opened = math ^ "\nopen(Math, double, square)" in
   quoted "open(Math, double, square)";
   holds ~defs:opened "double(3)          =  6";
   holds ~defs:opened "square(double(1))  =  4";
-  holds ~defs:(math ^ "\nStdlib => map((Math, Math), (Other, 0))") "Stdlib(Math)(double)(3)  =  6";
+  holds ~defs:(math ^ "\nStdlib => map((\"Math\", Math), (\"Other\", 0))") "Stdlib(\"Math\")(\"double\")(3)  =  6";
 
   (* 17. Constants *)
   List.iter
@@ -624,7 +627,7 @@ let () =
               ))|} in
   quoted countdown;
   let r, trace = run (countdown ^ "\ncountdown(3)") in
-  check "countdown(3)" (r = Ok "map((ok, ()))" && trace = "log 3;log 2;log 1") (fun () ->
+  check "countdown(3)" (r = Ok "map((\"ok\", ()))" && trace = "log 3;log 2;log 1") (fun () ->
       show r ^ " [" ^ trace ^ "]");
 
   (* 13. Safe division *)
@@ -639,16 +642,16 @@ let () =
   (* 13. match, and the functors of section 16 built on it *)
   let m = "match  =>  fn((m, r), m(tag(r))(r(tag(r))))" in
   let maybe = {|fmap_Maybe  =>  fn(f, fn(m, match(map(
-                 (just,    .(just,f)),
-                 (nothing, fn((), nothing))
+                 ("just",    .(just,f)),
+                 ("nothing", fn((), nothing))
                ), m)))|} in
   let eff = {|fmap_Effect  =>  fn(f, fn(e, match(map(
-                  (ok,       .(ok,f)),
-                  (err,      err),
-                  (deferred, fn(d, async(d, .(ok,f))))
+                  ("ok",       .(ok,f)),
+                  ("err",      err),
+                  ("deferred", fn(d, async(d, .(ok,f))))
                 ), e)))|} in
   List.iter quoted [ m; maybe; eff ];
-  let handlers = {|h => map((ok, fn(v, v(+)(1))), (err, fn(m, m)), (deferred, fn(f, force(f))))|} in
+  let handlers = {|h => map(("ok", fn(v, v(+)(1))), ("err", fn(m, m)), ("deferred", fn(f, force(f))))|} in
   (* Once with the built-in and once with the definition in the spec. *)
   List.iter
     (fun d ->
@@ -657,14 +660,14 @@ let () =
       derived ~defs {|match(h, err("no")) = "no"|};
       derived ~defs "match(h, defer(5)) = 5";
       derived ~defs "d => defer(5)\nt => tag(d)\nh(t)(d(t)) = 5";
-      derived ~defs "match(map((ok, neg), (_, fn(x, 0))), left(3)) = 0";
+      derived ~defs "match(map((\"ok\", neg), (_, fn(x, 0))), left(3)) = 0";
       derived ~defs "fmap_Maybe(succ)(just(1)) = just(2)";
       derived ~defs "fmap_Maybe(succ)(nothing) = nothing";
       derived ~defs "fmap_Effect(succ)(ok(1)) = ok(2)";
       derived ~defs {|fmap_Effect(succ)(err("no")) = err("no")|};
-      prints ~defs "fmap_Effect(succ)(defer(1))" "map((ok, 2))";
-      prints ~defs {|fmap_Effect(len)(read("in"))|} "map((ok, 4))";
-      fails ~defs "match(map((ok, neg)), nothing)" "key nothing is not in the domain";
+      prints ~defs "fmap_Effect(succ)(defer(1))" "map((\"ok\", 2))";
+      prints ~defs {|fmap_Effect(len)(read("in"))|} "map((\"ok\", 4))";
+      fails ~defs "match(map((\"ok\", neg)), nothing)" "key \"nothing\" is not in the domain";
       fails ~defs "match(h, 1)" "expected a tagged value")
     [ ""; m ];
 
@@ -735,7 +738,7 @@ let () =
   derived ~defs:(integer ^ "\n" ^ law) "[Integer(1(/)(2)), law(0, 1), law(0, 1(/)(2))] = [false, true, false]";
   holds ~defs:max "max(1, 3)          =  3";
   let up =
-    [ "Inf   =>  map((inf, ()))"; "Up    =>  union(Number, {(Inf)})";
+    [ "Inf   =>  map((\"inf\", ()))"; "Up    =>  union(Number, {(Inf)})";
       "near  =>  fn((x,y), if(=(x, Inf), y, if(=(y, Inf), x, if(x(<)(y), x, y))))";
       "plus  =>  fn((x,y), if(or(=(x, Inf), =(y, Inf)), Inf, x(+)(y)))" ]
   in
@@ -747,7 +750,7 @@ let () =
   holds ~defs:up "Semiring(Up, near, Inf, plus, 0)  =  true";
   quoted "proof(Up, fn(x, =(x(+)(0), x)))";
   let extended =
-    [ "NegInf    =>  map((neginf, ()))"; "Extended  =>  union(Number, {(NegInf)})";
+    [ "NegInf    =>  map((\"neginf\", ()))"; "Extended  =>  union(Number, {(NegInf)})";
       "join      =>  fn((x,y), if(=(x, NegInf), y, if(=(y, NegInf), x, max(x, y))))";
       "emax      =>  fn(p, if(=(p, ()), NegInf, join(p)))" ]
   in

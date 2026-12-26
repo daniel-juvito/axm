@@ -28,11 +28,11 @@ let(
                     mat_mul(S, add, zero, mul, one)(A, mat_power(S, add, zero, mul, one)(A, k(-)(1)))
                   ))))),
 
-  map(
-    Natural => Natural,
-    matrix => matrix,
-    mat_identity => mat_identity,
-    mat_mul => mat_mul,
-    mat_power => mat_power
+  export(
+    Natural,
+    matrix,
+    mat_identity,
+    mat_mul,
+    mat_power
   )
 )

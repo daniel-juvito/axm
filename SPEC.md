@@ -212,11 +212,11 @@ op(x, y, z) -- fold: op(op(x,y), z)
 union(map((1, "a")), map((1, "b")))(1)  =  "a"
 ```
 
-A key mapped to `false` is not a member (section 8). So when both values are Boolean, `union` answers with `or` and `inter` with `and`. Under a bare name, as in a record, the left value is always kept:
+A key mapped to `false` is not a member (section 8). So when both values are Boolean, `union` answers with `or` and `inter` with `and`:
 
 ```
 union(map((1, false)), map((1, true)))(1)  =  true
-get(union(map((debug, false)), map((debug, true))), debug)  =  false
+union(map(("debug", false)), map(("debug", true)))("debug")  =  true
 ```
 
 ### Binary Functions
@@ -388,7 +388,7 @@ claim(Semigroup(Number, max), max())    -- ERROR: max takes two arguments
 `-∞` is not a Number. Where an identity is needed, make a type that has one, and a function that gives it for `()`:
 
 ```
-NegInf    => map((neginf, ()))
+NegInf    => map(("neginf", ()))
 Extended  => union(Number, {(NegInf)})
 join      => fn((x,y), if(=(x, NegInf), y, if(=(y, NegInf), x, max(x, y))))
 emax      => fn(p, if(=(p, ()), NegInf, join(p)))
@@ -661,6 +661,15 @@ A key may appear only once in `map(...)`. A repeated key is an error even if bot
 map((1, "a"), (1, "b"))    -- ERROR: key 1 is bound twice
 ```
 
+A name is always a variable, also as a key. A key that is a text has quotes, like every other text:
+
+```
+let((k, 5), map((k, "five"), ("k", "a text")))  =  map((5, "five"), ("k", "a text"))
+map(("double", 2))("double")  =  2
+```
+
+`export(x, y)` is short for `map(("x", x), ("y", y))`.
+
 ### `fn` Writes a Function
 
 A function is a map too, but its entries are given by a rule instead of a list. The two are written differently:
@@ -866,7 +875,13 @@ map((1, "a"))(5)                  -- ERROR: key 5 is not in the domain
 map((1, true), (2, false))(5)     -- ERROR: key 5 is not in the domain
 ```
 
-A map with a bare name as a key is a record or a tagged value, and never answers `false` for a missing key. Otherwise a misspelt field of `map((debug, true))` would be `false`, and `ok(true)` would behave differently from `ok(1)`.
+The kind of key makes no difference. So a record whose fields are all `true` is a set of their names, and so is `ok(true)`, which is `{"ok"}`:
+
+```
+map(("debug", true), ("fast", true))("slow")  =  false
+ok(true)("err")                               =  false
+ok(1)("err")     -- ERROR: key "err" is not in the domain
+```
 
 To know that a map is a set, all its values are needed. They are only evaluated when a key is not found, and a value that fails is not `true`.
 
@@ -886,10 +901,10 @@ OneOrTwo  => map((1, true), (2, true), (_, false))
 OneOrTwo(5)  =  false
 ```
 
-A set is only a type if `=` can compare each member with any value. A function cannot be compared, and a bare name in a set is a key and not a value, so both are errors:
+A set is only a type if `=` can compare each member with any value. A function cannot be compared, so this is an error:
 
 ```
-sub({Number}, Any)       -- ERROR: `Number` in it is a bare name
+sub({Number}, Any)       -- ERROR: a function cannot be a map key
 sub({[Number]}, Any)     -- ERROR: `=` cannot decide
 ```
 
@@ -945,7 +960,7 @@ inter({1}, map((1, false)))(1)  =  false
 diff({1}, map((1, false)))  =  {1}
 ```
 
-This holds for answers that are `true` or `false`. For other values and for bare names, `union` and `inter` keep the left value (section 3), and `diff` removes the key.
+This holds for answers that are `true` or `false`. For other values, `union` and `inter` keep the left value (section 3), and `diff` removes the key.
 
 Types and sets obey the laws of a Boolean algebra. `Any` is the type of everything and `{}` the empty type, and each line says that both sides answer the same for every value:
 
@@ -1362,7 +1377,7 @@ proof(Number, fn(x, or(not(x(>)(0)), not(x(+)(1(/)(x))(<)(2)))))          -- pas
 A type can have a few values next to its numbers, as `Extended` in section 3 does. A law about it is proven for the numbers and for each of these values on its own:
 
 ```
-Inf   => map((inf, ()))
+Inf   => map(("inf", ()))
 Up    => union(Number, {(Inf)})
 near  => fn((x,y), if(=(x, Inf), y, if(=(y, Inf), x, if(x(<)(y), x, y))))
 plus  => fn((x,y), if(or(=(x, Inf), =(y, Inf)), Inf, x(+)(y)))
@@ -1700,9 +1715,9 @@ All effects — I/O, errors, async, recursion — are modeled uniformly as **tag
 ### The Three Tags
 
 ```
-ok(x)     =  map((ok,       x))    -- success
-err(msg)  =  map((err,      msg))  -- failure
-defer(f)  =  map((deferred, f))    -- suspended computation
+ok(x)     =  map(("ok",       x))    -- success
+err(msg)  =  map(("err",      msg))  -- failure
+defer(f)  =  map(("deferred", f))    -- suspended computation
 ```
 
 | Tag | Meaning | Sequence behavior |
@@ -1718,16 +1733,16 @@ The tag table never grows. All effects are expressed with these three.
 ```
 effect()        =  ok(())
 effect(e1, e2)  =  get(map(
-                     (ok,        if(=(e1, ok(())), e2, keep(e1, e2))),
-                     (err,       e1),
-                     (deferred,  defer(effect(force(e1), e2)))
+                     ("ok",        if(=(e1, ok(())), e2, keep(e1, e2))),
+                     ("err",       e1),
+                     ("deferred",  defer(effect(force(e1), e2)))
                    ), tag(e1))
 
 -- e1 is ok(v) with v other than ()
 keep(e1, e2)    =  get(map(
-                     (ok,        if(=(e2, ok(())), e1, e2)),
-                     (err,       e2),
-                     (deferred,  defer(effect(e1, force(e2))))
+                     ("ok",        if(=(e2, ok(())), e1, e2)),
+                     ("err",       e2),
+                     ("deferred",  defer(effect(e1, force(e2))))
                    ), tag(e2))
 ```
 
@@ -1781,10 +1796,10 @@ effect(a, a)    -- logs "x" twice
 
 ```
 runtime  => map(
-              (read,      fn(path,     ...)),
-              (write,     fn((path,x), ...)),
-              (log,       fn(msg,      ...)),
-              (scheduler, ...)
+              ("read",      fn(path,     ...)),
+              ("write",     fn((path,x), ...)),
+              ("log",       fn(msg,      ...)),
+              ("scheduler", ...)
             )
 ```
 
@@ -1812,9 +1827,9 @@ A tagged value is a map with one key, its tag. `ok(1)`, `just(1)` and `nothing` 
 The **constructors** are written as a map from each tag to what it carries. This map is not the type:
 
 ```
-map((nothing, ()),     (just,  a))    -- constructors of Maybe(a)
-map((left,    e),      (right, a))    -- constructors of Either(e,a)
-map((err,     String), (ok,    a),  (deferred, Effect(a)))    -- constructors of Effect(a)
+map(("nothing", ()),     ("just",  a))    -- constructors of Maybe(a)
+map(("left",    e),      ("right", a))    -- constructors of Either(e,a)
+map(("err",     String), ("ok",    a),  ("deferred", Effect(a)))    -- constructors of Effect(a)
 ```
 
 The **type** is a predicate, like every type. It holds when the tag is one of the constructors and the content has the right type. `match` says exactly that:
@@ -1823,21 +1838,21 @@ The **type** is a predicate, like every type. It holds when the tag is one of th
 Unit    => fn(x, not(≠(x, ())))
 
 Maybe   => fn(a, fn(m, and(Tagged(m), match(map(
-             (nothing,  Unit),
-             (just,     a),
+             ("nothing",  Unit),
+             ("just",     a),
              (_,        fn(_, false))
            ), m))))
 
 Either  => fn((e, a), fn(m, and(Tagged(m), match(map(
-             (left,     e),
-             (right,    a),
+             ("left",     e),
+             ("right",    a),
              (_,        fn(_, false))
            ), m))))
 
 Effect  => fn(a, fn(m, and(Tagged(m), match(map(
-             (err,      String),
-             (ok,       a),
-             (deferred, fn(_, true)),
+             ("err",      String),
+             ("ok",       a),
+             ("deferred", fn(_, true)),
              (_,        fn(_, false))
            ), m))))
 ```
@@ -1868,9 +1883,9 @@ match  => fn((m, r), m(tag(r))(r(tag(r))))
 result  => safe_div(10, 0)
 
 match(map(
-  (ok,        fn(v,   v(+)(1))),
-  (err,       fn(msg, log(msg))),
-  (deferred,  fn(f,   force(f)))
+  ("ok",        fn(v,   v(+)(1))),
+  ("err",       fn(msg, log(msg))),
+  ("deferred",  fn(f,   force(f)))
 ), result)
 ```
 
@@ -1883,9 +1898,9 @@ No try/catch. No exceptions.
 Async is `defer` with a continuation — a description of what to do when the value is ready:
 
 ```
-async(f, k)  =  map((deferred, map(
-                  (compute,   f),
-                  (continue,  k)
+async(f, k)  =  map(("deferred", map(
+                  ("compute",   f),
+                  ("continue",  k)
                 )))
 ```
 
@@ -1927,7 +1942,7 @@ Where the divisor cannot be zero, use `/`. The proof is asked for there (section
 
 A file has one expression and nothing else. Its value is the value of the file, and `import` gives that value. There is no special form for definitions, exports or a main function, because `let`, `claim`, `map` and `fn` are enough.
 
-**A library** ends in a map of the names that it exports. The other names stay inside:
+**A library** ends in `export(...)` with the names that others may use. That is a map from each name, as a text, to its value (section 7). The other names stay inside:
 
 ```
 -- lib/numbers.axm
@@ -1938,12 +1953,12 @@ let(
   claim(
     Semigroup(Number, max),
 
-    map(max => max)
+    export(max)
   )
 )
 ```
 
-The key `max` is the bare name and the value is what it is bound to. `max` folds in every file that imports it, because the map stands in the body of the claim (section 3).
+`max` folds in every file that imports it, because `export(max)` stands in the body of the claim (section 3).
 
 **A file with parameters** is a file whose expression is a function:
 
@@ -1951,12 +1966,12 @@ The key `max` is the bare name and the value is what it is bound to. `max` folds
 -- lib/power.axm
 on(Monoid, fn((S, op, e), let(
   twice  =>  fn(x, op(x, x)),
-  map(four => fn(x, twice(twice(x))))
+  map("four" => fn(x, twice(twice(x))))
 )))
 ```
 
 ```
-import("lib/power")(Number, *, 1)(four)(3)     -- 81
+import("lib/power")(Number, *, 1)("four")(3)     -- 81
 ```
 
 **A program** is any file that is run. What happens depends on its value:
@@ -1984,16 +1999,16 @@ A function that does not take a list of texts, such as `lib/power.axm`, is a lib
 
 ```
 Math  => map(
-           (double,  fn(x, x(*)(2))),
-           (square,  fn(x, x(*)(x))),
-           (inc,     fn(x, x(+)(1)))
+           ("double",  fn(x, x(*)(2))),
+           ("square",  fn(x, x(*)(x))),
+           ("inc",     fn(x, x(+)(1)))
          )
 ```
 
 ### Module Interface is a Set
 
 ```
-MathInterface  => set(double, square, inc)
+MathInterface  => set("double", "square", "inc")
 
 -- module satisfies interface if interface ⊆ domain(module)
 sub(MathInterface, domain(Math))  =  true    ✓
@@ -2004,14 +2019,14 @@ Missing exports are type errors — caught at compile time.
 ### Access is `get`
 
 ```
-Math(double)(3)    =  6
-Math(square)(4)    =  16
+Math("double")(3)    =  6
+Math("square")(4)    =  16
 ```
 
 Module access is function application. Nested modules are nested map lookups:
 
 ```
-Stdlib(Math)(double)(3)  =  6
+Stdlib("Math")("double")(3)  =  6
 ```
 
 ### Import is `get` on the Filesystem
@@ -2037,8 +2052,8 @@ square(double(1))  =  4
 It is only notation for one binding for each name:
 
 ```
-open(M, x, y)    means    x  =>  M(x)    and    y  =>  M(y)
-open(M)          means    x  =>  M(x)    for every name x in domain(M)
+open(M, x, y)    means    x  =>  M("x")    and    y  =>  M("y")
+open(M)          means    x  =>  M("x")    for every name x in domain(M)
 ```
 
 The module may also be written in place, if it needs no name of its own:
@@ -2055,9 +2070,9 @@ Everything else follows from the rules for bindings:
 - `open` stands among the names of a `let`, or on a line of a session. It is not an expression, so it has no value.
 - Two bindings of one name have to be equal. So a name may be opened twice, also through two modules, if it is the same value. A name that is opened and also defined as something else is an error.
 - A name that `M` does not have is an error.
-- An opened name is a name of this `let` like any other, as with `x => M(x)`. A library exports it only if its last map has it.
+- An opened name is a name of this `let` like any other, as with `x => M("x")`. A library exports it only if its `export` lists it.
 
-The names have to be known before the program runs. So `open(M)` without a list takes an `import("...")` with a fixed path, or a name bound to one, and the file has to end in a map of names, `map(x => x, y => y)`. With a list, `M` can be any map with those names. Files may open each other.
+The names have to be known before the program runs. So `open(M)` without a list takes an `import("...")` with a fixed path, or a name bound to one, and the file has to end in `export(x, y)`. With a list, `M` can be any map with those names. Files may open each other.
 
 A definition replaces something built in with the same name, and so does an opened name. With `open(M)` that name is not written in the file, and a new version of `M` could add one. The checker therefore gives a warning if `open(M)` replaces something built in, unless the `let` also binds that name itself, as in `open(M, len)`.
 
@@ -2095,14 +2110,14 @@ result => load("myplugin")    -- might fail
 
 ### Circular Imports
 
-Bindings are simultaneous truth — circular imports are not a problem as long as there is no infinite recursion without a base case, and both files end in a map of names. The map of a file is then there before its values are:
+Bindings are simultaneous truth — circular imports are not a problem as long as there is no infinite recursion without a base case, and both files end in `export(...)`. The map of a file is then there before its values are:
 
 ```
 -- a.axm
-let(B => import("b"), f => fn(x, B(g)(x)), map(f => f))
+let(B => import("b"), f => fn(x, B("g")(x)), export(f))
 
 -- b.axm
-let(A => import("a"), g => fn(x, A(f)(x)), map(g => g))
+let(A => import("a"), g => fn(x, A("f")(x)), export(g))
 ```
 
 ---
@@ -2631,8 +2646,8 @@ A functor from `Axm` to itself takes types to types and functions to functions. 
 
 ```
 fmap_Maybe  => fn(f, fn(m, match(map(
-                 (just,    .(just,f)),
-                 (nothing, fn((), nothing))
+                 ("just",    .(just,f)),
+                 ("nothing", fn((), nothing))
                ), m)))
 
 Functor(Axm, Axm, Maybe, fmap_Maybe)             =  true
@@ -2667,9 +2682,9 @@ Functor(Axm, Axm, List, fmap_rec)  =  true
 
 ```
 fmap_Effect  => fn(f, fn(e, match(map(
-                  (ok,       .(ok,f)),
-                  (err,      err),
-                  (deferred, fn(d, async(d, .(ok,f))))
+                  ("ok",       .(ok,f)),
+                  ("err",      err),
+                  ("deferred", fn(d, async(d, .(ok,f))))
                 ), e)))
 ```
 
@@ -2774,7 +2789,7 @@ defer            ≡  deferred computation tag
 async            ≡  deferred with continuation
 read/write/log   ≡  named deferred effects
 runtime          ≡  map from operations to implementations
-module           ≡  map of names to values
+module           ≡  map from names, as texts, to values
 interface        ≡  set of names
 import           ≡  get on filesystem map
 open             ≡  one binding for each name of a module
@@ -2824,13 +2839,13 @@ id      =  .()               -- fn(x, x), and nothing else
 | `∃x ∈ T. P(x)` | a value of `inter(T, P)` |
 | `P ∧ Q` | `inter(P,Q)` |
 | `x : T` | `T(x) = true` |
-| `Maybe(a)` | predicate with constructors `map((nothing,()), (just,a))` |
-| `Either(e,a)` | predicate with constructors `map((left,e), (right,a))` |
-| `Effect(a)` | predicate with constructors `map((err,String), (ok,a), (deferred,Effect(a)))` |
-| `ok(x)` | `map((ok,x))` |
-| `err(msg)` | `map((err,msg))` |
-| `defer(f)` | `map((deferred,f))` |
-| `async(f,k)` | `map((deferred, map((compute,f), (continue,k))))` |
+| `Maybe(a)` | predicate with constructors `map(("nothing",()), ("just",a))` |
+| `Either(e,a)` | predicate with constructors `map(("left",e), ("right",a))` |
+| `Effect(a)` | predicate with constructors `map(("err",String), ("ok",a), ("deferred",Effect(a)))` |
+| `ok(x)` | `map(("ok",x))` |
+| `err(msg)` | `map(("err",msg))` |
+| `defer(f)` | `map(("deferred",f))` |
+| `async(f,k)` | `map(("deferred", map(("compute",f), ("continue",k))))` |
 | `read(path)` | `defer(fn((), runtime_read(path)))` |
 | `write(p,x)` | `defer(fn((), runtime_write(p,x)))` |
 | `runtime` | `map((read,...), (write,...), (scheduler,...))` |

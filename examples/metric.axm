@@ -48,7 +48,7 @@ let(
 
     Metric(Stops, steps),
     =(steps(1, 3), 2),
-    =(steps(1, 4), map(inf => ())),    -- there is no way
+    =(steps(1, 4), map("inf" => ())),    -- there is no way
     =(nearest(Stops, steps)(1, [4, 3]), just(3)),
     =(Metric(Stops, graph_distance(stops, arrow)), false),    -- no way back
 

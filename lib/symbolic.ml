@@ -393,13 +393,12 @@ let run w ~choose sets law =
       | Fn (ps, body) -> Lambda (ps, body, scope)
       | Map { pairs = (_ :: _ as pairs); default = None }
         when List.for_all
-               (fun ((k : Ast.t), v) ->
-                 (match k.node with Name _ -> false | _ -> true) && (strip v).node = Bool true)
+               (fun (_, v) -> (strip v).node = Bool true)
                pairs ->
         Set (List.map (fun (k, _) -> eval scope k) pairs)
       | Map { pairs; default } ->
         let entry ((k : Ast.t), v) =
-          match k.node with Name s -> (s, fun () -> eval scope v) | _ -> raise No_answer
+          match (strip k).node with Str s -> (s, fun () -> eval scope v) | _ -> raise No_answer
         in
         let entries = List.map entry pairs in
         let tags = List.map fst entries in

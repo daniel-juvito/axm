@@ -159,7 +159,7 @@ let file_of src =
     Some (if entries = [] then body else "let(\n" ^ String.concat ",\n" (List.rev (body :: entries)) ^ ")")
   | _ | (exception Exit) -> None
 
-(* The library that exports all names of a session: let(..., map(x => x)), with
+(* The library that exports all names of a session: let(..., export(x)), with
    proofs as claims. Text that has a value of its own is left as it is. *)
 let library_of src =
   let kind s = match Parser.session "" s with item :: _ -> item | [] -> raise Exit in
@@ -176,7 +176,7 @@ let library_of src =
   | entries, claims, names ->
     let opened = List.concat_map (fun s -> match kind s with Open (_, _, l) -> List.map snd l | _ -> []) entries in
     let own = List.sort_uniq compare (List.filter (fun x -> x <> "_" && not (List.mem x opened)) names) in
-    let body = "map(" ^ String.concat ", " (List.map (fun x -> x ^ " => " ^ x) own) ^ ")" in
+    let body = "export(" ^ String.concat ", " own ^ ")" in
     let body = claiming (List.rev claims) body in
     if entries = [] then body else "let(\n" ^ String.concat ",\n" (List.rev (body :: entries)) ^ ")"
 

@@ -24,7 +24,7 @@ type 'f shape =
   | Other
 
 (* `Empty is [], `Cells is a finite list with nothing left to evaluate, `Start is x(op), and `Chain applies the functions in order.
-   `Record is a map with bare names as keys, such as just(x). `On (a, f) is f for
+   `Record is a map with texts as keys, such as just(x). `On (a, f) is f for
    the members of a, and `Inverse gives the inverse in a group. *)
 type 'f constant =
   [ `Num of Q.t | `Char of int | `Bool of bool | `Empty | `Cells of 'f list | `Tuple of 'f list | `Start of 'f * 'f | `Chain of 'f list
