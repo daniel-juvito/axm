@@ -1069,6 +1069,10 @@ let examples () =
   check "quantum.axm" (r = (Ok (), "log quantum.axm: every claim holds")) (show r);
   let r = go "linear.axm" in
   check "linear.axm" (r = (Ok (), "log linear.axm: every claim holds")) (show r);
+  let r = go "series.axm" in
+  check "series.axm" (r = (Ok (), "log series.axm: every claim holds")) (show r);
+  let r = go "string_theory.axm" in
+  check "string_theory.axm" (r = (Ok (), "log string_theory.axm: every claim holds")) (show r);
   let r = go "hello.axm" in
   check "hello.axm"
     (r = (Error "err: no such file: no-such-file", "log hello, axm;read no-such-file"))
@@ -1165,6 +1169,70 @@ let derivatives () =
       (p "whole({0, 1, 2, 3, 4}, fn((x, y), mod(x(+)(y), 5)), 0, fn((x, y), mod(x(*)(y), 5)), 1)(%d)" n)
       (string_of_int (((n mod 5) + 5) mod 5))
   done
+
+(* examples/lib/series.axm against polynomials multiplied and divided here, and
+   products over all n against the counts by divisors. *)
+let series () =
+  Random.init 46;
+  let p = Printf.sprintf in
+  let rt, _ = recorder [] in
+  let s = Interp.session (Interp.create rt) in
+  let eval = Interp.eval_source s in
+  let is src want =
+    let r = eval src in
+    check src (r = Ok [ want ]) (fun () -> match r with Ok l -> String.concat ";" l | Error e -> e)
+  in
+  List.iter
+    (fun lib ->
+      check ("series: import " ^ lib) (Result.is_ok (eval (p {|open(import("../examples/lib/%s"))|} lib))) (fun () -> "it fails"))
+    [ "series"; "prelude" ];
+  let size = 12 in
+  let at f n = if n < Array.length f then f.(n) else Q.zero in
+  let sum n f = List.fold_left Q.add Q.zero (List.init n f) in
+  let product f g = Array.init size (fun n -> sum (n + 1) (fun k -> Q.mul (at f k) (at g (n - k)))) in
+  let reciprocal f =
+    let g = Array.make size Q.zero in
+    for n = 0 to size - 1 do
+      let rest = sum n (fun k -> Q.mul (at f (n - k)) g.(k)) in
+      g.(n) <- Q.div (Q.sub (if n = 0 then Q.one else Q.zero) rest) (at f 0)
+    done;
+    g
+  in
+  let text f = p "[%s]" (String.concat ", " (Array.to_list (Array.map Q.to_string f))) in
+  let source f =
+    p "[%s]" (String.concat ", " (Array.to_list (Array.map (fun q -> p "%s / %s" (Z.to_string (Q.num q)) (Z.to_string (Q.den q))) f)))
+  in
+  let random () = Array.init (Random.int 6) (fun _ -> Q.of_ints (Random.int 13 - 6) (1 + Random.int 3)) in
+  for _ = 1 to 60 do
+    let f = random () and g = random () in
+    is (p "terms(%d, %s times %s)" size (source f) (source g)) (text (product f g));
+    is (p "terms(%d, %s minus %s)" size (source f) (source g))
+      (text (Array.init size (fun n -> Q.sub (at f n) (at g n))));
+    if not (Q.equal (at f 0) Q.zero) then begin
+      let r = reciprocal f in
+      is (p "terms(%d, reciprocal(%s))" size (source f)) (text r);
+      is (p "terms(%d, to_power(%s, -3))" size (source f)) (text (product r (product r r)));
+      (* infinite times infinite *)
+      is (p "terms(%d, reciprocal(%s) times reciprocal(%s))" size (source f) (source f)) (text (product r r))
+    end
+  done;
+  (* The product of 1/(1 - x^n)^d for all n: n p(n) is d times the sum of
+     sigma(k) p(n - k), where sigma adds the divisors. *)
+  let counts d last =
+    let a = Array.make (last + 1) Z.one in
+    let sigma k = List.fold_left (fun t i -> if k mod i = 0 then t + i else t) 0 (List.init k succ) in
+    for n = 1 to last do
+      let t = ref Z.zero in
+      for k = 1 to n do t := Z.add !t (Z.mul (Z.of_int (sigma k)) a.(n - k)) done;
+      a.(n) <- Z.divexact (Z.mul (Z.of_int d) !t) (Z.of_int n)
+    done;
+    p "[%s]" (String.concat ", " (Array.to_list (Array.map Z.to_string a)))
+  in
+  check "series: product" (Result.is_ok (eval "every => product_all(lmap(fn(n, [1] minus monomial(1, n)), iterate(succ, 1)))"))
+    (fun () -> "it fails");
+  List.iter (fun d -> is (p "terms(31, to_power(every, %d))" (-d)) (counts d 30)) [ 1; 8; 24 ];
+  is "coefficient(reciprocal((([1] minus [0, 1]) times ([1] minus monomial(1, 5))) times ([1] minus monomial(1, 10))), 50)" "36";
+  is "coefficient(reciprocal([1, -1, -1]), 100)" "573147844013817084101"
 
 (* Random programs: whatever happens must be a value or an axm error, never
    an OCaml exception. Recursion is left out so that every program ends. *)
@@ -1274,5 +1342,5 @@ let equality () =
 let () =
   values (); equality (); errors (); grammar (); infix (); effects (); effect_laws (); loop_memory (); long_loops (); deep_recursion (); laws (); modules ();
   random_lets ();
-  sessions (); examples (); bernoulli (); derivatives (); substitution (); random ();
+  sessions (); examples (); bernoulli (); derivatives (); series (); substitution (); random ();
   finish "interp"

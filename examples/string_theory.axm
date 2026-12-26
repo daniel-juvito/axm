@@ -1,0 +1,123 @@
+-- The exact part of string theory: why strings need 26 dimensions, or 10 with
+-- supersymmetry, how many states they have, and the algebra of their symmetry.
+--
+-- Four things are taken from physics. They are ASSUMED here, not proven:
+--
+--   1. A sum without a value, 1 + 2 + 3 + ..., counts as zeta(-1).
+--   2. A string vibrates in the D - 2 directions across itself. At rest its
+--      harmonic n still has the energy n/2, and -n/2 for a fermion.
+--   3. Relativity: the first excited state of an open string has no mass, because
+--      it has only D - 2 directions, and a particle with mass would have D - 1.
+--   4. Which fermions a superstring has, and which half of their states count.
+--
+-- What follows from them is computed or proven. Energies are in the unit in which
+-- the harmonic n adds n.
+let(
+  open(import("lib/bernoulli"), bernoulli),
+  open(import("lib/series")),
+  open(import("lib/prelude"), all, iterate, range),
+
+  -- ---- dimensions ----
+
+  -- zeta(-1) = -bernoulli(2)/2
+  all_sum   => neg(bernoulli(2) / 2),       -- "1 + 2 + 3 + ..."
+  even_sum  => 2 * all_sum,                 -- "2 + 4 + 6 + ..."
+  odd_sum   => all_sum - even_sum,          -- "1 + 3 + 5 + ..."
+
+  -- The energy at rest of one direction. The harmonics of a fermion are here
+  -- 1/2, 3/2, 5/2, ...
+  boson    => all_sum / 2,
+  fermion  => neg((odd_sum / 2) / 2),
+
+  bosonic  => fn(D, (D - 2) * boson),
+  super    => fn(D, (D - 2) * (boson + fermion)),
+
+  -- ---- states ----
+
+  factors  => fn(f, lmap(f, iterate(succ, 1))),    -- f(1), f(2), f(3), ...
+  less     => fn(n, [1] minus monomial(1, n)),     -- 1 - q^n
+  more     => fn(n, [1] plus monomial(1, n)),      -- 1 + q^n
+
+  -- A boson may be in a vibration any number of times, so number n gives
+  -- 1 + q^n + q^2n + ... = 1/(1 - q^n). A fermion may be in it once: 1 + q^n.
+  -- Coefficient k counts the states with energy k above the lowest.
+  bosons  => fn(directions, to_power(product_all(factors(less)), neg(directions))),
+
+  -- The superstring has 8 directions of each kind. In the first half of its states
+  -- the fermions have the energies 1/2, 3/2, ..., so this series is in the root of
+  -- q: harmonic n is q^(n/2). Only its odd powers are states of the string.
+  half_steps   => to_power(product_all(factors(fn(n, if(mod(n, 2) = 0, reciprocal(less(n)), more(n))))), 8),
+  first_half   => fn(level, coefficient(half_steps, (2 * level) + 1)),
+
+  -- In the other half they have the energies 1, 2, 3, ..., and 8 lowest states.
+  second_half  => scale(8, to_power(product_all(factors(more)), 8) times bosons(8)),
+
+  -- ---- the Virasoro algebra ----
+
+  -- (a, m, z) is a L(m) + z, where z is a number that commutes with everything.
+  -- [L(m), L(n)] = (m - n) L(m + n) + (c/12)(m³ - m), the last part only if m + n = 0
+  extra    => fn(m, ((m * m * m) - m) / 12),
+  bracket  => fn(central, fn((x, y), let(
+                (a, m, _) => x,
+                (b, n, _) => y,
+                (a * b * (m - n), m + n, if((m + n) = 0, a * b * central(m), 0))
+              ))),
+  virasoro  => fn(c, bracket(fn(m, c * extra(m)))),
+
+  -- [[x, y], z] + [[y, z], x] + [[z, x], y] = 0, for x = L(l), y = L(m), z = L(n).
+  -- All three have the same number l + m + n, so their parts can be added.
+  jacobi  => fn((op, l, m, n), let(
+               (x, y, z) => ((1, l, 0), (1, m, 0), (1, n, 0)),
+               (a, _, p) => op(op(x, y), z),
+               (b, _, q) => op(op(y, z), x),
+               (d, _, r) => op(op(z, x), y),
+               and((a + b + d) = 0, (p + q + r) = 0)
+             )),
+
+  Modes  => ×(Number, Integer, Integer, Integer),
+
+  claim(
+    -- ---- dimensions ----
+
+    all_sum = (-1 / 12),
+    [boson, fermion] = [-1 / 24, -1 / 48],
+
+    -- The first excited state adds 1 to the energy at rest, and must end at 0. That
+    -- happens in 26 dimensions and in no other number of them.
+    proof(Number, fn(D, ((bosonic(D) + 1) = 0) = (D = 26))),
+
+    -- With fermions the first excited state adds only 1/2
+    proof(Number, fn(D, ((super(D) + (1 / 2)) = 0) = (D = 10))),
+
+    -- ---- states ----
+
+    -- The open string in 26 dimensions: one lowest state, then the 24 directions of
+    -- the photon, and so on
+    terms(6, bosons(24)) = [1, 24, 324, 3200, 25650, 176256],
+
+    -- Level 2 by hand: harmonic 2 once, or harmonic 1 twice
+    (24 + ((24 * 25) / 2)) = 324,
+
+    -- Supersymmetry: at each of these levels both halves have as many states. It
+    -- holds at every level, by an identity of Jacobi, which is not proven here.
+    terms(5, second_half) = [8, 128, 1152, 7680, 42112],
+    lmap(first_half, range(0, 4)) = terms(5, second_half),
+
+    -- ---- the Virasoro algebra ----
+
+    proof(Modes, fn((c, l, m, n), jacobi(virasoro(c), l, m, n))),
+    proof(×(Number, Integer, Integer), fn((c, m, n), let(
+      (a, _, p) => virasoro(c)((1, m, 0), (1, n, 0)),
+      (b, _, q) => virasoro(c)((1, n, 0), (1, m, 0)),
+      and((a + b) = 0, (p + q) = 0)))),
+
+    -- The third power is needed: with m⁵ the identity fails
+    jacobi(bracket(fn(m, m * m * m * m * m)), 1, 2, -3) = false,
+
+    -- One direction has c = 1: the vibrations k and m - k together give
+    -- the sum of k(m - k)/2, for k from 1 to m - 1. So D directions have c = D.
+    all(fn(m, sum(+, lmap(fn(k, (k * (m - k)) / 2), range(1, m - 1))) = extra(m)), range(1, 12)),
+
+    log("string_theory.axm: every claim holds")
+  )
+)

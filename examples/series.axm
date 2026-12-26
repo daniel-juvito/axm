@@ -1,0 +1,71 @@
+-- What lib/series.axm gives. If a claim is false, the program is rejected.
+let(
+  open(import("lib/series")),
+  open(import("lib/combinatorics"), choose, factorial, ways),
+  open(import("lib/derivative"), numbers_with_inverse),
+  open(import("lib/prelude"), iterate, range),
+
+  geometric  => reciprocal([1, -1]),                   -- 1/(1 - x)
+  factors    => fn(f, lmap(f, iterate(succ, 1))),      -- f(1), f(2), f(3), ...
+  less       => fn(n, [1] minus monomial(1, n)),       -- 1 - x^n
+
+  -- Series that use themselves
+  fibonacci  => cat([1], defer(times([1, 1], fibonacci))),    -- f = 1 + x(1 + x)f
+  catalan    => cat([1], defer(times(catalan, catalan))),     -- c = 1 + xc²
+
+  -- x/(1 + x²), written for every ring with an inv
+  hill  => fn((S, add, zero, mul, one, inv), fn(x, mul(x, inv(add(one, mul(x, x)))))),
+
+  claim(
+    -- ---- polynomials ----
+
+    ([1, 1] times [1, -1]) = [1, 0, -1],
+    to_power([1, 1], 4) = [1, 4, 6, 4, 1],
+    to_power([1, 1], 10) = lmap(fn(k, choose(10, k)), range(0, 10)),
+
+    -- (gh)' = gh' + g'h, for all polynomials of this size. test/test_check.ml
+    -- proves more laws in this way, such as the associative one. For infinite series
+    -- there is no proof, because `=` cannot decide them.
+    proof(×(Number, Number, Number, Number), fn((a, b, c, d), let(
+      g => [a, b],
+      h => [c, d],
+      slope(g times h) = ((g times slope(h)) plus (slope(g) times h))))),
+
+    -- ---- counting ----
+
+    terms(5, geometric) = [1, 1, 1, 1, 1],
+    terms(5, to_power(geometric, 2)) = [1, 2, 3, 4, 5],
+
+    terms(10, fibonacci) = [1, 1, 2, 3, 5, 8, 13, 21, 34, 55],
+    terms(10, [1, -1, -1] times fibonacci) = terms(10, [1]),
+    terms(10, reciprocal([1, -1, -1])) = terms(10, fibonacci),
+
+    -- The ways to put brackets around n + 1 things, two at a time
+    terms(8, catalan) = lmap(fn(n, choose(2 * n, n) / (n + 1)), range(0, 7)),
+
+    -- 20 paid with coins of 1, 5 and 10
+    coefficient(reciprocal((less(1) times less(5)) times less(10)), 20) = ways([1, 5, 10], 20),
+
+    -- The ways to write n as a sum, in any order: 5 has 7 of them. It is the
+    -- product of 1/(1 - x^n) for every n.
+    terms(10, reciprocal(product_all(factors(less)))) = [1, 1, 2, 3, 5, 7, 11, 15, 22, 30],
+
+    -- Euler: as many ways with different parts as with odd parts
+    terms(12, product_all(factors(fn(n, [1] plus monomial(1, n))))) =
+      terms(12, reciprocal(product_all(factors(fn(n, [1] minus monomial(mod(n, 2), n)))))),
+
+    -- ---- exp, sin and cos ----
+
+    terms(8, exp) = lmap(fn(n, 1 / factorial(n)), range(0, 7)),
+    terms(6, sin) = [0, 1, 0, -1 / 6, 0, 1 / 120],
+    terms(12, (sin times sin) plus (cos times cos)) = terms(12, [1]),
+    terms(12, slope(sin)) = terms(12, cos),
+
+    -- ---- a series in place of a number ----
+
+    -- hill(x) = x - x³ + x⁵ - ...
+    terms(6, hill(series_with_inverse(numbers_with_inverse))([0, 1])) = [0, 1, 0, -1, 0, 1],
+
+    log("series.axm: every claim holds")
+  )
+)
