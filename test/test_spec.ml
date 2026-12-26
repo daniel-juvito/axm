@@ -1001,6 +1001,15 @@ power  =>  on(Monoid, fn((S, op, e), fn((x, n), get(map(\n\
   holds ~defs:(rev ^ "\n") "proof(×(Number, Number, Number), fn((a, b, c), rev([a, b, c]) = [c, b, a]))";
   holds ~defs:(rev ^ "\n") "proof(List(Number), fn(xs, rev(rev(xs)) = xs))";
   holds "proof(Number, fn(x, or(1(/)(x) = 0, true)))";
+  let natural = "Natural  => fn(n, and(Integer(n), not(n < 0)))" and sum_to = "sum_to   => fn(n, if(n = 0, 0, n + sum_to(n - 1)))" in
+  let pow = "pow      => fn((x, n), if(n = 0, 1, x * pow(x, n - 1)))" in
+  let cubes = "cubes  => fn(n, if(n = 0, 0, (n * n * n) + cubes(n - 1)))" in
+  List.iter quoted [ natural; sum_to; pow; cubes ];
+  let defs = String.concat "\n" [ natural; sum_to; pow; cubes; "" ] in
+  holds ~defs "proof(Natural, fn(n, (2 * sum_to(n)) = (n * (n + 1))))";
+  holds ~defs "proof(×(Number, Natural, Natural), fn((x, a, b), pow(x, a + b) = (pow(x, a) * pow(x, b))))";
+  rejects ~defs "proof(Natural, fn(n, (3 * sum_to(n)) = (n * (n + 1))))" "the law does not hold for Number 1";
+  holds ~defs "proof(Natural, fn(n, cubes(n) = (sum_to(n) * sum_to(n))))";
   holds "proof(Number, fn(x, or(true, 1(/)(x) = 0)))";
   holds "proof(Group, fn((S, op, e), iso(S, S, inverse(S, op, e), inverse(S, op, e))))  =  ()";
   (* The definitions in the spec, and what is built in. *)

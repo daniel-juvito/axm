@@ -3700,6 +3700,101 @@ let unknown_lists () =
   check "generated laws about lists" (!proven > 80 && !refuted > 80) (fun () ->
       p "%d proven, %d refuted" !proven !refuted)
 
+(* Laws about whole numbers from some number up, by induction. *)
+let induction () =
+  let p = Printf.sprintf in
+  let defs =
+    "Nat => fn(n, and(Integer(n), not(n < 0)))\nPos => fn(n, and(Integer(n), n > 0))\n\
+     sum_to => fn(n, if(n = 0, 0, n + sum_to(n - 1)))\n\
+     squares => fn(n, if(n = 0, 0, (n * n) + squares(n - 1)))\n\
+     cubes => fn(n, if(n = 0, 0, (n * n * n) + cubes(n - 1)))\n\
+     factorial => on(Nat, fn(n, if(n = 0, 1, n * factorial(n - 1))))\n\
+     pow2 => fn(n, if(n = 0, 1, 2 * pow2(n - 1)))\n\
+     pw => fn((x, n), if(n = 0, 1, x * pw(x, n - 1)))\n\
+     geo => fn((x, n), if(n = 0, 0, geo(x, n - 1) + pw(x, n - 1)))\n\
+     digits => fn(n, if(n = 0, 0, (2 * digits(div(n, 2))) + mod(n, 2)))\n\
+     acc => fn((a, n), if(n = 0, a, acc(a + n, n - 1)))\n\
+     even => fn(n, if(n = 0, true, odd(n - 1)))\nodd => fn(n, if(n = 0, false, even(n - 1)))\n\
+     fib => fn(n, if(n < 2, n, fib(n - 1) + fib(n - 2)))\n\
+     halves => fn(n, if(n = 0, 0, (1 / 2) + halves(n - 1)))\n\
+     lost => fn(n, lost(n) + 1)\nhole => fn(n, if(n = 0, 0, hole(n - 1) + (1 / (n - 3))))\n\
+     jump => fn(n, if(n = 0, 0, if(n = 1, jump(1) + 1, jump(n - 2))))\n"
+  in
+  let law t body = defs ^ p "proof(%s, %s)" t body in
+  let ok t body = passed (law t body) "()" in
+  let open_ ?(why = "this law is not proven") t body = warned (law t body) why "()" in
+  ok "Nat" "fn(n, (2 * sum_to(n)) = (n * (n + 1)))";
+  ok "Nat" "fn(n, (6 * squares(n)) = (n * (n + 1) * ((2 * n) + 1)))";
+  ok "Nat" "fn(n, (4 * cubes(n)) = (n * n * (n + 1) * (n + 1)))";
+  ok "Nat" "fn(n, fact(n) > 0)";
+  ok "Nat" "fn(n, factorial(n) = fact(n))";
+  ok "Nat" "fn(n, Integer(fact(n)))";
+  ok "Nat" "fn(n, pow2(n) > n)";
+  ok "Nat" "fn(n, pow2(n + 1) = (2 * pow2(n)))";
+  ok "Pos" "fn(n, not(sum_to(n) < n))";
+  ok "Nat" "fn(n, halves(n) = (n / 2))";
+  (* With other variables, that may change on the way *)
+  ok "×(Number, Nat, Nat)" "fn((x, a, b), pw(x, a + b) = (pw(x, a) * pw(x, b)))";
+  ok "×(Number, Number, Nat)" "fn((x, y, n), pw(x * y, n) = (pw(x, n) * pw(y, n)))";
+  ok "×(Number, Nat)" "fn((x, n), (geo(x, n) * (x - 1)) = (pw(x, n) - 1))";
+  ok "×(Number, Nat)" "fn((a, n), acc(a, n) = (a + sum_to(n)))";
+  ok "×(Number, Nat)" "fn((a, n), acc(a, n) = (a + acc(0, n)))";
+  (* It uses the law for every smaller number, not only for n - 1. *)
+  ok "Nat" "fn(n, digits(n) = n)";
+  ok "Nat" "fn(n, even(n) = (mod(n, 2) = 0))";
+  ok "Nat" "fn(n, not(fib(n) < 0))";
+  (* A wrong law is rejected only with a counterexample. *)
+  rejected (law "Nat" "fn(n, (3 * sum_to(n)) = (n * (n + 1)))") "the law does not hold for Number 1";
+  rejected (law "Nat" "fn(n, even(n))") "the law does not hold for Number 1";
+  open_ "Nat" "fn(n, ≠(pow2(n), 1267650600228229401496703205376))"
+    ~why:"induction on n: proven for n = 0, but not the step from n - 1 to n";
+  (* True, but it takes another law first. *)
+  open_ "Nat" "fn(n, cubes(n) = (sum_to(n) * sum_to(n)))" ~why:"induction on n";
+  open_ "Nat" "fn(n, acc(0, n) = sum_to(n))" ~why:"induction on n";
+  (* There is no lowest number. *)
+  open_ "Integer" "fn(n, (2 * sum_to(n)) = (n * (n + 1)))";
+  open_ "Number" "fn(n, (2 * sum_to(n)) = (n * (n + 1)))";
+  (* What has no result, or none for some n, proves nothing. *)
+  open_ "Nat" "fn(n, lost(n) = (lost(n) + 1))";
+  open_ "Nat" "fn(n, hole(n) = hole(n))";
+  open_ "Nat" "fn(n, or(hole(n) = 0, true))";
+  let v = verdict_of (prelude ^ "\n" ^ law "{0, 2, 4}" "fn(n, jump(n) = 0)") in
+  check "recursion that ends for these numbers" (v = Passed) (fun () -> shown v);
+  (* Generated: what is proven holds for the first numbers. *)
+  Random.init 57;
+  let pick l = List.nth l (Random.int (List.length l)) in
+  let small () = string_of_int (Random.int 4 - 1) in
+  let step () =
+    pick
+      [ "f(n - 1) + n"; "2 * f(n - 1)"; "f(n - 1) + 1"; "f(n - 1) + (n * n)"; "n * f(n - 1)"; "f(n - 1) - n"; "0 - f(n - 1)";
+        "f(div(n, 2)) + 1"; "f(div(n, 2)) + mod(n, 2)"; "f(n - 1) + (2 * n) + 1"; "abs(f(n - 1) - 1)";
+        "if(f(n - 1) > n, 0, f(n - 1) + 1)"; "f(n - 1) + (1 / 2)"; "f(n - 1) * f(n - 1)" ]
+  in
+  let law () =
+    let c = small () and d = small () in
+    pick
+      [ p "f(n) = ((%s * n) + %s)" c d; p "f(n) > (%s * n)" c; p "not(f(n) < %s)" c; "(2 * f(n)) = (n * (n + 1))";
+        p "f(n) = (n * n * %s)" c; "Integer(f(n))"; p "or(n = 0, f(n) > %s)" c; "f(n) = f(n + 1)"; "not(f(n + 1) < f(n))";
+        p "f(n) = ((n * n) + (%s * n) + %s)" c d; p "f(n) < (n + %s)" c; "f(n) = mod(n, 2)" ]
+  in
+  let proven = ref 0 and refuted = ref 0 in
+  for _ = 1 to 400 do
+    let low = Random.int 2 in
+    let f = p "f => fn(n, if(n = %d, %s, %s))" low (small ()) (step ()) and body = law () in
+    let src = p "%s\nL => fn(n, %s)\nproof(fn(n, and(Integer(n), not(n < %d))), L)" f body low in
+    match verdict_of src with
+    | Passed ->
+      incr proven;
+      let session = Interp.session (Interp.create (fst (recorder []))) in
+      let all = String.concat ", " (List.init 12 (fun i -> p "L(%d)" (i + low))) in
+      let r = Result.map (String.concat "\n") (Interp.eval_source session (p "%s\nL => fn(n, %s)\nand(%s)" f body all)) in
+      check ("proven: " ^ src) (r = Ok "true") (fun () -> match r with Ok s | Error s -> s)
+    | Rejected _ -> incr refuted
+    | Warned _ -> ()
+  done;
+  check "generated laws with recursion" (!proven > 40 && !refuted > 80) (fun () ->
+      p "%d proven, %d refuted" !proven !refuted)
+
 (* With names of groups as arguments, only those run. *)
 let () =
   groups
@@ -3711,7 +3806,7 @@ let () =
       ("inverses", inverses); ("between_sets", between_sets); ("characters", characters); ("all_structures", all_structures); ("all_rings", all_rings);
       ("random_subtypes", random_subtypes); ("recursive_types", recursive_types); ("laws", laws);
       ("endings", endings); ("sessions", sessions); ("subgroups", subgroups); ("metrics", metrics);
-      ("alphabets", alphabets); ("unknown_lists", unknown_lists);
+      ("alphabets", alphabets); ("unknown_lists", unknown_lists); ("induction", induction);
       ("squares", squares); ("hypercomplex", hypercomplex); ("derivatives", derivatives);
       ("geometry", geometry); ("long_loops", long_loops);
       ("random_loops", fun () -> random_loops 250); ("random", random 30_000);
