@@ -130,7 +130,7 @@ type edge = { caller : Ast.t; callee : Ast.t; relation : Descent.arc list Lazy.t
 
 type state_ = {
   ctx : Value.ctx;  (* for running builtins on exact numbers *)
-  modules : (string, modul) Hashtbl.t;
+  modules : (string, v option) Hashtbl.t;  (* as in Value.ctx *)
   mutable pos : Ast.pos;
   mutable own : string;  (* as in Value.ctx *)
   mutable site : Ast.pos;
@@ -3471,9 +3471,6 @@ let () =
 
 (* ---- modules ---- *)
 
-let module_value m =
-  Map { empty_map with entries = List.map (fun n -> (Sym n, Hashtbl.find m.binds n)) m.names }
-
 type todo = { claims : (Ast.pos * Ast.t * Ast.t * string) list; exprs : Ast.t list; parts : thunk list }
 
 let mark m x =
@@ -3544,6 +3541,9 @@ let bind_names st env ~site stmts =
       m.names <- m.names @ [ x ];
       acc
     | Unpack (pos, xs, r) ->
+      List.iter
+        (fun x -> if Hashtbl.mem m.binds x then fail_at st pos "`%s` is bound already, and a name in a tuple can be bound only once" x)
+        xs;
       let name = Ast.pattern xs in
       let value =
         from_site st site (fun () ->
@@ -3559,6 +3559,7 @@ let bind_names st env ~site stmts =
       List.iteri
         (fun i x -> if x <> "_" then Hashtbl.replace m.binds x { (suspend (part i)) with label = x })
         xs;
+      m.names <- m.names @ List.filter (( <> ) "_") xs;
       { acc with parts = parts :: acc.parts }
   in
   let todo = List.fold_left add { claims = []; exprs = []; parts = [] } stmts in
@@ -3566,6 +3567,10 @@ let bind_names st env ~site stmts =
   { claims = List.rev todo.claims; exprs = List.rev todo.exprs; parts = List.rev todo.parts }
 
 let env_of modul = { modul; vars = []; known = [] }
+
+let load_import st m pos path =
+  st.pos <- pos;
+  ignore (!static_import st m path)
 
 let declare st m stmts =
   let written = stmts in
@@ -3575,11 +3580,9 @@ let declare st m stmts =
   hidden_builtins st ~bound:(Hashtbl.mem m.binds) written whole;
   m.imports <- imports;
   let todo = bind_names st (env_of m) ~site:Ast.no_pos stmts in
-  Interp.resolve_stmts stmts ~dir:m.dir ~imports ~opened:(hidden_builtins st)
-    ~bound:(Hashtbl.mem m.binds)
-    ~import:(fun pos path ->
-      st.pos <- pos;
-      ignore (!static_import st m path));
+  Interp.resolving ~dir:m.dir ~imports ~opened:(hidden_builtins st) ~bound:(Hashtbl.mem m.binds)
+    ~import:(load_import st m)
+    (fun resolve -> List.iter (Interp.resolve_stmt resolve) stmts) ();
   todo
 
 let check_claim st env pos name args =
@@ -3712,52 +3715,76 @@ let evaluate st env todo =
             (show `All r)))
     todo.claims
 
+let open_let st outer (b : Ast.block) =
+  let names = Ast.names_of_let b.items in
+  let m = new_module ~inside:(b, outer) outer.modul.dir in
+  let mark claims x () =
+    each st (strict st (eval st outer { Ast.pos = st.pos; node = Name x })) (function
+      | Fn c ->
+        let old = List.filter (fun a -> not (List.exists (fun b -> a.at = b.at) claims)) c.folds in
+        Fn { c with folds = claims @ old }
+      | v -> v)
+  in
+  let claims, ops = Interp.marked ~bound:(is_bound outer) ~claim:(claim_of st outer) ~mark b.items in
+  m.claims <- claims;
+  let hidden (e, _) = List.exists (fun x -> Ast.mentions x e) names in
+  let env =
+    { modul = m; vars = List.filter (fun (x, _) -> not (List.mem x names || List.mem_assoc x ops)) outer.vars;
+      known = List.filter (fun k -> not (hidden k)) outer.known }
+  in
+  let todo = bind_names st env ~site:st.site b.items in
+  List.iter
+    (fun (x, op) ->
+      Hashtbl.replace m.binds x { (suspend op) with label = x };
+      m.names <- m.names @ [ x ])
+    ops;
+  (env, todo)
+
 let () =
   enter_let := fun st outer b ->
-    let names = Ast.names_of_let b.items in
-    let m = new_module ~inside:(b, outer) outer.modul.dir in
-    let mark claims x =
-      each st (strict st (eval st outer { Ast.pos = st.pos; node = Name x })) (function
-        | Fn c ->
-          let old = List.filter (fun a -> not (List.exists (fun b -> a.at = b.at) claims)) c.folds in
-          Fn { c with folds = claims @ old }
-        | v -> v)
-    in
-    let claims, ops = Interp.marked ~bound:(is_bound outer) ~claim:(claim_of st outer) ~mark b.items in
-    m.claims <- claims;
-    let hidden (e, _) = List.exists (fun x -> Ast.mentions x e) names in
-    let env =
-      { modul = m; vars = ops @ List.filter (fun (x, _) -> not (List.mem x names)) outer.vars;
-        known = List.filter (fun k -> not (hidden k)) outer.known }
-    in
-    evaluate st env (bind_names st env ~site:st.site b.items);
+    let env, todo = open_let st outer b in
+    evaluate st env todo;
     env
 
-let load_with st path k =
+(* Follow Interp.load. *)
+let load st path =
   let id = Interp.normalize path in
   match Hashtbl.find_opt st.modules id with
-  | Some m -> m
+  | Some (Some v) -> v
+  | Some None -> fail st "%s" (Interp.circular path)
   | None -> (
     match Interp.read_file id with
     | Error msg -> fail st "cannot load module: %s" msg
-    | Ok src ->
+    | Ok src -> (
       let m = new_module (Filename.dirname id) in
-      Hashtbl.replace st.modules id m;
+      Hashtbl.replace st.modules id None;
       let run () =
-        let todo = declare st m (Parser.program (Interp.shown path) src) in
-        evaluate st (env_of m) todo;
-        k m todo
+        let e = Parser.file (Interp.shown path) src in
+        let load_files =
+          Interp.resolving ~dir:m.dir ~imports:[] ~opened:(hidden_builtins st) ~bound:(fun _ -> false)
+            ~import:(load_import st m) (fun resolve -> resolve e)
+        in
+        let blocks, value = Interp.around e in
+        let enter (env, todo) b =
+          let env, checks = open_let st env b in
+          (env, (env, checks) :: todo)
+        in
+        let env, todo = List.fold_left enter (env_of m, []) blocks in
+        let finish () =
+          let v = eval st env value in
+          Hashtbl.replace st.modules id (Some v);
+          v
+        in
+        if Interp.is_early value then ignore (finish ());
+        load_files ();
+        List.iter (fun (env, checks) -> evaluate st env checks) (List.rev todo);
+        match Hashtbl.find st.modules id with Some v -> v | None -> finish ()
       in
-      from_site st Ast.no_pos run ();
-      m)
+      match from_site st Ast.no_pos run () with
+      | v -> v
+      | exception e -> Hashtbl.remove st.modules id; raise e))
 
-let () =
-  static_import := fun st m name ->
-    module_value
-      (load_with st (Interp.module_path m.dir name) (fun m todo ->
-           List.iter
-             (fun e -> ignore (line st m todo e))
-             (Interp.proofs ~bound:(Hashtbl.mem m.binds) todo.exprs)))
+let () = static_import := fun st m name -> load st (Interp.module_path m.dir name)
 
 (* ---- entry points ---- *)
 
@@ -3858,42 +3885,66 @@ let check st f =
     | [] -> Passed
     | ws -> Warned ws)
 
-(* Follow Interp.run_file. *)
-let file path =
+(* Run an effect that ends the program if it gives an err. *)
+let run_program st v =
+  let v = go st ~io:true 0 v [] in
+  (* Every possible outcome is an err: report the one that is known. *)
+  let is_err v = tag v = `Tag "err" in
+  let v =
+    match v with
+    | Union { members = v :: _ as vs; _ } when List.for_all is_err vs -> v
+    | v -> v
+  in
+  match tag v with
+  | `None -> not_effect st v
+  | `Tag "err" ->
+    let msg = payload st v "err" in
+    st.pos <- Ast.no_pos;
+    let known = is_text st msg = Some true in
+    let s = show `All msg in
+    fail st "err: %s"
+      (if known && String.length s >= 2 && s.[0] = '"' then hole (String.sub s 1 (String.length s - 2))
+       else hole s)
+  | _ -> ()
+
+(* Follow Interp.takes. *)
+let rec takes st v args =
+  match v with
+  | Fn c -> List.length c.params = 1
+  | Builtin { name = "on"; arg = Some (Tuple [ a; _ ]) } ->
+    takes st a args && strict st (apply st a args) <> Bool (Some false)
+  | Builtin { name; arg = None } -> (
+    match Hashtbl.find_opt Eval.builtins name with Some (Value.Builtin b) -> b.arity = 1 | _ -> true)
+  | _ -> true
+
+(* Follow Interp.run_file. Without [args] the file is only checked, and it may
+   be a library, so a function is not called. *)
+let file ?args path =
   let st = create ~effects_may_err:false in
   st.own <- Interp.shown path;
   check st (fun () ->
-      let run m todo =
-        List.iter
-          (fun e -> force_all st (line st m todo e))
-          todo.exprs;
-        match Hashtbl.find_opt m.binds "main" with
-        | None -> ()
-        | Some t -> (
-          let v = force st t in
+      let v = load st path in
+      st.pos <- Ast.no_pos;
+      let given args = List (List.map of_string args, End) in
+      let v =
+        match v, args with
+        | v, Some args when is_function v ->
+          let fits = takes st v (given args) in
           st.pos <- Ast.no_pos;
-          if tag v = `None then fail st "`main` must be an effect, got %s" (describe v);
-          let v = go st ~io:true 0 v [] in
-          (* Every possible outcome is an err: report the one that is known. *)
-          let is_err v = tag v = `Tag "err" in
-          let v =
-            match v with
-            | Union { members = v :: _ as vs; _ } when List.for_all is_err vs -> v
-            | v -> v
-          in
-          match tag v with
-          | `None -> not_effect st v
-          | `Tag "err" ->
-            let msg = payload st v "err" in
-            st.pos <- Ast.no_pos;
-            let known = is_text st msg = Some true in
-            let s = show `All msg in
-            fail st "main: %s"
-              (if known && String.length s >= 2 && s.[0] = '"' then hole (String.sub s 1 (String.length s - 2))
-               else hole s)
-          | _ -> ())
+          if fits then apply st v (given args) else fail st "%s" Interp.not_a_program
+        | v, _ -> v
       in
-      ignore (load_with st path run))
+      let is_effect v = match tag v with `Tag ("ok" | "err" | "deferred") -> true | _ -> false in
+      let finish = function
+        | Any | Kind _ -> give_up st
+        | v when is_effect v -> run_program st v
+        | v -> force_all st v
+      in
+      match pure st v with
+      | Union { members; _ } as v ->
+        if List.for_all is_effect members then run_program st v
+        else ignore (each st v (fun v -> finish v; unit))
+      | v -> finish v)
 
 (* Follow Interp.eval_source: a REPL session, one input at a time. *)
 type session = { st : state_; m : modul }
@@ -3917,7 +3968,7 @@ let source ({ st; m } as s) src =
   let before = save s in
   let v =
     check st (fun () ->
-        let todo = declare st m (Parser.program Interp.repl src) in
+        let todo = declare st m (Parser.session Interp.repl src) in
         evaluate st (env_of m) todo;
         List.iter
           (fun e ->

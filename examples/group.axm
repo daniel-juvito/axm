@@ -1,63 +1,69 @@
--- What lib/group.axm gives: subgroups, cosets, actions and orbits. Every line
--- is a claim: if one is false, the program is rejected.
-open(import("lib/group"))
+-- What lib/group.axm gives: subgroups, cosets, actions and orbits. If a
+-- claim is false, the program is rejected.
+let(
+  open(import("lib/group")),
 
--- ---- whole numbers ----
+  -- ---- whole numbers ----
 
-Even  =  fn(n, and(Integer(n), =(mod(n, 2), 0)))
-Odd   =  fn(n, and(Integer(n), =(mod(n, 2), 1)))
+  Even  => fn(n, and(Integer(n), =(mod(n, 2), 0))),
+  Odd   => fn(n, and(Integer(n), =(mod(n, 2), 1))),
 
-Subgroup(Integer, +, 0)(Even)  =  true
-Subgroup(Integer, +, 0)(Odd)   =  false    -- 1 + 1 is not odd
+  -- ---- numbers modulo 6 ----
 
--- Even has two cosets: Even itself and Odd
-same(coset(Integer, +, 0)(Even)(1), Odd)   =  true
-same(coset(Integer, +, 0)(Even)(3), Odd)   =  true
-same(coset(Integer, +, 0)(Even)(2), Even)  =  true
-coset(Integer, +, 0)(Even)(1)("a")         =  false
+  Z6     => {0, 1, 2, 3, 4, 5},
+  plus6  => fn((x, y), mod(x(+)(y), 6)),
 
--- Whole numbers shift the number line. The orbit of 1 is every whole number,
--- and only 0 leaves 1 where it is.
-Action(Integer, +, 0)(Number, +)                    =  true
-Action(Integer, +, 0)(Number, *)                    =  false    -- 0 * x is not x
-orbit(Integer, +, 0)(Number, +)(1)(4)               =  true
-orbit(Integer, +, 0)(Number, +)(1)(1(/)(2))         =  false
-same(stabilizer(Integer, +, 0)(Number, +)(1), {0})  =  true
+  -- ---- the symmetries of a triangle ----
 
--- ---- numbers modulo 6 ----
+  -- (a, b, c) moves corner 0 to a, 1 to b and 2 to c.
+  at     => fn((p, i), let((a, b, c) => p, get(map(0 => a, 1 => b, 2 => c), i))),
+  after  => fn((p, q), let((a, b, c) => q, (at(p, a), at(p, b), at(p, c)))),
+  still  => (0, 1, 2),
 
-Z6     =  {0, 1, 2, 3, 4, 5}
-plus6  =  fn((x, y), mod(x(+)(y), 6))
+  Corners  => {0, 1, 2},
+  Turns    => {(0, 1, 2), (1, 2, 0), (2, 0, 1)},
+  Flip     => {(0, 1, 2), (1, 0, 2)},
+  S3       => union(Turns, {(1, 0, 2), (0, 2, 1), (2, 1, 0)}),
 
-Subgroup(Z6, plus6, 0)({0, 3})                =  true
-Subgroup(Z6, plus6, 0)({0, 2})                =  false    -- 2 + 2 is missing
-Subgroup(Z6, plus6, 0)({})                    =  false    -- 0 is missing
-same(coset(Z6, plus6, 0)({0, 3})(1), {1, 4})  =  true
-coset(Z6, plus6, 0)({0, 3})(1)(7)             =  false    -- 7 is not in Z6
+  -- For Turns the left and right cosets are the same, but not for Flip.
+  turn    => (1, 2, 0),
+  swap01  => (1, 0, 2),
 
--- ---- the symmetries of a triangle ----
+  claim(
+    Subgroup(Integer, +, 0)(Even),
+    =(Subgroup(Integer, +, 0)(Odd), false),    -- 1 + 1 is not odd
 
--- (a, b, c) moves corner 0 to a, 1 to b and 2 to c.
-at     =  fn((p, i), let(((a, b, c), p), get(map((0, a), (1, b), (2, c)), i)))
-after  =  fn((p, q), let(((a, b, c), q), (at(p, a), at(p, b), at(p, c))))
-still  =  (0, 1, 2)
+    -- Even has two cosets: Even itself and Odd
+    same(coset(Integer, +, 0)(Even)(1), Odd),
+    same(coset(Integer, +, 0)(Even)(3), Odd),
+    same(coset(Integer, +, 0)(Even)(2), Even),
+    =(coset(Integer, +, 0)(Even)(1)("a"), false),
 
-Corners  =  {0, 1, 2}
-Turns    =  {(0, 1, 2), (1, 2, 0), (2, 0, 1)}
-Flip     =  {(0, 1, 2), (1, 0, 2)}
-S3       =  union(Turns, {(1, 0, 2), (0, 2, 1), (2, 1, 0)})
+    -- Whole numbers shift the number line. The orbit of 1 is every whole number,
+    -- and only 0 leaves 1 where it is.
+    Action(Integer, +, 0)(Number, +),
+    =(Action(Integer, +, 0)(Number, *), false),    -- 0 * x is not x
+    orbit(Integer, +, 0)(Number, +)(1)(4),
+    =(orbit(Integer, +, 0)(Number, +)(1)(1(/)(2)), false),
+    same(stabilizer(Integer, +, 0)(Number, +)(1), {0}),
 
-Subgroup(S3, after, still)(Turns)  =  true
-Subgroup(S3, after, still)(Flip)   =  true
+    Subgroup(Z6, plus6, 0)({0, 3}),
+    =(Subgroup(Z6, plus6, 0)({0, 2}), false),    -- 2 + 2 is missing
+    =(Subgroup(Z6, plus6, 0)({}), false),    -- 0 is missing
+    same(coset(Z6, plus6, 0)({0, 3})(1), {1, 4}),
+    =(coset(Z6, plus6, 0)({0, 3})(1)(7), false),    -- 7 is not in Z6
 
--- For Turns the left and right cosets are the same, but not for Flip.
-turn    =  (1, 2, 0)
-swap01  =  (1, 0, 2)
+    Subgroup(S3, after, still)(Turns),
+    Subgroup(S3, after, still)(Flip),
 
-same(coset(S3, after, still)(Turns)(swap01), right_coset(S3, after, still)(Turns)(swap01))  =  true
-same(coset(S3, after, still)(Flip)(turn), right_coset(S3, after, still)(Flip)(turn))        =  false
+    same(coset(S3, after, still)(Turns)(swap01), right_coset(S3, after, still)(Turns)(swap01)),
+    =(same(coset(S3, after, still)(Flip)(turn), right_coset(S3, after, still)(Flip)(turn)), false),
 
--- Every corner can go to every corner. Flip is what leaves corner 2 in place.
-Action(S3, after, still)(Corners, at)                     =  true
-same(orbit(S3, after, still)(Corners, at)(0), Corners)    =  true
-same(stabilizer(S3, after, still)(Corners, at)(2), Flip)  =  true
+    -- Every corner can go to every corner. Flip is what leaves corner 2 in place.
+    Action(S3, after, still)(Corners, at),
+    same(orbit(S3, after, still)(Corners, at)(0), Corners),
+    same(stabilizer(S3, after, still)(Corners, at)(2), Flip),
+
+    log("group.axm: every claim holds")
+  )
+)

@@ -4,9 +4,6 @@ open Eval
 
 type checks = { claims : (Ast.pos * Ast.t * Ast.t * string) list; exprs : Ast.t list; parts : thunk list }
 
-let module_value m =
-  Map (make_map (List.map (fun n -> (Sym n, Hashtbl.find m.binds n)) m.names))
-
 let env_of modul = { modul; vars = [] }
 
 let is_bound env x = List.mem_assoc x env.vars || find_binding env.modul x <> None
@@ -71,42 +68,62 @@ let opened_file dir imports (m : Ast.t) =
       "`open` can only take all names of an import(\"...\"), or of a name bound to one; \
        list the names, as in open(P, x, y)"
 
-(* All names of a file, each with how many files lie between it and a file that
-   binds the name itself. They are read from the code, because they have to be
-   known before anything runs. Files may open each other, so these are the
-   names of every file that is reached, the nearest first. *)
+(* The lets around the value of a file, and that value. *)
+let rec around (e : Ast.t) =
+  match e.node with Let b -> let blocks, v = around b.body in (b :: blocks, v) | _ -> ([], e)
+
+(* The names in a map that ends a file, if it has nothing but names. *)
+let exports (e : Ast.t) =
+  match e.node with
+  | Map { pairs; default = None } ->
+    let name ((k : Ast.t), _) = match k.node with Name x -> x | _ -> raise Exit in
+    (try Some (List.map name pairs) with Exit -> None)
+  | _ -> None
+
+(* All names that a file gives, each with how many files lie between it and a
+   file that binds the name itself. They are read from the code, because they
+   have to be known before anything runs. Files may open each other, so the
+   way to a name goes through every file that is reached, the nearest first. *)
 let names_of pos file =
-  let seen = Hashtbl.create 8 in
-  let read (pos, file) =
-    if Hashtbl.mem seen file then ([], [])
-    else begin
-      Hashtbl.replace seen file ();
-      match read_file file with
-      | Error msg -> Ast.fail_at pos "cannot load module: %s" msg
-      | Ok src ->
-        let stmts = Parser.program (shown file) src in
-        let imports = static_imports ~imports:[] ~bound:(fun _ -> false) stmts in
-        let names (s : Ast.stmt) =
-          match s with
-          | Bind (_, x, _) -> [ x ]
-          | Open (_, _, xs) -> List.map snd xs
-          | Claim _ | Expr _ | Unpack _ -> []
-        in
-        let opened (s : Ast.stmt) =
+  let read pos file =
+    match read_file file with
+    | Error msg -> Ast.fail_at pos "cannot load module: %s" msg
+    | Ok src ->
+      let blocks, value = around (Parser.file (shown file) src) in
+      let opened (names, files, imports) (b : Ast.block) =
+        let imports = static_imports ~imports ~bound:(fun _ -> false) b.items in
+        let file (s : Ast.stmt) =
           match s with
           | Open (_, m, []) -> Some (m.pos, opened_file (Filename.dirname file) imports m)
           | _ -> None
         in
-        (List.concat_map names stmts, List.filter_map opened stmts)
-    end
+        (Ast.names_of_let b.items @ names, List.filter_map file b.items @ files, imports)
+      in
+      let names, files, _ = List.fold_left opened ([], [], []) blocks in
+      (exports value, names, List.rev files)
   in
+  let seen = Hashtbl.create 8 in
   let rec visit far found files =
-    let names, next = List.split (List.map read files) in
+    let bound (pos, file) =
+      if Hashtbl.mem seen file then ([], [])
+      else begin
+        Hashtbl.replace seen file ();
+        let _, names, files = read pos file in
+        (names, files)
+      end
+    in
+    let names, next = List.split (List.map bound files) in
     let add found x = if List.mem_assoc x found then found else (x, far) :: found in
     let found = List.fold_left add found (List.concat names) in
-    match List.concat next with [] -> List.rev found | next -> visit (far + 1) found next
+    match List.concat next with [] -> found | next -> visit (far + 1) found next
   in
-  visit 0 [] [ (pos, file) ]
+  match read pos file with
+  | None, _, _ ->
+    Ast.fail_at pos "%s does not end in a map of names, as map(x => x); list the names, as in open(P, x, y)"
+      (shown file)
+  | Some names, _, _ ->
+    let found = visit 0 [] [ (pos, file) ] in
+    List.map (fun x -> (x, Option.value (List.assoc_opt x found) ~default:0)) names
 
 (* open(m, x, y) is x = m(x) and y = m(y), and open(m) is that for all names of
    m. The latter come last, so that the first binding of a name is the one that
@@ -138,7 +155,7 @@ let expand ~dir ~imports ~bound stmts =
 (* Reject unbound names and load static imports before anything runs, so a
    mistake in a branch that is never taken is still reported. *)
 let rec resolve ~dir ~imports ~opened ~bound ~import scope (e : Ast.t) =
-  let within ?(imports = imports) names =
+  let within names =
     let imports = List.filter (fun (x, _) -> not (List.mem x names)) imports in
     resolve ~dir ~imports ~opened ~bound ~import (names @ scope)
   in
@@ -170,7 +187,7 @@ let rec resolve ~dir ~imports ~opened ~bound ~import scope (e : Ast.t) =
     let items, whole, imports = expand ~dir ~imports ~bound:(fun _ -> false) b.items in
     opened ~bound:(fun x -> List.mem x scope || bound x) b.items whole;
     b.items <- items;
-    let go = within ~imports (Ast.names_of_let items) in
+    let go = resolve ~dir ~imports ~opened ~bound ~import (Ast.names_of_let items @ scope) in
     List.iter (resolve_stmt go) items;
     go b.body
 
@@ -181,12 +198,13 @@ and resolve_stmt go (s : Ast.stmt) =
   | Open (_, m, _) -> go m
 
 (* The files are loaded last. One that imports this file in turn can then use
-   it. *)
-let resolve_stmts ~dir ~imports ~opened ~bound ~import stmts =
+   it. [each] gets the way to resolve one expression, and gives what loads the
+   files. *)
+let resolving ~dir ~imports ~opened ~bound ~import each =
   let files = ref [] in
   let later pos path = files := (pos, path) :: !files in
-  List.iter (resolve_stmt (resolve ~dir ~imports ~opened ~bound ~import:later [])) stmts;
-  List.iter (fun (pos, path) -> import pos path) (List.rev !files)
+  each (resolve ~dir ~imports ~opened ~bound ~import:later []);
+  fun () -> List.iter (fun (pos, path) -> import pos path) (List.rev !files)
 
 (* The function bound to x folds if it is claimed to be associative. The mark
    is on the function, so it stays when the function is passed on. *)
@@ -264,6 +282,9 @@ let bind_names ctx env ~site stmts =
       m.names <- m.names @ [ x ];
       acc
     | Unpack (pos, xs, r) ->
+      List.iter
+        (fun x -> if Hashtbl.mem m.binds x then Ast.fail_at pos "`%s` is bound already, and a name in a tuple can be bound only once" x)
+        xs;
       let name = Ast.pattern xs in
       let parts =
         suspend ~label:name
@@ -276,28 +297,28 @@ let bind_names ctx env ~site stmts =
       List.iteri
         (fun i x -> if x <> "_" then Hashtbl.replace m.binds x (suspend ~label:x (part i)))
         xs;
+      m.names <- m.names @ List.filter (( <> ) "_") xs;
       { acc with parts = parts :: acc.parts }
   in
   let checks = List.fold_left add { claims = []; exprs = []; parts = [] } stmts in
   List.iter (fun (a : claim) -> mark m a.operation) claims;
   { claims = List.rev checks.claims; exprs = List.rev checks.exprs; parts = List.rev checks.parts }
 
-(* Declare the statements of a file. They may refer to each other across files
-   too. *)
+let load_import ctx m pos path =
+  ctx.pos <- pos;
+  ignore (!static_import ctx m path)
+
+(* Declare the entries of a session. *)
 let declare ctx m stmts =
   let stmts, _, imports = expand ~dir:m.dir ~imports:m.imports ~bound:(Hashtbl.mem m.binds) stmts in
   m.imports <- imports;
   let checks = bind_names ctx (env_of m) ~site:Ast.no_pos stmts in
-  resolve_stmts stmts ~dir:m.dir ~imports ~opened:(fun ~bound:_ _ _ -> ())
-    ~bound:(Hashtbl.mem m.binds)
-    ~import:(fun pos path ->
-      ctx.pos <- pos;
-      ignore (!static_import ctx m path));
+  resolving ~dir:m.dir ~imports ~opened:(fun ~bound:_ _ _ -> ()) ~bound:(Hashtbl.mem m.binds)
+    ~import:(load_import ctx m)
+    (fun resolve -> List.iter (resolve_stmt resolve) stmts) ();
   checks
 
-(* The lines proof(T, law) of a module. Like its claims they are checked when it
-   is imported, while its other bare expressions only count in the file that is
-   run. *)
+(* The lines proof(T, law) of a session, which are claims too. *)
 let proofs ~bound exprs =
   let is_proof (e : Ast.t) =
     match (Subtype.strip e).node with
@@ -376,7 +397,7 @@ let beside env (checks : checks) f =
   let values = lazy (values_in ~value (claimed ~bound checks.claims checks.exprs)) in
   Subtype.mentioning { Subtype.none with values } f
 
-(* The value of a bare expression of a file. *)
+(* The value of an expression that is a line of a session. *)
 let line ctx m checks e =
   let run () = eval ctx (env_of m) e in
   if proofs ~bound:(Hashtbl.mem m.binds) [ e ] = [] then run () else beside (env_of m) checks run
@@ -413,55 +434,85 @@ let evaluate ctx env checks =
             (show_value ctx l) (show_value ctx r)))
     checks.claims
 
+(* The names of a let, before any of them is evaluated. *)
+let open_let ctx outer (b : Ast.block) =
+  let names = Ast.names_of_let b.items in
+  let m = new_module ~inside:(b, outer) outer.modul.dir in
+  let mark claims x () =
+    match eval ctx outer { Ast.pos = ctx.pos; node = Name x } with
+    | Closure c ->
+      let old = List.filter (fun (a : claim) -> not (List.exists (fun (b : claim) -> a.at = b.at) claims)) c.folds in
+      Closure { c with folds = claims @ old }
+    | v -> v
+  in
+  let _, ops = marked ~bound:(is_bound outer) ~claim:(claim_of ctx outer) ~mark b.items in
+  let env = { modul = m; vars = List.filter (fun (x, _) -> not (List.mem x names || List.mem_assoc x ops)) outer.vars } in
+  let checks = bind_names ctx env ~site:ctx.site b.items in
+  List.iter
+    (fun (x, op) ->
+      Hashtbl.replace m.binds x (suspend ~label:x op);
+      m.names <- m.names @ [ x ])
+    ops;
+  (env, checks)
+
 let () =
   enter_let := fun ctx outer b ->
-    let names = Ast.names_of_let b.items in
-    let m = new_module ~inside:(b, outer) outer.modul.dir in
-    let mark claims x =
-      match eval ctx outer { Ast.pos = ctx.pos; node = Name x } with
-      | Closure c ->
-        let old = List.filter (fun (a : claim) -> not (List.exists (fun (b : claim) -> a.at = b.at) claims)) c.folds in
-        Closure { c with folds = claims @ old }
-      | v -> v
-    in
-    let _, ops = marked ~bound:(is_bound outer) ~claim:(claim_of ctx outer) ~mark b.items in
-    let env = { modul = m; vars = ops @ List.filter (fun (x, _) -> not (List.mem x names)) outer.vars } in
-    evaluate ctx env (bind_names ctx env ~site:ctx.site b.items);
+    let env, checks = open_let ctx outer b in
+    evaluate ctx env checks;
     env
 
 (* ---- loading ---- *)
 
-(* A module that is already being loaded is returned as is, which is what
-   makes circular imports work. *)
-let load_with ctx path k =
+(* A map that ends a file is there before the file has been evaluated, because
+   its values are not needed yet. This is what makes circular imports work. *)
+let is_early (e : Ast.t) = exports e <> None
+
+let circular path =
+  Printf.sprintf "circular import: the value of %s is needed before it is there; let the file end in map(x => x)"
+    (shown path)
+
+let load ctx path =
   let id = normalize path in
   match Hashtbl.find_opt ctx.modules id with
-  | Some m -> m
+  | Some (Some v) -> v
+  | Some None ->
+    fail ctx "%s" (circular path)
   | None -> (
     match read_file id with
     | Error msg -> fail ctx "cannot load module: %s" msg
     | Ok src -> (
       let m = new_module (Filename.dirname id) in
-      Hashtbl.replace ctx.modules id m;
+      Hashtbl.replace ctx.modules id None;
       let run () =
-        let checks = declare ctx m (Parser.program (shown path) src) in
-        evaluate ctx (env_of m) checks;
-        k m checks
+        let e = Parser.file (shown path) src in
+        let load_files =
+          resolving ~dir:m.dir ~imports:[] ~opened:(fun ~bound:_ _ _ -> ()) ~bound:(fun _ -> false)
+            ~import:(load_import ctx m) (fun resolve -> resolve e)
+        in
+        let blocks, value = around e in
+        let enter (env, todo) b =
+          let env, checks = open_let ctx env b in
+          (env, (env, checks) :: todo)
+        in
+        let env, todo = List.fold_left enter (env_of m, []) blocks in
+        let finish () =
+          let v = eval ctx env value in
+          Hashtbl.replace ctx.modules id (Some v);
+          v
+        in
+        if is_early value then ignore (finish ());
+        load_files ();
+        List.iter (fun (env, checks) -> evaluate ctx env checks) (List.rev todo);
+        match Hashtbl.find ctx.modules id with Some v -> v | None -> finish ()
       in
       match from_site ctx Ast.no_pos run () with
-      | () -> m
+      | v -> v
       | exception e -> Hashtbl.remove ctx.modules id; raise e))
-
-let load ctx path =
-  load_with ctx path (fun m checks ->
-      List.iter
-        (fun e -> ignore (line ctx m checks e))
-        (proofs ~bound:(Hashtbl.mem m.binds) checks.exprs))
 
 let overflow = "recursion is too deep: out of stack"
 
 let () =
-  static_import := (fun ctx m name -> module_value (load ctx (module_path m.dir name)));
+  static_import := (fun ctx m name -> load ctx (module_path m.dir name));
   (* import(expr) is an effect that yields the module or err. Like any effect
      it is not cached: the file is read again each time it runs. *)
   dynamic_import := fun ctx m name ->
@@ -472,7 +523,7 @@ let () =
         ctx.modules <- Hashtbl.create 8;
         Fun.protect ~finally:(fun () -> ctx.modules <- modules) @@ fun () ->
         match load ctx path with
-        | m -> ok (module_value m)
+        | v -> ok v
         | exception Ast.Error (pos, msg) ->
           ctx.depth <- depth;
           ctx.waiting <- waiting;
@@ -501,32 +552,50 @@ let guard ctx f =
   | exception Ast.Error (pos, msg) -> failed pos msg
   | exception Stack_overflow -> failed ctx.pos overflow
 
-(* Evaluate a file, print its bare expressions, then run `main` if bound. *)
-let run_file ctx ~print path =
+let not_a_program = "this file is a function, but not of a list of texts, so it cannot run as a program; import it"
+
+(* Whether v can be called with the arguments of the program, one list of texts. *)
+let rec takes ctx v args =
+  match v with
+  | Closure c -> List.length c.params = 1
+  | Builtin { made = Restricted { domain; _ }; _ } ->
+    takes ctx domain args && strict ctx (apply ctx domain args) <> Bool false
+  | Builtin b -> b.arity = 1
+  | _ -> true
+
+(* The value of a file says what it does as a program. An effect is run, a
+   function gets the arguments of the program, and anything else is printed. *)
+let run_file ?(args = []) ctx ~print path =
   ctx.own <- shown path;
   guard ctx (fun () ->
       ctx.pos <- Ast.no_pos;
-      let run m checks =
-        List.iter
-          (fun e -> print (show_value ctx (line ctx m checks e)))
-          checks.exprs;
-        match Hashtbl.find_opt m.binds "main" with
-        | None -> ()
-        | Some t -> (
-          let v = force ctx t in
+      let v = load ctx path in
+      ctx.pos <- Ast.no_pos;
+      let given = of_list (List.map of_string args) in
+      let v =
+        match v with
+        | v when is_function v ->
+          let fits = takes ctx v given in
           ctx.pos <- Ast.no_pos;
-          if Effects.tag v = None then
-            fail ctx "`main` must be an effect, got %s" (describe v);
-          let v = Effects.run ctx v in
-          match Effects.tag v with
-          | Some "err" ->
-            let msg = Effects.payload ctx v "err" in
-            ctx.pos <- Ast.no_pos;
-            fail ctx "main: %s"
-              (match text ctx msg with Some s -> s | None -> show_value ctx msg)
-          | _ -> ())
+          if fits then apply ctx v given else fail ctx "%s" not_a_program
+        | v -> v
       in
-      ignore (load_with ctx path run))
+      let v = Effects.pure ctx v in
+      let effect =
+        match v, Effects.tag v with
+        | (Io _ | Seq _), _ | _, Some ("ok" | "err" | "deferred") -> true
+        | _ -> false
+      in
+      if not effect then print (show_value ctx v)
+      else begin
+        let v = Effects.run ctx v in
+        match Effects.tag v with
+        | Some "err" ->
+          let msg = Effects.payload ctx v "err" in
+          ctx.pos <- Ast.no_pos;
+          fail ctx "err: %s" (match text ctx msg with Some s -> s | None -> show_value ctx msg)
+        | _ -> ()
+      end)
 
 (* The name of what is typed, in positions. *)
 let repl = "<repl>"
@@ -545,7 +614,7 @@ let eval_source { ctx; m } src =
   let imports = m.imports in
   let r =
     guard ctx (fun () ->
-        let checks = declare ctx m (Parser.program repl src) in
+        let checks = declare ctx m (Parser.session repl src) in
         evaluate ctx (env_of m) checks;
         List.map
           (fun e ->

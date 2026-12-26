@@ -8,10 +8,10 @@ axm ("axiom") is a small functional language derived from one question: what if 
 1(+)(2, 3)              -- 6
 ..(square, double)(3)   -- 18, given square and double
 
-fact  =  fn(n, get(map(
-           (0,  1),
-           (_,  n(*)(fact(n(-)(1))))
-         ), n))
+let(
+  fact => fn(n, get(map(0 => 1, _ => n(*)(fact(n(-)(1)))), n)),
+  fact(5)               -- 120
+)
 ```
 
 This repository holds the spec, an interpreter and a type checker in OCaml. Stages 1 to 3 are done. Stage 4, the proof checker, has started: `proof(T, law)` proves laws about finite types, polynomials and linear arithmetic.
@@ -28,12 +28,13 @@ sh test/examples.sh    # run every program in examples/
 
 dune exec bin/main.exe                       # REPL
 dune exec bin/main.exe examples/tour.axm     # check and run a file
+dune exec bin/main.exe file.axm a b          # with the arguments a and b
 dune exec bin/main.exe check examples/tour.axm    # only check it
 ```
 
 A file is checked before it runs. A program that certainly fails is rejected; code that may fail gives a warning and the program still runs. A division, `head` or `get` that is not proven safe is such a warning.
 
-Running a file evaluates its bindings, checks its claims, prints its bare expressions, and then runs `main` if there is one. `examples/hello.axm` ends in an error on purpose, to show `err` stopping a sequence.
+A file is one expression. Running it checks its claims and then looks at its value: an effect is run, a function is called with the arguments as a list of texts, and anything else is printed. A library ends in a map of the names that it exports. `examples/hello.axm` ends in an error on purpose, to show `err` stopping a sequence.
 
 CI runs the build, the tests and the examples on every pull request and on every push to `main`. A new example that fails on purpose must be listed in `test/examples.sh`. `examples/lib/prelude.axm` is a small library, and `examples/prelude.axm` shows what it gives. In the same way `examples/lib/group.axm` has subgroups, cosets, actions and orbits, shown in `examples/group.axm`. `examples/lib/hypercomplex.axm` has the complex, dual and split-complex numbers, the quaternions, the octonions and the sedenions, and `examples/hypercomplex.axm` shows them.
 
@@ -57,7 +58,7 @@ CI runs the build, the tests and the examples on every pull request and on every
 | `lib/value.ml`, `lib/eval.ml` | Values and the evaluator |
 | `lib/effects.ml` | Suspended values and the loop that runs effects |
 | `lib/builtins.ml` | Operators and functions |
-| `lib/interp.ml` | Modules, static checks, files, REPL sessions |
+| `lib/interp.ml` | Files, imports, static checks, REPL sessions |
 | `lib/subtype.ml` | Proofs and witnesses for `sub` and `<` between types |
 | `lib/poly.ml` | Polynomials, for laws about numbers |
 | `lib/linear.ml` | Whether conditions on numbers can hold together |

@@ -14,7 +14,7 @@ type law = {
 }
 
 let parse source =
-  match Parser.program "" source with [ Expr e ] -> e | _ -> assert false
+  Parser.file "" source
 
 let law about sets source broken =
   { about; sets; test = parse source; detail = None; broken }

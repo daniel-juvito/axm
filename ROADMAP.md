@@ -70,7 +70,7 @@ What is not proven is a warning (section 8 of the spec). Limits so far:
 - [x] Proof by linear arithmetic on `Number`, such as `Semigroup(Number, max)`
 - [x] Proof by linear arithmetic on whole numbers, with `div` and `mod` by a constant
 - [x] `Integer`, a built-in type
-- [x] User-defined operators are ordinary functions: `op(x, y, z)` is a fold if the module claims `Semigroup(T, op) = true`, and an error without the claim
+- [x] User-defined operators are ordinary functions: `op(x, y, z)` is a fold in the body of `claim(Semigroup(T, op), ...)`, and an error without the claim
 - [x] Structures with one operation — Magma, Semigroup, Monoid, Group, Abelian
 - [x] Inverses: an equation is solved, such as `x + y = 0`
 - [x] Structures with two operations — Semiring, Ring, Field

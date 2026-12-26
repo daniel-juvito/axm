@@ -57,6 +57,8 @@ x(op)(args...)
 1(+)()        = 1    -- empty fold returns the seed
 ```
 
+In this document `a  =  b` on a line says that both sides are equal. A program says that with `claim` (section 7). `name  =>  value` gives a name its value (section 5).
+
 Results are values. Values are functions. So results are functions — chains flow naturally:
 
 ```
@@ -117,11 +119,11 @@ fn(p, p)(1, 2)       =  (1, 2)
 
 ## 2. Evaluation Strategy
 
-axm is **eager by default** — values are evaluated in topological dependency order. Bindings are simultaneous declarations, not sequential steps:
+axm is **eager by default** — values are evaluated in topological dependency order. Bindings (section 5) are simultaneous declarations, not sequential steps:
 
 ```
-x  =  y(+)(1)    -- x depends on y
-y  =  2          -- y declared after x, but that is fine
+x  => y(+)(1)    -- x depends on y
+y  => 2          -- y declared after x, but that is fine
 ```
 
 The compiler builds a dependency graph and evaluates in the correct order. Circular dependencies without a base case are compile-time errors.
@@ -129,7 +131,7 @@ The compiler builds a dependency graph and evaluates in the correct order. Circu
 **Map values are lazy.** Building a map evaluates its keys at once. A value is evaluated the first time it is looked up, then cached:
 
 ```
-m  =  map((1, "one"), (2, 1(/)(0)))    -- fine: nothing has asked for key 2
+m  => map((1, "one"), (2, 1(/)(0)))    -- fine: nothing has asked for key 2
 get(m, 1)  =  "one"
 get(m, 2)    -- ERROR: division by zero
 ```
@@ -158,7 +160,7 @@ A pure deferred value is evaluated at most once, when forced, then cached. Only 
 **Infinite structures use `defer`:**
 
 ```
-naturals  =  cat([0], defer(lmap(inc, naturals)))
+naturals  => cat([0], defer(lmap(inc, naturals)))
 take(5, naturals)  =  [0,1,2,3,4]
 ```
 
@@ -248,7 +250,7 @@ Overloading is a map of domain pairs to implementations. Calling `op(x,y)` uses 
 An ordinary function needs no proof. It can be called, and used in a chain, because a chain is a series of calls from the left:
 
 ```
-max  =  fn((x,y), get(map((true, x), (false, y)), x(>)(y)))
+max  => fn((x,y), get(map((true, x), (false, y)), x(>)(y)))
 
 max(1, 3)          =  3
 1(max)(3)(max)(2)  =  3
@@ -257,9 +259,11 @@ max(1, 3)          =  3
 An operator is an ordinary function too. What makes `op(x, y, z)` meaningful is that `op` is associative: only then do `op(op(x,y),z)` and `op(x,op(y,z))` agree. For `-` they do not: `(10 - 3) - 2` is 5 and `10 - (3 - 2)` is 9. So a function of two arguments accepts more than two only if the program claims that it is associative. The claim says for which type `T`, and names a structure (section 15):
 
 ```
-Semigroup(T, op)  =  true      -- op stays inside T and is associative
-Monoid(T, op, e)  =  true      -- and e is neutral
+claim(Semigroup(T, op), body)      -- op stays inside T and is associative
+claim(Monoid(T, op, e), body)      -- and e is neutral
 ```
+
+In `body`, `op` may then take more than two arguments.
 
 What `op(x, y, z)` does depends on the claim:
 
@@ -272,36 +276,33 @@ What `op(x, y, z)` does depends on the claim:
 
 The other forms need no claim. `op(x, y)` is a plain call, and `x(op)(y)(op)(z)` and `x(op)(y, z)` say themselves that they are read from the left. They are for values that are not functions or maps (section 1).
 
-**`op()`** is the identity `e` that a claim such as `Monoid(T, op, e) = true` gives, just as `+()` is 0. Without such a claim it is an error, because `op` takes two arguments. An operation can be a monoid on several types. If the claims then give different identities, `op()` is an error, because it does not say which type is meant. A function of one parameter takes `()` like any other value, so there `op()` stays a plain call.
+**`op()`** is the identity `e` that a claim such as `Monoid(T, op, e)` gives, just as `+()` is 0. Without such a claim it is an error, because `op` takes two arguments. An operation can be a monoid on several types. If the claims then give different identities, `op()` is an error, because it does not say which type is meant. A function of one parameter takes `()` like any other value, so there `op()` stays a plain call.
 
-**How a run knows the claim.** A claim stands next to the definition of `op` at the top level of a module, or in `claim(..., body)` (section 7). The interpreter reads the claims of a module before it evaluates anything else in it, and marks the function. The checker does the same, so both reject the same calls with the same error. `Monoid`, `Group` and `Abelian` include the claim of a semigroup, so they do the same, and so do the structures with more operations, for each operation that they name. Three rules keep this predictable in a module:
+**How a run knows the claim.** The interpreter reads the claims of a `claim` before it evaluates anything in it, and marks the functions that they name. The checker does the same, so both reject the same calls with the same error. `Monoid`, `Group` and `Abelian` include the claim of a semigroup, so they do the same, and so do the structures with more operations, for each operation that they name. Three rules keep this predictable:
 
-- The claim must be in the module that defines `op`, and name it. There `op` must be a function that is written out, `op = fn((x, y), ...)`. Another module cannot change what a call to `op` does. A claim about any other function is checked, but does not make it fold.
-- The mark belongs to the function and not to its name. `op` can be passed on or imported, and still folds.
+- `claim(Semigroup(T, op), body)` gives the mark to `op` in the body, and in the other claims next to it. The function outside stays as it is. So the claim can be about any function that has a name there, also a parameter or an import:
+
+```
+fold3  =>  fn((T, op), claim(Semigroup(T, op), op(1, 3, 2)))
+```
+
+- There the mark belongs to the function and not to its name. `op` can be passed on, and still folds. If the body of a file exports it, it folds in the files that import it too.
 - A claim only turns an error into a result. It never changes a result, because calls that work without it do not look at it.
-
-`claim(Semigroup(T, op), body)` gives the mark to `op` in the body only. The function itself stays as it is, so the claim can be about any function that has a name there, also a parameter or an import:
-
-```
-fold3  =  fn((T, op), claim(Semigroup(T, op), op(1, 3, 2)))
-```
 
 **Example — `max`** has no identity on `Number`, because no number is less than all others. So `(Number, max)` is a semigroup and not a monoid:
 
 ```
-Semigroup(Number, max)  =  true
-
-max(1, 3, 2)  =  3
-max()         -- ERROR: max takes two arguments
+claim(Semigroup(Number, max), max(1, 3, 2))  =  3
+claim(Semigroup(Number, max), max())    -- ERROR: max takes two arguments
 ```
 
 `-∞` is not a Number. Where an identity is needed, make a type that has one, and a function that gives it for `()`:
 
 ```
-NegInf    =  map((neginf, ()))
-Extended  =  union(Number, {(NegInf)})
-join      =  fn((x,y), if(=(x, NegInf), y, if(=(y, NegInf), x, max(x, y))))
-emax      =  fn(p, if(=(p, ()), NegInf, join(p)))
+NegInf    => map((neginf, ()))
+Extended  => union(Number, {(NegInf)})
+join      => fn((x,y), if(=(x, NegInf), y, if(=(y, NegInf), x, max(x, y))))
+emax      => fn(p, if(=(p, ()), NegInf, join(p)))
 
 emax()      =  NegInf
 emax(1, 3)  =  3
@@ -310,9 +311,9 @@ Semigroup(Extended, join)       =  true
 Monoid(Extended, emax, NegInf)  =  true
 ```
 
-`emax` takes all its arguments as one tuple `p` and passes them on. So `emax(1, 3, 2)` is `join(1, 3, 2)`, and it is `join` that needs the claim.
+`emax` takes all its arguments as one tuple `p` and passes them on. So `emax(1, 3, 2)` is `join(1, 3, 2)`, and it is `join` that needs the claim, around the definition of `emax`.
 
-The claim can also be about `join` itself. After `Monoid(Extended, join, NegInf) = true`, `join()` is `NegInf`, and `emax` is not needed.
+The claim can also be about `join` itself. In the body of `claim(Monoid(Extended, join, NegInf), ...)`, `join()` is `NegInf`, and `emax` is not needed.
 
 ---
 
@@ -365,12 +366,20 @@ id        =  .()  =  ..()
 Bindings are immutable declarations of simultaneous truth — not sequential assignments:
 
 ```
-x  =  1
-y  =  x(+)(1)    -- y = 2
-z  =  y(*)(x)    -- z = 2
+x  => 1
+y  => x(+)(1)    -- y = 2
+z  => y(*)(x)    -- z = 2
 ```
 
 These three lines are not steps. They are simultaneous facts. Order does not matter.
+
+`name  =>  value` binds a name. Lines like these can be typed in a session, one after the other. In a file they are the entries of one `let` (section 7), with the expression that they are for at the end:
+
+```
+let(x => 1, y => x(+)(1), z => y(*)(x), z)  =  2
+```
+
+`=` does not bind anything, because it is a function that compares. So `x = 1` is an error. The arrow makes a pair, `(x, 1)` (section 7).
 
 ### Unification
 
@@ -388,8 +397,8 @@ The result is always a Boolean, or an error where it cannot be decided (below). 
 Rebinding is a contradiction — a compile-time unification failure:
 
 ```
-x  =  1
-x  =  2    -- ERROR: unification of 1 and 2 fails
+x  => 1
+x  => 2    -- ERROR: unification of 1 and 2 fails
 ```
 
 Whether two functions are equal is undecidable, so comparing two different functions is an error, not `false`. A function is equal to itself. The same holds for I/O effects:
@@ -474,8 +483,8 @@ on(A, f)  =  f, but only for members of A     -- in mathematics f|A, the restric
 `on(A, f)(x)` is `f(x)` if `x` is in `A`, and an error if it is not. `A` is a type or a set. This is how a function says what it needs from its argument:
 
 ```
-Positive  =  fn(x, and(Number(x), x(>)(0)))
-inverted  =  on(Positive, fn(x, 1(/)(x)))
+Positive  => fn(x, and(Number(x), x(>)(0)))
+inverted  => on(Positive, fn(x, 1(/)(x)))
 
 inverted(4)     =  1/4
 inverted(0)     -- ERROR: Number 0 is not in the domain
@@ -585,7 +594,7 @@ let((x, 2), (y, x(+)(1)), x(*)(y))          =  6
 let(((q, r), divmod(27, 10)), q(+)(r))    =  9       -- a tuple, taken apart
 ```
 
-All names of one `let` see each other, as in a module (section 5). They are simultaneous facts, so their order does not matter, and functions can call themselves and each other:
+All names of one `let` see each other (section 5). They are simultaneous facts, so their order does not matter, and functions can call themselves and each other:
 
 ```
 let((y, x(+)(1)), (x, 2), y)                =  3
@@ -605,7 +614,7 @@ let((x, value), body)  =  fn(x, body)(value)
 
 `open(M, x, y)` and `open(M)` may stand among the pairs too (section 14).
 
-The rules are those of a module:
+Four rules hold for the names:
 
 - Every value is evaluated once, before the body, even if the body does not use it. `let((x, 1(/)(0)), 5)` is an error. `let((x, defer(1(/)(0))), 5)` is `5`.
 - A value that needs itself is an error: `let((x, x(+)(1)), x)` is a circular dependency, also if there is an `x` outside.
@@ -629,7 +638,7 @@ It says nothing about functions. The set of functions from `A` to `B` is written
 
 ### `claim` States What Must Hold
 
-`claim(a, b, body)` checks that `a` and `b` are true, and then is `body`. A claim that is false rejects the program, as a line `a = b` in a module does:
+`claim(a, b, body)` checks that `a` and `b` are true, and then is `body`. A claim that is false rejects the program:
 
 ```
 let(
@@ -644,10 +653,11 @@ let(
 
 - A claim is an expression that has to be `true`. For an equality it is `=(a, b)`. `proof(T, law)` can stand there too.
 - What is claimed about a function holds in the body, and in the other claims next to it. There `max` may take more than two arguments (section 3). Outside `claim` it may not.
+- In a session, `claim(a)` without a body holds for all lines after it. There it marks only functions that the session itself defines.
 - A comparison that may be `false` is an ordinary value, and needs no `claim`:
 
 ```
-first  =  fn(xs, let((none, =(xs, [])), if(none, 0, head(xs))))
+first  => fn(xs, let((none, =(xs, [])), if(none, 0, head(xs))))
 ```
 
 ### Special Cases
@@ -701,11 +711,11 @@ Number                       -- primitive: is it a number?
 Char                         -- primitive: is it a character?
 Tagged                       -- primitive: does it have a tag, such as ok(1)? (section 13)
 List(a)                      -- primitive: is it a list whose elements are all of type a?
-Integer   =  fn(x, and(Number(x), =(mod(x,1), 0)))
-String    =  List(Char)
-Even      =  fn(x, and(Number(x), =(mod(x,2), 0)))
-Positive  =  fn(x, and(Number(x), >(x, 0)))
-Any       =  fn(_, true)
+Integer   => fn(x, and(Number(x), =(mod(x,1), 0)))
+String    => List(Char)
+Even      => fn(x, and(Number(x), =(mod(x,2), 0)))
+Positive  => fn(x, and(Number(x), >(x, 0)))
+Any       => fn(_, true)
 ```
 
 `Integer` and `String` are built in, and mean the same as these definitions. A program can still define such a name itself. Every Integer is a Number, and no Char is:
@@ -731,7 +741,7 @@ Char("a")      =  false    -- a List; 'a' is a Char
 `char(-1)` and `char(55296)` are errors, because no character has that number. There is no arithmetic and no order on Chars themselves; go through `code`:
 
 ```
-upper  =  fn(c, let((n, code(c)), if(and(n(>)(96), n(<)(123)), char(n(-)(32)), c)))
+upper  => fn(c, let((n, code(c)), if(and(n(>)(96), n(<)(123)), char(n(-)(32)), c)))
 
 lmap(upper, "Hi!")  =  "HI!"
 ```
@@ -771,7 +781,7 @@ List({1, 2})([1, 2, 1])  =  true
 So a set `S` is read as `fn(x, has(S, x))` in `List(S)`, `sub`, `<`, `>`, `inter`, `union`, `diff` and `comp`. A map with `_` already answers for every value, and is a type as it is:
 
 ```
-OneOrTwo  =  map((1, true), (2, true), (_, false))
+OneOrTwo  => map((1, true), (2, true), (_, false))
 OneOrTwo(5)  =  false
 ```
 
@@ -929,7 +939,7 @@ A set is not equal to the same set written with `_` either. Both answer the same
 A type can refer to itself inside a `List`, with or without `defer`:
 
 ```
-Tree  =  fn(a, fn(x, or(a(x), List(defer(Tree(a)))(x))))
+Tree  => fn(a, fn(x, or(a(x), List(defer(Tree(a)))(x))))
 
 sub(Tree(Integer), Tree(Number))  =  true
 sub(Tree(Number), Tree(Integer))  =  false
@@ -1055,7 +1065,7 @@ Vec(3)       =  the set of all lists of length 3
 
 Matrix(n,m)  =  fn(xs, and(List(Vec(m))(xs), =(len(xs), n)))    -- n rows of length m
 Range(a,b)   =  fn(x, and(Number(x), <(a, x), <(x, b)))    -- both ends excluded
-Empty        =  fn(xs, not(≠(xs, [])))
+Empty        => fn(xs, not(≠(xs, [])))
 NonEmpty(T)  =  diff(T, Empty)
 ```
 
@@ -1101,7 +1111,7 @@ Range(1, 5)("a")  =  false
 A law is a type: a predicate that says something about its argument. That it holds for every `x` in `T` is `sub(T, law)`. There is no separate logic:
 
 ```
-Two  =  fn(x, =(x, 2))
+Two  => fn(x, =(x, 2))
 Two(1(+)(1))  =  true        -- 1 + 1 is a member of Two
 
 sub(Bool, fn(x, =(or(x, false), x)))  =  true
@@ -1140,7 +1150,7 @@ proof(Bool, fn(x, =(or(x, false), x)))    -- passed
 proof(Bool, fn(x, =(or(x, true), x)))     -- rejected: the law does not hold for Boolean false
 ```
 
-A proof on a line of its own in a module is checked when the module is imported, like a claim. A counterexample there rejects the program that imports it. The other bare expressions of a module are left out: they are only computed and printed in the file that is run.
+A `proof` among the claims of a library is checked when the library is imported, like the other claims. A counterexample there rejects the program that imports it.
 
 There are four ways to prove a law:
 
@@ -1151,21 +1161,21 @@ There are four ways to prove a law:
 
 Trying some values and finding no counterexample is not a proof. It gives a warning, no matter how many were tried.
 
-The values that are tried include those that the other claims and `proof` lines of the same module, or of the same `claim`, are about: the numbers, characters, texts and Booleans written there, tuples and lists of them, arithmetic on two such numbers, and names with such a value. So a law that contradicts a claim next to it is rejected, also when the checker would not have found the counterexample alone:
+The values that are tried include those that the other claims of the same `claim` are about: the numbers, characters, texts and Booleans written there, tuples and lists of them, arithmetic on two such numbers, and names with such a value. So a law that contradicts a claim next to it is rejected, also when the checker would not have found the counterexample alone:
 
 ```
-P  =  fn(x, ≠(x(*)(x)(*)(x), 27000000))    -- false for 300 only
+P  => fn(x, ≠(x(*)(x)(*)(x), 27000000))    -- false for 300 only
 
-proof(Number, P)    -- a warning if this is the only claim
-P(300) = false      -- with this line, rejected: the law does not hold for Number 300
+claim(proof(Number, P), 1)                     -- a warning
+claim(proof(Number, P), =(P(300), false), 1)    -- rejected: the law does not hold for Number 300
 ```
 
-The order of the two lines does not matter. The law is evaluated for such a value, and it is rejected only if it is `false` there. So a claim that is itself not proven never makes another one fail.
+The order of the two claims does not matter. The law is evaluated for such a value, and it is rejected only if it is `false` there. So a claim that is itself not proven never makes another one fail.
 
 A `Number` can be a fraction, and a law can hold for whole numbers only. What is proven for all of `Number` holds for whole numbers too. Some laws need the numbers to be whole:
 
 ```
-law  =  fn((x,y), or(not(x(<)(y)), not(y(<)(x(+)(1)))))    -- nothing between x and x + 1
+law  => fn((x,y), or(not(x(<)(y)), not(y(<)(x(+)(1)))))    -- nothing between x and x + 1
 
 proof(×(Integer, Integer), law)    -- passed
 proof(×(Number, Number), law)      -- rejected: (0, 1/2)
@@ -1176,7 +1186,7 @@ proof(×(Number, Number), law)      -- rejected: (0, 1/2)
 What `+`, `-`, `*` and division by a constant make out of numbers is a polynomial. Two polynomials are equal for all numbers only if they have the same coefficients, so such an equation can always be decided. The law is run once with variables in place of the numbers, and the two sides are compared:
 
 ```
-square  =  fn(x, x(*)(x))
+square  => fn(x, x(*)(x))
 
 proof(×(Number, Number, Number), fn((x,y,z), =(x(*)(y(+)(z)), x(*)(y)(+)(x(*)(z)))))      -- passed
 proof(×(Number, Number), fn((x,y), =(square(x(+)(y)), square(x)(+)(square(y)))))    -- rejected: not for (1, 2)
@@ -1191,7 +1201,7 @@ Very large polynomials are not followed: those of a degree above 32 or with more
 Where a law compares two numbers, or has an `if` on them, it is followed for each answer that the comparison can have. In each case the earlier answers are known, so a case that contradicts itself is left out. For linear arithmetic this decides, on `Number` and on `Integer`:
 
 ```
-max  =  fn((x,y), if(x(>)(y), x, y))
+max  => fn((x,y), if(x(>)(y), x, y))
 
 proof(×(Number, Number, Number), fn((x,y,z), =(max(max(x,y),z), max(x,max(y,z)))))    -- passed
 proof(×(Number, Number), fn((x,y), or(x(<)(y), y(<)(x))))                             -- rejected: not for (0, 0)
@@ -1202,7 +1212,7 @@ What a type says about its numbers counts too: `x(+)(y)` is positive if `x` and 
 `div(x, n)` and `mod(x, n)` with a constant `n` belong to linear arithmetic. The quotient is a whole number `q`, and `mod(x, n)` is `x - n * q`, which is at least 0 and less than `abs(n)`. So these are proven too:
 
 ```
-Odd  =  fn(x, and(Number(x), =(mod(x,2), 1)))
+Odd  => fn(x, and(Number(x), =(mod(x,2), 1)))
 
 proof(Integer, fn(x, or(Even(x), Odd(x))))    -- passed
 proof(Number, fn(x, or(Even(x), Odd(x))))     -- rejected: not for 1/2
@@ -1227,7 +1237,7 @@ A law about several values is a law about tuples. `product(A, B, ...)` is the ty
 ×(Number, Bool)(1, true)  =  true
 ×(Number, Bool)(1, 2)     =  false
 
-assoc  =  fn((T, op), sub(×(T, T, T), fn((x,y,z), =(op(op(x,y),z), op(x,op(y,z))))))
+assoc  => fn((T, op), sub(×(T, T, T), fn((x,y,z), =(op(op(x,y),z), op(x,op(y,z))))))
 ```
 
 If `T` is finite, so is `×(T, T, T)`.
@@ -1247,7 +1257,7 @@ It is written in front of its arguments, because `A(×)` calls the type `A` (sec
 `sub` compares products part by part. A type can refer to itself in a part, as in a list (section 8):
 
 ```
-Pairs  =  fn(a, fn(x, or(a(x), ×(defer(Pairs(a)), defer(Pairs(a)))(x))))
+Pairs  => fn(a, fn(x, or(a(x), ×(defer(Pairs(a)), defer(Pairs(a)))(x))))
 
 Pairs(Number)((1, 2), 3)            =  true
 sub(Pairs(Integer), Pairs(Number))  =  true
@@ -1285,7 +1295,7 @@ sub(→(Number, Number), →(Number, Integer))   =  false
 If `A` and `B` are finite, there are finitely many ways to give every member of `A` a member of `B`, and a law about functions is checked for all of them:
 
 ```
-Bool  =  {true, false}
+Bool  => {true, false}
 
 proof(×(→(Bool, Bool), Bool), fn((f, x), =(f(f(f(x))), f(x))))    -- passed
 proof(×(→(Bool, Bool), Bool), fn((f, x), =(f(f(x)), x)))          -- rejected
@@ -1336,28 +1346,26 @@ get(map((0, 1), (_, n(*)(fact(n(-)(1))))), n)
 
 ### Structural Match
 
-Match on shape using `get`, then bind sub-parts with `head`, `tail`, and `=`:
+Match on shape using `get`, then bind sub-parts with `let`:
 
 ```
 -- match on xs
 get(map(([], "empty"), (_, "non-empty")), xs)
 
 -- bind sub-parts
-h  =  head(xs)
-t  =  tail(xs)
+let(h => head(xs), t => tail(xs), h(+)(len(t)))
 ```
 
 ### Type Membership Match
 
 ```
-isNum  =  get(Number, x)
 get(map(
   (true,  "it is a number"),
   (false, get(map(
            (true,  "it is a string"),
            (false, "something else")
          ), get(String, x)))
-), isNum)
+), get(Number, x))
 ```
 
 ---
@@ -1369,7 +1377,7 @@ axm has no loops — mutation is required for a loop counter. All iteration is e
 ### Fixed Point — `fix`
 
 ```
-fix  =  fn(f, f(defer(fix(f))))
+fix  => fn(f, f(defer(fix(f))))
 ```
 
 `fix(f)` is the value where `f(x) = x`. The recursive call is deferred — never evaluated until demanded, only in the recursive case:
@@ -1383,13 +1391,13 @@ Direct recursive bindings are sugar over `fix`:
 
 ```
 -- sugar (preferred)
-fact  =  fn(n, get(map(
+fact  => fn(n, get(map(
            (0,  1),
            (_,  n(*)(fact(n(-)(1))))
          ), n))
 
 -- desugared
-fact  =  fix(fn(self, fn(n, get(map(
+fact  => fix(fn(self, fn(n, get(map(
            (0,  1),
            (_,  n(*)(self(n(-)(1))))
          ), n))))
@@ -1400,7 +1408,7 @@ fact  =  fix(fn(self, fn(n, get(map(
 A call in tail position can repeat without a limit. Any other call waits until the call inside it gives a value, and a million calls may wait at the same time:
 
 ```
-sum_to  =  fn(n, if(=(n, 0), 0, n(+)(sum_to(pred(n)))))
+sum_to  => fn(n, if(=(n, 0), 0, n(+)(sum_to(pred(n)))))
 sum_to(100000)  =  5000050000
 ```
 
@@ -1416,13 +1424,13 @@ An error after a call is only certain if the call ends. The checker proves this 
 This also works for functions that call each other, and for several arguments that take turns:
 
 ```
-gcd  =  fn((a, b), if(=(b, 0), a, gcd(b, mod(a, b))))
+gcd  => fn((a, b), if(=(b, 0), a, gcd(b, mod(a, b))))
 ```
 
 After recursion that ends, a certain error is rejected, however long the recursion takes:
 
 ```
-count  =  fn(n, if(=(n, 0), "done", count(pred(n))))
+count  => fn(n, if(=(n, 0), "done", count(pred(n))))
 [count(200000), 1(+)(true)]    -- rejected
 ```
 
@@ -1432,7 +1440,7 @@ Recursion for which this is not proven is allowed and gives no warning, because 
 
 ```
 -- map over a list
-lmap  =  fn((f,xs), get(map(
+lmap  => fn((f,xs), get(map(
            ([],  []),
            (_,   cat([f(head(xs))], defer(lmap(f, tail(xs)))))
          ), xs))
@@ -1440,7 +1448,7 @@ lmap  =  fn((f,xs), get(map(
 -- the tail is deferred, so lmap and filter also work on infinite lists
 
 -- filter a list
-filter  =  fn((f,xs), get(map(
+filter  => fn((f,xs), get(map(
              ([],   []),
              (_,    get(map(
                      (true,   cat([head(xs)], defer(filter(f, tail(xs))))),
@@ -1449,7 +1457,7 @@ filter  =  fn((f,xs), get(map(
            ), xs))
 
 -- fold a list from the left
-fold  =  fn((op, acc, xs), get(map(
+fold  => fn((op, acc, xs), get(map(
            ([],  acc),
            (_,   fold(op, op(acc, head(xs)), tail(xs)))
          ), xs))
@@ -1542,14 +1550,14 @@ axm never touches the world directly. Every I/O is a description — the runtime
 Naming an effect names the description, not its result. The result is never cached, so the effect runs each time it is reached:
 
 ```
-a  =  log("x")
+a  => log("x")
 effect(a, a)    -- logs "x" twice
 ```
 
 ### The Runtime is a Map
 
 ```
-runtime  =  map(
+runtime  => map(
               (read,      fn(path,     ...)),
               (write,     fn((path,x), ...)),
               (log,       fn(msg,      ...)),
@@ -1562,7 +1570,7 @@ runtime  =  map(
 Running an effect takes constant stack space, however long the sequence is. A loop is a function that ends in an effect; `defer` keeps the next round from being built too early:
 
 ```
-countdown  =  fn(n, if(=(n, 0),
+countdown  => fn(n, if(=(n, 0),
                 ok(()),
                 effect(log(n), defer(countdown(n(-)(1))))
               ))
@@ -1589,21 +1597,21 @@ map((err,     String), (ok,    a),  (deferred, Effect(a)))    -- constructors of
 The **type** is a predicate, like every type. It holds when the tag is one of the constructors and the content has the right type. `match` says exactly that:
 
 ```
-Unit    =  fn(x, not(≠(x, ())))
+Unit    => fn(x, not(≠(x, ())))
 
-Maybe   =  fn(a, fn(m, and(Tagged(m), match(map(
+Maybe   => fn(a, fn(m, and(Tagged(m), match(map(
              (nothing,  Unit),
              (just,     a),
              (_,        fn(_, false))
            ), m))))
 
-Either  =  fn((e, a), fn(m, and(Tagged(m), match(map(
+Either  => fn((e, a), fn(m, and(Tagged(m), match(map(
              (left,     e),
              (right,    a),
              (_,        fn(_, false))
            ), m))))
 
-Effect  =  fn(a, fn(m, and(Tagged(m), match(map(
+Effect  => fn(a, fn(m, and(Tagged(m), match(map(
              (err,      String),
              (ok,       a),
              (deferred, fn(_, true)),
@@ -1630,11 +1638,11 @@ A deferred effect is an `Effect(a)`. The predicate never runs it, so it cannot l
 `match` picks the handler for a tag and applies it to what is inside:
 
 ```
-match  =  fn((m, r), m(tag(r))(r(tag(r))))
+match  => fn((m, r), m(tag(r))(r(tag(r))))
 ```
 
 ```
-result  =  safe_div(10, 0)
+result  => safe_div(10, 0)
 
 match(map(
   (ok,        fn(v,   v(+)(1))),
@@ -1662,10 +1670,10 @@ async(f, k)  =  map((deferred, map(
 
 ```
 -- fetch two URLs, one after the other
-main  =  effect(
-           async(fetch("url1"), fn(r1, write("out1", r1))),
-           async(fetch("url2"), fn(r2, write("out2", r2)))
-         )
+effect(
+  async(fetch("url1"), fn(r1, write("out1", r1))),
+  async(fetch("url2"), fn(r2, write("out2", r2)))
+)
 ```
 
 `effect` always runs its parts in order, because an `err` must stop what follows. Running effects at the same time needs a separate operation, which belongs to Stage 5 (section 18).
@@ -1673,7 +1681,7 @@ main  =  effect(
 ### Safe Division
 
 ```
-safe_div  =  fn((x, y), if(=(y, 0),
+safe_div  => fn((x, y), if(=(y, 0),
                err("division by zero"),
                ok(x(/)(y))
              ))
@@ -1692,10 +1700,67 @@ Where the divisor cannot be zero, use `/`. The proof is asked for there (section
 
 ## 14. Modules and Import
 
+### A File is One Expression
+
+A file has one expression and nothing else. Its value is the value of the file, and `import` gives that value. There is no special form for definitions, exports or a main function, because `let`, `claim`, `map` and `fn` are enough.
+
+**A library** ends in a map of the names that it exports. The other names stay inside:
+
+```
+-- lib/numbers.axm
+let(
+  max    =>  fn((x, y), if(x(>)(y), x, y)),
+  twice  =>  fn(x, max(x, x)(+)(x)),
+
+  claim(
+    Semigroup(Number, max),
+
+    map(max => max)
+  )
+)
+```
+
+The key `max` is the bare name and the value is what it is bound to. `max` folds in every file that imports it, because the map stands in the body of the claim (section 3).
+
+**A file with parameters** is a file whose expression is a function:
+
+```
+-- lib/power.axm
+on(Monoid, fn((S, op, e), let(
+  twice  =>  fn(x, op(x, x)),
+  map(four => fn(x, twice(twice(x))))
+)))
+```
+
+```
+import("lib/power")(Number, *, 1)(four)(3)     -- 81
+```
+
+**A program** is any file that is run. What happens depends on its value:
+
+| Value of the file | What `axm file.axm` does |
+|-------------------|--------------------------|
+| an effect: `ok`, `err` or deferred | runs it. An `err` ends the program with an error |
+| a function | calls it with the arguments of the command line, and does the same with the result |
+| anything else | prints it |
+
+The arguments are always one `List(String)`, also if there are none or just one:
+
+```
+-- axm hello.axm Ani    writes: hello, Ani
+on(List(String), fn(args,
+  if(=(args, []), err("give a name"), log(cat("hello, ", head(args))))
+))
+```
+
+A function that does not take a list of texts, such as `lib/power.axm`, is a library and an error when it is run. To write several things, a program uses `effect(log(...), log(...))`.
+
+`axm check file.axm` only checks a file. A function is then not called.
+
 ### Modules are Maps
 
 ```
-Math  =  map(
+Math  => map(
            (double,  fn(x, x(*)(2))),
            (square,  fn(x, x(*)(x))),
            (inc,     fn(x, x(+)(1)))
@@ -1705,7 +1770,7 @@ Math  =  map(
 ### Module Interface is a Set
 
 ```
-MathInterface  =  set(double, square, inc)
+MathInterface  => set(double, square, inc)
 
 -- module satisfies interface if interface ⊆ domain(module)
 sub(MathInterface, domain(Math))  =  true    ✓
@@ -1729,8 +1794,8 @@ Stdlib(Math)(double)(3)  =  6
 ### Import is `get` on the Filesystem
 
 ```
-fs    =  map(("std/math.axm", Math), ("std/list.axm", List), ...)
-Math  =  get(fs, "std/math.axm")
+fs    => map(("std/math.axm", Math), ("std/list.axm", List), ...)
+Math  => get(fs, "std/math.axm")
 ```
 
 A path is a `String` — which is `List(Char)`. No new type needed.
@@ -1749,8 +1814,8 @@ square(double(1))  =  4
 It is only notation for one binding for each name:
 
 ```
-open(M, x, y)    means    x  =  M(x)    and    y  =  M(y)
-open(M)          means    x  =  M(x)    for every name x in domain(M)
+open(M, x, y)    means    x  =>  M(x)    and    y  =>  M(y)
+open(M)          means    x  =>  M(x)    for every name x in domain(M)
 ```
 
 The module may also be written in place, if it needs no name of its own:
@@ -1764,24 +1829,26 @@ open(import("std/math"))
 
 Everything else follows from the rules for bindings:
 
-- `open` stands on a line of its own, or among the names of a `let`. It is not an expression, so it has no value.
+- `open` stands among the names of a `let`, or on a line of a session. It is not an expression, so it has no value.
 - Two bindings of one name have to be equal. So a name may be opened twice, also through two modules, if it is the same value. A name that is opened and also defined as something else is an error.
 - A name that `M` does not have is an error.
-- An opened name is itself a name of this module, as with `x = M(x)`.
+- An opened name is a name of this `let` like any other, as with `x => M(x)`. A library exports it only if its last map has it.
 
-The names have to be known before the program runs. So `open(M)` without a list takes an `import("...")` with a fixed path, or a name bound to one. With a list, `M` can be any map with those names. Files may open each other.
+The names have to be known before the program runs. So `open(M)` without a list takes an `import("...")` with a fixed path, or a name bound to one, and the file has to end in a map of names, `map(x => x, y => y)`. With a list, `M` can be any map with those names. Files may open each other.
 
-A definition replaces something built in with the same name, and so does an opened name. With `open(M)` that name is not visible in the file, and a new version of `M` could add one. The checker therefore gives a warning if `open(M)` replaces something built in, unless the file also binds that name itself, as in `open(M, len)`.
+A definition replaces something built in with the same name, and so does an opened name. With `open(M)` that name is not written in the file, and a new version of `M` could add one. The checker therefore gives a warning if `open(M)` replaces something built in, unless the `let` also binds that name itself, as in `open(M, len)`.
 
 ### An Error in a Module
 
 If something fails inside an imported file, the message starts with the call in the program that led there. The place in the module follows on a second line:
 
 ```
-open(import("lib/prelude"))
-max(1, "a")
+let(
+  open(import("lib/prelude")),
+  max(1, "a")
+)
 
-a.axm:2:1: `>` is not defined for Number 1 and List "a"
+a.axm:3:3: `>` is not defined for Number 1 and List "a"
   inside lib/prelude.axm:14:23
 ```
 
@@ -1796,20 +1863,23 @@ Warnings of the checker are written in the same way, once for each call. This is
 
 ```
 -- compile-time: static path, no Effect
-Math  =  import("std/math")
+Math  => import("std/math")
 
 -- runtime: dynamic path, returns Effect(Module)
-load   =  fn(name, import(cat("plugins/", name)))
-result =  load("myplugin")    -- might fail
+load   => fn(name, import(cat("plugins/", name)))
+result => load("myplugin")    -- might fail
 ```
 
 ### Circular Imports
 
-Bindings are simultaneous truth — circular imports are not a problem as long as there is no infinite recursion without a base case:
+Bindings are simultaneous truth — circular imports are not a problem as long as there is no infinite recursion without a base case, and both files end in a map of names. The map of a file is then there before its values are:
 
 ```
-ModuleA  =  map((f, fn(x, ModuleB(g)(x))))
-ModuleB  =  map((g, fn(x, ModuleA(f)(x))))
+-- a.axm
+let(B => import("b"), f => fn(x, B(g)(x)), map(f => f))
+
+-- b.axm
+let(A => import("a"), g => fn(x, A(f)(x)), map(g => g))
 ```
 
 ---
@@ -1832,9 +1902,9 @@ Structures of the same shape are ordered by `<`:
 Tuples of different length have no members in common, so a Ring is not an Abelian group: it contains one. A function that leaves out a part goes from one shape to another:
 
 ```
-semigroup       =  fn((S, op, e), (S, op))
-additive        =  fn((S, add, zero, mul, one), (S, add, zero))
-multiplicative  =  fn((S, add, zero, mul, one), (S, mul, one))
+semigroup       => fn((S, op, e), (S, op))
+additive        => fn((S, add, zero, mul, one), (S, add, zero))
+multiplicative  => fn((S, add, zero, mul, one), (S, mul, one))
 
 sub(Monoid, .(Semigroup, semigroup))    -- every monoid contains a semigroup
 sub(Ring, .(Abelian, additive))         -- every ring contains an abelian group
@@ -1871,23 +1941,23 @@ Being a Field is a condition on the scalars of a vector space. A vector space it
 ### All Structures are Types
 
 ```
-Magma      =  fn((S, op), sub(×(S, S), fn((x,y), has(S, op(x,y)))))
-Semigroup  =  fn((S, op), and(Magma(S, op), assoc(S, op)))
-Monoid     =  fn((S, op, e), and(Semigroup(S, op), has(S, e), neutral(S, op, e)))
-Group      =  fn((S, op, e), and(Monoid(S, op, e), inverses(S, op, e)))
-Abelian    =  fn((S, op, e), and(Group(S, op, e), commutes(S, op)))
-Semiring   =  fn((S, add, zero, mul, one), and(
+Magma      => fn((S, op), sub(×(S, S), fn((x,y), has(S, op(x,y)))))
+Semigroup  => fn((S, op), and(Magma(S, op), assoc(S, op)))
+Monoid     => fn((S, op, e), and(Semigroup(S, op), has(S, e), neutral(S, op, e)))
+Group      => fn((S, op, e), and(Monoid(S, op, e), inverses(S, op, e)))
+Abelian    => fn((S, op, e), and(Group(S, op, e), commutes(S, op)))
+Semiring   => fn((S, add, zero, mul, one), and(
                 Monoid(S, add, zero), commutes(S, add), Monoid(S, mul, one),
                 distributes(S, add, mul), absorbs(S, zero, mul)))
-Ring       =  fn((S, add, zero, mul, one), and(
+Ring       => fn((S, add, zero, mul, one), and(
                 Semiring(S, add, zero, mul, one), Abelian(S, add, zero)))
-Field      =  fn((S, add, zero, mul, one), and(
+Field      => fn((S, add, zero, mul, one), and(
                 Ring(S, add, zero, mul, one), Abelian(diff(S, {(zero)}), mul, one)))
-Module       =  fn((G, R, scale), and(Abelian(G), Ring(R), scaling(G)(R)(scale)))
-VectorSpace  =  fn((G, R, scale), and(Module(G, R, scale), Field(R)))
+Module       => fn((G, R, scale), and(Abelian(G), Ring(R), scaling(G)(R)(scale)))
+VectorSpace  => fn((G, R, scale), and(Module(G, R, scale), Field(R)))
 ```
 
-These ten are built in, and mean the same as these definitions. The answer is a Boolean, or an error if it cannot be decided. As a claim at the top level of a module, they have the three answers of `proof` (section 10):
+These ten are built in, and mean the same as these definitions. The answer is a Boolean, or an error if it cannot be decided. In a `claim` they have the three answers of `proof` (section 10):
 
 ```
 Abelian(Bool, xor, false)  =  true     -- passed
@@ -1898,27 +1968,27 @@ Field(Number, +, 0, *, 1)  =  true     -- passed
 Field(Integer, +, 0, *, 1) =  true     -- rejected: there is no inverse of the multiplication for Number 2
 ```
 
-A claim with two operations is about both, so after `Ring(S, add, zero, mul, one) = true` both `add(x, y, z)` and `mul(x, y, z)` are folds, `add()` is `zero` and `mul()` is `one`. The same holds for a module whose two tuples are written out in the claim. `scale` is not a fold: its two arguments are of different types.
+A claim with two operations is about both, so with the claim `Ring(S, add, zero, mul, one)` both `add(x, y, z)` and `mul(x, y, z)` are folds, `add()` is `zero` and `mul()` is `one`. The same holds for a module whose two tuples are written out in the claim. `scale` is not a fold: its two arguments are of different types.
 
-A module can still define a name such as `Group` itself. A claim with its own definition is an ordinary claim, and does not make a function fold.
+A program can still define a name such as `Group` itself. A claim with its own definition is an ordinary claim, and does not make a function fold.
 
 `assoc` is defined in section 10. The other laws are written the same way:
 
 ```
-neutral   =  fn((S, op, e), sub(S, fn(x, and(=(op(e,x), x), =(op(x,e), x)))))
-commutes  =  fn((S, op), sub(×(S, S), fn((x,y), =(op(x,y), op(y,x)))))
-inverses  =  fn((S, op, e), sub(S, fn(x, not(sub(inter(S, fn(y, =(op(x,y), e))), {})))))
+neutral   => fn((S, op, e), sub(S, fn(x, and(=(op(e,x), x), =(op(x,e), x)))))
+commutes  => fn((S, op), sub(×(S, S), fn((x,y), =(op(x,y), op(y,x)))))
+inverses  => fn((S, op, e), sub(S, fn(x, not(sub(inter(S, fn(y, =(op(x,y), e))), {})))))
 
-distributes  =  fn((S, add, mul), sub(×(S, S, S), fn((x,y,z), and(
+distributes  => fn((S, add, mul), sub(×(S, S, S), fn((x,y,z), and(
                   =(mul(x, add(y,z)), add(mul(x,y), mul(x,z))),
                   =(mul(add(x,y), z), add(mul(x,z), mul(y,z)))))))
-absorbs      =  fn((S, zero, mul), sub(S, fn(x, and(=(mul(zero,x), zero), =(mul(x,zero), zero)))))
+absorbs      => fn((S, zero, mul), sub(S, fn(x, and(=(mul(zero,x), zero), =(mul(x,zero), zero)))))
 ```
 
 The laws of scaling take the group and the ring apart first:
 
 ```
-scaling  =  fn((M, plus, origin), fn((S, add, zero, mul, one), fn(scale, and(
+scaling  => fn((M, plus, origin), fn((S, add, zero, mul, one), fn(scale, and(
               sub(×(S, M),    fn((r,v),   has(M, scale(r,v)))),
               sub(×(S, M, M), fn((r,v,w), =(scale(r, plus(v,w)), plus(scale(r,v), scale(r,w))))),
               sub(×(S, S, M), fn((r,s,v), =(scale(add(r,s), v), plus(scale(r,v), scale(s,v))))),
@@ -1930,7 +2000,7 @@ An inverse is a value that exists, and not one that is given. For numbers the ch
 
 ### Examples
 
-With `xor = fn((x, y), ≠(x, y))`:
+With `xor => fn((x, y), ≠(x, y))`:
 
 ```
 (Number, max)                   : Semigroup    -- no identity, section 3
@@ -1945,9 +2015,9 @@ With `xor = fn((x, y), ≠(x, y))`:
 Pairs of numbers, added and scaled part by part, are a vector space over the numbers:
 
 ```
-V      =  ×(Number, Number)
-plus   =  fn((p, q), (fst(p)(+)(fst(q)), snd(p)(+)(snd(q))))
-scale  =  fn((r, p), (r(*)(fst(p)), r(*)(snd(p))))
+V      => ×(Number, Number)
+plus   => fn((p, q), (fst(p)(+)(fst(q)), snd(p)(+)(snd(q))))
+scale  => fn((r, p), (r(*)(fst(p)), r(*)(snd(p))))
 
 VectorSpace((V, plus, (0, 0)), (Number, +, 0, *, 1), scale)   =  true
 Module((V, plus, (0, 0)), (Integer, +, 0, *, 1), scale)       =  true
@@ -1963,8 +2033,8 @@ sum(plus, [(1, 2), (3, 4)])   =  (4, 6)
 A generic algorithm is a function from a structure to a function. With `on` (section 6) it declares which structures it works over:
 
 ```
-total  =  on(Monoid, fn((S, op, e), fn(xs, fold(op, e, xs))))
-power  =  on(Monoid, fn((S, op, e), fn((x, n), get(map(
+total  => on(Monoid, fn((S, op, e), fn(xs, fold(op, e, xs))))
+power  => on(Monoid, fn((S, op, e), fn((x, n), get(map(
             (0,  e),
             (_,  op(x, power(S, op, e)(x, n(-)(1))))
           ), n))))
@@ -1991,7 +2061,7 @@ The lists over a type, with `cat` and `[]`, are a monoid. That needs a proof by 
 ```
 inverse(Number, +, 0)(3)  =  -3
 
-NonZero  =  diff(Number, {(0)})
+NonZero  => diff(Number, {(0)})
 inverse(NonZero, *, 1)(4)  =  1/4
 inverse(NonZero, *, 1)(0)  -- ERROR: Number 0 is not in the domain
 inverse(Number, *, 1)      -- ERROR: tuple (Number, *, 1) is not in the domain Group: there is no inverse for Number 0
@@ -2002,13 +2072,13 @@ It is restricted twice, as if it were written with `on`: `inverse` to groups, an
 The multiplication of a Field is a group without zero. So this solves `x * b = a` in every Field:
 
 ```
-solve  =  on(Field, fn((S, add, zero, mul, one), fn((a, b),
+solve  => on(Field, fn((S, add, zero, mul, one), fn((a, b),
             mul(a, inverse(diff(S, {(zero)}), mul, one)(b)))))
 
 solve(Number, +, 0, *, 1)(3, 4)  =  3/4
 
-plus5   =  fn((x, y), mod(x(+)(y), 5))
-times5  =  fn((x, y), mod(x(*)(y), 5))
+plus5   => fn((x, y), mod(x(+)(y), 5))
+times5  => fn((x, y), mod(x(*)(y), 5))
 
 solve({0, 1, 2, 3, 4}, plus5, 0, times5, 1)(3, 4)  =  2    -- 2 * 4 = 8, and 8 mod 5 = 3
 ```
@@ -2045,7 +2115,7 @@ The law can also be a structure. If the arguments of the operation are swapped, 
 ```
 proof(Group, fn((S, op, e), Group(S, .(op, swap), e)))
 
-pairs  =  fn(op, fn((p, q), (op(fst(p), fst(q)), op(snd(p), snd(q)))))
+pairs  => fn(op, fn((p, q), (op(fst(p), fst(q)), op(snd(p), snd(q)))))
 proof(Group, fn((S, op, e), Group(×(S, S), pairs(op), (e, e))))
 ```
 
@@ -2068,7 +2138,7 @@ proof(Field, fn((S, add, zero, mul, one), sub(×(S, diff(S, {(zero)})), fn((a, b
 In a ring and a field, a law can also ask whether something is zero. Then both answers are tried. A product in a field is zero only if a factor is, but in the ring of the numbers modulo 4, `2 * 2 = 0`:
 
 ```
-integral  =  fn((S, add, zero, mul, one), sub(×(S, S), fn((x, y),
+integral  => fn((S, add, zero, mul, one), sub(×(S, S), fn((x, y),
                or(≠(mul(x, y), zero), =(x, zero), =(y, zero)))))
 
 proof(Field, integral)  =  ()
@@ -2088,15 +2158,15 @@ The built-in `sum` takes only an operation, and no structure:
 
 ```
 -- works over any Monoid
-sum   =  fn((op, xs), fold(op, op(), xs))
+sum   => fn((op, xs), fold(op, op(), xs))
 
 sum(+, [1, 2, 3])        =  6
 sum(cat, [[1], [2]])     =  [1, 2]
 sum(=, [2, 2, 2])        -- ERROR: = is a relation, not a monoid
 sum(-, [3, 2])           -- ERROR: - has no identity element
 
-max  =  fn((x, y), if(x(>)(y), x, y))
-Nat  =  fn(x, and(Integer(x), not(<(x, 0))))
+max  => fn((x, y), if(x(>)(y), x, y))
+Nat  => fn(x, and(Integer(x), not(<(x, 0))))
 
 Monoid(Nat, max, 0)  =  true
 
@@ -2104,7 +2174,7 @@ sum(max, [1, 3, 2])      =  3
 sum(max, [])             =  0
 
 -- works over any type supporting <
-sort  =  fn((T, xs), ...)
+sort  => fn((T, xs), ...)
 ```
 
 The built-in `sum` rejects an operation that is not a monoid. An ordinary function is one if it is claimed to be (section 3), and the sum starts from the identity of the claim. If the claim is not proven, or the elements are not proven to be in its type, there is a warning.
@@ -2129,7 +2199,7 @@ id(a)       -- the identity of a, a morphism from a to a
 `Category` is built in, like the structures of section 15, and means the same as this definition:
 
 ```
-Category  =  fn((Obj, Hom, comp, id), and(
+Category  => fn((Obj, Hom, comp, id), and(
   sub(Obj, fn(a, has(Hom(a, a), id(a)))),
   sub(×(Obj, Obj, Obj), fn((a, b, c),
     sub(×(Hom(b, c), Hom(a, b)), fn((f, g), has(Hom(a, c), comp(f, g)))))),
@@ -2140,14 +2210,14 @@ Category  =  fn((Obj, Hom, comp, id), and(
       =(comp(comp(f, g), h), comp(f, comp(g, h)))))))))
 ```
 
-A claim `Category(Obj, Hom, comp, id) = true` has the three answers of `proof` (section 10). If the type of the objects is finite, every combination of objects is checked, and the laws for their morphisms are proven as for any other structure. With infinitely many objects the claim is rejected if a counterexample is found, and is a warning otherwise.
+A claim `Category(Obj, Hom, comp, id)` has the three answers of `proof` (section 10). If the type of the objects is finite, every combination of objects is checked, and the laws for their morphisms are proven as for any other structure. With infinitely many objects the claim is rejected if a counterexample is found, and is a warning otherwise.
 
 An order is a category with at most one morphism between two objects. That every object has an identity says that the order is reflexive, and that morphisms compose says that it is transitive:
 
 ```
-under   =  fn((a, b), if(>(a, b), {}, {()}))
-before  =  fn((a, b), if(<(a, b), {()}, {}))
-only    =  fn((f, g), ())
+under   => fn((a, b), if(>(a, b), {}, {()}))
+before  => fn((a, b), if(<(a, b), {()}, {}))
+only    => fn((f, g), ())
 
 Category({1, 2, 3}, under, only, fn(a, ()))   =  true
 Category({1, 2, 3}, before, only, fn(a, ()))  =  true    -- rejected: the identity is not a morphism from Number 1 to itself
@@ -2160,7 +2230,7 @@ Category({1, 2, 3}, before, only, fn(a, ()))  =  true    -- rejected: the identi
 The elements of a monoid are the morphisms from the only object to itself, and the operation composes them:
 
 ```
-one_object  =  fn((T, op, e), ({()}, fn((a, b), T), op, fn(a, e)))
+one_object  => fn((T, op, e), ({()}, fn((a, b), T), op, fn(a, e)))
 
 Category(one_object(Number, +, 0))  =  true
 Category(one_object(Number, *, 1))  =  true
@@ -2185,9 +2255,9 @@ The type of these morphisms is `→(a, b)` (section 10). `=` on two different fu
 With finitely many objects that are finite types, this is proven by checking all functions. Here the object `n` stands for the numbers from 0 up to `n`:
 
 ```
-below    =  fn(n, fn(x, and(Integer(x), not(<(x, 0)), <(x, n))))
-FinSet   =  ({1, 2}, fn((a, b), →(below(a), below(b))), ., fn(a, id))
-Same     =  (fn(a, a), fn(f, f))
+below    => fn(n, fn(x, and(Integer(x), not(<(x, 0)), <(x, n))))
+FinSet   => ({1, 2}, fn((a, b), →(below(a), below(b))), ., fn(a, id))
+Same     => (fn(a, a), fn(f, f))
 
 Category(FinSet)                                       =  true
 NatTrans(FinSet, FinSet, Same, Same, fn(a, id))        =  true
@@ -2228,14 +2298,14 @@ Three claims about a function `f` from a set `A` to a set `B`:
 `f` must give a member of `B` for every member of `A`, and `g` a member of `A` for every member of `B`. The three are built in, and mean the same as these definitions:
 
 ```
-injective   =  fn((A, B, f), and(→(A, B)(f),
+injective   => fn((A, B, f), and(→(A, B)(f),
                  sub(×(A, A), fn((x, y), or(≠(f(x), f(y)), =(x, y))))))
-surjective  =  fn((A, B, f, g), and(→(A, B)(f), →(B, A)(g),
+surjective  => fn((A, B, f, g), and(→(A, B)(f), →(B, A)(g),
                  sub(B, fn(y, =(f(g(y)), y)))))
-iso         =  fn((A, B, f, g), and(surjective(A, B, f, g), surjective(B, A, g, f)))
+iso         => fn((A, B, f, g), and(surjective(A, B, f, g), surjective(B, A, g, f)))
 ```
 
-If `A` or `B` is of the form `→(C, D)`, its members are compared by their results, as above. A claim has the three answers of `proof` (section 10). With `double = fn(x, x(*)(2))` and `half = fn(x, x(/)(2))`:
+If `A` or `B` is of the form `→(C, D)`, its members are compared by their results, as above. A claim has the three answers of `proof` (section 10). With `double => fn(x, x(*)(2))` and `half => fn(x, x(/)(2))`:
 
 ```
 injective(Integer, Integer, double)         =  true
@@ -2272,8 +2342,8 @@ fmap(comp(f, g))  =  comp(fmap(f), fmap(g))
 On the left `id` and `comp` are those of `C`, and on the right those of `D`. `Functor` is built in, and means the same as this definition:
 
 ```
-Functor     =  fn((C, D, F, fmap), and(Category(C), Category(D), functorial(C)(D)(F, fmap)))
-functorial  =  fn((Obj, Hom, comp, id), fn((Obj2, Hom2, comp2, id2), fn((F, fmap), and(
+Functor     => fn((C, D, F, fmap), and(Category(C), Category(D), functorial(C)(D)(F, fmap)))
+functorial  => fn((Obj, Hom, comp, id), fn((Obj2, Hom2, comp2, id2), fn((F, fmap), and(
   sub(Obj, fn(a, has(Obj2, F(a)))),
   sub(×(Obj, Obj), fn((a, b), sub(Hom(a, b), fn(f, has(Hom2(F(a), F(b)), fmap(f)))))),
   sub(Obj, fn(a, =(fmap(id(a)), id2(F(a))))),
@@ -2284,8 +2354,8 @@ functorial  =  fn((Obj, Hom, comp, id), fn((Obj2, Hom2, comp2, id2), fn((F, fmap
 A functor between two orders is a function that keeps the order. A functor between two monoids is a homomorphism:
 
 ```
-Add  =  one_object(Number, +, 0)
-Mul  =  one_object(Number, *, 1)
+Add  => one_object(Number, +, 0)
+Mul  => one_object(Number, *, 1)
 
 Functor(Add, Add, fn(a, a), fn(x, x(*)(3)))  =  true     -- 3(x + y) = 3x + 3y
 Functor(Add, Add, fn(a, a), fn(x, x(+)(3)))  =  true     -- rejected: fmap does not keep the identity of tuple ()
@@ -2295,7 +2365,7 @@ Functor(Mul, Mul, fn(a, a), fn(x, x(*)(x)))  =  true     -- (xy)² = x²y²
 A functor from `Axm` to itself takes types to types and functions to functions. `fmap(f)` is a function again, so `fmap` takes one argument at a time. `Maybe` (section 13) is one:
 
 ```
-fmap_Maybe  =  fn(f, fn(m, match(map(
+fmap_Maybe  => fn(f, fn(m, match(map(
                  (just,    .(just,f)),
                  (nothing, fn((), nothing))
                ), m)))
@@ -2314,7 +2384,7 @@ Functor(Axm, Axm, fn(a, →(Number, a)), fn(f, fn(g, .(f, g))))       =  true
 And so is `List`:
 
 ```
-fmap_List   =  fn(f, fn(xs, lmap(f, xs)))
+fmap_List   => fn(f, fn(xs, lmap(f, xs)))
 
 Functor(Axm, Axm, List, fmap_List)             =  true
 Functor(Axm, Axm, List, fn(f, fn(xs, [])))     =  true    -- rejected: fmap does not keep the identity
@@ -2323,7 +2393,7 @@ Functor(Axm, Axm, List, fn(f, fn(xs, [])))     =  true    -- rejected: fmap does
 `Effect` has such a function as well. It is not called a functor here, because two effects cannot be compared, so its laws can be neither proven nor broken, and the claim gives a warning:
 
 ```
-fmap_Effect  =  fn(f, fn(e, match(map(
+fmap_Effect  => fn(f, fn(e, match(map(
                   (ok,       .(ok,f)),
                   (err,      err),
                   (deferred, fn(d, async(d, .(ok,f))))
@@ -2341,18 +2411,18 @@ comp(η(b), fmap(f))  =  comp(gmap(f), η(a))
 `NatTrans` is built in, and takes the two functors as pairs:
 
 ```
-NatTrans  =  fn((C, D, F, G, η), and(
+NatTrans  => fn((C, D, F, G, η), and(
   Functor(C, D, fst(F), snd(F)), Functor(C, D, fst(G), snd(G)), natural(C)(D)(F)(G)(η)))
-natural   =  fn((Obj, Hom, comp, id), fn((Obj2, Hom2, comp2, id2), fn((F, fmap), fn((G, gmap), fn(η, and(
+natural   => fn((Obj, Hom, comp, id), fn((Obj2, Hom2, comp2, id2), fn((F, fmap), fn((G, gmap), fn(η, and(
   sub(Obj, fn(a, has(Hom2(F(a), G(a)), η(a)))),
   sub(×(Obj, Obj), fn((a, b), sub(Hom(a, b), fn(f,
     =(comp2(η(b), fmap(f)), comp2(gmap(f), η(a)))))))))))))
 ```
 
 ```
-same   =  (fn(a, a), fn(f, f))
-top    =  (fn(a, 3), fn(f, f))
-Order  =  ({1, 2, 3}, under, only, fn(a, ()))
+same   => (fn(a, a), fn(f, f))
+top    => (fn(a, 3), fn(f, f))
+Order  => ({1, 2, 3}, under, only, fn(a, ()))
 
 NatTrans(Order, Order, same, top, fn(a, ()))  =  true     -- every object is under 3
 NatTrans(Order, Order, top, same, fn(a, ()))  =  true     -- rejected: η does not give a morphism for Number 1
@@ -2361,7 +2431,7 @@ NatTrans(Order, Order, top, same, fn(a, ()))  =  true     -- rejected: η does n
 For functors from `Axm` to itself, a natural transformation is a function that treats all types alike. `just` is one, from the functor that changes nothing to `Maybe`. A function that asks for the type of its argument is not:
 
 ```
-maybe  =  (Maybe, fmap_Maybe)
+maybe  => (Maybe, fmap_Maybe)
 
 NatTrans(Axm, Axm, same, maybe, fn(a, just))                                    =  true
 NatTrans(Axm, Axm, same, maybe, fn(a, fn(x, if(Number(x), nothing, just(x)))))  =  true    -- rejected: η is not natural
@@ -2370,14 +2440,14 @@ NatTrans(Axm, Axm, same, maybe, fn(a, fn(x, if(Number(x), nothing, just(x)))))  
 Another example — `head` is a natural transformation from `List` to `Maybe`:
 
 ```
-η  =  fn(A, fn(xs, get(map(
+η  => fn(A, fn(xs, get(map(
         ([],  nothing),
         (_,   just(head(xs)))
       ), xs)))
 ```
 
 ```
-list  =  (List, fmap_List)
+list  => (List, fmap_List)
 
 NatTrans(Axm, Axm, list, maybe, η)             =  true
 NatTrans(Axm, Axm, list, same, fn(a, head))    =  true    -- rejected: `head` of [] is not a value
@@ -2435,6 +2505,7 @@ module           ≡  map of names to values
 interface        ≡  set of names
 import           ≡  get on filesystem map
 open             ≡  one binding for each name of a module
+file             ≡  one expression
 algebraic struct ≡  tuple of a type, its operations and identities
 Category         ≡  tuple of objects, morphisms, composition and identities
 axm itself       ≡  a Category
@@ -2492,7 +2563,7 @@ id      =  .()               -- fn(x, x), and nothing else
 | `runtime` | `map((read,...), (write,...), (scheduler,...))` |
 | `module` | `map((name,value),...)` |
 | `import(path)` | `get(fs, path)` |
-| `open(M, x)` | `x = M(x)` |
+| `open(M, x)` | `x => M(x)` |
 | monoid | `(S, op, e) : Monoid` |
 | ring | `(S, add, zero, mul, one) : Ring` |
 | vector space | `(G, R, scale) : VectorSpace`, where `R : Field` |

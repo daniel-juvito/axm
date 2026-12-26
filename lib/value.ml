@@ -109,7 +109,7 @@ and runtime = {
 
 and ctx = {
   rt : runtime;
-  mutable modules : (string, modul) Hashtbl.t;
+  mutable modules : (string, t option) Hashtbl.t;  (* None: its value is not there yet *)
   mutable pos : Ast.pos;
   mutable own : string;  (* the file that is run, as opposed to a library *)
   mutable site : Ast.pos;  (* the last call in that file, see Ast.blame *)

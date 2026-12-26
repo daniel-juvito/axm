@@ -1,85 +1,97 @@
--- A tour of axm, section by section. `lhs = rhs` with anything but a plain
--- name on the left is a claim: if the two sides do not unify, the program is
--- rejected.
+-- A tour of axm. The numbers are sections of SPEC.md. `claim` lists what must
+-- hold: if one of its parts is not true, the program is rejected.
+let(
+  -- 2. Evaluation strategy
+  x  => y(+)(1),
+  y  => 2,
+  naturals  => cat([0], defer(lmap(inc, naturals))),
 
--- 1. Calling convention
-1(+)(2)  =  3
-1(+)(2, 3)  =  6
-1(+)()  =  1
-1(+)(2)(+)(3)  =  6
-1(+)(2)(*)(3)  =  9
-"a"(cat)("b")  =  "ab"
+  -- 8. Types are maps to Boolean
+  Even  => fn(n, and(Number(n), =(mod(n,2), 0))),
 
--- 2. Evaluation strategy
-x  =  y(+)(1)
-y  =  2
-=(x, 3)  =  true
-naturals  =  cat([0], defer(lmap(inc, naturals)))
-take(5, naturals)  =  [0,1,2,3,4]
+  -- 9. Dependent types, as plain functions
+  Vec  => fn(n, fn(xs, and(List(fn(_, true))(xs), =(len(xs), n)))),
 
--- 4. Composition
-..(square, double, inc)(3)  =  19
+  -- 12. Recursion
+  fact  => fn(n, get(map(
+             0 => 1,
+             _ => n(*)(fact(n(-)(1)))
+           ), n)),
+  fact2  => fix(fn(self, fn(n, get(map(
+             0 => 1,
+             _ => n(*)(self(n(-)(1)))
+           ), n)))),
 
--- 6. Built-in functions
-duplicate(2, 3)  =  (3, 3)
-split([1,2,3,4], 2)  =  ([1,2], [3,4])
-get(map((1,2)), 1)  =  2
+  -- 14. Modules
+  Math  => import("lib/math"),
+  open(Math, double, square, inc),
+  MathInterface  => set(double, square, inc),
 
--- 7. Everything is a map
-{1, 2, 3}  =  map((1,true), (2,true), (3,true))
-code('a')  =  97
-"abc"  =  ['a', 'b', 'c']
-""  =  []
+  claim(
+    -- 1. Calling convention
+    =(1(+)(2), 3),
+    =(1(+)(2, 3), 6),
+    =(1(+)(), 1),
+    =(1(+)(2)(+)(3), 6),
+    =(1(+)(2)(*)(3), 9),
+    =("a"(cat)("b"), "ab"),
 
--- 8. Types are maps to Boolean
-Even  =  fn(n, and(Number(n), =(mod(n,2), 0)))
-Even("a")  =  false
-get(Even, 3)  =  false
-cat()  =  ""
-head("abc")  =  'a'
-tail("abc")  =  "bc"
-len("abc")  =  3
+    -- 2. Evaluation strategy
+    =(x, 3),
+    =(take(5, naturals), [0,1,2,3,4]),
 
--- 9. Dependent types, as plain functions
-Vec  =  fn(n, fn(xs, and(List(fn(_, true))(xs), =(len(xs), n))))
-get(Vec(3), [1,2,3])  =  true
-get(Vec(3), [1,2])  =  false
+    -- 4. Composition
+    =(..(square, double, inc)(3), 19),
 
--- 12. Recursion
-fact  =  fn(n, get(map(
-           (0,  1),
-           (_,  n(*)(fact(n(-)(1))))
-         ), n))
-fact2  =  fix(fn(self, fn(n, get(map(
-           (0,  1),
-           (_,  n(*)(self(n(-)(1))))
-         ), n))))
-fact(5)  =  120
-fact2(5)  =  120
-+(1, 2, 3, 4)  =  10
-fold(+, 0, [1, 2, 3, 4])  =  10
-*(1, 2, 3, 4)  =  24
+    -- 6. Built-in functions
+    =(duplicate(2, 3), (3, 3)),
+    =(split([1,2,3,4], 2), ([1,2], [3,4])),
+    =(get(map(1 => 2), 1), 2),
 
--- 13. Handling tagged values
-match(map((ok, fn(v, v(+)(1))), (err, fn(m, m))), ok(1))  =  2
+    -- 7. Everything is a map
+    =({1, 2, 3}, map(1 => true, 2 => true, 3 => true)),
+    =(code('a'), 97),
+    =("abc", ['a', 'b', 'c']),
+    =("", []),
 
--- 14. Modules
-Math  =  import("lib/math")
-open(Math, double, square, inc)
-MathInterface  =  set(double, square, inc)
-sub(MathInterface, domain(Math))  =  true
-Math(double)(3)  =  6
-Math(square)(4)  =  16
-square(double(1))  =  4
+    -- 8. Types are maps to Boolean
+    =(Even("a"), false),
+    =(get(Even, 3), false),
+    =(cat(), ""),
+    =(head("abc"), 'a'),
+    =(tail("abc"), "bc"),
+    =(len("abc"), 3),
 
--- 17. Constants are identities
-+()  =  0
-*()  =  1
-and()  =  true
-or()  =  false
-cat()  =  []
-union()  =  ∅
-.()  =  id
-id(3)  =  3
+    -- 9. Dependent types
+    get(Vec(3), [1,2,3]),
+    =(get(Vec(3), [1,2]), false),
 
-main  =  log("tour.axm: every claim holds")
+    -- 12. Recursion
+    =(fact(5), 120),
+    =(fact2(5), 120),
+    =(+(1, 2, 3, 4), 10),
+    =(fold(+, 0, [1, 2, 3, 4]), 10),
+    =(*(1, 2, 3, 4), 24),
+
+    -- 13. Handling tagged values
+    =(match(map(ok => fn(v, v(+)(1)), err => fn(m, m)), ok(1)), 2),
+
+    -- 14. Modules
+    sub(MathInterface, domain(Math)),
+    =(Math(double)(3), 6),
+    =(Math(square)(4), 16),
+    =(square(double(1)), 4),
+
+    -- 17. Constants are identities
+    =(+(), 0),
+    =(*(), 1),
+    and(),
+    =(or(), false),
+    =(cat(), []),
+    =(union(), ∅),
+    =(.(), id),
+    =(id(3), 3),
+
+    log("tour.axm: every claim holds")
+  )
+)
