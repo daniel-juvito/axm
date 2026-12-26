@@ -3,9 +3,9 @@
    A type is a total predicate, so in general this is undecidable. The answer
    is `true` when it follows from the definitions, `false` when there is a
    witness: a value of the first type that is not in the second. Otherwise
-   there is no answer. The types that a type or a law calls are taken to be
+   there is no answer. A type whose definition is not known is taken to be
    total, as the spec asks: for one that fails instead of answering, `true` may
-   be wrong.
+   be wrong. Where the definition is known, [asked] looks at it.
 
    If the first type is finite, its members are listed and asked one by one.
 
@@ -196,6 +196,7 @@ type 'f part =
   | Either of 'f part list list  (* all parts of at least one of these *)
   | Needs of [ `Number | `List ]  (* the next part fails for other values *)
   | Never
+  | Computed  (* it compares numbers made from x: any number has an answer *)
   | Opaque  (* anything else *)
 
 (* The parts of a rule, or of its opposite if [yes] is false. *)
@@ -223,6 +224,23 @@ let parts ?(yes = true) w x body eval =
     | `Rest -> [ Needs `Number ]
     | `Self -> if op = "=" || op = "≠" then [] else [ Needs `Number ]
   in
+  (* Is it a number for every number x? *)
+  let rec number (e : Ast.t) =
+    let e = strip e in
+    let on op args =
+      match named op, args with
+      | Some ("+" | "*" | "-"), _ :: _ -> List.for_all number args
+      | Some ("/" | "mod" | "div"), [ a; b ] ->
+        number a && (match constant b with Some (`Num q) -> Q.sign q <> 0 | _ -> false)
+      | _ -> false
+    in
+    match e.node with
+    | Name y when y = x -> true
+    | _ when not (mentions x e) -> (match constant e with Some (`Num _) -> true | _ -> false)
+    | Call ({ node = Call (a, [ op ]); _ }, [ b ]) when not (mentions x op) -> on op [ a; b ]
+    | Call (op, args) when not (mentions x op) -> on op args
+    | _ -> false
+  in
   let rec compare yes op a b =
     match subject a, constant b with
     | Some `Self, Some `Empty -> (
@@ -247,6 +265,7 @@ let parts ?(yes = true) w x body eval =
       | _ -> [ Opaque ])
     | _ when subject b <> None && constant a <> None ->
       compare yes (match op with "<" -> ">" | ">" -> "<" | op -> op) b a
+    | _ when number a && number b -> [ Computed ]
     | _ -> [ Opaque ]
   in
   let is_comparison = function Some ("<" | ">" | "=" | "≠") -> true | _ -> false in
@@ -399,7 +418,7 @@ let rec cases w fuel ps =
       | Self (_, None) | Length (_, None) | Never -> []
       | Needs `Number -> [ { nothing with is_number = true } ]
       | Needs `List -> [ { nothing with is_list = true } ]
-      | Opaque -> [ nothing ]
+      | Computed | Opaque -> [ nothing ]
   in
   let combine acc p =
     let next = List.concat_map (fun a -> List.map (both a) (one p)) acc in
@@ -509,7 +528,7 @@ and fits w fuel f = function
   | Either (one :: rest) -> (
     fuel > 0 && spend ()
     && (List.for_all (fits w (fuel - 1) f) one
-        || (rest <> [] && answered w (fuel - 1) f one
+        || (rest <> [] && answered w ~sure:false (fuel - 1) f one
             &&
             let others opposite =
               List.for_all
@@ -527,24 +546,59 @@ and fits w fuel f = function
             | _ -> false)))
   | Needs `Number -> f.is_number
   | Needs `List -> f.is_list
-  | Self (_, None) | Length (_, None) | Never | Opaque -> false
+  | Self (_, None) | Length (_, None) | Never | Computed | Opaque -> false
 
 (* Do these parts have an answer for every value that fits f? They are looked at
-   in this order, until one is false. *)
-and answered w fuel f parts =
+   in this order, until one is false. A type whose definition is not known is
+   taken to be total, unless the answer must be [sure]. *)
+and answered w ~sure fuel f parts =
   let rec go fs = function
     | [] | Never :: _ -> true
     | Opaque :: _ -> false
     | p :: rest ->
       (match p with
        | Needs _ -> List.for_all (fun f -> fits w fuel f p) fs
-       | Either alternatives ->
-         List.for_all (fun f -> List.for_all (answered w (fuel - 1) f) alternatives) fs
+       | Computed -> List.for_all (fun f -> f.is_number) fs
+       | Type t | Not t -> List.for_all (fun f -> asked w ~sure (fuel - 1) f t) fs
+       | Either alternatives -> List.for_all (fun f -> in_turn f alternatives) fs
        | _ -> true)
       && go (List.filter (fun f -> not f.impossible)
                (List.concat_map (fun f -> List.map (both f) (cases w fuel [ p ])) fs)) rest
+  (* An alternative is only looked at if those before it are false. *)
+  and in_turn f = function
+    | [] -> true
+    | one :: rest ->
+      answered w ~sure (fuel - 1) f one
+      &&
+      let fs =
+        match one with
+        | [ Type t ] -> cases w fuel [ Not t ]
+        | [ Not t ] -> cases w fuel [ Type t ]
+        | _ -> [ nothing ]
+      in
+      List.for_all (fun g -> let g = both f g in g.impossible || in_turn g rest) fs
   in
   fuel > 0 && spend () && go [ f ] parts
+
+(* Does this type have an answer for every value that fits f? A recursive type
+   may use that about the elements of a list or the parts of a tuple, see
+   [inside]. *)
+and asked w ~sure fuel f t =
+  let part w t = asked w ~sure (fuel - 1) nothing t in
+  fuel > 0 && spend ()
+  && (List.exists (w.same t) (f.is @ f.is_not)
+      || List.exists (fun (a, b) -> w.same a t && w.same b t) w.assumed
+      ||
+      let w = { w with pending = (t, t) :: w.pending } in
+      match w.view t with
+      | Prim _ | Table _ -> true
+      | Elem e -> not_list f || part (inside w) e
+      | Product ts -> List.for_all (part (inside w)) ts
+      | Arrow (a, b) ->
+        let w = { w with assumed = []; pending = [] } in
+        part w a && part w b
+      | Rule (x, body, eval) -> answered w ~sure (fuel - 1) f (parts w x body eval)
+      | Other -> not sure)
 
 (* No value that fits f has type t. *)
 and lacks w fuel f t =
@@ -2820,25 +2874,28 @@ let sub w a b =
 let strict w a b =
   match sub w a b with Some true -> Option.map not (sub w b a) | r -> r
 
-(* Is this function a type, as far as the candidates can tell? A type answers
-   every value with a Boolean. This finds functions that do not; it does not
-   prove that a function does. *)
+(* Is this function a type? A type answers every value with a Boolean. It is
+   none if it does not do so for a candidate, and it is one if that follows from
+   its definition. `Unknown: the checker does not know what a candidate gives. *)
 let is_type w f =
   let answers = List.map (w.answer f) candidates in
-  if List.exists (function `Other | `Fails -> true | _ -> false) answers then Some false
-  else if List.mem `Unknown answers then None
-  else Some true
+  if List.exists (function `Other | `Fails -> true | _ -> false) answers then `No
+  else if List.mem `Unknown answers then `Unknown
+  else if limited (fun () -> asked w ~sure:true depth nothing f) then `Yes
+  else `Unproven
 
-(* `=` on functions that are types: a is a subtype of b, and b of a. *)
+(* `=` on functions that are types: a is a subtype of b, and b of a. A value
+   that only one of them has shows that they differ. That they are the same is
+   only known if both answer every value. *)
 let same_type w a b =
   match is_type w a, is_type w b with
-  | Some false, _ | _, Some false -> `Not_types
-  | None, _ | _, None -> `Undecided
-  | Some true, Some true -> (
+  | `No, _ | _, `No -> `Not_types
+  | `Unknown, _ | _, `Unknown -> `Undecided
+  | a_is, b_is -> (
     match sub w a b with
     | Some false -> `Answer false
     | r -> (
       match r, sub w b a with
       | _, Some false -> `Answer false
-      | Some true, Some true -> `Answer true
+      | Some true, Some true when a_is = `Yes && b_is = `Yes -> `Answer true
       | _ -> `Undecided))
