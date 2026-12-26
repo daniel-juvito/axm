@@ -17,6 +17,9 @@ type t =
   | Composite of t list  (* in execution order *)
   | Seed of t * t  (* x(op), waiting for the arguments to fold *)
   | Deferred of thunk  (* a pure suspended value, computed at most once *)
+  | Waiting of thunk
+      (* the argument for a parameter written defer(x), computed when x is used. It
+         only stands in an environment, or in the arguments on their way to one *)
   (* Descriptions of effects. They run every time they are reached, and their
      results are never cached. Only the runtime may execute an Io. *)
   | Io of io
@@ -91,6 +94,7 @@ and operator = {
 and thunk = { mutable state : state; label : string }
 
 and state =
+  | Code of { site : Ast.pos; env : env; code : Ast.t }  (* only in Waiting *)
   | Pending of (unit -> t)
   | Running
   | Done of t
@@ -151,7 +155,7 @@ let kind = function
   | Operator { monoid = false; _ } -> "relation"
   | Operator _ -> "operator"
   | Seed _ -> "seed"
-  | Deferred _ | Io _ | Seq _ -> "deferred"
+  | Deferred _ | Waiting _ | Io _ | Seq _ -> "deferred"
 
 let is_function = function
   | Closure _ | Builtin _ | Operator _ | Composite _ | Seed _ -> true
@@ -360,13 +364,13 @@ let show force =
     [ Text "fn(_, "; Inside v; Text ")" ]
   | Closure { body; env = { vars = [ (_, Map m) ]; _ }; _ } when body == table_body ->
     [ Text "fn(x, "; Inside (Map { m with default = None }); Text "(x))" ]
-  | Closure { params = [ x ]; _ } -> [ Text ("fn(" ^ x ^ ", ...)") ]
-  | Closure c -> [ Text ("fn((" ^ String.concat ", " c.params ^ "), ...)") ]
+  | Closure { params = [ x ]; body; _ } -> [ Text ("fn(" ^ Ast.show_params [ x ] body ^ ", ...)") ]
+  | Closure c -> [ Text ("fn((" ^ Ast.show_params c.params c.body ^ "), ...)") ]
   | Builtin b -> [ Text b.name ]
   | Operator o -> [ Text o.op ]
   | Composite fs -> (Text "..(" :: all_inside fs) @ [ Text ")" ]
   | Seed (x, op) -> [ Inside x; Text "("; Inside op; Text ")" ]
-  | Deferred _ | Io _ | Seq _ -> [ Text "defer(...)" ]
+  | Deferred _ | Waiting _ | Io _ | Seq _ -> [ Text "defer(...)" ]
 
 (* For error messages. *)
 let no_char v = "no character has the code " ^ show (fun _ -> None) v

@@ -48,6 +48,7 @@ and node =
   | Map of map
   | Fn of string list * t
   | Defer of t
+  | Defers of string list * t  (* the body of a fn, and its parameters written defer(x) *)
   | Get of t * t
   | Import of string  (* the value of this file, in an import *)
   | Open of t  (* open(path), an effect *)
@@ -99,7 +100,7 @@ let rec mentions x (e : t) =
   match e.node with
   | Name y -> x = y
   | Num _ | Chr _ | Str _ | Bool _ | Wild | Op _ | Import _ -> false
-  | Paren e | Infix (_, e) | Defer e | Open e | From (e, _) -> mentions x e
+  | Paren e | Infix (_, e) | Defer e | Defers (_, e) | Open e | From (e, _) -> mentions x e
   | Call (f, es) -> any (f :: es)
   | Tuple es | List es | Export es -> any es
   | Get (a, b) -> any [ a; b ]
@@ -128,7 +129,100 @@ let rec same (a : t) (b : t) =
   | Tuple xs, Tuple ys | List xs, List ys | Export xs, Export ys -> all xs ys
   | Get (a, b), Get (c, d) -> same a c && same b d
   | Fn (ps, a), Fn (qs, b) -> ps = qs && same a b
+  | Defers (xs, a), Defers (ys, b) -> xs = ys && same a b
   | Map { pairs; default }, Map { pairs = pairs'; default = default' } ->
     List.equal (fun (k, v) (k', v') -> same k k' && same v v') pairs pairs'
     && Option.equal same default default'
   | _ -> false
+
+(* ---- parameters written defer(x) ---- *)
+
+(* Which of these parameters are, by the body of their function. *)
+let deferred params (body : t) =
+  match body.node with
+  | Defers (xs, _) -> List.map (fun p -> List.mem p xs) params
+  | _ -> List.map (fun _ -> false) params
+
+let defers (body : t) = match body.node with Defers _ -> true | _ -> false
+
+(* The names that [inline] makes end in % and a number, which is not shown. *)
+let written x = match String.index_opt x '%' with Some i -> String.sub x 0 i | None -> x
+
+(* The parameters of a function, for a message. *)
+let show_params params body =
+  String.concat ", "
+    (List.map2 (fun p d -> if d then "defer(" ^ written p ^ ")" else written p) params (deferred params body))
+
+(* f(a, b, c) as f(f(a, b), c), so that c can wait for the rest. *)
+let nested (e : t) =
+  match e.node with
+  | Call (f, a :: rest) ->
+    let f = match f.node with Infix (_, g) -> { f with node = Infix (2, g) } | _ -> f in
+    List.fold_left (fun acc b -> { e with node = Call (f, [ acc; b ]) }) a rest
+  | _ -> e
+
+(* The names in e that are not bound in it. *)
+let free_names e =
+  let found = ref [] in
+  let rec go bound (e : t) =
+    let all = List.iter (go bound) in
+    match e.node with
+    | Name x -> if not (List.mem x bound || List.mem x !found) then found := x :: !found
+    | Num _ | Chr _ | Str _ | Bool _ | Wild | Op _ | Import _ -> ()
+    | Paren e | Infix (_, e) | Defer e | Defers (_, e) | Open e | From (e, _) -> go bound e
+    | Call (f, es) -> all (f :: es)
+    | Tuple es | List es | Export es -> all es
+    | Get (a, b) -> all [ a; b ]
+    | Fn (ps, body) -> go (ps @ bound) body
+    | Map { pairs; default } ->
+      all (List.concat_map (fun (k, v) -> [ k; v ]) pairs @ Option.to_list default)
+    | Let { items; body } ->
+      let bound = names_of_let items @ bound in
+      let item = function
+        | Bind (_, _, e) | Unpack (_, _, e) | Expr e -> [ e ]
+        | Claim (_, l, r) -> [ l; r ]
+      in
+      List.iter (go bound) (body :: List.concat_map item items)
+  in
+  go [] e;
+  !found
+
+(* The body of a function with an expression in place of each parameter. All
+   other names get [mark] at their end, so none of them is a name of the
+   expressions. None if the body depends on where it stands, or on how a name
+   is written. *)
+let inline mark args body =
+  let rec go bound (e : t) =
+    let into = go bound in
+    let node =
+      match e.node with
+      | Name x when (not (List.mem x bound)) && List.mem_assoc x args -> Paren (List.assoc x args)
+      | Name x -> Name (x ^ mark)
+      | (Num _ | Chr _ | Str _ | Bool _ | Wild | Op _) as n -> n
+      | Import _ | Open _ | Export _ -> raise Exit
+      | Paren e -> Paren (into e)
+      | Infix (n, e) -> (
+        match into e with { node = Name _; _ } as e -> Infix (n, e) | e when n = 2 -> e.node | _ -> raise Exit)
+      | Defer e -> Defer (into e)
+      | Defers (xs, e) -> Defers (List.map (fun x -> x ^ mark) xs, into e)
+      | From (e, x) -> From (into e, x)
+      | Call (f, es) -> Call (into f, List.map into es)
+      | Tuple es -> Tuple (List.map into es)
+      | List es -> List (List.map into es)
+      | Get (a, b) -> Get (into a, into b)
+      | Fn (ps, body) -> Fn (List.map marked ps, go (ps @ bound) body)
+      | Map { pairs; default } ->
+        Map { pairs = List.map (fun (k, v) -> (into k, into v)) pairs; default = Option.map into default }
+      | Let { items; body } ->
+        let into = go (names_of_let items @ bound) in
+        let item = function
+          | Bind (pos, x, e) -> Bind (pos, x ^ mark, into e)
+          | Unpack (pos, xs, e) -> Unpack (pos, List.map marked xs, into e)
+          | Claim (pos, l, r) -> Claim (pos, into l, into r)
+          | Expr e -> Expr (into e)
+        in
+        Let { items = List.map item items; body = into body }
+    in
+    { e with node }
+  and marked x = if x = "_" then x else x ^ mark in
+  match go [] body with e -> Some e | exception Exit -> None

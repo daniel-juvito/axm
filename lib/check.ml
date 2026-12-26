@@ -129,6 +129,16 @@ type call = {
 (* [relation] says how the arguments compare to those of the caller. *)
 type edge = { caller : Ast.t; callee : Ast.t; relation : Descent.arc list Lazy.t }
 
+(* This [call] with the body of the function in its place, see [open_fn], or
+   as calls of two arguments, if [opened_body] is None. *)
+type inlined = {
+  call : Ast.t;
+  opened_body : Ast.t option;
+  values : string list;  (* the parameters that stand for a value, and not for an expression *)
+  instead : Ast.t option;
+  marked : (string * string) list;  (* the other names in the body, and their new names *)
+}
+
 type state_ = {
   ctx : Value.ctx;  (* for running builtins on exact numbers *)
   modules : (string, v option) Hashtbl.t;  (* as in Value.ctx *)
@@ -161,6 +171,8 @@ type state_ = {
   mutable laws : (v * v) list;  (* proven by `proof`, see Subtype.with_law *)
   mutable members : (v * v) list;  (* structures that are proven, see restrict *)
   generic : (Ast.pos, unit) Hashtbl.t;  (* bodies checked for any argument *)
+  inlined : (Ast.pos, inlined) Hashtbl.t;
+  mutable opened : int;  (* functions that are open at once, see [open_fn] *)
   effects_may_err : bool;  (* a failing effect is not a failing program *)
 }
 
@@ -170,6 +182,7 @@ let max_search = 1_000_000  (* to find a value that shows that a claim is false 
 let max_unroll = 40  (* nested calls of one function followed exactly *)
 let max_walk = 2_000  (* cells of one list *)
 let max_edges = 5_000  (* calls looked at to see that recursion ends *)
+let max_opened = 60  (* calls opened inside each other, see open_fn *)
 let max_effects = 300  (* steps of one effect *)
 
 (* A program that takes much work is followed less far. *)
@@ -396,8 +409,8 @@ let rec show see v =
     in
     let default = Option.map (fun t -> (Wild, t)) m.default in
     "map(" ^ String.concat ", " (List.map entry (m.entries @ Option.to_list default)) ^ ")"
-  | Fn { params = [ x ]; _ } -> "fn(" ^ x ^ ", ...)"
-  | Fn c -> "fn((" ^ String.concat ", " c.params ^ "), ...)"
+  | Fn { params = [ x ]; body; _ } -> "fn(" ^ Ast.show_params [ x ] body ^ ", ...)"
+  | Fn c -> "fn((" ^ Ast.show_params c.params c.body ^ "), ...)"
   | Builtin { name = "on"; arg = Some (Tuple [ _; (Builtin { name = "inverse" | "class" | "lift"; arg = Some _ } as f) ]) } ->
     show f
   | Builtin b -> builtin_name b.name show b.arg
@@ -1403,6 +1416,9 @@ let rec equal st a b =
   | f, Map _ | Map _, f when is_open f -> unsure st; None
   | _ -> Some false
 
+(* As in Eval *)
+and waits = function Fn c -> Ast.defers c.body | _ -> false
+
 and equal_types st a b =
   match a, b with
   | Fn x, Fn y when x == y || (x.body == y.body && x.env == y.env) -> Some true
@@ -1425,6 +1441,8 @@ and equal_types st a b =
     !same_quotient st a b
   | c, f when is_class c || is_class f ->
     if is_open c || is_open f then (unsure st; None) else Some false
+  | _ when waits a || waits b ->
+    if same_unmarked a b then (unsure st; None) else fail st "cannot decide whether two functions are equal"
   | _ -> (
     match !same_type st a b with
     | `Answer r -> Some r
@@ -1586,7 +1604,7 @@ let rec free (e : Ast.t) =
   match e.node with
   | Name x -> [ x ]
   | Num _ | Chr _ | Str _ | Bool _ | Wild | Op _ | Import _ | Fn _ | Let _ -> []
-  | Paren e | Infix (_, e) | Defer e | Open e | From (e, _) -> free e
+  | Paren e | Infix (_, e) | Defer e | Defers (_, e) | Open e | From (e, _) -> free e
   | Call (f, es) -> List.concat_map free (f :: es)
   | Tuple es | List es | Export es -> List.concat_map free es
   | Get (a, b) -> free a @ free b
@@ -1602,7 +1620,7 @@ let rec parts_of (e : Ast.t) =
   in
   match e.node with
   | Num q -> ([], [ q ])
-  | Paren e | Infix (_, e) -> parts_of e
+  | Paren e | Infix (_, e) | Defers (_, e) -> parts_of e
   | Call (f, es) -> let calls, qs = many (f :: es) in (e :: calls, qs)
   | Tuple es | List es -> many es
   | Get (a, b) -> many [ a; b ]
@@ -1629,7 +1647,7 @@ let rec calls_in (body : Ast.t) e =
   ||
   let any = List.exists (fun b -> calls_in b e) in
   match body.node with
-  | Paren b | Infix (_, b) | Defer b | Open b -> calls_in b e
+  | Paren b | Infix (_, b) | Defer b | Defers (_, b) | Open b -> calls_in b e
   | Call (f, es) -> any (f :: es)
   | Tuple es | List es -> any es
   | Get (a, b) -> any [ a; b ]
@@ -1749,7 +1767,7 @@ and eval_here st env (e : Ast.t) =
     match lookup env x with
     | Some t -> force st t
     | None -> fail st "`%s` is not bound" x)
-  | Paren e -> eval st env e
+  | Paren e | Defers (_, e) -> eval st env e
   | Infix (2, e) -> eval st env e
   | Infix (_, e) ->
     each st (eval st env e) (fun v ->
@@ -1761,7 +1779,7 @@ and eval_here st env (e : Ast.t) =
         | Any | Kind "function" -> unsure st; v
         | w ->
           let x = match e.node with Name x -> x | _ -> assert false in
-          fail st "%s" (Ast.no_chain x ~claim:(match w with Fn _ -> true | _ -> false)))
+          fail st "%s" (Ast.no_chain (Ast.written x) ~claim:(match w with Fn _ -> true | _ -> false)))
   | Tuple es -> Tuple (eval_all st env es)
   | List es -> List (eval_all st env es, End)
   | Fn (params, body) ->
@@ -1810,7 +1828,10 @@ and call st env (e : Ast.t) f args =
   let pos = e.pos in
   let es = match args with [ { Ast.node = Tuple es; _ } ] -> es | es -> es in
   let many = List.length es > 1 in
+  let f = match f with Deferred _ when many -> pure st f | _ -> f in
   match f, args with
+  | Fn c, _ when folds_late c es -> eval st env (nested st e es)
+  | Fn c, _ when opens st c es -> open_fn st env e c es
   | Op (("and" | "or") as o), _ when many -> decide_exprs st env o es
   | Seed (x, Op (("and" | "or") as o)), _ when many -> (
     match truth st o x with
@@ -1830,7 +1851,7 @@ and call st env (e : Ast.t) f args =
     match by_name st f args with
     | Some v -> v
     | None -> (
-      let arg = pack (eval_all st env args) in
+      let arg = pack (eval_all st env (arguments f args es)) in
       call_from st pos;
       match f, arg with
       | (Deferred _ | Io _ | Seq _), List _ when equal st (Sym "deferred") arg <> Some false -> apply st f arg
@@ -1845,6 +1866,110 @@ and call st env (e : Ast.t) f args =
           | f -> apply st f arg
         in
         go f arg))
+
+(* As in Eval *)
+and folds_late c es =
+  List.length es > 2 && List.length c.params = 2 && Ast.defers c.body && c.folds <> []
+  && not (List.exists (fun (a : claim) -> a.relation) c.folds)
+
+(* As in Eval, but a value that waits is a deferred one. *)
+and arguments f args es =
+  let later (e : Ast.t) = { e with node = Ast.Defer e } in
+  match f with
+  | Fn { params; body; _ } when Ast.defers body && List.compare_lengths params es = 0 ->
+    List.map2 (fun e d -> if d then later e else e) es (Ast.deferred params body)
+  | Seed (_, Fn { params = [ _; _ ] as params; body; _ }) when Ast.defers body && es <> [] ->
+    if List.nth (Ast.deferred params body) 1 then List.map later es else args
+  | _ -> args
+
+(* What was made for this call before. The same code has to be the same tree. *)
+and remembered st (e : Ast.t) body values make =
+  let is r = r.call == e && Option.equal ( == ) r.opened_body body && r.values = values in
+  match List.find_opt is (Hashtbl.find_all st.inlined e.pos) with
+  | Some r -> r
+  | None ->
+    let r = make (Hashtbl.length st.inlined) in
+    Hashtbl.add st.inlined e.pos r;
+    r
+
+and nested st (e : Ast.t) es =
+  let f = match e.node with Call (f, _) -> f | _ -> assert false in
+  let make _ =
+    { call = e; opened_body = None; values = []; instead = Some (Ast.nested { e with node = Call (f, es) }); marked = [] } in
+  Option.get (remembered st e None [] make).instead
+
+(* A function with a parameter written defer(x) is followed in the place of its
+   call, with the arguments as they are written. So what it asks about one of
+   them is known in the others, as x is not 0 in if(x = 0, 0, 1/x). Not if it
+   may call itself: then it is followed as any other function. *)
+and opens st c es =
+  Ast.defers c.body && List.compare_lengths c.params es = 0 && st.opened < max_opened && not (may_recur st c)
+
+and may_recur st c =
+  let seen = ref [] in
+  let rec from (d : closure) =
+    let value x =
+      if List.mem x d.params then None
+      else
+        match lookup d.env x with
+        | Some { state = Done v; _ } -> Some v
+        | Some { state = Running _; _ } -> Some Any
+        | Some t -> (try Some (quietly st (fun () -> force st t)) with Fail _ | Diverges -> Some Any)
+        | None -> None
+    in
+    let reaches x =
+      match value x with
+      | Some (Fn d) when d.body == c.body -> true
+      | Some (Fn d) when List.memq d.body !seen -> false
+      | Some (Fn d) -> seen := d.body :: !seen; List.length !seen > 100 || from d
+      | Some (Any | Union _ | Deferred _ | Kind _) -> true
+      | _ -> false
+    in
+    List.exists reaches (Ast.free_names d.body)
+  in
+  from c
+
+and quietly : 'a. state_ -> (unit -> 'a) -> 'a =
+ fun st f ->
+  st.quiet <- st.quiet + 1;
+  Fun.protect ~finally:(fun () -> st.quiet <- st.quiet - 1) f
+
+and open_fn st env (e : Ast.t) c es =
+  let is_known = function
+    | Num (Is _) | Char (Some _) | Bool (Some _) | Fn _ | Builtin _ | Op _ -> true
+    | _ -> false
+  in
+  (* The arguments that do not wait come first, as in Eval. One that is fully
+     known is not followed again. *)
+  let args =
+    List.map2
+      (fun e later -> if later then (e, None) else (e, Some (eval st env e)))
+      es (Ast.deferred c.params c.body)
+  in
+  call_from st e.pos;
+  let values = List.concat (List.map2 (fun x -> function _, Some v when is_known v -> [ (x, v) ] | _ -> []) c.params args) in
+  let make n =
+    let mark = Printf.sprintf "%%%d" n in
+    let written = List.filter (fun (x, _) -> not (List.mem_assoc x values)) (List.combine c.params es) in
+    let free = List.filter (fun x -> not (List.mem x c.params)) (Ast.free_names c.body) in
+    { call = e; opened_body = Some c.body; values = List.map fst values;
+      instead = Ast.inline mark written c.body;
+      marked = List.map (fun x -> (x, x ^ mark)) (free @ List.map fst values) }
+  in
+  match remembered st e (Some c.body) (List.map fst values) make with
+  | { instead = None; _ } ->
+    let value ((e : Ast.t), v) = match v with Some v -> v | None -> eval st env { e with node = Defer e } in
+    enter_fn ~site:(e, env, es) st c (List.map value args)
+  | { instead = Some code; marked; _ } ->
+    let bind vars (x, y) =
+      match List.assoc_opt x values, lookup c.env x with
+      | Some v, _ -> (y, v) :: vars
+      | None, Some t -> (y, force st t) :: vars
+      | None, None -> fail st "`%s` is not bound" x
+    in
+    let env = { env with vars = List.fold_left bind env.vars marked } in
+    st.opened <- st.opened + 1;
+    Fun.protect ~finally:(fun () -> st.opened <- st.opened - 1) (fun () -> eval st env code)
 
 and by_name st f args =
   match args with [ a ] -> Option.map (force st) (named_key f a) | _ -> None
@@ -2349,7 +2474,8 @@ and enter_fn ?site st c args =
             vars = List.rev_append vars c.env.vars;
             known = List.filter (fun k -> not (shadowed k)) c.env.known }
         in
-        let active = st.active and edges = st.edges in
+        let active = st.active and edges = st.edges and opened = st.opened in
+        st.opened <- 0;
         let looped = ref false in
         let r, keep =
           scoped st (fun level ->
@@ -2372,7 +2498,7 @@ and enter_fn ?site st c args =
                   if a.guess <> None && same next (Option.get a.guess) then next
                   else (a.guess <- Some next; settle (n + 1))
               in
-              Fun.protect ~finally:(fun () -> looped := a.looped) (fun () -> settle 0))
+              Fun.protect ~finally:(fun () -> looped := a.looped; st.opened <- opened) (fun () -> settle 0))
         in
         st.active <- active;
         if !looped && not (ends st c ~since:edges) then give_up st;
@@ -4279,7 +4405,7 @@ let create ~effects_may_err =
     own = ""; site = Ast.no_pos;
     steps = 0; spare = max_spare; level = 0; lowest = max_int; stack = []; active = []; edges = []; finished = [];
     finished_size = 0; may_fail = false; may_escape = false; quiet = 0; asking = false; assumed = false;
-    warnings = []; folded = []; fns = []; thunks = []; laws = []; members = []; generic = Hashtbl.create 64; suspended = Hashtbl.create 64;
+    warnings = []; folded = []; fns = []; thunks = []; laws = []; members = []; inlined = Hashtbl.create 16; opened = 0; generic = Hashtbl.create 64; suspended = Hashtbl.create 64;
     effects_may_err }
 
 (* Start on new work with a clean slate, whatever interrupted the last. *)

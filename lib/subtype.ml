@@ -192,7 +192,7 @@ let failure (pos : Ast.pos) text =
   if String.length text > n && String.sub text 0 n = false_claim then broken := Some pos;
   if !opened || Value.is_undecided text then `Unknown else `Fails
 
-let rec strip (e : Ast.t) = match e.node with Paren e | Infix (_, e) -> strip e | _ -> e
+let rec strip (e : Ast.t) = match e.node with Paren e | Infix (_, e) | Defers (_, e) -> strip e | _ -> e
 
 let mentions = Ast.mentions
 
@@ -971,6 +971,7 @@ type 'f term =
   | Thing of 'f  (* some value of this type *)
   | Known of 'f
   | Lambda of string list * Ast.t * 'f scope
+  | Later of Ast.t * 'f scope  (* the argument for a parameter written defer(x); only in [vars] *)
   | Start of 'f term * 'f term
   | Meet of 'f term list  (* inter(A, B, ...) *)
   | Chain of 'f term list
@@ -1207,7 +1208,7 @@ let names_in (e : Ast.t) =
       List.iter (function Ast.Claim (_, l, r) -> go l; go r | _ -> ()) items;
       go body
     | Num _ | Chr _ | Str _ | Bool _ | Wild | Op _ | Import _ | Let _ -> ()
-    | Paren e | Infix (_, e) | Defer e | Open e | From (e, _) | Fn (_, e) -> go e
+    | Paren e | Infix (_, e) | Defer e | Defers (_, e) | Open e | From (e, _) | Fn (_, e) -> go e
     | Call (f, es) -> List.iter go (f :: es)
     | Tuple es | List es | Export es -> List.iter go es
     | Get (a, b) -> go a; go b
@@ -1728,8 +1729,8 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
       match scope.outside e with Some f -> known f | None -> raise No_answer
     else
       match e.node with
-      | Name x -> List.assoc x scope.vars
-      | Paren e | Infix (_, e) -> eval scope e
+      | Name x -> (match List.assoc x scope.vars with Later (e, scope) -> eval scope e | t -> t)
+      | Defers (_, e) | Paren e | Infix (_, e) -> eval scope e
       | Tuple es -> pack (List.map (eval scope) es)
       | List es -> Items (List.map (fun e -> One (eval scope e)) es)
       | Fn (ps, body) -> Lambda (ps, body, scope)
@@ -1773,7 +1774,7 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
           (* What is left for later is done now. That can only end the run. *)
           let now (e : Ast.t) = match (strip e).node with Defer e -> eval scope e | _ -> eval scope e in
           apply f (pack (List.map now es))
-        | _ -> apply f (pack (List.map (eval scope) es)))
+        | _ -> apply f (pack (arguments scope f es)))
       | Let { items; body } when Ast.names_of_let items = [] ->
         List.iter
           (function
@@ -1784,6 +1785,18 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
           items;
         eval scope body
       | _ -> raise No_answer
+  (* An argument for a parameter written defer(x) may fail if x is not used. *)
+  and arguments scope f es =
+    let code =
+      match f with
+      | Lambda (ps, body, _) -> Some (ps, body)
+      | Known g when not (calls_itself g) -> Option.map (fun (ps, body, _) -> (ps, body)) (w.code g)
+      | _ -> None
+    in
+    match code with
+    | Some (ps, body) when Ast.defers body && List.compare_lengths ps es = 0 ->
+      List.map2 (fun e later -> if later then Later (e, scope) else eval scope e) es (Ast.deferred ps body)
+    | _ -> List.map (eval scope) es
   (* A step thm(x, ...) needs no other proof than that (x, ...) is something the
      theorem is about. *)
   and by_theorem scope (e : Ast.t) =
@@ -3455,6 +3468,9 @@ let rec replace_names values (e : Ast.t) : Ast.t =
     | Paren e -> is (Paren (go e))
     | Infix (n, e) -> is (Infix (n, go e))
     | Defer e -> is (Defer (go e))
+    (* Once the names have other code, there are no such parameters any more. *)
+    | Defers (xs, e) ->
+      if List.exists (fun x -> List.mem_assoc x values) xs then go e else is (Defers (xs, go e))
     | Call (f, es) -> is (Call (go f, List.map go es))
     | Tuple es -> is (Tuple (List.map go es))
     | List es -> is (List (List.map go es))
@@ -3813,7 +3829,7 @@ let steps_of w law =
     | Let { items; body } when Ast.names_of_let items = [] ->
       List.concat_map (function Ast.Claim (pos, l, r) -> go l @ go r @ [ (pos, l) ] | _ -> []) items @ go body
     | Num _ | Chr _ | Str _ | Bool _ | Wild | Op _ | Name _ | Import _ | Export _ | Open _ | From _ | Fn _ | Let _ -> []
-    | Paren e | Infix (_, e) | Defer e -> go e
+    | Paren e | Infix (_, e) | Defer e | Defers (_, e) -> go e
     | Call (f, es) -> List.concat_map go (f :: es)
     | Tuple es | List es -> List.concat_map go es
     | Get (a, b) -> go b @ go a

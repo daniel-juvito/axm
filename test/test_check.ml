@@ -2766,13 +2766,96 @@ let laws () =
   check "laws of the order" (!proven > 10 * !open_) (fun () ->
       p "%d proven, %d undecided" !proven !open_)
 
+(* The forms that do not evaluate all their arguments, written as functions. *)
+let own_forms = {|If  => fn((c, defer(a), defer(b)), get(map(true => a, false => b), c))
+And => fn((a, defer(b)), and(a, b))
+Or  => fn((a, defer(b)), or(a, b))
+|}
+
+let with_own_forms src =
+  let letter c = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c = '_' in
+  let b = Buffer.create 1000 and n = String.length src in
+  let rec go i =
+    if i < n then begin
+      let at (name, own) =
+        let l = String.length name in
+        if i + l < n && String.sub src i l = name && src.[i + l] = '(' && (i = 0 || not (letter src.[i - 1])) then Some (l, own)
+        else None
+      in
+      match List.find_map at [ ("if", "If"); ("and", "And"); ("or", "Or") ] with
+      | Some (l, own) -> Buffer.add_string b own; go (i + l)
+      | None -> Buffer.add_char b src.[i]; go (i + 1)
+    end
+  in
+  go 0;
+  own_forms ^ Buffer.contents b
+
+(* Parameters written defer(x). *)
+let deferred () =
+  let passed src = passed (own_forms ^ src) and warned src = warned (own_forms ^ src) in
+  let rejected src = rejected (own_forms ^ src) in
+  passed "If(true, 1, 1 / 0)" "1";
+  rejected "If(false, 1, 1 / 0)" "division by zero";
+  rejected "If(true, 1)" "function fn((c, defer(a), defer(b)), ...) takes 3 argument(s), got 2";
+  (* The condition is known in the branches, also through other functions. *)
+  passed "f => fn(x, If(x = 0, 0, 1 / x))\n(f(0), f(2))" "(0, 1/2)";
+  passed "f => fn(xs, If(xs = [], 0, head(xs)))\nf([3])" "3";
+  passed "f => fn(x, If(Or(x = 0, x = 1), 0, 1 / (x * (x - 1))))\nf(3)" "1/6";
+  passed "f => fn(x, And(x ≠ 0, (1 / x) > 2))\nf(0)" "false";
+  warned "f => fn(x, If(x = 1, 0, 1 / x))\nasync(read(\"in\"), fn(s, log(f(len(s)))))" "division by zero" "";
+  passed "unless => fn((c, defer(a), defer(b)), If(c, b, a))\nf => fn(x, unless(x = 0, 1 / x, 0))\nf(4)" "1/4";
+  (* The names of the function and of its call do not mix. *)
+  passed "b => 7\nadd => fn((a, defer(x)), fn(b, (a + x) + b))\nf => fn((a, b), add(b, a * 10)(b))\nf(1, 2)" "14";
+  passed "k => 5\ng => fn(defer(x), let(k => 1, x + k))\nh => fn(k, g(k))\nh(3)" "4";
+  passed "g => fn(defer(x), let(a => b, b => 2, x + a))\nh => fn(a, g(a))\nh(3)" "5";
+  (* It is computed when its name is used, and that may be never. *)
+  passed "f => fn(defer(x), 5)\nf(1 / 0)" "5";
+  rejected "f => fn(defer(x), [x])\nlet(y => f(1 / 0), 5)" "division by zero";
+  passed "f => fn((c, defer(x)), if(c, x, f(true, x)))\nf(false, 3)" "3";
+  rejected "p => (true, 1, 1 / 0)\nIf(p)" "division by zero";
+  rejected "fn((c, a, b), If(c, a, b))(true, 1, 1 / 0)" "division by zero";
+  passed "fn((c, a, defer(b)), If(c, a, b))(true, 1, 1 / 0)" "1";
+  (* An operator that is claimed to be associative stops early as well. *)
+  let claims = "Bool => {true, false}\nclaim(Monoid(Bool, And, true))\nclaim(Monoid(Bool, Or, false))\n" in
+  passed (claims ^ "(And(false, true, (1 / 0) = 1), false And true And ((1 / 0) = 1), And(), Or(true, false, (1 / 0) = 1))")
+    "(false, false, true, true)";
+  rejected (claims ^ "And(true, true, (1 / 0) = 1)") "division by zero";
+  passed (claims ^ "fold(And, true, [true, false])") "false";
+  (* Recursion *)
+  passed "f => fn(n, If(n = 0, 0, f(n - 1)))\nf(100)" "0";
+  passed "sum_to => fn(n, If(n = 0, 0, n + sum_to(n - 1)))\nsum_to(10)" "55";
+  passed "then => fn((a, defer(b)), effect(a, b))\ndown => fn(n, If(n = 0, ok(()), then(ok(()), down(n - 1))))\nasync(down(20), ok)" "";
+  (* Laws. What is not used may fail. *)
+  let bools = "Bool => {true, false}\nImplies => fn((p, defer(q)), If(p, q, true))\n" in
+  List.iter
+    (fun law -> passed (bools ^ "proof(×(Bool, Bool, Bool), fn((a, b, c), " ^ law ^ "))") "()")
+    [ "And(a, b) = and(a, b)"; "And(a, b) = And(b, a)"; "Or(a, b) = or(b, a)"; "Implies(a, b) = or(not(a), b)";
+      "Implies(a, Implies(b, c)) = Implies(And(a, b), c)"; "If(a, b, c) = if(a, b, c)" ];
+  List.iter
+    (fun law -> passed (bools ^ "proof(Number, fn(x, " ^ law ^ "))") "()")
+    [ "Or(x = 0, (x / x) = 1)"; "If(x = 0, true, (x * (1 / x)) = 1)"; "Implies(x > 1, x > 0)"; "Or(true, (1 / x) = 1)" ];
+  rejected (bools ^ "proof(Number, fn(x, Implies(x > 0, x > 1)))") "the law does not hold for";
+  warned "P => fn(x, (1 / x) = 1)\nproof(Number, fn(x, Or(P(x), true)))" "this law is not proven" "()";
+  passed "P => fn(x, (1 / x) = 1)\nproof(Number, fn(x, Or(true, P(x))))" "()";
+  let natural = "Natural => fn(n, Integer(n) and (n > -1))\nsum_to => fn(n, If(n = 0, 0, n + sum_to(n - 1)))\n" in
+  passed (natural ^ "proof(Natural, fn(n, (2 * sum_to(n)) = (n * (n + 1))))") "()";
+  rejected (natural ^ "proof(Natural, fn(n, (3 * sum_to(n)) = (n * (n + 1))))") "the law does not hold for Number 1";
+  (* Such a function gives a value where another one fails, so they differ. *)
+  passed "And = And" "true";
+  let types = "T => fn(defer(a), true)\nU => fn(a, true)\n" in
+  List.iter (fun q -> rejected (types ^ q) "cannot decide whether two functions are equal") [ "T = U"; "U = T" ];
+  passed (types ^ "(sub(T, U), sub(U, T), T(1 / 0))") "(true, true, true)";
+  rejected "fn(defer(1), 2)" "`fn` expects a name";
+  rejected "let(defer(x) => 1, x)" "`let` expects a name"
+
 (* Mostly well-typed random programs, with functions, recursion and a file
    whose content the checker does not know. *)
-(* With [library], a part of each program is in a file that it imports. *)
+(* With [library], a part of each program is in a file that it imports. With [own],
+   it uses [own_forms]. *)
 (* Part k of n checks every n-th program, from the k-th on. All parts generate all
    programs, so together they check the same ones as a single part. *)
-let random ?(library = false) ?(part = (1, 1)) times () =
-  Random.init 7;
+let random ?(library = false) ?(own = false) ?(part = (1, 1)) times () =
+  Random.init (if own then 12 else 7);
   let pick a = a.(Random.int (Array.length a)) in
   let p = Printf.sprintf in
   let rec num d vars =
@@ -2895,6 +2978,15 @@ let random ?(library = false) ?(part = (1, 1)) times () =
         (num 2 [| "n" |]) (num 2 vars) (num 3 vars) (any 2 vars)
     in
     let files = [ ("in", pick [| ""; "a"; "data" |]) ] in
+    let src =
+      if not own then src
+      else begin
+        let src' = with_own_forms src in
+        let result (_, r, trace) = (Result.map_error (fun _ -> ()) r, trace) in
+        check ("the same with its own `if`: " ^ src) (result (both ~files src) = result (both ~files src')) (fun () -> "");
+        src'
+      end
+    in
     if mine then
     match both ~files src with
     | v, r, _ ->
@@ -5000,7 +5092,7 @@ let () =
   groups
     (parts 6 "random" (fun part -> random ~part 30_000)
     @ parts 2 "random_library" (fun part -> random ~library:true ~part 6_000)
-    @ [ ("recursive_types", recursive_types); ("induction", induction); ("lemmas", lemmas);
+    @ [ ("random_deferred", random ~own:true 1_500); ("recursive_types", recursive_types); ("induction", induction); ("lemmas", lemmas);
       ("fixtures", fixtures); ("infix", infix); ("ranges", ranges); ("proofs", proofs);
       ("contradictions", contradictions); ("infinities", infinities); ("subtypes", subtypes);
       ("laws_of_types", laws_of_types); ("membership", membership); ("polynomials", polynomials);
@@ -5013,5 +5105,5 @@ let () =
       ("list_induction", list_induction); ("steps", steps); ("nested", nested); ("theorems", theorems); ("products", products); ("trials", trials);
       ("squares", squares); ("hypercomplex", hypercomplex); ("derivatives", derivatives);
       ("geometry", geometry); ("quantum", quantum); ("series", series); ("linear", linear); ("long_loops", long_loops);
-      ("random_loops", fun () -> random_loops 250) ]);
+      ("random_loops", fun () -> random_loops 250); ("deferred", deferred) ]);
   finish "check"

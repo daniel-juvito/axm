@@ -32,6 +32,7 @@ type 'f term =
   | Mapped of 'f term * 'f term * 'f term
       (* lmap(f, xs), and the type of the elements of xs, which is unknown *)
   | Lambda of string list * Ast.t * 'f scope
+  | Later of Ast.t * 'f scope  (* the argument for a parameter written defer(x); only in [vars] *)
   | Chain of 'f term list  (* in execution order *)
   | Single of 'f term * 'f term list * int
       (* what f does with one element of the list in this place, if it is a
@@ -385,9 +386,9 @@ let run w ~choose sets law =
     | Some f -> Known f
     | None -> (
       match e.node with
-      | Name x -> (match List.assoc_opt x scope.vars with Some t -> t | None -> raise No_answer)
+      | Name x -> (match List.assoc_opt x scope.vars with Some (Later (e, scope)) -> eval scope e | Some t -> t | None -> raise No_answer)
       | Op o -> Builtin o
-      | Paren e | Infix (_, e) -> eval scope e
+      | Paren e | Defers (_, e) | Infix (_, e) -> eval scope e
       | Tuple es -> pack (List.map (eval scope) es)
       | List es -> List.fold_right (fun e rest -> Cons (eval scope e, rest)) es Nil
       | Fn (ps, body) -> Lambda (ps, body, scope)
@@ -425,8 +426,20 @@ let run w ~choose sets law =
         | Some "cat" ->
           let now (e : Ast.t) = match (strip e).node with Defer e -> eval scope e | _ -> eval scope e in
           List.fold_right joined (List.map now es) Nil
-        | _ -> apply f (pack (List.map (eval scope) es)))
+        | _ -> apply f (pack (arguments scope f es)))
       | _ -> raise No_answer)
+  (* As in Subtype *)
+  and arguments scope f es =
+    let code =
+      match f with
+      | Lambda (ps, body, _) -> Some (ps, body)
+      | Known g -> Option.map (fun (ps, body, _) -> (ps, body)) (w.code g)
+      | _ -> None
+    in
+    match code with
+    | Some (ps, body) when Ast.defers body && List.compare_lengths ps es = 0 ->
+      List.map2 (fun e later -> if later then Later (e, scope) else eval scope e) es (Ast.deferred ps body)
+    | _ -> List.map (eval scope) es
   and joined a b =
     match resolve a, resolve b with
     | Nil, b -> b
