@@ -67,3 +67,4 @@ CI runs the build, the tests and the examples on every pull request and on every
 | `test/test_spec.ml` | The examples in `SPEC.md`, as tests |
 | `test/test_interp.ml` | Everything else |
 | `test/examples.sh` | Runs every program in `examples/` with the real binary, and checks `examples/lib/` |
+| `examples/lib/statistics.axm` | Exact probability and statistics, with dice and Bayes in `examples/statistics.axm` |
