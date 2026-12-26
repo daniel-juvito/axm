@@ -63,6 +63,12 @@ let transitive =
   law "transitivity" [ "S"; "S"; "S" ] "fn((x, y, z), or(not(and(rel(x, y), rel(y, z))), rel(x, z)))"
     (( ^ ) "it is not transitive for ")
 
+let equivalence =
+  [ law "reflexivity" [ "S" ] "fn(x, rel(x, x))" (( ^ ) "it is not reflexive for ");
+    law "symmetry" [ "S"; "S" ] "fn((x, y), or(not(rel(x, y)), rel(y, x)))"
+      (( ^ ) "it is not symmetric for ");
+    transitive ]
+
 let semigroup o = [ closed o; associative o ]
 let monoid o = semigroup o @ [ member o; neutral o ]
 
@@ -258,6 +264,7 @@ let all =
       Several ("second category", [ "Obj2"; "Hom2"; "comp2"; "id2" ]) ]
   in
   [ ("Transitive", (ones [ "S"; "rel" ], [ transitive ]));
+    ("Equivalence", (ones [ "S"; "rel" ], equivalence));
     ("Magma", (ones [ "S"; "op" ], [ closed one ]));
     ("Semigroup", (ones [ "S"; "op" ], semigroup one));
     ("Monoid", (ones [ "S"; "op"; "e" ], monoid one));
@@ -368,6 +375,7 @@ let describe v =
 let question = function
   | "iso" -> "these are inverse functions"
   | "Transitive" -> "this relation is transitive"
+  | "Equivalence" -> "this is an equivalence relation"
   | ("injective" | "surjective") as name -> "this is " ^ name
   | name -> "this is a " ^ name
 

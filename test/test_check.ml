@@ -343,6 +343,32 @@ let infix () =
   rejected "near => fn((x, y), abs(x - y) < 2)\nclaim(Transitive(Number, near), 1 near 2 near 3)" "the claim Transitive is false";
   rejected "eq => fn((x, y), x = y)\nB => {true, false}\nclaim(Semigroup(B, eq), Transitive(B, eq), false eq true eq false)" "both associative and transitive";
   passed "[Transitive(Number, <), Transitive(Number, =), Transitive(Number, ≠)]" "[true, true, false]";
+  (* Equivalence relations are transitive, so they chain too. *)
+  let cong = "cong => fn((x, y), ((x - y) mod 12) = 0)\n" and kernel = "kernel => fn(f, fn((x, y), f(x) = f(y)))\n" in
+  passed (cong ^ "claim(Equivalence(Integer, cong), [1 cong 13 cong 25, 1 cong 13 cong 14, cong(1, 13, 25)])") "[true, false, true]";
+  rejected (cong ^ "1 cong 13 cong 25") "or claim Semigroup(T, cong) or Transitive(T, cong)";
+  rejected "claim(Equivalence(Number, <), 1)" "the claim Equivalence is false: it is not reflexive for";
+  rejected "claim(Equivalence(Number, fn((x, y), not(x > y))), 1)" "the claim Equivalence is false: it is not symmetric for";
+  rejected "claim(Equivalence(Number, fn((x, y), abs(x - y) < 1)), 1)" "the claim Equivalence is false: it is not transitive for";
+  passed "[Equivalence(Number, =), Equivalence(Number, <), Equivalence({}, <), Equivalence({1}, <), Equivalence({1, 2, 3}, fn((x, y), or(x = y, and(x < 3, y < 3))))]"
+    "[true, false, true, false, true]";
+  (* Empty: symmetric and transitive, but not reflexive *)
+  rejected "claim(Equivalence({1, 2}, fn((x, y), and(x = 1, y = 1))), 1)" "it is not reflexive for Number 2";
+  passed (kernel ^ "claim(Equivalence(List(Number), kernel(len)), Equivalence(Number, kernel(abs)), Equivalence(Number, kernel(fn(x, x * x))), \
+     Equivalence(×(Integer, diff(Integer, {0})), kernel(fn((a, b), a / b))), kernel(len)([1, 2], [5, 6]))") "true";
+  warned (kernel ^ "claim(Equivalence(List(Number), kernel(fn(xs, fold(+, 0, xs)))), 1)")
+    "the claim Equivalence is not proven: reflexivity, symmetry, transitivity" "1";
+  (* 1/x has no answer for 0, so this is not reflexive there. *)
+  warned (kernel ^ "claim(Equivalence(Number, kernel(fn(x, 1 / x))), 1)") "the claim Equivalence is not proven" "1";
+  passed (kernel ^ "claim(Equivalence(diff(Number, {0}), kernel(fn(x, 1 / x))), 1)") "1";
+  (* Fractions as pairs: only not proven to be transitive *)
+  warned "frac => fn((p, q), let((a, b) => p, (c, d) => q, (a * d) = (b * c)))\nclaim(Equivalence(×(Integer, diff(Integer, {0})), frac), 1)"
+    "the claim Equivalence is not proven: transitivity" "1";
+  rejected "frac => fn((p, q), let((a, b) => p, (c, d) => q, (a * d) = (b * c)))\nclaim(Equivalence(×(Number, Number), frac), 1)"
+    "it is not transitive for";
+  let same = "same_by => on(Equivalence, fn((S, r), fn((x, y), r(x, y))))\n" in
+  passed (same ^ "same_by(Number, =)(1, 1)") "true";
+  rejected (same ^ "same_by(Number, <)(1, 1)") "is not in the domain Equivalence: it is not reflexive for";
   (* The same program with a op b op c and with op(a, b, c) *)
   let p = Printf.sprintf in
   let pick a = a.(Random.int (Array.length a)) in
