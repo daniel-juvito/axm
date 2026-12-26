@@ -69,6 +69,7 @@ What is not proven is a warning (section 8 of the spec). Limits so far:
 - [x] Proof of equations between polynomials, such as distributivity on `Number`
 - [x] Proof by linear arithmetic on `Number`, such as `Semigroup(Number, max)`
 - [x] Proof by linear arithmetic on whole numbers, with `div` and `mod` by a constant
+- [x] Proofs about a type with numbers and a few other values, such as `union(Number, {(Inf)})`
 - [x] `Integer`, a built-in type
 - [x] User-defined operators are ordinary functions: `op(x, y, z)` is a fold in the body of `claim(Semigroup(T, op), ...)`, and an error without the claim
 - [x] Structures with one operation — Magma, Semigroup, Monoid, Group, Abelian
@@ -85,7 +86,7 @@ What is not proven is a warning (section 8 of the spec). Limits so far:
 - [x] `Axm`, axm itself as a category, with laws about all types and functions proven with symbols
 - [x] `List` and `Maybe` as functors, `head` as a natural transformation
 - [x] `injective(A, B, f)`, `surjective(A, B, f, g)` and `iso(A, B, f, g)`, where `g` is given as a witness
-- [ ] `code` and `char` undo each other, so that `Char` is proven to be isomorphic to its code points
+- [x] `code` and `char` undo each other, so that `Char` is proven to be isomorphic to its code points
 - [ ] Proof by induction, for functors with a recursive `fmap`
 
 ## Stage 5 — Production Runtime

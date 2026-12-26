@@ -149,6 +149,7 @@ let predicates ctx : t Subtype.world =
         | _ -> None);
     constant = (function
         | Num q -> Some (`Num q)
+        | Char c -> Some (`Char c)
         | Bool b -> Some (`Bool b)
         | Tuple vs -> Some (`Tuple vs)
         | Seed (x, op) -> Some (`Start (x, op))

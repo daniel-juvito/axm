@@ -58,6 +58,11 @@ let range = function
 let between ?(whole = false) lo hi = make_exn { lo; hi; whole; except = [] }
 let at_least n = between ~whole:true (Some (Q.of_int n, false)) None
 
+(* The codes of all characters: the surrogates in between are not. *)
+let scalar_values =
+  let from a b = between ~whole:true (Some (Q.of_int a, false)) (Some (Q.of_int b, false)) in
+  [ from 0 0xd7ff; from 0xe000 0x10ffff ]
+
 let equal a b =
   let bound = Option.equal (fun (x, s) (y, t) -> Q.equal x y && s = t) in
   match a, b with

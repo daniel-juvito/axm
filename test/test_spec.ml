@@ -690,6 +690,18 @@ let () =
   rejects ~defs:law "proof(×(Number, Number), law)" "the law does not hold for tuple (0, 1/2)";
   derived ~defs:(integer ^ "\n" ^ law) "[Integer(1(/)(2)), law(0, 1), law(0, 1(/)(2))] = [false, true, false]";
   holds ~defs:max "max(1, 3)          =  3";
+  let up =
+    [ "Inf   =>  map((inf, ()))"; "Up    =>  union(Number, {(Inf)})";
+      "near  =>  fn((x,y), if(=(x, Inf), y, if(=(y, Inf), x, if(x(<)(y), x, y))))";
+      "plus  =>  fn((x,y), if(or(=(x, Inf), =(y, Inf)), Inf, x(+)(y)))" ]
+  in
+  List.iter quoted up;
+  let up = String.concat "\n" up in
+  holds ~defs:up "proof(Up, fn(x, =(near(x, Inf), x)))";
+  rejects ~defs:up "proof(Up, fn(x, =(plus(x, 1), x)))" "the law does not hold for Number 0";
+  derived ~defs:up "=(plus(Inf, 1), Inf) = true";
+  holds ~defs:up "Semiring(Up, near, Inf, plus, 0)  =  true";
+  quoted "proof(Up, fn(x, =(x(+)(0), x)))";
   let extended =
     [ "NegInf    =>  map((neginf, ()))"; "Extended  =>  union(Number, {(NegInf)})";
       "join      =>  fn((x,y), if(=(x, NegInf), y, if(=(y, NegInf), x, max(x, y))))";
@@ -928,6 +940,10 @@ power  =>  on(Monoid, fn((S, op, e), fn((x, n), get(map(\n\
   rejects "injective(Number, Number, fn(x, x(*)(x)))   =  true" "f gives the same for both parts of tuple (1, -1)";
   rejects ~defs:doubled "surjective(Integer, Integer, double, half)  =  true"
     "g does not give a member of A for Number 1";
+  let points = "Code  => fn(n, and(Integer(n), not(n(<)(0)), n(<)(1114112), or(n(<)(55296), n(>)(57343))))" in
+  quoted points;
+  holds ~defs:points "iso(Char, Code, code, char)  =  true";
+  holds "proof(Char, fn(c, =(char(code(c)), c)))";
   holds "proof(Group, fn((S, op, e), iso(S, S, inverse(S, op, e), inverse(S, op, e))))  =  ()";
   (* The definitions in the spec, and what is built in. *)
   List.iter
