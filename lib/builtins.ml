@@ -862,6 +862,7 @@ let register () =
       (fun o -> Hashtbl.replace builtins o.op (Operator o))
       [ logic "and" true; logic "or" false; cat; union; inter; effect_op ];
     List.iter (fun b -> Hashtbl.replace builtins b.name (Builtin b)) (types @ functions @ structures);
+    Hashtbl.replace symbols "cat" (Operator cat);
     Hashtbl.replace symbols "×" (Hashtbl.find builtins "product");
     Hashtbl.replace symbols "→" (Hashtbl.find builtins "functions");
     (* Only the laws use this one. A program cannot write it. *)

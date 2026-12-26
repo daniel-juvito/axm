@@ -191,9 +191,20 @@ op(x, y, z) -- fold: op(op(x,y), z)
 | `..`     | Function | `id`     | composition (l-to-r) |
 | `and`    | Boolean  | `true`   | conjunction          |
 | `or`     | Boolean  | `false`  | disjunction          |
-| `cat`    | List     | `[]`     | concatenation        |
+| `cat`, `++` | List  | `[]`     | concatenation        |
 | `union`  | Set/Map  | `∅`      | union                |
 | `inter`  | Set/Map  | `U`      | intersection         |
+
+`++` is another name for `cat`, as `×` is for `product`:
+
+```
+"ab" ++ "c"        =  "abc"
+[1] ++ [2] ++ [3]  =  [1, 2, 3]
+++()               =  []
+=(++, cat)         =  true
+```
+
+`++` is always one symbol. For a `+` in front of another one, put a space between them: `2 + +(1)` is 3, and `2 ++(1)` is an error.
 
 `union` and `inter` keep the left value when both maps have a key. This is associative and forces no value. It is commutative on sets, but not on maps in general:
 
@@ -536,6 +547,7 @@ show(27)                      =  "27"
 show(-1(/)(3))                =  "-1/3"
 show([1, 2, 3])               =  "[1, 2, 3]"
 cat("n = ", show(27))         =  "n = 27"
+"n = " ++ show(27) ++ "!"     =  "n = 27!"
 show("Hi")                    =  "\"Hi\""
 show(["ab", "c"])             =  "[\"ab\", \"c\"]"
 ```

@@ -66,6 +66,7 @@ let(
     =(Even("a"), false),
     =(get(Even, 3), false),
     =(cat(), ""),
+    ("ab" ++ "c") = "abc",
     =(head("abc"), 'a'),
     =(tail("abc"), "bc"),
     =(len("abc"), 3),

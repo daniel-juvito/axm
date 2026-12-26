@@ -214,6 +214,9 @@ let mixed pos o p =
     fail_at pos "`%s` after `%s` needs brackets, as in (a %s b) and (b %s c)" p o o p
   else fail_at pos "`%s` after `%s` needs brackets, as in (a %s b) %s c" p o o p
 
+(* ++ is another way to write the built-in cat. *)
+let symbol = function "++" -> Op "cat" | o -> Op o
+
 (* a op b op c is op(a, b, c). There is no precedence. *)
 let rec expr s =
   let first = operand s in
@@ -236,7 +239,7 @@ let rec expr s =
       if is_section e then fail_at e.pos "x(op)(y) next to `%s` needs brackets around it" o
     in
     if not (compares o) then List.iter bare args;
-    let op = if is_symbol then Op o else Infix (List.length args, { pos = at; node = Name o }) in
+    let op = if is_symbol then symbol o else Infix (List.length args, { pos = at; node = Name o }) in
     { pos = first.pos; node = Call ({ pos = at; node = op }, args) }
 
 and operand s =
@@ -300,7 +303,7 @@ and primary s =
     | Number q -> Num q
     | String x -> Str x
     | Char c -> Chr c
-    | Operator o -> Op o
+    | Operator o -> symbol o
     | Ident "true" -> Bool true
     | Ident "false" -> Bool false
     | Ident "_" -> Wild

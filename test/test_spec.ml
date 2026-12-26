@@ -206,6 +206,10 @@ let () =
   (* 3. Infix *)
   holds "1 + 2 + 3            =  6";
   holds "[1] cat [2] cat [3]  =  [1, 2, 3]";
+  holds "\"ab\" ++ \"c\"        =  \"abc\"";
+  holds "[1] ++ [2] ++ [3]  =  [1, 2, 3]";
+  holds "++()               =  []";
+  holds "=(++, cat)         =  true";
   holds "(neg . abs)(3)       =  -3";
   holds "(neg .. abs)(3)      =  3";
   holds "{1} union {2}        =  {1, 2}";
@@ -243,6 +247,7 @@ let () =
   holds "show(-1(/)(3))                =  \"-1/3\"";
   holds "show([1, 2, 3])               =  \"[1, 2, 3]\"";
   holds "cat(\"n = \", show(27))         =  \"n = 27\"";
+  holds "\"n = \" ++ show(27) ++ \"!\"     =  \"n = 27!\"";
   holds {|show("Hi")                    =  "\"Hi\""|};
   holds {|show(["ab", "c"])             =  "[\"ab\", \"c\"]"|};
   derived "show(\"\") = \"[]\"";
