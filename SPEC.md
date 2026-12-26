@@ -2408,12 +2408,12 @@ A quotient `S / r` counts the members of `S` that are related by `r` as one. `r`
 congruent  =>  fn(n, fn((x, y), mod(x - y, n) = 0))
 
 Z12  =>  Integer / congruent(12)
-jam  =>  class(Z12)
+hour  =>  class(Z12)
 
-(jam(17) = jam(5))    =  true
-(jam(17) = jam(6))    =  false
-Z12(jam(5))           =  true
-Z12(5)                =  false    -- 5 is a number, and no class
+(hour(17) = hour(5))    =  true
+(hour(17) = hour(6))    =  false
+Z12(hour(5))            =  true
+Z12(5)                  =  false    -- 5 is a number, and no class
 ```
 
 `S / r`, `/(S, r)` and `quotient(S, r)` are the same. On numbers `/` is still division. `S` is a type or a set.
@@ -2421,25 +2421,25 @@ Z12(5)                =  false    -- 5 is a number, and no class
 `class(Q)` takes a member of `S` to its class. `=` on two classes of one quotient asks whether their members are related. A class is the set of everything related to `x`, so it can be called, and it answers for every value:
 
 ```
-jam(5)(17)     =  true
-jam(5)(6)      =  false
-jam(5)("a")    =  false
+hour(5)(17)     =  true
+hour(5)(6)      =  false
+hour(5)("a")    =  false
 ```
 
 Classes can be keys of a map, which are found with `=`:
 
 ```
-map(jam(5) => "lima", jam(3) => "tiga")(jam(17))    =  "lima"
+map(hour(5) => "five", hour(3) => "three")(hour(17))    =  "five"
 ```
 
 **`lift` gives functions on classes.** `lift(A, f)` is `f` on the members of the classes in `A`. `A` is a quotient, or a product with quotients in it. The parts of that product that are no quotient stay as they are.
 
 ```
-tambah  =>  lift(×(Z12, Z12), fn((a, b), jam(a + b)))
+plus  =>  lift(×(Z12, Z12), fn((a, b), hour(a + b)))
 
-((jam(9) tambah jam(5)) = jam(2))    =  true
+((hour(9) plus hour(5)) = hour(2))    =  true
 
-lift(Z12, fn(x, mod(x, 4)))(jam(23))    =  3
+lift(Z12, fn(x, mod(x, 4)))(hour(23))    =  3
 ```
 
 This is only a function on classes if it does not matter which member is taken: if `x` and `y` are related, then `f(x) = f(y)`. For a product all the parts may change at once. `mod(x, 4)` is the same for all members of a class, because 4 divides 12, but `mod(x, 5)` is not:
@@ -2461,11 +2461,11 @@ lift(Ratio, fn((a, b), a / b))(ratio(2, 4))    =  1/2
 
 Equal values can replace each other, and that sets limits:
 
-- No function gives the member that a class was made from, because equal classes can be made from different ones. `lift` is the only way to use it, and `show(jam(5))` is an error.
-- A class is equal to no other function, also if both have the same members. `jam(5) = fn(x, and(Integer(x), mod(x - 5, 12) = 0))` is `false`.
+- No function gives the member that a class was made from, because equal classes can be made from different ones. `lift` is the only way to use it, and `show(hour(5))` is an error.
+- A class is equal to no other function, also if both have the same members. `hour(5) = fn(x, and(Integer(x), mod(x - 5, 12) = 0))` is `false`.
 - Two quotients are equal if their sets are, and if the relations say the same about all members of the set. Classes of quotients that are not equal are not equal.
 
-Not there yet: laws about all members of a quotient, so `Group(Z12, tambah, jam(0))` cannot be decided, and a set of classes as a type.
+Not there yet: laws about all members of a quotient, so `Group(Z12, plus, hour(0))` cannot be decided, and a set of classes as a type.
 
 ### Laws about All Structures
 

@@ -263,25 +263,25 @@ let () =
   (* Quotients *)
   let defs =
     [ "congruent  =>  fn(n, fn((x, y), mod(x - y, n) = 0))"; "Z12  =>  Integer / congruent(12)";
-      "jam  =>  class(Z12)"; "tambah  =>  lift(×(Z12, Z12), fn((a, b), jam(a + b)))" ]
+      "hour  =>  class(Z12)"; "plus  =>  lift(×(Z12, Z12), fn((a, b), hour(a + b)))" ]
   in
   List.iter quoted defs;
   let defs = String.concat "\n" defs in
-  holds ~defs "(jam(17) = jam(5))    =  true";
-  holds ~defs "(jam(17) = jam(6))    =  false";
-  holds ~defs "Z12(jam(5))           =  true";
+  holds ~defs "(hour(17) = hour(5))    =  true";
+  holds ~defs "(hour(17) = hour(6))    =  false";
+  holds ~defs "Z12(hour(5))           =  true";
   holds ~defs "Z12(5)                =  false";
-  holds ~defs "jam(5)(17)     =  true";
-  holds ~defs "jam(5)(6)      =  false";
-  holds ~defs "jam(5)(\"a\")    =  false";
-  holds ~defs "map(jam(5) => \"lima\", jam(3) => \"tiga\")(jam(17))    =  \"lima\"";
-  holds ~defs "((jam(9) tambah jam(5)) = jam(2))    =  true";
-  holds ~defs "lift(Z12, fn(x, mod(x, 4)))(jam(23))    =  3";
+  holds ~defs "hour(5)(17)     =  true";
+  holds ~defs "hour(5)(6)      =  false";
+  holds ~defs "hour(5)(\"a\")    =  false";
+  holds ~defs "map(hour(5) => \"five\", hour(3) => \"three\")(hour(17))    =  \"five\"";
+  holds ~defs "((hour(9) plus hour(5)) = hour(2))    =  true";
+  holds ~defs "lift(Z12, fn(x, mod(x, 4)))(hour(23))    =  3";
   quoted "lift(Z12, fn(x, mod(x, 5)))";
   fails ~defs "lift(Z12, fn(x, mod(x, 5)))" "stand for the same argument";
-  fails ~defs "show(jam(5))" "`show` expects";
-  derived ~defs "(jam(5) = fn(x, and(Integer(x), mod(x - 5, 12) = 0))) = false";
-  fails ~defs "Group(Z12, tambah, jam(0))" "cannot decide";
+  fails ~defs "show(hour(5))" "`show` expects";
+  derived ~defs "(hour(5) = fn(x, and(Integer(x), mod(x - 5, 12) = 0))) = false";
+  fails ~defs "Group(Z12, plus, hour(0))" "cannot decide";
   let ratio =
     [ "Pairs  =>  ×(Integer, fn(n, and(Integer(n), n > 0)))";
       "Ratio  =>  Pairs / fn((p, q), (fst(p) / snd(p)) = (fst(q) / snd(q)))"; "ratio  =>  class(Ratio)" ]
