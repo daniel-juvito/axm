@@ -293,7 +293,7 @@ let () =
   holds ~defs "has({hour(0), hour(6)}, hour(18))    =  true";
   let ratio =
     [ "Pairs  =>  ×(Integer, fn(n, and(Integer(n), n > 0)))";
-      "Ratio  =>  Pairs / fn((p, q), (fst(p) / snd(p)) = (fst(q) / snd(q)))"; "ratio  =>  class(Ratio)" ]
+      "Ratio  =>  Pairs / fn((p, q), (fst(p) * snd(q)) = (snd(p) * fst(q)))"; "ratio  =>  class(Ratio)" ]
   in
   List.iter quoted ratio;
   holds ~defs:(String.concat "\n" ratio) "(ratio(2, 4) = ratio(1, 2))    =  true";

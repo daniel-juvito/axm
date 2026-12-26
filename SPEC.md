@@ -2550,15 +2550,24 @@ This is only a function on classes if it does not matter which member is taken: 
 lift(Z12, fn(x, mod(x, 5)))    -- ERROR: 0 and another member of its class give different results
 ```
 
-Both duties, of `quotient` and of `lift`, have the three answers of `proof`. A relation or function that is found to be wrong is an error. What is not proven is a warning, and the program goes on. If `f` then does depend on the member, so does the result, and equal classes may give different results. The fractions are such a case. With `a / b = c / d` as the relation all is proven. With `a * d = b * c` there is a warning that it is not proven to be transitive:
+Both duties, of `quotient` and of `lift`, have the three answers of `proof`. A relation or function that is found to be wrong is an error. What is not proven is a warning, and the program goes on. If `f` then does depend on the member, so does the result, and equal classes may give different results.
+
+The fractions are pairs of whole numbers, where `(a, b)` and `(c, d)` are the same if `a * d = b * c`:
 
 ```
 Pairs  =>  ×(Integer, fn(n, and(Integer(n), n > 0)))
-Ratio  =>  Pairs / fn((p, q), (fst(p) / snd(p)) = (fst(q) / snd(q)))
+Ratio  =>  Pairs / fn((p, q), (fst(p) * snd(q)) = (snd(p) * fst(q)))
 ratio  =>  class(Ratio)
 
 (ratio(2, 4) = ratio(1, 2))    =  true
 lift(Ratio, fn((a, b), a / b))(ratio(2, 4))    =  1/2
+```
+
+This relation is only transitive because `d` is not 0: from `a * d = b * c` and `c * f = d * e` follows `d * (a * f - b * e) = 0`. The checker finds such steps itself. It multiplies the equations that are known, so that products in them cancel (Buchberger's algorithm). With addition and multiplication made by `lift`, `Ratio` is proven to be a `Field`; see `examples/fractions.axm`. This works in every law:
+
+```
+proof(×(Number, Number, Number), fn((a, b, c), assume(a ≠ 0, (a * b) = (a * c), b = c)))    =  ()
+proof(×(Number, Number, Number), fn((a, b, c), assume((a * b) = (a * c), b = c)))    -- ERROR: the law does not hold for (0, 0, 1)
 ```
 
 Equal values can replace each other, and that sets limits:
@@ -2590,7 +2599,7 @@ has({hour(0), hour(6)}, hour(18))    =  true
 
 `examples/lib/quotient.axm` has `modulo(n)`, the ring of the whole numbers modulo `n`, and `quotient_group(S, op, e)(N)`, the group of the cosets of `N`. `N` must be a normal subgroup. If it is not, the product of two cosets depends on the members, and `lift` is an error.
 
-Not there yet: laws about lists of classes, and about all `n` at once. An inverse of the multiplication modulo a prime is only found if `S` is finite, as in `{0, 1, 2, 3, 4} / congruent(5)`.
+Not there yet: laws about lists of classes, and about all `n` at once. The same relation for pairs of complex numbers, each a pair of numbers itself, has too many cases, so it is not proven to be transitive. An inverse of the multiplication modulo a prime is only found if `S` is finite, as in `{0, 1, 2, 3, 4} / congruent(5)`.
 
 ### Laws about All Structures
 

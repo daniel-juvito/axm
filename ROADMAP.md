@@ -89,6 +89,7 @@ What is not proven is a warning (section 8 of the spec). Limits so far:
 - [x] `Equivalence(S, r)`, that a relation is reflexive, symmetric and transitive
 - [x] Quotient types `S / r`, with `class` and `lift` (issue 27)
 - [x] Laws about the members of a quotient: `modulo(12)` is proven to be a ring, `examples/lib/quotient.axm`
+- [x] What follows from equations between products: fractions as pairs with `a * d = b * c` are proven to be a field
 - [x] `code` and `char` undo each other, so that `Char` is proven to be isomorphic to its code points
 - [x] Laws about lists with unknown elements or of unknown length, without induction
 - [x] A law that fails for some values is not proven, also where the failing part does not matter for the answer
