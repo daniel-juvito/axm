@@ -3394,6 +3394,76 @@ let derivatives () =
     ^ "(T, p, z, m, e) => dual(numbers)\n\
        proof(×(T, T), fn((x, y), and(=(H(plus)(H(dual))(x, y), p(x, y)), =(H(times)(H(dual))(x, y), m(x, y)))))")
 
+(* examples/lib/geometry.axm *)
+let geometry () =
+  let library = Filename.concat (Sys.getcwd ()) "../examples/lib/geometry" in
+  let defs = Printf.sprintf "open(import(\"%s\"))\n" library in
+  let is src want = passed (defs ^ src) want in
+  let no src want = rejected (defs ^ src) want in
+  let law t body = Printf.sprintf "%sproof(%s, %s)" defs t body in
+  let holds t body = passed (law t body) "()" in
+  let wrong t body = rejected (law t body) "the law does not hold for" in
+  let two = "×(Point, Point)" and three = "×(Point, Point, Point)" in
+  (* A line is written in one way only, whatever it was made from. *)
+  is "[line((0, 0), (2, 2)), line((3, 3), (1, 1)), equation(-2, 2, 0)]" "[(1, -1, 0), (1, -1, 0), (1, -1, 0)]";
+  is "[line((0, 2), (5, 2)), line((2, 0), (2, 5))]" "[(0, 1, 2), (1, 0, 2)]";
+  is "[Line(1, 5, 2), Line(0, 1, 2), Line(2, 2, 2), Line(0, 0, 1), Line(0, 2, 1), Line(3)]"
+    "[true, true, false, false, false, false]";
+  no "equation(0, 0, 1)" "is not in the domain";
+  no "line((1, 2), (1, 2))" "is not in the domain";
+  no "bisector((1, 2), (1, 2))" "is not in the domain";
+  is "[on_line((1, 1, 4))((1, 3)), on_line((1, 1, 4))((1, 2)), on_line((1, 1, 4))(\"a\")]" "[true, false, false]";
+  (* Lines that meet, parallel lines, and one line twice. *)
+  is "meet((1, 1, 4), (1, -1, 0))" "map((just, (2, 2)))";
+  is "[meet((1, 1, 4), (1, 1, 5)) = nothing, meet((0, 1, 4), (0, 1, 4)) = nothing]" "[true, true]";
+  is "[parallel((1, 1, 4), (1, 1, 5)), parallel((1, 1, 4), (1, -1, 4)), perpendicular((1, 1, 4), (1, -1, 4))]"
+    "[true, false, true]";
+  is "[parallel_through((1, 1, 4), (0, 0)), perpendicular_through((1, 1, 4), (0, 0))]" "[(1, 1, 0), (1, -1, 0)]";
+  is "[foot((1, 1, 4), (0, 0)), mirror((1, 1, 4))((0, 0))]" "[(2, 2), (4, 4)]";
+  (* Circles. *)
+  is "[circle((1, 1), (4, 5)), circle_on((0, 0), (6, 8))]" "[((1, 1), 25), ((3, 4), 25)]";
+  is "[Circle((0, 0), 2), Circle((0, 0), 0), Circle((0, 0), -1), Circle(1)]" "[true, false, false, false]";
+  is "lmap(in_circle((0, 0), 25), [(3, 3), (3, 4), (4, 4)])" "[true, false, false]";
+  is "tangent((0, 0), 25)((3, 4))" "(1, 4/3, 25/3)";
+  no "tangent((0, 0), 25)((3, 3))" "is not in the domain";
+  no "circle((0, 0), (0, 0))" "is not in the domain";
+  is "[common_points(((0, 0), 25), (1, 0, 4)), common_points(((0, 0), 25), (1, 0, 5)), common_points(((0, 0), 25), (1, 0, 6))]"
+    "[2, 1, 0]";
+  (* Triangles. *)
+  is "[area((0, 0), (4, 0), (1, 3)), area((0, 0), (1, 3), (4, 0)), area((0, 0), (1, 1), (2, 2))]" "[6, -6, 0]";
+  no "circumcentre((0, 0), (1, 1), (2, 2))" "is not in the domain";
+  no "circle_through((0, 0), (1, 1), (2, 2))" "is not in the domain";
+  is "[orthocentre((0, 0), (4, 0), (0, 3)), circumcentre((0, 0), (4, 0), (0, 3))]" "[(0, 0), (2, 3/2)]";
+  is "congruent(((0, 0), (4, 0), (0, 3)), ((1, 1), (1, 5), (4, 1)))" "true";
+  is "congruent(((0, 0), (4, 0), (0, 3)), ((1, 1), (4, 1), (1, 5)))" "false";
+  (* Turns. *)
+  is "[turn((1, 1))((1, 0)), turn((2, 2))((1, 0)), turn((0, 1))((1, 2)), turn((1, 0))((1, 2))]"
+    "[(0, 1), (0, 1), (-1, -2), (1, 2)]";
+  no "turn((0, 0))" "is not in the domain";
+  (* Theorems, and what is close to them but wrong. *)
+  holds two "fn((u, v), (dot(u, v) = 0) = (norm(plus(u, v)) = (norm(u) + norm(v))))";
+  wrong two "fn((u, v), norm(plus(u, v)) = (norm(u) + norm(v)))";
+  let thales centre =
+    "fn((p, q, x), or(p = q, on_circle(circle(" ^ centre ^ ", p))(x) = (dot(minus(p, x), minus(q, x)) = 0)))"
+  in
+  holds three (thales "midpoint(p, q)");
+  wrong three (thales "q");
+  let triangles body = "fn((p, q, r), or(collinear(p, q, r), " ^ body ^ "))" in
+  holds three (triangles "centroid(p, q, r) = along(circumcentre(p, q, r), orthocentre(p, q, r), 1/3)");
+  wrong three (triangles "centroid(p, q, r) = midpoint(circumcentre(p, q, r), orthocentre(p, q, r))");
+  wrong three (triangles "centroid(p, q, r) = circumcentre(p, q, r)");
+  holds two "fn((p, q), or(p = q, mirror(bisector(p, q))(p) = q))";
+  wrong two "fn((p, q), or(p = q, mirror(line(p, q))(p) = q))";
+  (* A tangent has one point in common with its circle. *)
+  holds two "fn((m, p), or(m = p, common_points(circle(m, p), perpendicular_through(line(m, p), p)) = 1))";
+  (* A turn keeps the area, and a mirror changes its sign. *)
+  let areas move sign =
+    Printf.sprintf "fn((w, p, q, r), area(%s(p), %s(q), %s(r)) = %s(area(p, q, r)))" move move move sign
+  in
+  holds "×(Direction, Point, Point, Point)" (areas "turn(w)" "id");
+  holds "×(Line, Point, Point, Point)" (areas "mirror(w)" "neg");
+  wrong three "fn((p, q, r), let(m => mirror((0, 1, 0)), area(m(p), m(q), m(r)) = area(p, q, r)))"
+
 (* Types that are a number or one of a few other values. *)
 let infinities () =
   let defs =
@@ -3512,7 +3582,7 @@ let () =
       ("endings", endings); ("sessions", sessions); ("subgroups", subgroups); ("metrics", metrics);
       ("alphabets", alphabets);
       ("squares", squares); ("hypercomplex", hypercomplex); ("derivatives", derivatives);
-      ("long_loops", long_loops);
+      ("geometry", geometry); ("long_loops", long_loops);
       ("random_loops", fun () -> random_loops 250); ("random", random 30_000);
       ("random_library", random ~library:true 6_000) ];
   Sys.remove temp;

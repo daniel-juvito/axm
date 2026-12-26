@@ -1063,6 +1063,8 @@ let examples () =
   check "graph.axm" (r = (Ok (), "log graph.axm: every claim holds")) (show r);
   let r = go "derivative.axm" in
   check "derivative.axm" (r = (Ok (), "log derivative.axm: every claim holds")) (show r);
+  let r = go "geometry.axm" in
+  check "geometry.axm" (r = (Ok (), "log geometry.axm: every claim holds")) (show r);
   let r = go "hello.axm" in
   check "hello.axm"
     (r = (Error "err: no such file: no-such-file", "log hello, axm;read no-such-file"))
