@@ -3513,6 +3513,106 @@ let quantum () =
     (machine ", let(r => plus(up, down), sum_in(two_qubits)(p, q) = tensor(r, r))");
   wrong "×(Pairs, Pairs)" (machine "")
 
+(* examples/lib/linear.axm *)
+let linear () =
+  let p = Printf.sprintf in
+  let lib name = Filename.concat (Sys.getcwd ()) ("../examples/lib/" ^ name) in
+  let defs =
+    Printf.sprintf
+      "open(import(\"%s\"))\nQ => (Number, +, 0, *, 1)\n\
+       F => ({0, 1, 2, 3, 4}, fn((x, y), mod(x + y, 5)), 0, fn((x, y), mod(x * y, 5)), 1)\n\
+       B => ({0, 1}, fn((x, y), mod(x + y, 2)), 0, *, 1)\n"
+      (lib "linear")
+  in
+  let is src want = passed (defs ^ src) want and no src want = rejected (defs ^ src) want in
+  let law t body = Printf.sprintf "%sproof(%s, %s)" defs t body in
+  let holds t body = passed (law t body) "()" in
+  let wrong t body = rejected (law t body) "the law does not hold for" in
+  let four = "×(Number, Number, Number, Number)" in
+  (* What a matrix is. *)
+  is "lmap(Matrix(Number), [[[1, 2], [3, 4]], [[1, 2], [3]], [], [[]], [[true]]])" "[true, false, false, false, false]";
+  is "lmap(Square(Number), [[[1, 2], [3, 4]], [[1, 2]]])" "[true, false]";
+  is "transpose([[1, 2, 3], [4, 5, 6]])" "[[1, 4], [2, 5], [3, 6]]";
+  holds four "fn((a, b, c, d), transpose(transpose([[a, b], [c, d]])) = [[a, b], [c, d]])";
+  no "transpose([[1, 2], [3]])" "is not in the domain";
+  no "pseudo_inverse([])" "is not in the domain";
+  (* Elimination, also with a column of zeros first and in other fields. *)
+  is "row_reduce(Q)([[0, 0, 2], [0, 3, 6]])" "([[0, 1, 0], [0, 0, 1]], [2, 3])";
+  is "row_reduce(Q)([[0, 0]])" "([], [])";
+  is "row_reduce(F)([[2, 1], [4, 2]])" "([[1, 3]], [1])";
+  is "[rank(Q)([[1, 1], [1, -1]]), rank(B)([[1, 1], [1, 1]]), rank(Q)([[0]])]" "[2, 1, 0]";
+  no "rank(Integer, +, 0, *, 1)([[2]])" "is not in the domain";
+  is "mat_inverse(Q)([[0, 1], [2, 0]]) = just([[0, 1/2], [1, 0]])" "true";
+  is "mat_inverse(F)([[1, 2], [3, 4]]) = just([[3, 1], [4, 2]])" "true";
+  is "mat_inverse(Q)([[0, 1], [0, 2]]) = nothing" "true";
+  no "mat_inverse(Q)([[1, 2]])" "is not in the domain";
+  (* The pseudo-inverse. *)
+  is "pseudo_inverse([[1, 1], [0, 1]])" "[[1, -1], [0, 1]]";
+  is "pseudo_inverse([[0, 0, 0], [0, 0, 0]])" "[[0, 0], [0, 0], [0, 0]]";
+  is "[Penrose([[1, 1]], [[1/2], [1/2]]), Penrose([[1, 1]], [[1], [0]]), Penrose([[1, 1]], [[1/2, 1/2]])]"
+    "[true, false, false]";
+  let inverse s =
+    p "fn((a, b, c, d), let(s => (a * d) - (b * c), or(s = 0, \
+       Penrose([[a, b], [c, d]], [[d / s, %s / s], [neg(c) / s, a / s]]))))" s
+  in
+  holds four (inverse "neg(b)");
+  wrong four (inverse "b");
+  (* Equations. *)
+  is "mat_apply([[1, 2], [3, 4]], [1, 1])" "[3, 7]";
+  no "mat_apply([[1, 2]], [1])" "is not in the domain";
+  no "least_squares([[1, 2]], [1, 2])" "is not in the domain";
+  is "[least_squares([[1, 1]], [4]), least_squares([[1], [1]], [1, 2])]" "[[2, 2], [3/2]]";
+  is "[solvable([[1, 1]], [4]), solvable([[1], [1]], [1, 2])]" "[true, false]";
+  is "[fit(0, [(0, 1), (1, 3), (2, 5)]), fit(1, [(0, 1), (1, 3), (2, 4)])]" "[[3], [7/6, 3/2]]";
+  is "fit(2, [(0, 1), (1, 3), (2, 4)])" "[1, 5/2, -1/2]";
+  no "fit(-1, [(0, 1)])" "is not in the domain";
+  (* No line is better than the best one, and one that is not the best can be. *)
+  let best l =
+    p "fn((p, q, r, a, b), let(X => [[1, 0], [1, 1], [1, 2]], m => [p, q, r], \
+       not(squared_error(X, [a, b], m) < squared_error(X, mat_apply(%s, m), m))))" l
+  in
+  let five = "×(Number, Number, Number, Number, Number)" in
+  holds five (best "[[5/6, 1/3, -1/6], [-1/2, 0, 1/2]]");
+  wrong five (best "[[1, 0, 0], [-1, 1, 0]]");
+  (* Random matrices, many of them with dependent rows. The four conditions are
+     computed here again, without the library. *)
+  Random.init 81;
+  let matrix rows columns f = Array.init rows (fun r -> Array.init columns (f r)) in
+  let times a b =
+    matrix (Array.length a) (Array.length b.(0)) (fun r c ->
+        Array.fold_left Q.add Q.zero (Array.mapi (fun k x -> Q.mul x b.(k).(c)) a.(r)))
+  in
+  let flip a = matrix (Array.length a.(0)) (Array.length a) (fun r c -> a.(c).(r)) in
+  let same a b = Array.for_all2 (Array.for_all2 Q.equal) a b in
+  let text a =
+    let row r = "[" ^ String.concat ", " (Array.to_list (Array.map Q.to_string r)) ^ "]" in
+    "[" ^ String.concat ", " (Array.to_list (Array.map row a)) ^ "]"
+  in
+  (* The matrix with this many columns in a text such as [[1, 1/2], [0, 3]] *)
+  let read columns s =
+    let part = String.map (function '[' | ']' | ',' -> ' ' | c -> c) s in
+    let all = Array.of_list (List.filter (( <> ) "") (String.split_on_char ' ' part)) in
+    matrix (Array.length all / columns) columns (fun r c -> Q.of_string all.((r * columns) + c))
+  in
+  let entry _ _ = Q.of_ints (Random.int 7 - 3) (1 + Random.int 3) in
+  let session = Interp.session (Interp.create (fst (recorder []))) in
+  ignore (Interp.eval_source session defs);
+  for _ = 1 to 150 do
+    let rows = 1 + Random.int 4 and columns = 1 + Random.int 4 and inner = 1 + Random.int 3 in
+    let a = times (matrix rows inner entry) (matrix inner columns entry) in
+    let src = p "pseudo_inverse(%s)" (text a) in
+    let r = Result.map (String.concat "\n") (Interp.eval_source session src) in
+    let ok =
+      match r with
+      | Error _ -> false
+      | Ok s ->
+        let b = read rows s in
+        let ab = times a b and ba = times b a in
+        Array.length b = columns && same (times ab a) a && same (times ba b) b && same (flip ab) ab && same (flip ba) ba
+    in
+    check src ok (fun () -> match r with Ok s | Error s -> s)
+  done
+
 (* Types that are a number or one of a few other values. *)
 let infinities () =
   let defs =
@@ -3759,7 +3859,7 @@ let () =
       ("endings", endings); ("sessions", sessions); ("subgroups", subgroups); ("metrics", metrics);
       ("alphabets", alphabets); ("unknown_lists", unknown_lists);
       ("squares", squares); ("hypercomplex", hypercomplex); ("derivatives", derivatives);
-      ("geometry", geometry); ("quantum", quantum); ("long_loops", long_loops);
+      ("geometry", geometry); ("quantum", quantum); ("linear", linear); ("long_loops", long_loops);
       ("random_loops", fun () -> random_loops 250); ("random", random 30_000);
       ("random_library", random ~library:true 6_000) ];
   Sys.remove temp;

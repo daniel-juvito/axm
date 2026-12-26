@@ -50,6 +50,8 @@ CI runs the build, the tests and the examples on every pull request and on every
 
 `examples/lib/quantum.axm` has the quantum mechanics of qubits, with exact complex numbers: `ket(y)` and `bra(x)` as maps, `braket(x, y)` for `<x|y>`, the Pauli matrices, probabilities, and entangled pairs. States do not need length 1, so no roots are needed. `examples/quantum.axm` shows it, and proves for all states that `[X, Y] = 2iZ` and that a qubit cannot be copied.
 
+`examples/lib/linear.axm` solves linear equations exactly: elimination, rank and inverse over any field, and over the numbers the pseudo-inverse and least squares, so that `fit(1, points)` is the best line through measurements. `examples/linear.axm` shows it, and proves for three measurements at fixed places that every other line has a larger error.
+
 ## Documents
 
 | File | Contents |
