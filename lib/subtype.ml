@@ -41,7 +41,14 @@ type 'f cover = {
   base : 'f;
   onto : 'f -> 'f;  (* a function on the type, as one on [base] *)
   member : Value.t -> 'f;  (* what a member of [base] stands for *)
-  shown : Value.t -> Value.t;  (* the same, to write it in a message *)
+  written : Value.t -> Value.t;  (* the same, to write it in a message *)
+}
+
+(* The claims that a law has as steps of its own proof, from the first to the
+   last. Each is proven alone, with those before it, and then used. *)
+type steps = {
+  shown : Ast.t list;  (* what is claimed, for the steps that are proven *)
+  next : Ast.t option;  (* the step to be proven now, instead of the law *)
 }
 
 type 'f world = {
@@ -57,7 +64,10 @@ type 'f world = {
   assumed : ('f * 'f) list;  (* see [proves] *)
   pending : ('f * 'f) list;
   laws : ('f * 'f) list;  (* proven before this question: types, and what holds for all their values *)
+  steps : steps;
 }
+
+let no_steps = { shown = []; next = None }
 
 (* A question can ask others, which have their own limits. This is the limit for
    all of them together. *)
@@ -125,6 +135,8 @@ let ask f =
   Value.asking := true;
   Fun.protect f ~finally:(fun () -> Value.asking := before)
 
+let failed_at = ref Ast.no_pos
+
 (* Run f without disturbing the interpreter if it fails. [real]: the program
    itself would do the same here. *)
 let attempt ?(real = false) (ctx : Value.ctx) f =
@@ -135,7 +147,7 @@ let attempt ?(real = false) (ctx : Value.ctx) f =
   let r =
     match if real then f () else ask f with
     | v -> Ok v
-    | exception Ast.Error (_, text) -> Error text
+    | exception Ast.Error (at, text) -> failed_at := at; Error text
   in
   ctx.pos <- pos;
   ctx.site <- site;
@@ -165,7 +177,12 @@ let about v f =
 
 (* An error is no answer, unless it says that nothing is known. What fails for
    an open function may not fail for a map with the same results. *)
-let failure text =
+let false_claim = "unification of "
+let broken = ref None  (* the place of the last claim that was false *)
+
+let failure (pos : Ast.pos) text =
+  let n = String.length false_claim in
+  if String.length text > n && String.sub text 0 n = false_claim then broken := Some pos;
   if !opened || Value.is_undecided text then `Unknown else `Fails
 
 let rec strip (e : Ast.t) = match e.node with Paren e | Infix (_, e) -> strip e | _ -> e
@@ -960,6 +977,7 @@ and 'f scope = { vars : (string * 'f term) list; outside : Ast.t -> 'f option }
 
 exception No_answer
 exception Ruled_out  (* no values are like this *)
+exception Step_holds  (* the step that is to be proven, see [steps] *)
 
 let same_value = equal
 
@@ -980,6 +998,7 @@ type 'f questions = {
       (* a new variable for a number of this type, or for the code of a
          character, in one of these ranges. `Count: how many of something *)
   either : Linear.condition list list -> int option;
+  substitute : int -> Poly.t -> unit;  (* this variable has this value *)
       (* which of these is the case? One of them has to be *)
 }
 
@@ -1169,6 +1188,9 @@ let names_in (e : Ast.t) =
   let rec go (e : Ast.t) =
     match e.node with
     | Name x -> if not (List.mem x !found) then found := x :: !found
+    | Let { items; body } when Ast.names_of_let items = [] ->
+      List.iter (function Ast.Claim (_, l, r) -> go l; go r | _ -> ()) items;
+      go body
     | Num _ | Chr _ | Str _ | Bool _ | Wild | Op _ | Import _ | Let _ -> ()
     | Paren e | Infix (_, e) | Defer e | Open e | From (e, _) | Fn (_, e) -> go e
     | Call (f, es) -> List.iter go (f :: es)
@@ -1377,7 +1399,7 @@ type variable = Of_number of int | Of_list of int
 
 (* If [assume] is true, the argument is known to have type a. [result] gets what
    the law gives. *)
-let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_of; integer; ask; surely_negative; quotient; inverse; unknown; member; either } a law arg =
+let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_of; integer; ask; surely_negative; quotient; inverse; unknown; member; either; substitute } a law arg =
   let assuming = ref assume in
   (* What is known by now about unknown lists: what they are, and how long. *)
   let shapes = Hashtbl.create 8 and lengths = Hashtbl.create 8 in
@@ -1388,6 +1410,8 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
   (* What the calls that were followed gave, and those that have not ended. *)
   let given = ref [] and active = ref [] in
   let rewrites = ref [] and learning = ref false in
+  (* Is this a law that is proven already? *)
+  let trusted = ref false in
   let is_recursive = ref [] in
   let rewritten p = List.fold_left (fun p (i, e) -> Poly.substitute i e p) p (List.rev !rewrites) in
   (* p = 0 can give the value of a variable. From a smaller case of the law, that
@@ -1406,11 +1430,25 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
       if !learning then List.find_map solved (List.filter_map result !results)
       else
         match Poly.terms p with
-        | [ (_, _); ([ (i, 1) ], _) ] | [ ([ (i, 1) ], _) ] -> (
-          match solved i with Some (_, b) as r when Poly.to_constant b <> None -> r | _ -> None)
-        | _ -> None
+        | [ (_, _); ([ (i, 1) ], _) ] | [ ([ (i, 1) ], _) ]
+          when induction <> None && Option.bind (solved i) (fun (_, b) -> Poly.to_constant b) <> None ->
+          solved i
+        | _ ->
+          (* n = 2 * k + 1 is used for n, and not for k. *)
+          let is_below i = match induction with Some { below; _ } -> i = below | None -> false in
+          let suits i =
+            (not (is_below i))
+            && match solved i with
+               | Some (_, b) -> (not (integer i)) || List.for_all (fun (_, q) -> Range.is_whole q) (Poly.terms b)
+               | None -> false
+          in
+          Option.bind (List.find_opt suits (Poly.variables p)) solved
     in
-    if induction <> None then Option.iter (fun r -> rewrites := r :: !rewrites) found
+    Option.iter
+      (fun (i, e) ->
+        rewrites := (i, e) :: !rewrites;
+        if not !learning then substitute i e)
+      found
   in
   (* The variables to solve for, and what must be zero. See [solution]. *)
   let solving = ref None in
@@ -1643,6 +1681,7 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
       (fun (m, q) -> Range.is_whole q && List.for_all (fun (i, _) -> integer i) m) (Poly.terms p)
   (* As in Builtins: the quotient and the rest, for a constant that is not 0. *)
   and divide p n =
+    let p = rewritten p in
     let size = Q.abs n in
     let exact = Poly.scale (Q.inv size) p in
     let q =
@@ -1704,7 +1743,29 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
           let now (e : Ast.t) = match (strip e).node with Defer e -> eval scope e | _ -> eval scope e in
           apply f (pack (List.map now es))
         | _ -> apply f (pack (List.map (eval scope) es)))
+      | Let { items; body } when Ast.names_of_let items = [] ->
+        List.iter
+          (function
+            | Ast.Claim (_, l, r) -> claimed l (fun () -> equal (eval scope l) (eval scope r))
+            | _ -> raise No_answer)
+          items;
+        eval scope body
       | _ -> raise No_answer
+  (* A claim that is false is an error, so a law with it is only true where the
+     claim is. What is known to be true, because it is proven, is used. *)
+  and claimed step holds =
+    let use () =
+      match holds () with
+      | Some false -> raise Ruled_out
+      | _ | (exception (No_answer | Poly.Too_large)) -> ()
+    in
+    match w.steps.next with
+    | _ when !trusted || List.memq step w.steps.shown -> use ()
+    | Some next when next == step ->
+      if !learning then use () else if holds () <> Some true then raise No_answer;
+      raise Step_holds
+    | None when !learning -> use ()
+    | _ -> if holds () <> Some true then raise No_answer
   (* `and` if [unit], and `or` if not. It stops at the first other answer. *)
   and logic unit = function
     | [] -> Truth (Some unit)
@@ -2255,6 +2316,7 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
     match apply (Known law) arg with
     | Truth b as t -> result t; b
     | t -> result t; None
+    | exception Step_holds -> Some true
     | exception (No_answer | Poly.Too_large) -> None
   in
   (* The law for something smaller: a call that was followed has variables of
@@ -2424,7 +2486,7 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
     unfolds := 0;
     (match apply (Known law) arg with
      | Truth (Some false) -> raise Ruled_out
-     | _ | (exception (No_answer | Poly.Too_large)) -> ());
+     | _ | (exception (No_answer | Poly.Too_large | Step_holds)) -> ());
     learning := false
   in
   let is_true t arg =
@@ -2447,7 +2509,11 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
       match List.find_opt is_new (instances i.facts) with
       | Some (n, fact, values) when List.length used < max_instances ->
         let arg = replace values fact.variables in
-        if is_true fact.about arg then assume_law fact.holds_for_all arg;
+        if is_true fact.about arg then begin
+          trusted := true;
+          assume_law fact.holds_for_all arg;
+          trusted := false
+        end;
         go_facts ((n, values) :: used)
       | _ -> ()
     in
@@ -2479,6 +2545,7 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
       | Calls tell ->
         (* No call is followed. *)
         learning := true;
+        trusted := true;
         ignore (try apply (Known law) arg with No_answer -> Truth None);
         List.iter (fun (f, args, _) -> tell (f, args)) !results;
         Some true
@@ -2667,6 +2734,23 @@ let by_cases ?result ?(assume = true) ?induction w ?(letter_of = fun _ -> None) 
       Some i
     in
     let either options = Some (choose (List.mapi (fun i cs -> (cs, i)) options)) in
+    (* What is known says something else with the value of a variable in it. *)
+    let substitute i e =
+      let more =
+        List.filter_map
+          (fun (kind, p) ->
+            if not (Poly.mentions i p) then None
+            else match Poly.substitute i e p with
+              | p' when Poly.is_zero p' && kind <> Linear.Negative -> None
+              | p' -> Some (kind, p')
+              | exception Poly.Too_large -> None)
+          !known
+      in
+      if more <> [] then begin
+        known := more @ !known;
+        if not (possible !known) then raise Ruled_out
+      end
+    in
     let try_ () =
       match solve !known with
       | Some numbers -> stop := found numbers
@@ -2675,7 +2759,7 @@ let by_cases ?result ?(assume = true) ?induction w ?(letter_of = fun _ -> None) 
     match
       List.iter choose start;
       run_law ~assume ?result ?induction w
-        { type_of; letter_of; integer; ask; surely_negative; quotient; inverse; unknown; member; either }
+        { type_of; letter_of; integer; ask; surely_negative; quotient; inverse; unknown; member; either; substitute }
         a law arg
     with
     | Some true -> ()
@@ -2832,7 +2916,8 @@ let law_for w a b form =
   in
   let questions =
     { type_of; letter_of; integer; ask = differ; surely_negative = (fun _ -> false); quotient = (fun _ _ -> None); inverse = (fun _ -> None);
-      unknown = (fun () -> None); member = (fun _ _ -> None); either = (fun _ -> None) }
+      unknown = (fun () -> None); member = (fun _ _ -> None); either = (fun _ -> None);
+      substitute = (fun _ _ -> ()) }
   in
   let arg, answer =
     limited (fun () ->
@@ -3133,7 +3218,73 @@ let decide_plain w a b =
 let decide w a b =
   match w.cover a with
   | None -> decide_plain w a b
-  | Some c -> (match decide_plain w c.base (c.onto b) with `Not v -> `Not (c.shown v) | r -> r)
+  | Some c -> (match decide_plain w c.base (c.onto b) with `Not v -> `Not (c.written v) | r -> r)
+
+(* The claims in a law, from the first to the last. Those in a function that the
+   law makes are not for all values of the law, so they are no steps. *)
+let steps_of w law =
+  let rec go (e : Ast.t) =
+    match e.node with
+    | Let { items; body } when Ast.names_of_let items = [] ->
+      List.concat_map (function Ast.Claim (pos, l, r) -> go l @ go r @ [ (pos, l) ] | _ -> []) items @ go body
+    | Num _ | Chr _ | Str _ | Bool _ | Wild | Op _ | Name _ | Import _ | Export _ | Open _ | From _ | Fn _ | Let _ -> []
+    | Paren e | Infix (_, e) | Defer e -> go e
+    | Call (f, es) -> List.concat_map go (f :: es)
+    | Tuple es | List es -> List.concat_map go es
+    | Get (a, b) -> go b @ go a
+    | Map { pairs; default } ->
+      List.concat_map (fun (k, v) -> go k @ go v) pairs @ List.concat_map go (Option.to_list default)
+  in
+  match w.code law with
+  (* A law that uses itself may do so for values that it is not proven for. *)
+  | Some (_, body, _) when not (List.exists (w.same law) (reached w law)) -> go body
+  | _ -> []
+
+let place (pos : Ast.pos) = Printf.sprintf "%d:%d" pos.line pos.col
+
+(* What `proof` asks. Each step of the law is proven first, and used after
+   that. The law is false for a value for which a step is false. If a claim
+   shows that, `Not has the place of it. *)
+let prove w a law =
+  match steps_of w law with
+  | [] -> (match decide w a law with `Not v -> `Not (v, None) | (`Proven | `Undecided) as r -> r)
+  | steps ->
+    (* The steps are in the law itself, also if it is about classes. *)
+    let a, law, written =
+      match w.cover a with None -> (a, law, Fun.id) | Some c -> (c.base, c.onto law, c.written)
+    in
+    let at = ref None in
+    let answer f v =
+      if not (w.same f law) then w.answer f v
+      else begin
+        broken := None;
+        match w.answer f v with
+        | `Fails when !broken <> None -> at := !broken; `Bool false
+        | r -> at := None; r
+      end
+    in
+    let w = { w with answer } in
+    let failed v = ignore (answer law v); `Not (written v, !at) in
+    let rec go shown = function
+      | [] -> (
+        match decide_plain { w with steps = { shown; next = None } } a law with
+        | `Not v -> failed v
+        | (`Proven | `Undecided) as r -> r)
+      | (pos, step) :: rest -> (
+        match decide_plain { w with steps = { shown; next = Some step } } a law with
+        | `Proven -> go (step :: shown) rest
+        | `Not v -> failed v
+        | `Undecided ->
+          let how_far = match !progress with Some s -> "; " ^ s | None -> "" in
+          progress := Some (Printf.sprintf "the claim at %s is not proven%s" (place pos) how_far);
+          `Undecided)
+    in
+    go [] steps
+
+(* The message for a law that is false for this value. *)
+let false_law v = function
+  | None -> Printf.sprintf "the law does not hold for %s" v
+  | Some pos -> Printf.sprintf "the law does not hold for %s: the claim at %s is false" v (place pos)
 
 (* Does f give a member of b for every member of a? [gives] asks this about one
    member, and [defined] is true if f gives anything. *)

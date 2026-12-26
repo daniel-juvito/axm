@@ -3,7 +3,7 @@ open Ast
 
 (* Names that are syntax and cannot be bound. *)
 let reserved =
-  [ "fn"; "let"; "claim"; "map"; "set"; "defer"; "if"; "get"; "import"; "export"; "open"; "true"; "false"; "_" ]
+  [ "fn"; "let"; "claim"; "assume"; "map"; "set"; "defer"; "if"; "get"; "import"; "export"; "open"; "true"; "false"; "_" ]
 
 type state = {
   mutable toks : (Lexer.token * pos) list;
@@ -71,6 +71,13 @@ let claim_form pos args =
   | body :: (_ :: _ as rest) -> Let { items = List.concat_map claims (List.rev rest); body }
   | _ -> fail_at pos "`claim` takes claims and then a body, as in claim(=(x, 1), x)"
 
+let if_ pos c a b =
+  let key v = { pos; node = Bool v } in
+  { pos; node = Get ({ pos; node = Map { pairs = [ (key true, a); (key false, b) ]; default = None } }, c) }
+
+(* assume(p, q, body): if p and q are true, body is. The last one comes first. *)
+let assuming pos given body = List.fold_left (fun body p -> if_ pos p body { pos; node = Bool true }) body given
+
 (* Calls whose arguments are not evaluated eagerly. *)
 let call fn args =
   let pos = fn.pos in
@@ -87,10 +94,13 @@ let call fn args =
     | Name "defer", [ e ] -> Defer e
     | Name "defer", _ -> wrong "defer" 1
     | Name "if", [ c; a; b ] ->
-      let key v = { pos; node = Bool v } in
-      let pairs = [ (key true, a); (key false, b) ] in
-      Get ({ pos; node = Map { pairs; default = None } }, c)
+      (if_ pos c a b).node
     | Name "if", _ -> wrong "if" 3
+    | Name "assume", _ -> (
+      match List.rev args with
+      | body :: (_ :: _ as given) ->
+        (assuming pos given body).node
+      | _ -> fail_at pos "`assume` takes what is given and then a body, as in assume(x > 0, x > -1)")
     | Name "get", [ m; k ] -> Get (m, k)
     | Name "get", _ -> wrong "get" 2
     | Name "export", _ ->
