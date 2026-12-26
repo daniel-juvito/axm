@@ -46,17 +46,17 @@ let(
 
   -- ---- lengths ----
 
-  -- The semiring of path lengths from 0 to far, for lib/matrix. It adds with min,
-  -- and multiplies with + that stops at far, which means "no way". So far must be
-  -- more than the length of any path that counts.
-  lengths  => fn(far, (
-                fn(x, and(Number(x), not(x(<)(0)), not(x(>)(far)))),
-                min, far,
-                fn((x, y), min(x(+)(y), far)), 0
-              )),
+  -- The semiring of path lengths, for lib/matrix. A length is a number that is
+  -- not negative, or Inf, which means "no way". It adds with `nearer`, the least
+  -- of two lengths, and multiplies with `then`, one path after the other.
+  Inf      => map((inf, ())),
+  Length   => union(fn(x, and(Number(x), not(x(<)(0)))), {(Inf)}),
+  nearer   => fn((x, y), if(=(x, Inf), y, if(=(y, Inf), x, min(x, y)))),
+  then     => fn((x, y), if(or(=(x, Inf), =(y, Inf)), Inf, x(+)(y))),
+  lengths  => (Length, nearer, Inf, then, 0),
 
   claim(
-    Semiring(lengths(1000)),
+    Semiring(lengths),
 
     map(
       undirected => undirected,
@@ -69,6 +69,7 @@ let(
       distance => distance,
       index_where => index_where,
       connected => connected,
+      Inf => Inf,
       lengths => lengths
     )
   )
