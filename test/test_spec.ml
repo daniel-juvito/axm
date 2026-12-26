@@ -1108,6 +1108,17 @@ power  =>  on(Monoid, fn((S, op, e), fn((x, n), get(map(\n\
     "proof(Integer, fn(n, assume(mod(n * n, 2) = 0,\n  claim(or(mod(n, 2) = 0, mod(n, 2) = 1),\n    mod(n, 2) = 0))))";
   holds ~defs
     "proof(Natural, fn(n, claim((2 * sum_to(n)) = (n * (n + 1)),\n  cubes(n) = (sum_to(n) * sum_to(n)))))";
+  let three =
+    "S        => diff(Number, {-1})\nNonZero  => diff(Number, {0})\nop       => fn((x, y), x + y + (x * y))\n\n\
+     product  => proof((a => NonZero, b => NonZero), (a * b) ≠ 0)\n\
+     closed   => proof((x => S, y => S), op(x, y) ≠ -1, product(x + 1, y + 1))"
+  in
+  quoted three;
+  holds "proof((n => Integer, mod(n * n, 2) = 0),\n  mod(n, 2) = 0,\n  or(mod(n, 2) = 0, mod(n, 2) = 1))";
+  rejects "proof(n => Integer, n > 3)" "the law does not hold for Number 0";
+  rejects "proof((n => Integer, mod(n * n, 2) = 0), mod(n, 2) = 0)" "this proof has a gap";
+  holds ~defs:(three ^ "\n") "proof((), Group(S, op, 0), closed)";
+  rejects ~defs:three "proof((), Group(S, op, 0))" "this proof has a gap: the operation stays in the set";
   holds "proof(Group, fn((S, op, e), iso(S, S, inverse(S, op, e), inverse(S, op, e))))  =  ()";
   (* The definitions in the spec, and what is built in. *)
   List.iter

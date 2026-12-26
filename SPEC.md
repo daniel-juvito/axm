@@ -1571,6 +1571,56 @@ proof(Natural, fn(n, Metric(Word(Char, n), hamming)))    -- passed
 
 A law about lists of one given length, such as `Metric(Word(Char, 3), hamming)`, is also proven if it holds for every length. If it does not, that says nothing about length 3, so it is never a reason to reject the law.
 
+### Proofs and Theorems
+
+`proof(assumption, claim, steps)` proves a claim, and its value is a `Theorem`:
+
+```
+proof((n => Integer, mod(n * n, 2) = 0),
+  mod(n, 2) = 0,
+  or(mod(n, 2) = 0, mod(n, 2) = 1))      -- a Theorem
+```
+
+- The assumption has the variables, each with its type, and then the conditions. `n => Integer` says that `n` is any member of `Integer`. If there is nothing to assume, it is `()`.
+- The claim has to be true for all these values.
+- The steps may be left out. More than one are written in brackets. Each step is proven first, from the assumption and the steps before it, and then used. No step needs a reason: the checker looks for it.
+
+A proof that is false for some value is rejected, and so is one with a gap:
+
+```
+proof(n => Integer, n > 3)                             -- rejected: not for 0
+proof((n => Integer, mod(n * n, 2) = 0), mod(n, 2) = 0)
+-- rejected: this proof has a gap
+```
+
+Only if the types or the claim use something that is not known before the program runs, a gap is a warning. It is an error when the program gets there.
+
+A theorem can be a step of another proof. `product(x + 1, y + 1)` is what `product` says about `x + 1` and `y + 1`. Then it only has to be proven that both are in the types of `product`:
+
+```
+S        => diff(Number, {-1})
+NonZero  => diff(Number, {0})
+op       => fn((x, y), x + y + (x * y))
+
+product  => proof((a => NonZero, b => NonZero), (a * b) ≠ 0)
+closed   => proof((x => S, y => S), op(x, y) ≠ -1, product(x + 1, y + 1))
+```
+
+Without values, the whole theorem is the step. A program proves a property of its own operation in this way:
+
+```
+proof((), Group(S, op, 0), closed)     -- a Theorem
+proof((), Group(S, op, 0))
+-- rejected: this proof has a gap: the operation stays in the set
+```
+
+A `Theorem` is a value, so `export(product)` makes it available to other files.
+
+- Only `proof` makes one. `Theorem(x)` asks whether `x` is one, as `Theory(x)` does for a Theory.
+- It keeps its assumption. A theorem that assumes something impossible says nothing: `proof((n => Integer, n < n), 1 = 2)` is a `Theorem`, but it cannot show that `1 = 2`.
+- Two theorems are equal if they say the same. The names of the variables and the steps do not matter. `(n + n) = (2 * n)` and `(2 * n) = (n + n)` are not the same.
+- `=` and claims do not look for theorems. What a program gives does not depend on the proofs in it.
+
 ### Laws with Several Variables
 
 A law about several values is a law about tuples. `product(A, B, ...)` is the type of the tuples with a first part in `A`, a second in `B`, and so on. `×` is another name for it:

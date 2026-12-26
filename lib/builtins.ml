@@ -246,7 +246,13 @@ let predicates ctx : t Subtype.world =
       in
       Some { Subtype.base; onto; member; written = member }
   in
-  { cover; assumed = []; pending = []; laws = []; steps = Subtype.no_steps;
+  let given p q =
+    match Structure.given.node with
+    | Fn (params, body) ->
+      Closure { params; body; env = { modul = Subtype.no_module; vars = [ ("p", p); ("q", q) ] }; folds = [] }
+    | _ -> assert false
+  in
+  { cover; given; assumed = []; pending = []; laws = []; steps = Subtype.no_steps;
     apart = (fun f -> ignore (Subtype.quietly ctx (fun () -> f ctx.pos)));
     same = same 4;
     name = (function
@@ -263,6 +269,7 @@ let predicates ctx : t Subtype.world =
         | Builtin { made = Restricted r; _ } -> Some (`On (r.domain, r.inside))
         | Builtin { made = Inverse_of { set; op; e; proven = true }; _ } -> Some (`Inverse (set, op, e))
         | Builtin { made = Quotient_of { set; rel; proven }; _ } -> Some (`Quotient (set, rel, proven))
+        | Builtin { made = Theorem_of { set; statement }; _ } -> Some (`Theorem (set, statement))
         | Builtin { made = Class_maker q; _ } -> Some (`Class_of q)
         | Builtin { made = Class_of { quotient; member }; _ } -> Some (`Class (quotient, member))
         | Builtin { made = Lifted { domain; inside }; _ } -> Some (`Lift (domain, inside))
@@ -337,7 +344,11 @@ let strict_subtype ctx a b =
   | None -> undecided ctx a b
 
 let same_type ctx a b =
-  Subtype.same_type (predicates ctx) a b
+  match a, b with
+  | Builtin { made = Theorem_of s; _ }, Builtin { made = Theorem_of t; _ } ->
+    `Answer (Subtype.same_theorem (predicates ctx) (s.set, s.statement) (t.set, t.statement))
+  | _ when is_theorem a || is_theorem b -> `Answer false
+  | _ -> Subtype.same_type (predicates ctx) a b
 
 (* ---- functions from a to b ---- *)
 
@@ -686,6 +697,7 @@ let types =
         Bool (match pure ctx v with Num _ -> true | _ -> false));
     fn1 "Integer" ~strict:false (fun ctx v ->
         Bool (match pure ctx v with Num q -> Range.is_whole q | _ -> false));
+    fn1 "Theorem" ~strict:false (fun ctx v -> Bool (is_theorem (pure ctx v)));
     fn1 "Theory" ~strict:false (fun ctx v -> Bool (match pure ctx v with Theory _ -> true | _ -> false));
     fn1 "Tagged" ~strict:false (fun ctx v ->
         if is_open v then fail ctx "cannot decide whether a function is Tagged";
@@ -738,7 +750,7 @@ let is_elements ctx = function
   | _ -> false
 
 (* Do these parts follow the laws of this structure? *)
-let structure ctx name args =
+let structure ?(laws = []) ?(theorems = []) ctx name args =
   let pos = ctx.pos in
   let split what n v = List.map (strict ctx) (unpack ctx (fun () -> what) n v) in
   let parts =
@@ -782,10 +794,68 @@ let structure ctx name args =
           Subtype.trying w (fun t -> t.law w (product sets) test);
           `Proven
         end
-        else Subtype.decide (predicates ctx) (product sets) test)
+        else
+          let set = product sets in
+          Subtype.by_theorems { (predicates ctx) with laws } theorems set test (fun w -> Subtype.decide w set test))
   in
   ctx.pos <- pos;
   answer
+
+(* ---- theorems ---- *)
+
+(* The value of proof((x => T, p), q, steps), see Parser.proof_form. Nothing else
+   makes one. Called with values of its set, it gives what it says about them. *)
+let theorem set statement =
+  let run ctx = function
+    | [ v ] ->
+      if not (boolean ctx "Theorem" (strict ctx (apply ctx set v))) then
+        fail ctx "this theorem is not about %s" (describe v);
+      strict ctx (apply ctx statement v)
+    | _ -> assert false
+  in
+  Builtin { name = "Theorem"; arity = 1; strict = false; made = Theorem_of { set; statement }; run }
+
+let prove ctx set law statement about facts =
+  let pos = ctx.pos in
+  let set = as_type ctx "proof" set in
+  let theorems =
+    List.filter_map
+      (fun v ->
+        match strict ctx v with
+        | Builtin { made = Theorem_of t; _ } -> Some (t.set, t.statement)
+        | Bool true -> None
+        | Bool false -> Ast.fail_at pos "%s" Structure.false_step
+        | v -> Ast.fail_at pos "%s" (Structure.no_step (describe v)))
+      (slice ctx "proof" facts)
+  in
+  let w = { (predicates ctx) with laws = ctx.laws } in
+  let plain () =
+    match Subtype.by_theorems w theorems set statement (fun w -> Subtype.prove w set law) with
+    | `Proven -> ()
+    | `Not (Tuple [], None) -> Ast.fail_at pos "the claim is false"
+    | `Not (v, claim) -> Ast.fail_at pos "%s" (Subtype.false_law (Structure.describe v) claim)
+    | `Undecided -> Ast.fail_at pos "%s" (Structure.not_proven "")
+  in
+  (match about with
+   | Tuple [ f; parts ] -> (
+     match strict ctx f with
+     | Builtin { name; made = Itself; _ } when List.mem_assoc name Structure.all -> (
+       let args = unpack ctx (fun () -> "`" ^ name ^ "`") (Structure.arity name) (apply ctx parts unit) in
+       match structure ~laws:ctx.laws ~theorems ctx name (List.map (strict ctx) args) with
+       | `Proven -> ()
+       | `Broken why -> Ast.fail_at pos "the claim %s is false: %s" name why
+       | `Open laws -> Ast.fail_at pos "%s" (Structure.not_proven laws))
+     | _ -> plain ())
+   | _ -> plain ());
+  ctx.pos <- pos;
+  ctx.laws <- Subtype.with_law w (set, statement) ctx.laws;
+  theorem set statement
+
+let theorem_form =
+  Builtin
+    (fn "theorem" 5 (fun ctx -> function
+       | [ set; law; statement; about; facts ] -> prove ctx set law statement about facts
+       | _ -> assert false))
 
 let structures =
   List.map
@@ -1137,6 +1207,9 @@ let register () =
     Hashtbl.replace symbols "→" (Hashtbl.find builtins "functions");
     (* Only the laws use this one. A program cannot write it. *)
     Hashtbl.replace symbols (fst same) (snd same);
+    (* What the parser makes of a proof and of a claim about one *)
+    Hashtbl.replace symbols "theorem" theorem_form;
+    Hashtbl.replace symbols "Theorem" (Hashtbl.find builtins "Theorem");
     List.iter
       (fun t ->
         Hashtbl.replace builtins t
