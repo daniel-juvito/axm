@@ -97,6 +97,8 @@ What is not proven is a warning (section 8 of the spec). Limits so far:
 - [x] Proof by induction on a list, such as for functors with a recursive `fmap`
 - [x] A proven law can be used by the laws after it
 - [x] Steps in a proof, with `assume` and `claim` inside a law (issue 52)
+- [x] `proof(assumption, claim, steps)`, which gives a `Theorem` that other proofs can use (issue 91)
+- [ ] Only that form: rewrite `proof(T, law)` and remove `assume` (issue 91)
 
 ## Stage 5 — Production Runtime
 
