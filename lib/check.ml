@@ -2546,7 +2546,30 @@ and settle st = function
 
 (* A set read as a type, as in Builtins. None when it is not known. *)
 and as_type st who v =
+  let rec has_class = function
+    | Tuple vs -> List.exists has_class vs
+    | List (cells, _) -> List.exists has_class cells
+    | v -> is_class v
+  in
   match v with
+  | Map ({ default = None; _ } as m) when List.exists (fun (k, _) -> has_class k) m.entries ->
+    let known = ref true in
+    let is_in (k, t) =
+      settle st k;
+      match strict st (force st t) with
+      | Bool (Some yes) -> if yes then Some k else None
+      | Bool None | Any | Union _ -> unsure st; known := false; None
+      | v -> fail st "`%s` expects a type or a set, got a map to %s" who (describe v)
+    in
+    let ks = List.filter_map is_in m.entries in
+    let at = Map { m with entries = List.mapi (fun i k -> (Num (Is (Q.of_int i)), ready k)) ks } in
+    if not !known then None
+    else if ks = [] then Some (Map { empty_map with default = Some (ready (Bool (Some false))) })
+    else (
+      match (Structure.one_of (List.length ks)).node with
+      | Fn (params, body) ->
+        Some (Fn { params; body; env = { modul = no_module; vars = [ ("k", at) ]; known = [] }; folds = [] })
+      | _ -> assert false)
   | Map ({ default = None; _ } as m) ->
     let rec has_function = function
       | Tuple vs -> List.exists has_function vs
@@ -2554,6 +2577,7 @@ and as_type st who v =
       | Map { entries; default = None; _ } ->
         List.exists
           (function _, { state = Done v; _ } -> has_function v | _ -> false) entries
+      | Kind _ -> false  (* it may be a class *)
       | v -> is_function v
     in
     let known = ref true in
@@ -2811,9 +2835,16 @@ and lift st a f =
 
 (* The y with op(x, y) = e, in a group. *)
 and inverse st set op e x =
+  let covered = (predicates st).cover set <> None in
+  (* Is all of it known, also inside classes? *)
+  let rec is_exact = function
+    | Builtin { name = "class"; arg = Some (Tuple [ _; x ]) } -> is_exact x
+    | Tuple vs -> List.for_all is_exact vs
+    | v -> exact st v <> None
+  in
   each st x (fun x ->
       match exact st x, op, x with
-      | Some v, _, _ -> (
+      | v, _, _ when covered && is_exact x || v <> None -> (
         let env = { modul = no_module; vars = [ ("op", op); ("e", e); ("x", x) ]; known = [] } in
         let is =
           match Structure.inverts.node with
@@ -2821,12 +2852,20 @@ and inverse st set op e x =
           | _ -> assert false
         in
         let f = Builtin { name = "inverse"; arg = Some (Tuple [ set; op; e ]) } in
-        match aside st (fun () -> Subtype.inverse (predicates st) (set, op, e) f ~is v) with
-        | Some y -> describe_value y
+        let answer () =
+          if covered then Subtype.inverse_class (predicates st) (set, op, e) f ~is x
+          else Option.map describe_value (Subtype.inverse (predicates st) (set, op, e) f ~is (Option.get v))
+        in
+        match aside st answer with
+        | Some y -> y
         | None -> unproven st "an inverse that is not found"; Any)
       | None, Op "+", Num n -> Num (Range.neg n)
       | None, Op "*", Num n when not (Range.mem Q.zero n) -> Num (Range.div (Is Q.one) n)
-      | _ -> unsure st; Any)
+      | _ ->
+        unsure st;
+        match set with
+        | Builtin { name = "quotient"; _ } -> Builtin { name = "class"; arg = Some (Tuple [ set; Any ]) }
+        | _ -> Any)
 
 (* The argument of on(a, f), as in Builtins, with what is known about it because
    it is in a. *)
@@ -3246,7 +3285,67 @@ and predicates st : v Subtype.world =
       | _ -> assert false)
     | _ -> assert false
   in
-  { assumed = []; pending = []; laws = []; steps = Subtype.no_steps;
+  let rec covered t : v Structure.covered =
+    match opened t with
+    | Builtin { name = "quotient"; arg = Some (Tuple [ set; _; _ ]) } as q ->
+      Classes { of_ = Builtin { name = "class"; arg = Some q }; members = covered set }
+    | Builtin { name = "product"; arg = Some (Tuple ts) } -> Tuples (List.map covered ts)
+    | Fn { env = { modul; vars; _ }; _ } when modul == no_module && List.mem_assoc "k" vars -> (
+      match List.assoc "k" vars with
+      | Map m as at ->
+        let places = List.map (fun (k, _) -> (k, ready (Bool (Some true)))) m.entries in
+        Listed { places = Map { m with entries = places; default = Some (ready (Bool (Some false))) }; at }
+      | _ -> Itself t)
+    | Fn { params = [ "x" ]; body; env = { modul; vars; _ }; _ } when modul == no_module -> (
+      match Subtype.asks body with
+      | None -> Itself t
+      | Some tests -> (
+        let tests = List.map (fun (x, yes) -> (List.assoc_opt x vars, yes)) tests in
+        if List.exists (fun (t, _) -> t = None) tests then Itself t
+        else
+          let tests = List.map (fun (t, yes) -> (Option.get t, yes)) tests in
+          let is_quotient (t, yes) = yes && Structure.is_covered (covered t) in
+          match List.partition is_quotient tests with
+          | (all, _) :: more, others -> Some_of { all = covered all; tests = more @ others }
+          | [], _ -> Itself t))
+    | _ -> Itself t
+  in
+  let cover t =
+    match covered t with
+    | c when not (Structure.is_covered c) -> None
+    | c ->
+      let types, test, law, vars = Structure.cover c in
+      let function_ (e : Ast.t) vars =
+        match e.node with
+        | Fn (params, body) -> Fn { params; body; env = { modul = no_module; vars; known = [] }; folds = [] }
+        | _ -> assert false
+      in
+      let base = match types with [ t ] -> t | ts -> Builtin { name = "product"; arg = Some (Tuple ts) } in
+      let base =
+        match test with
+        | None -> base
+        | Some test ->
+          let logic = [ ("and", Op "and"); ("or", Op "or"); ("not", Builtin { name = "not"; arg = None }) ] in
+          Fn
+            { params = [ "x" ]; body = Subtype.algebra "inter" Ast.no_pos 2; folds = [];
+              env =
+                { modul = no_module; known = [];
+                  vars = (Subtype.part 1, base) :: (Subtype.part 2, function_ test vars) :: logic } }
+      in
+      let onto f = function_ law (("law", f) :: vars) in
+      let member v =
+        let id = Builtin { name = "id"; arg = None } in
+        Option.value (quietly (fun () -> pure st (apply st (onto id) (describe_value v)))) ~default:Any
+      in
+      let rec text v =
+        match v with
+        | v when is_class v -> Value.class_text (show `Done v)
+        | Tuple vs -> Value.Tuple (List.map text vs)
+        | v -> Option.value (exact st v) ~default:Value.Wild
+      in
+      Some { Subtype.base; onto; member; written = (fun v -> text (member v)) }
+  in
+  { cover; assumed = []; pending = []; laws = []; steps = Subtype.no_steps;
     apart = apart st;
     same = same 4;
     name = (function

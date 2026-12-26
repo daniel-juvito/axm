@@ -34,6 +34,16 @@ type 'f constant =
   | `On of 'f * 'f | `Inverse of 'f * 'f * 'f
   | `Quotient of 'f * 'f * bool | `Class_of of 'f | `Class of 'f * 'f | `Lift of 'f * 'f ]
 
+(* A type with quotients in it, seen through what its classes are made of. Every
+   member of [base] stands for a member of the type, and every member of the type
+   has one that stands for it. *)
+type 'f cover = {
+  base : 'f;
+  onto : 'f -> 'f;  (* a function on the type, as one on [base] *)
+  member : Value.t -> 'f;  (* what a member of [base] stands for *)
+  written : Value.t -> Value.t;  (* the same, to write it in a message *)
+}
+
 (* The claims that a law has as steps of its own proof, from the first to the
    last. Each is proven alone, with those before it, and then used. *)
 type steps = {
@@ -42,6 +52,7 @@ type steps = {
 }
 
 type 'f world = {
+  cover : 'f -> 'f cover option;  (* None if there is no quotient in this type *)
   view : 'f -> 'f shape;
   same : 'f -> 'f -> bool;
   name : 'f -> string option;  (* of a builtin function or an operator *)
@@ -204,6 +215,19 @@ let algebra op pos count =
     in
     Hashtbl.replace bodies (op, count, pos) body;
     body
+
+(* What is asked in inter(A, B) and diff(A, B): the names of the parts, and
+   whether the answer has to be true. *)
+let asks (body : Ast.t) =
+  let test (e : Ast.t) =
+    match e.node with
+    | Call ({ node = Name "not"; _ }, [ { node = Call ({ node = Name t; _ }, [ { node = Name "x"; _ } ]); _ } ]) -> (t, false)
+    | Call ({ node = Name t; _ }, [ { node = Name "x"; _ } ]) -> (t, true)
+    | _ -> raise Exit
+  in
+  match body.node with
+  | Call ({ node = Name "and"; _ }, tests) -> (match List.map test tests with ts -> Some ts | exception Exit -> None)
+  | _ -> None
 
 (* ---- reading definitions ---- *)
 
@@ -1500,6 +1524,8 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
       else all (List.map2 (fun a b () -> equal a b) a b)
     | Tag (s, a), Tag (t, b) -> if s = t then equal a b else Some false
     | Data a, Data b -> Some (same_value a b)
+    (* Equal members give equal classes. The value that this finds is tried. *)
+    | Class (p, a), Class (q, b) when !solving <> None && w.same p q -> equal a b
     | Class (p, a), Class (q, b) when w.same p q -> (
       match w.constant p with
       | Some (`Quotient (_, r, true)) -> truth (apply (Known r) (Parts [ a; b ]))
@@ -1768,7 +1794,15 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
       | _ -> List.fold_left (fun acc a -> apply op (Parts [ acc; a ])) x (items arg))
     | (Poly _ | Letter _ | Truth _ | Parts _) when is_function arg -> Start (f, arg)
     | Known f -> (
-      let member a = match apply (Known a) arg with Truth (Some true) -> () | _ -> raise No_answer in
+      let member a =
+        let equations = !solving in
+        match apply (Known a) arg with
+        | Truth (Some true) -> solving := equations
+        | (exception No_answer) when equations <> None ->
+          (* It is asked again when there is a solution. *)
+          solving := equations
+        | _ -> raise No_answer
+      in
       match w.constant f with
       | Some (`On (a, f)) -> member a; apply (Known f) arg
       | Some (`Inverse (s, op, e)) ->
@@ -2107,7 +2141,19 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
     let new_ () = match unknown () with Some i -> i | None -> raise No_answer in
     let unknowns = ref [] in
     let number _ = let i = new_ () in unknowns := i :: !unknowns; Poly.variable i in
-    let y = term_of_form number (form w t) in
+    let rec some_value t =
+      match w.constant t, w.view t with
+      | Some (`Quotient (s, _, _)), _ -> Class (t, some_value s)
+      | _, Product ts when w.cover t <> None -> Parts (List.map some_value ts)
+      | _ -> term_of_form number (form w t)
+    in
+    let y = some_value t in
+    let rec is_member t y =
+      match w.constant t, w.view t, y with
+      | Some (`Quotient (s, _, _)), _, Class (_, x) -> is_member s x
+      | _, Product ts, Parts ys when List.compare_lengths ts ys = 0 -> List.for_all2 is_member ts ys
+      | _ -> (match apply (Known t) y with Truth (Some true) -> true | _ -> false)
+    in
     let is_true = function Truth (Some true) -> true | _ -> false in
     let equations =
       solving := Some (!unknowns, []);
@@ -2164,7 +2210,7 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
       | _ -> ()
     in
     characters y;
-    if not (List.for_all (fun holds -> is_true (holds y)) (List.map apply (Known t :: also) @ conditions)) then
+    if not (is_member t y && List.for_all (fun holds -> is_true (holds y)) (List.map apply also @ conditions)) then
       raise No_answer;
     y
   (* a / b, for a b that is known not to be 0. *)
@@ -3195,7 +3241,7 @@ let trying w f =
         total := a; work := b; nested := c; progress := d; preferred := e; mentioned := g;
         trial := Some t)
 
-let decide w a b =
+let decide_plain w a b =
   let { values; search } = !mentioned in
   altogether @@ fun () ->
   mentioning none @@ fun () ->
@@ -3210,6 +3256,12 @@ let decide w a b =
     if List.for_all tried values then `Undecided
     else match search (fun () -> refuted w a b values) with Some v -> `Not v | None -> `Undecided)
   | r -> r
+
+(* A law about classes is one about what they are made of. *)
+let decide w a b =
+  match w.cover a with
+  | None -> decide_plain w a b
+  | Some c -> (match decide_plain w c.base (c.onto b) with `Not v -> `Not (c.written v) | r -> r)
 
 (* The claims in a law, from the first to the last. Those in a function that the
    law makes are not for all values of the law, so they are no steps. *)
@@ -3240,6 +3292,10 @@ let prove w a law =
   match steps_of w law with
   | [] -> (match decide w a law with `Not v -> `Not (v, None) | (`Proven | `Undecided) as r -> r)
   | steps ->
+    (* The steps are in the law itself, also if it is about classes. *)
+    let a, law, written =
+      match w.cover a with None -> (a, law, Fun.id) | Some c -> (c.base, c.onto law, c.written)
+    in
     let at = ref None in
     let answer f v =
       if not (w.same f law) then w.answer f v
@@ -3251,14 +3307,14 @@ let prove w a law =
       end
     in
     let w = { w with answer } in
-    let failed v = ignore (answer law v); `Not (v, !at) in
+    let failed v = ignore (answer law v); `Not (written v, !at) in
     let rec go shown = function
       | [] -> (
-        match decide { w with steps = { shown; next = None } } a law with
+        match decide_plain { w with steps = { shown; next = None } } a law with
         | `Not v -> failed v
         | (`Proven | `Undecided) as r -> r)
       | (pos, step) :: rest -> (
-        match decide { w with steps = { shown; next = Some step } } a law with
+        match decide_plain { w with steps = { shown; next = Some step } } a law with
         | `Proven -> go (step :: shown) rest
         | `Not v -> failed v
         | `Undecided ->
@@ -3276,6 +3332,9 @@ let false_law v = function
 (* Does f give a member of b for every member of a? [gives] asks this about one
    member, and [defined] is true if f gives anything. *)
 let maps_into w a ~gives ~defined =
+  let a, gives, defined =
+    match w.cover a with Some c -> (c.base, c.onto gives, c.onto defined) | None -> (a, gives, defined)
+  in
   match decide w a gives with
   | `Undecided ->
     let fails v = holds w a v = Some true && w.answer defined v = `Fails in
@@ -3311,6 +3370,52 @@ let inverse w (s, op, e) f ~is x =
              by_cases ~result w nothing (fun _ -> false) [] (fun _ lo hi -> simplest lo hi) (fun _ -> true)
                s f x));
       !found)
+
+(* The same in a set with quotients in it. The answer is what is found in the
+   base of its cover. *)
+let inverse_class w (s, op, e) f ~is x =
+  match w.cover s with
+  | None -> None
+  | Some c -> (
+    let w = { w with constant = (fun g -> if g == f then Some (`Inverse (s, op, e)) else w.constant g) } in
+    let is = c.onto is in
+    let right y = holds w c.base y = Some true && holds w is y = Some true in
+    altogether @@ fun () ->
+    match limited (fun () -> members w depth c.base) with
+    | Some ys -> Option.map c.member (List.find_opt right ys)
+    | None ->
+      let found = ref None in
+      let rec leaves s t =
+        match w.constant s, w.view s, t with
+        | Some (`Quotient (s, _, _)), _, Class (_, t) -> leaves s t
+        | _, Product ss, Parts ts when w.cover s <> None && List.compare_lengths ss ts = 0 ->
+          List.concat (List.map2 leaves ss ts)
+        | _ -> [ closed t ]
+      in
+      let result t =
+        let ys = leaves s t in
+        if !found = None && not (List.mem None ys) then
+          match List.filter_map Fun.id ys with
+          | [ y ] when right y -> found := Some y
+          | ys when right (Value.Tuple ys) -> found := Some (Value.Tuple ys)
+          | _ -> ()
+      in
+      let rec known x =
+        match w.constant x with
+        | Some (`Num q) -> Poly (Poly.constant q)
+        | Some (`Char c) -> Letter (Poly.constant (Q.of_int c))
+        | Some (`Bool b) -> Truth (Some b)
+        | Some (`Tuple xs) -> Parts (List.map known xs)
+        | Some (`Class (q, x)) -> Class (q, known x)
+        | Some `Empty -> Items []
+        | Some (`Cells xs) -> Items (List.map (fun x -> One (known x)) xs)
+        | _ -> raise No_answer
+      in
+      ignore
+        (limited (fun () ->
+             by_cases ~result w (fun _ -> None) (fun _ -> false) [] (fun _ lo hi -> simplest lo hi) (fun _ -> true)
+               s f (known x)));
+      Option.map c.member !found)
 
 let sub w a b =
   match decide w a b with `Proven -> Some true | `Not _ -> Some false | `Undecided -> None
