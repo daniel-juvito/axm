@@ -3467,6 +3467,52 @@ let geometry () =
   holds "×(Line, Point, Point, Point)" (areas "mirror(w)" "neg");
   wrong three "fn((p, q, r), let(m => mirror((0, 1, 0)), area(m(p), m(q), m(r)) = area(p, q, r)))"
 
+(* examples/lib/quantum.axm *)
+let quantum () =
+  let lib name = Filename.concat (Sys.getcwd ()) ("../examples/lib/" ^ name) in
+  let defs =
+    Printf.sprintf "open(import(\"%s\"))\nTwo => ×(State, State)\nPairs => states(two_qubits)\n" (lib "quantum")
+  in
+  let is src want = passed (defs ^ src) want and no src want = rejected (defs ^ src) want in
+  let law t body = Printf.sprintf "%sproof(%s, %s)" defs t body in
+  let holds t body = passed (law t body) "()" in
+  let wrong t body = rejected (law t body) "the law does not hold for" in
+  is "claim(VectorSpace(vectors(qubit)), 1)" "1";
+  (* The same numbers as the complex numbers of hypercomplex.axm. *)
+  passed
+    (defs ^ Printf.sprintf "H => import(\"%s\")\n" (lib "hypercomplex")
+    ^ "proof(×(Amplitude, Amplitude), fn((x, y), and(mul(x, y) = H(complex_mul)(x, y), \
+       add(x, y) = H(complex_add)(x, y), conj(x) = H(conjugate)(H(complex))(x), \
+       size2(x) = H(norm_of)(H(complex))(x))))")
+    "()";
+  (* The first value of an inner product is conjugated, the second is not. *)
+  is "[braket(scale(i, up), up), braket(up, scale(i, up))]" "[(0, -1), (0, 1)]";
+  is "[(bra(up) . ket(down))((1, 0)), (bra(up) . ket(up))((2, 3))]" "[(0, 0), (2, 3)]";
+  wrong "Two" "fn((x, y), braket(x, y) = braket(y, x))";
+  (* Probabilities, also for states of any length. *)
+  is "[probability(up, plus(up, down)), probability(down, plus(up, scale((0, 2), down)))]" "[1/2, 4/5]";
+  is "[expectation(spin(3, 0, 4))(up), expectation(X)(plus(up, down)), expectation(Y)(up)]" "[4, 1, 0]";
+  no "probability(up, ((0, 0), (0, 0)))" "is not in the domain";
+  holds "Nonzero" "fn(x, probability(x, x) = 1)";
+  holds "Nonzero" "fn(x, (probability(up, x) + probability(down, x)) = 1)";
+  wrong "Nonzero" "fn(x, probability(up, x) = probability(down, x))";
+  (* The Pauli matrices. i times a Hermitian operator is not Hermitian. *)
+  holds "State" "fn(x, commutator(X, Y)(x) = scale((0, 2), Z(x)))";
+  wrong "State" "fn(x, commutator(X, Y)(x) = scale(i, Z(x)))";
+  wrong "State" "fn(x, commutator(X, Y)(x) = scale((0, -2), Z(x)))";
+  wrong "Two" "fn((x, y), let(A => fn(v, scale(i, v)), braket(x, A(y)) = braket(A(x), y)))";
+  (* Two qubits. *)
+  holds "Two" "fn((x, y), both(X, Y)(tensor(x, y)) = tensor(X(x), Y(y)))";
+  holds "Two" "fn((x, y), not(entangled(tensor(x, y))))";
+  is "[entangled((up, down)), entangled((down, down)), entangled((up, scale(real(-1), down)))]" "[true, false, true]";
+  is "controlled(Z)(tensor(down, down)) = tensor(down, scale(real(-1), down))" "true";
+  is "states(pairs(two_qubits))(((up, down), (down, up)))" "true";
+  (* No cloning. A machine that is right for |0> and |1> alone exists. *)
+  let machine rest = "fn((p, q), not(and(p = tensor(up, up), q = tensor(down, down)" ^ rest ^ ")))" in
+  holds "×(Pairs, Pairs)"
+    (machine ", let(r => plus(up, down), sum_in(two_qubits)(p, q) = tensor(r, r))");
+  wrong "×(Pairs, Pairs)" (machine "")
+
 (* Types that are a number or one of a few other values. *)
 let infinities () =
   let defs =
@@ -3713,7 +3759,7 @@ let () =
       ("endings", endings); ("sessions", sessions); ("subgroups", subgroups); ("metrics", metrics);
       ("alphabets", alphabets); ("unknown_lists", unknown_lists);
       ("squares", squares); ("hypercomplex", hypercomplex); ("derivatives", derivatives);
-      ("geometry", geometry); ("long_loops", long_loops);
+      ("geometry", geometry); ("quantum", quantum); ("long_loops", long_loops);
       ("random_loops", fun () -> random_loops 250); ("random", random 30_000);
       ("random_library", random ~library:true 6_000) ];
   Sys.remove temp;
