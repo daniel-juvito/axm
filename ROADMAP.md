@@ -69,6 +69,7 @@ What is not proven is a warning (section 8 of the spec). Limits so far:
 - [x] Proof of equations between polynomials, such as distributivity on `Number`
 - [x] Proof by linear arithmetic on `Number`, such as `Semigroup(Number, max)`
 - [x] Proof by linear arithmetic on whole numbers, with `div` and `mod` by a constant
+- [x] Proofs about a type with numbers and a few other values, such as `union(Number, {(Inf)})`
 - [x] `Integer`, a built-in type
 - [x] User-defined operators are ordinary functions: `op(x, y, z)` is a fold if the module claims `Semigroup(T, op) = true`, and an error without the claim
 - [x] Structures with one operation — Magma, Semigroup, Monoid, Group, Abelian
