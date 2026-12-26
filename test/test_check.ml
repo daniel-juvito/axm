@@ -1154,6 +1154,16 @@ let integers () =
   bool ("sub(×(Number, Number), " ^ omega ^ ")") "false";
   rejected "proof(Number, fn(x, or(not(Integer(x)), ≠(mod(x, 1000), 567), <(x, 5000))))" "the law does not hold for Number 5567";
   rejected "proof(Integer, fn(x, ≠(mod(x, 77), 60)))" "the law does not hold for Number";
+  (* Congruence, as in examples/lib/prelude.axm. Its laws are proven there. *)
+  let congruent = "congruent = fn(n, fn((a, b), =(mod(a(-)(b), n), 0)))\n" in
+  bool (congruent ^ "[congruent(5)(12, 2), congruent(12)(-7, 5), congruent(-5)(12, 2), congruent(12)(5, 6)]")
+    "[true, true, true, false]";
+  let implies n m =
+    Printf.sprintf "%sproof(×(Integer, Integer), fn((a, b), if(congruent(%d)(a, b), congruent(%d)(a, b), true)))" congruent n m
+  in
+  bool (implies 6 3) "()";
+  rejected (implies 3 6) "the law does not hold for tuple (0, 3)";
+  rejected (congruent ^ "congruent(0)(3, 3)") "division by zero";
   (* Linear.solve says yes and no exactly where there are and are not whole
      numbers. In a box they can all be tried. *)
   Random.init 16;
@@ -2691,7 +2701,63 @@ let random_loops n =
       (fun () -> shown v)
   done
 
+(* examples/lib/group.axm, whose names come before each program. The program in
+   examples/group.axm shows what holds; these are mostly the ways to fail. *)
+let groups () =
+  let library = In_channel.with_open_bin "../examples/lib/group.axm" In_channel.input_all in
+  let defs =
+    library
+    ^ {|
+Z6      = {0, 1, 2, 3, 4, 5}
+plus6   = fn((x, y), mod(x(+)(y), 6))
+at      = fn((p, i), let(((a, b, c), p), get(map((0, a), (1, b), (2, c)), i)))
+after   = fn((p, q), let(((a, b, c), q), (at(p, a), at(p, b), at(p, c))))
+still   = (0, 1, 2)
+Turns   = {(0, 1, 2), (1, 2, 0), (2, 0, 1)}
+Flip    = {(0, 1, 2), (1, 0, 2)}
+S3      = union(Turns, {(1, 0, 2), (0, 2, 1), (2, 1, 0)})
+|}
+  in
+  (* The proofs of the library print (). *)
+  let is src want =
+    let v, r, _ = both (prelude ^ "\n" ^ defs ^ src) in
+    let ok =
+      v = Passed && match r with Ok out -> String.ends_with ~suffix:(";" ^ want) out | Error _ -> false
+    in
+    check ("groups: " ^ src) ok (fun () -> shown v ^ "\n     interpreter: " ^ show r)
+  in
+  let no src want = rejected (defs ^ src) want in
+  (* A subgroup has members of the group only, e, all products and inverses. *)
+  is "Subgroup(Z6, plus6, 0)({0, 2, 4})" "true";
+  is "Subgroup(Z6, plus6, 0)({0, 6})" "false";
+  is "Subgroup(Z6, plus6, 0)({1, 3, 5})" "false";
+  is "Subgroup(Integer, +, 0)(fn(n, and(Integer(n), not(n(<)(0)))))" "false";
+  is "Subgroup(Number, +, 0)(Integer)" "true";
+  is "Subgroup(S3, after, still)({(0, 1, 2), (1, 2, 0)})" "false";
+  (* The functions work over a group only. *)
+  no "Subgroup(Number, *, 1)({1})" "is not in the domain Group";
+  no "coset({0, 1}, +, 0)({0})(0)" "is not in the domain Group";
+  no "coset(Z6, plus6, 0)({0, 3})(7)(1)" "is not in the domain";
+  (* Cosets. All of them have as many members as the subgroup. *)
+  is "lmap(coset(Z6, plus6, 0)({0, 2, 4})(1), [0, 1, 2, 3, 4, 5, 6])"
+    "[false, true, false, true, false, true, false]";
+  is "sub(coset(Integer, +, 0)(Even)(1), Integer)" "true";
+  is "same(coset(Integer, +, 0)(Even)(1), coset(Integer, +, 0)(Even)(2))" "false";
+  is "same(coset(S3, after, still)(Flip)((1, 2, 0)), {(1, 2, 0), (2, 1, 0)})" "true";
+  is "same(right_coset(S3, after, still)(Flip)((1, 2, 0)), {(1, 2, 0), (0, 2, 1)})" "true";
+  (* Each law of an action can fail alone. *)
+  is "Action(Integer, +, 0)({0, 1}, +)" "false";
+  is "Action(Z6, plus6, 0)(Number, fn((g, x), 0))" "false";
+  is "Action(S3, after, still)(S3, fn((g, x), after(x, g)))" "false";
+  is "Action(S3, after, still)(S3, fn((g, x), after(x, inverse(S3, after, still)(g))))" "true";
+  is "Action(S3, after, still)(S3, conjugate(S3, after, still))" "true";
+  (* The orbits of conjugation are the classes, and a stabilizer is a subgroup. *)
+  is "same(orbit(S3, after, still)(S3, conjugate(S3, after, still))((1, 2, 0)), {(1, 2, 0), (2, 0, 1)})"
+    "true";
+  is "orbit(Integer, +, 0)(Number, +)(1)(\"a\")" "false";
+  is "Subgroup(S3, after, still)(stabilizer(S3, after, still)({0, 1, 2}, at)(0))" "true"
+
 let () =
-  fixtures (); ranges (); proofs (); subtypes (); laws_of_types (); membership (); polynomials (); comparisons (); integers (); solutions (); claims (); categories (); functions (); axm (); restrictions (); inverses (); all_structures (); all_rings (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); long_loops (); random_loops 250; random 30_000 (); random ~library:true 6_000 ();
+  fixtures (); ranges (); proofs (); subtypes (); laws_of_types (); membership (); polynomials (); comparisons (); integers (); solutions (); claims (); categories (); functions (); axm (); restrictions (); inverses (); all_structures (); all_rings (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); groups (); long_loops (); random_loops 250; random 30_000 (); random ~library:true 6_000 ();
   Sys.remove temp;
   finish "check"
