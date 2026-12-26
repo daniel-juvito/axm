@@ -32,7 +32,7 @@ type 'f constant =
   [ `Num of Q.t | `Char of int | `Bool of bool | `Empty | `Cells of 'f list | `Tuple of 'f list | `Start of 'f * 'f | `Chain of 'f list
   | `Record of (string * (unit -> 'f option)) list * (unit -> 'f option) option
   | `On of 'f * 'f | `Inverse of 'f * 'f * 'f
-  | `Quotient of 'f * 'f * bool | `Class_of of 'f | `Class of 'f * 'f | `Lift of 'f * 'f ]
+  | `Quotient of 'f * 'f * bool | `Class_of of 'f | `Theorem of 'f * 'f | `Class of 'f * 'f | `Lift of 'f * 'f ]
 
 (* A type with quotients in it, seen through what its classes are made of. Every
    member of [base] stands for a member of the type, and every member of the type
@@ -65,6 +65,7 @@ type 'f world = {
   pending : ('f * 'f) list;
   laws : ('f * 'f) list;  (* proven before this question: types, and what holds for all their values *)
   steps : steps;
+  given : 'f -> 'f -> 'f;  (* fn(x, if(p(x), q(x), true)) *)
   apart : (Ast.pos -> unit) -> unit;
       (* for [trying]: run this without a trace and with limits of its own. It gets the place in the program *)
 }
@@ -1756,11 +1757,25 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
       | Let { items; body } when Ast.names_of_let items = [] ->
         List.iter
           (function
-            | Ast.Claim (_, l, r) -> claimed l (fun () -> equal (eval scope l) (eval scope r))
+            | Ast.Claim (_, l, r) ->
+              if (match w.steps.next with Some s -> s == l && not !learning | None -> false) then by_theorem scope l;
+              claimed l (fun () -> equal (eval scope l) (eval scope r))
             | _ -> raise No_answer)
           items;
         eval scope body
       | _ -> raise No_answer
+  (* A step thm(x, ...) needs no other proof than that (x, ...) is something the
+     theorem is about. *)
+  and by_theorem scope (e : Ast.t) =
+    match (strip e).node with
+    | Call (f, es) -> (
+      match (match eval scope f with Known f -> w.constant f | _ | (exception No_answer) -> None) with
+      | Some (`Theorem (a, _)) -> (
+        match apply (Known a) (pack (List.map (eval scope) es)) with
+        | Truth (Some true) -> raise Step_holds
+        | _ -> raise No_answer)
+      | _ -> ())
+    | _ -> ()
   (* A claim that is false is an error, so a law with it is only true where the
      claim is. What is known to be true, because it is proven, is used. *)
   and claimed step holds =
@@ -1819,6 +1834,7 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
         | Class (q, _) when w.same f q -> Truth (Some true)
         | Poly _ | Letter _ | Truth _ | Parts _ | Tag _ | Items _ | Data _ -> Truth (Some false)
         | _ -> raise No_answer)
+      | Some (`Theorem (a, statement)) -> member a; apply (Known statement) arg
       | Some (`Class_of q) -> Class (q, arg)
       | Some (`Lift (a, f)) -> apply (Known f) (representative a arg)
       | _ ->
@@ -3423,6 +3439,35 @@ let prove w a law =
     in
     go [] steps
 
+(* The same statement, up to the names of its variables. *)
+let same_statement w f g =
+  match w.code f, w.code g with
+  | Some (ps, a, outside), Some (qs, b, outside') when List.compare_lengths ps qs = 0 ->
+    let names = List.combine ps qs in
+    let rec go (a : Ast.t) (b : Ast.t) =
+      let a = strip a and b = strip b in
+      let all xs ys = List.compare_lengths xs ys = 0 && List.for_all2 go xs ys in
+      let free () = match outside a, outside' b with Some x, Some y -> w.same x y | _ -> false in
+      match a.node, b.node with
+      | Name x, Name y -> (
+        match List.assoc_opt x names with
+        | Some z -> z = y
+        | None -> (not (List.mem y qs)) && free ())
+      | Name x, _ when List.mem x ps -> false
+      | _, Name y when List.mem y qs -> false
+      | (Name _ | Op _), (Name _ | Op _) -> free ()
+      | Num x, Num y -> Q.equal x y
+      | (Bool _ | Str _ | Chr _), (Bool _ | Str _ | Chr _) -> a.node = b.node
+      | Call (f, xs), Call (g, ys) -> go f g && all xs ys
+      | Tuple xs, Tuple ys | List xs, List ys -> all xs ys
+      | Get (m, k), Get (n, l) -> go m n && go k l
+      | Map { pairs = p; default = None }, Map { pairs = q; default = None } ->
+        all (List.map fst p) (List.map fst q) && all (List.map snd p) (List.map snd q)
+      | _ -> false
+    in
+    go a b
+  | _ -> false
+
 (* The message for a law that is false for this value. *)
 let false_law v = function
   | None -> Printf.sprintf "the law does not hold for %s" v
@@ -3554,3 +3599,36 @@ let same_type w a b =
       | _, Some false -> `Answer false
       | Some true, Some true when a_is = `Yes && b_is = `Yes -> `Answer true
       | _ -> `Undecided))
+
+(* Two theorems are equal if they say the same, however they are proven. *)
+let same_theorem w (a, p) (b, q) =
+  (w.same a b || same_type w a b = `Answer true) && same_statement w p q
+
+(* The same with what is proven before: each theorem is a type, and what holds
+   for all its values. [ask] is the question if none of them says the same. *)
+let by_theorems w theorems a law ask =
+  let about_a = List.filter (fun (b, _) -> w.same a b || same_type w a b = `Answer true) theorems in
+  if List.exists (fun (_, thm) -> same_statement w thm law) about_a then `Proven
+  else
+    let w = { w with laws = List.fold_left (fun laws thm -> with_law w thm laws) w.laws theorems } in
+    match ask w with
+    | `Undecided ->
+      let before = !progress in
+      if List.exists (fun (_, thm) -> decide w a (w.given thm law) = `Proven) about_a then `Proven
+      else (progress := before; `Undecided)
+    | r -> r
+
+(* Is there nothing in these laws of which the value is not known? [is_known]
+   says it for one value. *)
+let all_known w ~is_known fs =
+  let around f =
+    match w.code f with
+    | None -> true
+    | Some (ps, body, outside) ->
+      List.for_all
+        (fun x ->
+          List.mem x ps
+          || match outside { Ast.pos = body.pos; node = Name x } with Some v -> is_known v | None -> true)
+        (names_in body)
+  in
+  List.for_all (fun f -> is_known f && List.for_all around (f :: reached w f)) fs

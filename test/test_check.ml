@@ -4615,6 +4615,92 @@ let lemmas () =
       p "%d proven, %d of them only after others" !proven !only_after)
 
 (* Laws with what is given, and with steps that are proven first. *)
+(* proof((x => T, p), claim, steps), and the Theorem that it gives *)
+let theorems () =
+  let defs =
+    "S => diff(Number, {-1})\nNZ => diff(Number, {0})\nop => fn((x, y), x + y + (x * y))\n\
+     Nat => fn(n, and(Integer(n), not(n < 0)))\nadd => fn((a, b), if(a = 0, b, 1 + add(a - 1, b)))\n\
+     sum_to => fn(n, if(n = 0, 0, n + sum_to(n - 1)))\ncubes => fn(n, if(n = 0, 0, (n * n * n) + cubes(n - 1)))\n\
+     product => proof((a => NZ, b => NZ), (a * b) ≠ 0)\n\
+     closed => proof((x => S, y => S), op(x, y) ≠ -1, product(x + 1, y + 1))\n\
+     is_plus => proof((a => Nat, b => Nat), add(a, b) = (a + b))\n"
+  in
+  let ok s = passed (defs ^ s) "Theorem" and gives s v = passed (defs ^ s) v in
+  let wrong s why = rejected (defs ^ s) why in
+  let gap s = wrong s "this proof has a gap" in
+  (* The three parts *)
+  ok "proof(n => Integer, (n + n) = (2 * n))";
+  ok "proof((n => Integer), (n + n) = (2 * n), ())";
+  ok "proof((x => Number, y => Number, x < y, y < x), false)";
+  ok "proof((x, y) => ×(Number, Number), (x * y) = (y * x))";
+  ok "proof(((x, y) => ×(Number, Number), x > y), (x - y) > 0)";
+  ok "proof((n => Integer, k => Integer, n = ((2 * k) + 1)), mod(n * n, 2) = 1)";
+  ok "proof((S, op, e) => Group, op(e, e) = e)";
+  ok "proof((), 1 = 1)";
+  ok "proof((1 = 1, 2 = 2), 3 = 3)";
+  ok "proof((), Nat = fn(n, and(Integer(n), n > -1)))";
+  ok "let(n => 5, proof(n => Integer, (n + n) = (2 * n)))";
+  wrong "proof(n => Integer, n > 3)" "the law does not hold for Number";
+  wrong "proof((), 1 = 2)" "the claim is false";
+  wrong "proof((n => Integer, m => fn(x, x = n)), m = n)" "the type of a variable cannot use another one, and this uses `n`";
+  wrong "proof((n => Integer, n => Number), n = n)" "parameter `n` appears twice";
+  wrong "proof(((x, y) => ×(Number, Number), z => Number), x = z)" "stand alone in a proof";
+  (* Steps *)
+  let even = "proof((n => Integer, mod(n * n, 2) = 0), mod(n, 2) = 0" in
+  gap (even ^ ")");
+  ok (even ^ ", or(mod(n, 2) = 0, mod(n, 2) = 1))");
+  wrong (even ^ ", mod(n, 2) = 1)") "the law does not hold for Number 0: the claim at 21:";
+  gap "proof(n => Nat, cubes(n) = (sum_to(n) * sum_to(n)))";
+  ok "proof(n => Nat, cubes(n) = (sum_to(n) * sum_to(n)), (2 * sum_to(n)) = (n * (n + 1)))";
+  ok "proof(n => Nat, cubes(n) = (sum_to(n) * sum_to(n)), proof(k => Nat, (2 * sum_to(k)) = (k * (k + 1))))";
+  wrong "proof((), 1 = 1, 1 = 2)" "a step of this proof is false";
+  wrong "proof((), 1 = 1, 7)" "a step of a proof is a claim or a Theorem, got Number 7";
+  (* A theorem as a step *)
+  gap "proof((x => S, y => S), op(x, y) ≠ -1)";
+  ok "closed";
+  ok "proof((a => Nat, b => Nat), add(a, b) = add(b, a), is_plus)";
+  gap "proof((x => Number, y => Number), op(x, y) ≠ -1, product(x + 1, y + 1))";
+  gap "let(t => proof(n => Integer, (n + n) = (2 * n)), proof(x => Number, (x + x) = (2 * x), t(x)))";
+  wrong "let(t => proof((n => Integer, n < n), 1 = 2), proof(n => Integer, n > 3, or(n > 3, t(n))))" "the law does not hold for";
+  gap "let(t => proof((n => Integer, n < n), 1 = 2), proof((n => Integer, mod(n * n, 2) = 0), mod(n, 2) = 0, t(n)))";
+  gap "let(t => proof((n => Integer, mod(n * n, 2) = 0), mod(n, 2) = 0, t(n)), t)";
+  wrong
+    "let(t => proof((n => Integer, mod(n * n, 2) = 0), mod(n, 2) = 0, u), \
+     u => proof((n => Integer, mod(n * n, 2) = 0), mod(n, 2) = 0, t), t)"
+    "circular dependency";
+  (* A property that the program proves *)
+  wrong "proof((), Group(S, op, 0))" "this proof has a gap: the operation stays in the set";
+  ok "proof((), Group(S, op, 0), closed)";
+  gap "proof((), Group(S, op, 0), product)";
+  wrong "proof((), Group(Number, *, 1))" "the claim Group is false: there is no inverse for Number 0";
+  ok "proof((), Group(Number, +, 0))";
+  let assoc =
+    "proof((a => Nat, b => Nat, c => Nat), add(add(a, b), c) = add(a, add(b, c)), \
+     (is_plus(a, b), is_plus(b, c), is_plus(a + b, c), is_plus(a, b + c)))"
+  in
+  ok ("proof((), Monoid(Nat, add, 0), " ^ assoc ^ ")");
+  (* What is proven above it is known without a step, as before. *)
+  ok "proof((), Monoid(Nat, add, 0))";
+  rejected
+    "Nat => fn(n, and(Integer(n), not(n < 0)))\nadd => fn((a, b), if(a = 0, b, 1 + add(a - 1, b)))\n\
+     proof((), Monoid(Nat, add, 0))"
+    "this proof has a gap: associativity";
+  (* The value *)
+  gives "Theorem(product)" "true";
+  gives "[Theorem(fn(x, true)), Theorem(()), Theorem(true)]" "[false, false, false]";
+  gives "product(2, 3)" "true";
+  wrong "product(0, 3)" "this theorem is not about tuple (0, 3)";
+  let t = "proof(n => Integer, (n + n) = (2 * n))" in
+  gives (t ^ " = proof(m => Integer, (m + m) = (2 * m))") "true";
+  gives (t ^ " = proof(m => Integer, (2 * m) = (m + m))") "false";
+  gives (t ^ " = proof(m => Number, (m + m) = (2 * m))") "false";
+  gives (t ^ " = fn(n, true)") "false";
+  gives (even ^ ", or(mod(n, 2) = 0, mod(n, 2) = 1)) = " ^ even ^ ", or(mod(n, 2) = 1, mod(n, 2) = 0))") "true";
+  gives ("claim(" ^ t ^ ", 5)") "5";
+  gives "export(product)(\"product\")(2, 3)" "true";
+  (* Something that is only known when the program runs *)
+  warned {|async(read("in"), fn(s, log(Theorem(proof(x => {(s)}, len(x) = 4)))))|} "this proof has a gap" ""
+
 let steps () =
   let p = Printf.sprintf in
   let defs =
@@ -4772,7 +4858,7 @@ let () =
       ("random_subtypes", random_subtypes); ("recursive_types", recursive_types); ("laws", laws);
       ("endings", endings); ("sessions", sessions); ("subgroups", subgroups); ("metrics", metrics);
       ("alphabets", alphabets); ("unknown_lists", unknown_lists); ("induction", induction);
-      ("list_induction", list_induction); ("lemmas", lemmas); ("steps", steps); ("trials", trials);
+      ("list_induction", list_induction); ("lemmas", lemmas); ("steps", steps); ("theorems", theorems); ("trials", trials);
       ("squares", squares); ("hypercomplex", hypercomplex); ("derivatives", derivatives);
       ("geometry", geometry); ("quantum", quantum); ("series", series); ("linear", linear); ("long_loops", long_loops);
       ("random_loops", fun () -> random_loops 250); ("random", random 30_000);

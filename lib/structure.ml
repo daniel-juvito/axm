@@ -3,6 +3,16 @@
    Subtype decides about it. The predicates are written in axm, and the
    interpreter and the checker run the same code. *)
 
+(* A theorem is used where it says something about the same values. *)
+let given = Parser.file "" "fn(x, if(p(x), q(x), true))"
+
+let not_proven what =
+  if what <> "" then "this proof has a gap: " ^ what
+  else "this proof has a gap" ^ match !Subtype.progress with Some s -> ": " ^ s | None -> ""
+
+let false_step = "a step of this proof is false"
+let no_step v = "a step of a proof is a claim or a Theorem, got " ^ v
+
 type law = {
   about : string;
   sets : string list;  (* it is about one value of each of these *)

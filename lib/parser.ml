@@ -63,6 +63,8 @@ let claims e =
   match e.node with
   | Call ({ node = Op "="; _ }, a :: (_ :: _ as others)) ->
     List.map (fun b -> Claim (e.pos, a, b)) others
+  | Call ({ node = Op "theorem"; _ }, _) ->
+    [ Claim (e.pos, { e with node = Call ({ e with node = Op "Theorem" }, [ e ]) }, { e with node = Bool true }) ]
   | Call ({ node = Name "proof"; _ }, _) -> [ Claim (e.pos, e, { e with node = Tuple [] }) ]
   | _ -> [ Claim (e.pos, e, { e with node = Bool true }) ]
 
@@ -78,6 +80,56 @@ let if_ pos c a b =
 (* assume(p, q, body): if p and q are true, body is. The last one comes first. *)
 let assuming pos given body = List.fold_left (fun body p -> if_ pos p body { pos; node = Bool true }) body given
 
+(* x => T, and not (x, T): that one starts at its bracket. *)
+let is_arrow e = match e.node with Tuple [ l; _ ] -> l.pos = e.pos | _ -> false
+
+let rec bare e = match e.node with Paren e -> bare e | _ -> e
+
+(* What stands in a part of a proof: one thing, or several in brackets. *)
+let several e =
+  let e = bare e in
+  match e.node with Tuple es when not (is_arrow e) -> es | _ -> [ e ]
+
+let is_new_proof = function
+  | [ _; _; _ ] -> true
+  | [ given; _ ] -> (match several given with [ e ] -> is_arrow e | _ -> true)
+  | _ -> false
+
+(* proof((x => T, p), q, (s, thm)) is theorem(T, law, statement, about, facts).
+   The statement is a function of the variables, and the law is the same with the
+   steps in it that are about a variable. The facts are the other steps. If there
+   is nothing before the claim and it is a call f(a), as in Group(S, op, e), then
+   [about] is f and a function that gives a. *)
+let proof_form pos given claim steps =
+  let mk node = { pos; node } in
+  let vars, conditions = List.partition is_arrow (several given) in
+  let vars = List.map (fun e -> match e.node with Tuple [ l; t ] -> (l, t) | _ -> assert false) vars in
+  let names (l : Ast.t) = match l.node with Tuple es -> es | _ -> [ l ] in
+  let bound = params "proof" { pos; node = Tuple (List.concat_map (fun (l, _) -> names l) vars) } in
+  let uses_one e = List.find_opt (fun x -> x <> "_" && mentions x e) bound in
+  List.iter
+    (fun (_, t) ->
+      match uses_one t with
+      | Some x -> fail_at t.pos "the type of a variable cannot use another one, and this uses `%s`; write that as a condition" x
+      | None -> ())
+    vars;
+  let set, shape =
+    match vars with
+    | [ (l, t) ] -> (t, params "proof" l)
+    | _ when List.for_all (fun (l, _) -> List.length (names l) = 1) vars ->
+      (mk (Call (mk (Op "×"), List.map snd vars)), bound)
+    | _ -> fail_at pos "names in brackets, as in (x, y) => T, stand alone in a proof; give the others a type of their own"
+  in
+  let law body = mk (Fn (shape, if conditions = [] then body else assuming pos conditions body)) in
+  let inside, facts = List.partition (fun e -> uses_one e <> None) (several steps) in
+  let shown = if inside = [] then claim else mk (Let { items = List.map (fun e -> Claim (e.pos, e, mk (Bool true))) inside; body = claim }) in
+  let about =
+    match vars, conditions, (bare claim).node with
+    | [], [], Call (({ node = Name _; _ } as f), args) -> [ f; mk (Fn ([], mk (Tuple args))) ]
+    | _ -> []
+  in
+  mk (Call (mk (Op "theorem"), [ set; law shown; law claim; mk (Tuple about); mk (List facts) ]))
+
 (* Calls whose arguments are not evaluated eagerly. *)
 let call fn args =
   let pos = fn.pos in
@@ -89,6 +141,9 @@ let call fn args =
     | Name "fn", [ p; body ] -> Fn (params "fn" p, body)
     | Name "fn", _ -> wrong "fn" 2
     | Name "claim", _ -> claim_form pos args
+    | Name "proof", given :: claim :: steps when is_new_proof args ->
+      let none = { pos; node = Tuple [] } in
+      (proof_form pos given claim (match steps with s :: _ -> s | [] -> none)).node
     | Name "map", _ -> map_form args
     | Name "set", _ -> set_of args
     | Name "defer", [ e ] -> Defer e
@@ -333,6 +388,7 @@ and list s close =
 
 and primary s =
   let t, pos = next s in
+  let at = ref pos in
   let node =
     match t with
     | Number q -> Num q
@@ -349,13 +405,14 @@ and primary s =
     | Punct "(" -> (
       let first = match s.toks with (_, at) :: _ -> at | [] -> pos in
       match list s ")" with
-      (* (a => b) is (a, b). In ((a, b)) the pair starts with a bracket. *)
-      | [ { node = Tuple [ a; _ ] as pair; _ } ] when a.pos = first -> pair
+      (* (a => b) is (a, b), and starts where a does, see [is_arrow]. In ((a, b)) the
+         pair starts with a bracket. *)
+      | [ { node = Tuple [ a; _ ] as pair; _ } ] when a.pos = first -> at := first; pair
       | [ e ] -> Paren e
       | es -> Tuple es)
     | _ -> fail_at pos "expected an expression, found %s" (Lexer.show t)
   in
-  { pos; node }
+  { pos = !at; node }
 
 let start file src = { toks = Lexer.tokens file src; lets = [] }
 

@@ -14,7 +14,7 @@ let(
 )
 ```
 
-This repository holds the spec, an interpreter and a type checker in OCaml. Stages 1 to 3 are done. Stage 4, the proof checker, has started: `proof(T, law)` proves laws about finite types, polynomials, linear arithmetic and lists, and finds proofs by induction on whole numbers and lists. A proven law can be used by the laws after it, and a law can have steps of its own.
+This repository holds the spec, an interpreter and a type checker in OCaml. Stages 1 to 3 are done. Stage 4, the proof checker, has started: `proof(T, law)` proves laws about finite types, polynomials, linear arithmetic and lists, and finds proofs by induction on whole numbers and lists. A proven law can be used by the laws after it, and a law can have steps of its own. `proof(assumption, claim, steps)` gives a `Theorem`, a value that other proofs and files can use.
 
 ## Build and run
 
@@ -39,6 +39,8 @@ A file is one expression. Running it checks its claims and then looks at its val
 While the tests run, every law that the prover calls proven is tried with random members of its type, and one that is false for some value fails the tests. The last lines of the output say how many laws were tried, and how many had no value to try.
 
 CI runs the build, the tests and the examples on every pull request and on every push to `main`. A new example that fails on purpose must be listed in `test/examples.sh`. `examples/lib/prelude.axm` is a small library, and `examples/prelude.axm` shows what it gives. In the same way `examples/lib/group.axm` has subgroups, cosets, actions and orbits, shown in `examples/group.axm`. `examples/lib/quotient.axm` has the numbers modulo `n` and quotient groups. `examples/clock.axm` shows them, and quotient types in general: the hours of a clock. `examples/fractions.axm` makes the field of the fractions from pairs of whole numbers. `examples/lib/hypercomplex.axm` has the complex, dual and split-complex numbers, the quaternions, the octonions and the sedenions, and `examples/hypercomplex.axm` shows them.
+
+`examples/theorem.axm` proves that an operation of its own makes a group, with a theorem as a step.
 
 `examples/lib/combinatorics.axm` counts and lists choices, `examples/lib/graph.axm` searches finite graphs, and `examples/lib/matrix.axm` multiplies matrices over any semiring. `examples/combinatorics.axm` and `examples/graph.axm` show them.
 
