@@ -117,6 +117,7 @@ Pieces written in axm itself. They do not belong to one stage.
 - [ ] Small programs with effects, such as Collatz with its results written to a file, or a summary of the output of `dune test`. They try out effects and strings.
 - [ ] A small evaluator for arithmetic expressions. A full interpreter in axm that replaces the one in OCaml is not planned.
 - [x] Exact probability and statistics, `examples/lib/statistics.axm`: finite distributions as lists of pairs (outcome, probability), expectation, variance, conditional probability, and the mean, variance and median of a list. Random sampling and continuous distributions are not in it.
+- [x] Well-known distributions, `examples/lib/distributions.axm`: binomial, hypergeometric and geometric, and `permutation_test` in `statistics.axm` for whether two groups differ (issue 44). The geometric one has no last outcome, so it is a distribution up to a number of tries, or a list without an end. The normal and Poisson distributions and Student's t wait for the real numbers.
 
 The programs live in `examples/`, and CI runs them, so that they keep working.
 
