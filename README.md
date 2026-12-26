@@ -48,6 +48,8 @@ CI runs the build, the tests and the examples on every pull request and on every
 
 `examples/lib/geometry.axm` has points, lines, circles, triangles and moves of the plane, all exact: midpoints, bisectors, tangents, the circle through three points, mirrors and turns. It works with squares of distances, because `Number` has no roots. `examples/geometry.axm` shows it, and proves theorems such as those of Pythagoras, Thales and Euler for all points.
 
+`examples/lib/linear.axm` solves linear equations exactly: elimination, rank and inverse over any field, and over the numbers the pseudo-inverse and least squares, so that `fit(1, points)` is the best line through measurements. `examples/linear.axm` shows it, and proves for three measurements at fixed places that every other line has a larger error.
+
 ## Documents
 
 | File | Contents |

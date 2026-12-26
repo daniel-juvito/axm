@@ -1,0 +1,160 @@
+-- Linear equations and the pseudo-inverse, without rounding. A matrix is the list
+-- of its rows, as in lib/matrix, and a vector is a list of numbers.
+--
+-- The pseudo-inverse needs no roots: if the entries of A are fractions, so are
+-- those of A⁺. The singular values of A are roots, so they are not in this file.
+let(
+  open(import("prelude"), concat, drop, range, zip),
+  open(import("matrix"), mat_identity, mat_mul),
+
+  numbers  => (Number, +, 0, *, 1),
+
+  -- The matrices with entries in T, with one row and one column or more. All rows
+  -- have the same length.
+  Matrix  => fn(T, fn(A, and(
+               List(List(T))(A), ≠(A, []), ≠(head(A), []),
+               fold(and, true, lmap(fn(row, len(row) = len(head(A))), A))
+             ))),
+  Square  => fn(T, fn(A, and(Matrix(T)(A), len(A) = len(head(A))))),
+
+  -- The first x, or e if there is none. `first` and `or_else` of lib/prelude do the
+  -- same, but the checker does not follow a `just` in a law.
+  first_or  => fn((e, xs), if(xs = [], e, head(xs))),
+
+  -- The entry in column c. No column is ever missing, but the checker cannot see
+  -- that, so this gives `zero` for it.
+  at  => fn(zero, fn((row, c), first_or(zero, drop(c - 1, row)))),
+
+  transpose  => on(Matrix(fn(_, true)), fn(A, fold(
+                  fn((done, row), lmap(fn((column, x), column ++ [x]), zip(done, row))),
+                  lmap(fn(_, []), head(A)),
+                  A
+                ))),
+
+  -- ---- elimination, over any field ----
+
+  -- Gauss and Jordan: (R, pivots). R has the rows of the reduced form of A that are
+  -- not zero. Row k of R has its first entry that is not zero in the column that
+  -- stands at place k in `pivots`. It is one, and the only entry in that column
+  -- that is not zero.
+  row_reduce  => on(Field, fn((S, add, zero, mul, one), on(Matrix(S), fn(A, let(
+    invert => inverse(diff(S, {(zero)}), mul, one),
+    minus => inverse(S, add, zero),
+    entry => at(zero),
+    -- The row minus a multiple of `pivot`, so that it has zero in column c. That
+    -- makes the row that `pivot` comes from zero, and it is not chosen again.
+    clear => fn((c, pivot), fn(row, let(
+      r => minus(entry(row, c)),
+      lmap(fn((x, y), add(x, mul(r, y))), zip(row, pivot))
+    ))),
+    step => fn((done, pivots, rows, c), if(c > len(head(A)), (done, pivots),
+      let(
+        usable => filter(fn(row, ≠(entry(row, c), zero)), rows),
+        if(usable = [], step(done, pivots, rows, c + 1), let(
+          row => head(usable),
+          r => invert(entry(row, c)),
+          pivot => lmap(fn(x, mul(r, x)), row),
+          step(lmap(clear(c, pivot), done) ++ [pivot], pivots ++ [c], lmap(clear(c, pivot), rows), c + 1)
+        ))
+      ))),
+    step([], [], A, 1)
+  ))))),
+
+  -- How many rows of A are independent, which is also how many columns are
+  rank  => on(Field, fn((S, add, zero, mul, one), fn(A,
+             len(snd(row_reduce(S, add, zero, mul, one)(A)))))),
+
+  -- A and the identity next to it, reduced together: (B, pivots). If the pivots are
+  -- the columns of A, then B is the inverse of A.
+  reduce_with_identity  => on(Field, fn((S, add, zero, mul, one), fn(A, let(
+    (R, pivots) => row_reduce(S, add, zero, mul, one)(
+      lmap(++, zip(A, mat_identity(S, add, zero, mul, one)(len(A))))),
+    (lmap(fn(row, drop(len(A), row)), R), pivots)
+  )))),
+
+  -- just(B) with AB = BA = 1, or nothing
+  mat_inverse  => on(Field, fn((S, add, zero, mul, one), on(Square(S), fn(A, let(
+    (B, pivots) => reduce_with_identity(S, add, zero, mul, one)(A),
+    if(pivots = range(1, len(A)), just(B), nothing)
+  ))))),
+
+  -- ---- the pseudo-inverse, over the numbers ----
+
+  times   => mat_mul(numbers),
+  column  => fn(v, lmap(fn(x, [x]), v)),
+
+  -- The vector Av. v has one number for each column of A.
+  Fitting    => fn(s, and(×(Matrix(Number), List(Number))(s),
+                  let((A, v) => s, len(head(A)) = len(v)))),
+  mat_apply  => on(Fitting, fn((A, v), concat(times(A, column(v))))),
+
+  -- The four conditions of Penrose. For every A exactly one P meets them.
+  Penrose  => fn((A, P), and(
+                ×(Matrix(Number), Matrix(Number))(A, P),
+                len(P) = len(head(A)),
+                len(head(P)) = len(A),
+                let(
+                  AP => times(A, P),
+                  PA => times(P, A),
+                  and(times(AP, A) = A, times(PA, P) = P, transpose(AP) = AP, transpose(PA) = PA)
+                )
+              )),
+
+  -- A = CF, where C has the pivot columns of A, which are independent, and F has the
+  -- rows of the reduced form. Then A⁺ = Fᵀ(FFᵀ)⁻¹(CᵀC)⁻¹Cᵀ. Both inverses exist,
+  -- because the rows of F and the columns of C are independent, and a sum of
+  -- squares of numbers is zero only if all of them are. In other fields that can
+  -- fail, so this is for numbers only.
+  pseudo_inverse  => on(Matrix(Number), fn(A, let(
+    (F, pivots) => row_reduce(numbers)(A),
+    if(F = [], transpose(A), let(    -- F is empty only if A is zero
+      C => lmap(fn(row, lmap(fn(c, at(0)(row, c)), pivots)), A),
+      (Ct, Ft) => (transpose(C), transpose(F)),
+      invert => fn(B, fst(reduce_with_identity(numbers)(B))),
+      times(times(Ft, invert(times(F, Ft))), times(invert(times(Ct, C)), Ct))
+    ))
+  ))),
+
+  -- ---- equations ----
+
+  -- A matrix, and a vector with one number for each of its rows
+  System  => fn(s, and(×(Matrix(Number), List(Number))(s), let((A, b) => s, len(A) = len(b)))),
+
+  -- |Ax - b|², which is 0 if x solves Ax = b
+  squared_error  => fn((A, x, b), fold(+, 0,
+                      lmap(fn((u, v), (u - v) * (u - v)), zip(mat_apply(A, x), b)))),
+
+  -- The x for which |Ax - b|² is smallest. If there are more of them, it is the
+  -- one with the smallest |x|².
+  least_squares  => on(System, fn((A, b), mat_apply(pseudo_inverse(A), b))),
+
+  -- Does Ax = b have a solution? If it does, least_squares(A, b) is one.
+  solvable  => on(System, fn((A, b), mat_apply(A, least_squares(A, b)) = b)),
+
+  -- [a, b, c, ...] for the polynomial a + bx + cx² + ... of at most degree n that
+  -- fits the points (x, y) best
+  Degree  => fn(n, and(Integer(n), not(n < 0))),
+  Points  => fn(ps, and(List(×(Number, Number))(ps), ≠(ps, []))),
+  fit     => on(×(Degree, Points), fn((n, points), let(
+    powers => fn((x, k), if(k > n, [], [1] ++ lmap(fn(y, x * y), powers(x, k + 1)))),
+    least_squares(lmap(fn((x, y), powers(x, 0)), points), lmap(snd, points))
+  ))),
+
+  map(
+    Matrix => Matrix,
+    Square => Square,
+    transpose => transpose,
+    row_reduce => row_reduce,
+    rank => rank,
+    mat_inverse => mat_inverse,
+    mat_apply => mat_apply,
+    Penrose => Penrose,
+    pseudo_inverse => pseudo_inverse,
+    System => System,
+    squared_error => squared_error,
+    least_squares => least_squares,
+    solvable => solvable,
+    Points => Points,
+    fit => fit
+  )
+)
