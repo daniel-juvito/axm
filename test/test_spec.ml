@@ -810,6 +810,19 @@ let () =
   holds "Field(Number, +, 0, *, 1)  =  true";
   rejects "Field(Integer, +, 0, *, 1) =  true" "there is no inverse of the multiplication for Number 2";
   holds "proof(Number, fn(x, or(=(x, 0), =(x(/)(x), 1))))";
+  List.iter holds
+    [ "proof(Number, fn(x, +(x(*)(x), x, 1)(>)(0)))";
+      "proof(×(Number, Number), fn((a,b), not(*(2, a, b)(>)(a(*)(a)(+)(b(*)(b))))))";
+      "proof(Number, fn(x, 1(/)(x(*)(x)(+)(1))(>)(0)))";
+      "proof(Number, fn(x, or(not(x(>)(0)), not(x(+)(1(/)(x))(<)(2)))))" ];
+  rejects "proof(Number, fn(x, x(-)(1(/)(3))(*)(x(-)(1(/)(3)))(>)(0)))" "the law does not hold for Number 1/3";
+  let complex =
+    [ "C      =>  ×(Number, Number)";
+      "cplus  =>  fn((x, y), let((a, b) => x, (c, d) => y, (a(+)(c), b(+)(d))))";
+      "cmul   =>  fn((x, y), let((a, b) => x, (c, d) => y, (a(*)(c)(-)(b(*)(d)), a(*)(d)(+)(b(*)(c)))))" ]
+  in
+  List.iter quoted complex;
+  holds ~defs:(String.concat "\n" complex) "Field(C, cplus, (0, 0), cmul, (1, 0))  =  true";
   List.iter (derived ~defs)
     [ "Semiring(Bool, or, false, and, true) = true"; "Ring(Bool, or, false, and, true) = false";
       "Field(Bool, xor, false, and, true) = true"; "Group(Bool, or, false) = false";

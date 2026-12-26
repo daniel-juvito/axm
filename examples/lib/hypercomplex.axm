@@ -69,7 +69,8 @@ let(
 
   -- Laws that an algebra may have. All of them together would take the checker too
   -- long for a program that imports this file, so test/test_check.ml proves the
-  -- others, such as Ring(ring(quaternion)) and alternative(octonion).
+  -- others, such as Ring(ring(quaternion)) and alternative(octonion). There and in
+  -- examples/hypercomplex.axm it is proven that ring(complex) is a Field.
 
   commutative  => fn(A, sub(×(members(A), members(A)), fn((x, y),
                     =(times(A)(x, y), times(A)(y, x))))),

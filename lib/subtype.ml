@@ -1322,50 +1322,62 @@ let by_cases ?result w ?(letter_of = fun _ -> None) type_of integer start pick f
           left := List.map (fun n -> n :: !made) others @ !left;
           take n)
     in
-    (* Each inverse is a new variable too. It has the sign of what it is the
-       inverse of. *)
+    (* Each inverse is a new variable too. The last one comes first. *)
     let inverses = ref [] in
-    let inverted i =
-      List.find_map (fun (p, v) -> if Poly.to_variable v = Some i then Some p else None) !inverses
+    (* p without inverses: p * d for a product d of what they are the inverses
+       of. Of these, the ones with an odd exponent in d come with it, because
+       they can change the sign. None if p has no inverses. *)
+    let cleared p =
+      let clear (p, odd) (e, i) =
+        let p, n = Poly.clear i e p in
+        (p, if n mod 2 = 1 then e :: odd else odd)
+      in
+      if not (List.exists (fun (_, i) -> Poly.mentions i p) !inverses) then None
+      else match List.fold_left clear (p, []) !inverses with
+        | r -> Some r
+        | exception Poly.Too_large -> None
+    in
+    let options p =
+      Linear.[ ([ (Zero, p) ], 0); ([ (Negative, p) ], -1); ([ (Negative, Poly.neg p) ], 1) ]
     in
     let rec sign p =
-      match Option.bind (Poly.to_variable p) inverted with
-      | Some p -> sign p
-      | None ->
-        choose
-          Linear.[ ([ (Zero, p) ], 0); ([ (Negative, p) ], -1); ([ (Negative, Poly.neg p) ], 1) ]
+      match cleared p with
+      | None -> choose (options p)
+      | Some (q, odd) ->
+        let s = product ((fun () -> sign_by_factors q) :: List.map (fun e () -> sign e) odd) in
+        (* What this says about the inverses themselves counts too. *)
+        known := fst (List.find (fun (_, s') -> s' = s) (options p)) @ !known;
+        if not (possible !known) then raise Ruled_out;
+        s
+    (* The sign of a product follows from the signs of its factors. *)
+    and product = function
+      | [] -> 1
+      | s :: more -> (match s () with 0 -> 0 | s -> s * product more)
+    and sign_by_factors p =
+      let variables, rest = Poly.factors p in
+      let factor (i, n) () =
+        let s = sign (Poly.variable i) in
+        if n mod 2 = 0 then s * s else s
+      in
+      let last () = match Poly.to_constant rest with Some q -> Q.sign q | None -> sign rest in
+      product (List.map factor variables @ [ last ])
     in
-    let is_zero p = sign p = 0 in
     let ask question p =
-      match question with
-      | `Negative -> (
-        match Poly.factors p with
-        | variables, rest
-          when variables = []
-               || (match variables with
-                   | [ (i, 1) ] -> Poly.to_constant rest <> None && inverted i = None
-                   | _ -> false) ->
-          Some (choose Linear.[ ([ (Negative, p) ], true); ([ (Not_positive, Poly.neg p) ], false) ])
-        | variables, rest ->
-          (* The sign of a product follows from the signs of its factors. *)
-          let rec product = function
-            | [] -> 1
-            | (s, n) :: more -> (
-              match s () with
-              | 0 -> 0
-              | s -> (if n mod 2 = 0 then 1 else s) * product more)
-          in
-          let factor (i, n) = ((fun () -> sign (Poly.variable i)), n) in
-          let last () = match Poly.to_constant rest with Some q -> Q.sign q | None -> sign rest in
-          Some (product (List.map factor variables @ [ (last, 1) ]) < 0))
-      | `Zero -> (
-        (* A product is zero if one of its factors is. *)
-        match Poly.factors p with
-        | [], _ -> Some (is_zero p)
-        | variables, rest ->
-          Some
-            (List.exists (fun (i, _) -> is_zero (Poly.variable i)) variables
-             || (Poly.to_constant rest = None && is_zero rest)))
+      match question, Poly.factors p with
+      | _ when cleared p <> None -> (
+        let s = sign p in
+        match question with `Negative -> Some (s < 0) | `Zero -> Some (s = 0))
+      | `Negative, (variables, rest)
+        when variables = []
+             || (match variables with [ (_, 1) ] -> Poly.to_constant rest <> None | _ -> false) ->
+        Some (choose Linear.[ ([ (Negative, p) ], true); ([ (Not_positive, Poly.neg p) ], false) ])
+      | `Negative, _ -> Some (sign_by_factors p < 0)
+      (* A product is zero if one of its factors is. *)
+      | `Zero, ([], _) -> Some (sign p = 0)
+      | `Zero, (variables, rest) ->
+        Some
+          (List.exists (fun (i, _) -> sign (Poly.variable i) = 0) variables
+           || (Poly.to_constant rest = None && sign rest = 0))
     in
     (* Every quotient is a new variable. *)
     let quotients = ref [] in
@@ -1384,10 +1396,11 @@ let by_cases ?result w ?(letter_of = fun _ -> None) type_of integer start pick f
     in
     let inverse p =
       match List.find_opt (fun (p', _) -> Poly.is_zero (Poly.sub p p')) !inverses with
-      | Some (_, v) -> Some v
+      | Some (_, i) -> Some (Poly.variable i)
       | None ->
-        let v = Poly.variable (add false) in
-        inverses := (p, v) :: !inverses;
+        let i = add false in
+        let v = Poly.variable i in
+        inverses := (p, i) :: !inverses;
         known := (Linear.Zero, Poly.sub (Poly.mul p v) (Poly.constant Q.one)) :: !known;
         Some v
     in
