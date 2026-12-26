@@ -59,6 +59,10 @@ type 'f world = {
   constant : 'f -> 'f constant option;
   code : 'f -> (string list * Ast.t * (Ast.t -> 'f option)) option;
       (* fn((x, ...), body), and how to evaluate what does not mention x, ... *)
+  derive : 'f -> string list -> Ast.t -> (string * 'f) list -> 'f option;
+      (* the function of these names with this body, in the same place as a function
+         with code, where more names have a value *)
+  product : 'f list -> 'f;  (* the type of the tuples of these types *)
   answer : 'f -> Value.t -> [ `Bool of bool | `Other | `Fails | `Unknown ];
       (* what calling it with this value gives; Unknown is for the checker *)
   assumed : ('f * 'f) list;  (* see [proves] *)
@@ -1411,6 +1415,7 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
   let assuming = ref assume in
   (* What is known by now about unknown lists: what they are, and how long. *)
   let shapes = Hashtbl.create 8 and lengths = Hashtbl.create 8 in
+  let apart = ref [] in
   let splits = ref 0 in
   (* For induction: the results that are not computed, with their variables,
      the calls that were followed, and what equations say about variables. *)
@@ -1568,13 +1573,22 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
         same_word (word a) (word b)
       | _ ->
         List.iter (function Rest r -> can_compare r | One _ -> ()) (a @ b);
-        if !learning then learn_list a b else None)
-  (* If the law for something smaller says that a list which is not computed is
-     equal to another, it is from now on. *)
+        learn_list a b)
+  (* An unknown list is equal to another or it is not, and it stays so. *)
   and learn_list a b =
     let is_result r =
       List.exists (function _, _, Items [ Rest s ] -> r.id = s.id | _ -> false) !results
     in
+    let same_items xs ys =
+      List.equal
+        (fun x y ->
+          match x, y with
+          | Rest r, Rest s -> r.id = s.id
+          | One x, One y -> same_arg x y
+          | _ -> false)
+        (word xs) (word ys)
+    in
+    let known_apart (c, d) = (same_items a c && same_items b d) || (same_items a d && same_items b c) in
     let within r = List.exists (function Rest s -> r.id = s.id | One _ -> false) in
     let is r items =
       let same_length =
@@ -1582,11 +1596,14 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
         | Some n -> [ (Linear.Zero, Poly.sub n (length_of items)) ]
         | None -> []
       in
-      let equal = some (either [ same_length; [] ]) = 0 in
-      if equal then Hashtbl.replace shapes r.id items;
-      Some equal
+      Option.map
+        (fun n ->
+          if n = 0 then Hashtbl.replace shapes r.id items else apart := (a, b) :: !apart;
+          n = 0)
+        (either [ same_length; [] ])
     in
     match a, b with
+    | _ when List.exists known_apart !apart -> Some false
     | [ Rest r ], items when is_result r && not (within r items) -> is r items
     | items, [ Rest r ] when is_result r && not (within r items) -> is r items
     | [ Rest r ], items when not (within r items) -> is r items
@@ -2406,7 +2423,11 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
       | Some (Poly _ as t'), Poly _ | Some (Letter _ as t'), Letter _ | Some (Items _ as t'), Items _ -> t'
       | _ -> t)
   in
-  let smaller i =
+  let rec variables = function
+    | Parts ts -> List.concat_map variables ts
+    | t -> Option.to_list (variable t)
+  in
+  let smaller ?(complete = false) i =
     let below = match i.list with Some r -> Of_list r.id | None -> Of_number i.below in
     let instance args given =
       let rec put values a b =
@@ -2430,11 +2451,45 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
     let first =
       match next with Some t -> [ ([ (below, t) ], replace [ (below, t) ] arg) ] | None -> []
     in
-    first
-    @ List.concat_map
+    let one =
+      List.concat_map
         (fun (f, given, _) ->
           List.filter_map (fun (g, args) -> if same_function w f g then instance args given else None) !followed)
         (List.rev !results)
+    in
+    (* If no call has all variables, as in d(x, z) ≤ d(x, y) + d(y, z), two of
+       them say together what the values are. *)
+    let all = List.sort_uniq compare (variables arg) in
+    let has_all (values, _) = List.for_all (fun v -> List.mem_assoc v values) all in
+    let together (a, _) (b, _) =
+      let agrees (v, t) = match List.assoc_opt v a with Some t' -> same_arg t t' | None -> true in
+      let more = List.filter (fun (v, _) -> not (List.mem_assoc v a)) b in
+      let values = more @ a in
+      if more <> [] && List.for_all agrees b && has_all (values, ()) then Some (values, replace values arg) else None
+    in
+    let two =
+      if List.exists has_all one then [] else List.concat_map (fun a -> List.filter_map (together a) one) one
+    in
+    (* First those that make most of the calls in the law one that is known. *)
+    let known_calls (values, _) =
+      let is_known (g, args) =
+        let args = List.map (replace values) args in
+        List.exists
+          (fun (f, given, _) ->
+            same_function w f g && List.compare_lengths args given = 0 && List.for_all2 same_arg args given)
+          !results
+      in
+      List.length (List.filter is_known !followed)
+    in
+    (if complete then
+       let counted = List.map (fun v -> (known_calls v, v)) in
+       let all = counted (List.filter has_all (two @ one)) in
+       (* With only n smaller: if that is as good, the others stay as they are. *)
+       let better (n, _) = List.for_all (fun (m, _) -> n >= m) all in
+       List.filter better (counted first) @ all
+       |> List.stable_sort (fun (a, _) (b, _) -> compare (b : int) a)
+       |> List.map snd
+     else first @ two @ one)
     |> List.filter_map (fun (values, arg) ->
            Option.map (fun t -> (values, t, arg)) (List.assoc_opt below values))
   in
@@ -2503,10 +2558,6 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
     | None -> [ (Of_list v.id, Items ts) :: values ]
     | Some t -> if same_arg t (Items ts) then [ values ] else []
   in
-  let rec variables = function
-    | Parts ts -> List.concat_map variables ts
-    | t -> Option.to_list (variable t)
-  in
   let occurs_in args v =
     let rec occurs t =
       match t, v with
@@ -2566,10 +2617,10 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
     | Truth (Some true) -> true
     | _ | (exception (No_answer | Poly.Too_large)) -> false
   in
-  let use i =
+  let use ?complete i =
     let rec go used =
       let is_new (values, _, _) = not (List.exists (same_values values) used) in
-      match List.find_opt is_new (smaller i) with
+      match List.find_opt is_new (smaller ?complete i) with
       | Some (values, t, smaller_arg) when List.length used < max_instances ->
         let is_smaller = (match t with Poly p -> whole p | _ -> true) && is_below i t in
         if is_smaller && is_true a smaller_arg then assume_law law smaller_arg;
@@ -2634,9 +2685,14 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
     | Some true -> Some true
     | r when !results = [] && i.facts = [] -> r
     | _ -> (
-      use i;
+      (* Each smaller case has its own questions, so those for all variables are
+         tried alone first. *)
+      let first = i.smaller_cases && smaller ~complete:true i <> [] in
+      use ~complete:first i;
       match answer () with
+      | Some true -> Some true
       | None when not i.smaller_cases -> use i; answer ()
+      | _ when first -> use i; answer ()
       | r -> r))
 
 (* What a range says about variable i: all conditions of one of these. *)
@@ -2671,11 +2727,37 @@ let whole_numbers = 0 :: List.concat_map (fun n -> [ n; -n ]) (List.init Poly.ma
 let max_runs = 500
 let max_cancelling = 1_000
 
-let by_cases ?result ?(assume = true) ?induction w ?(letter_of = fun _ -> None) type_of integer start pick found a law arg =
+(* A run starts with the choices of an earlier one, so it has to be asked the same
+   questions. It is not if something is known by now that was not known then, as
+   what a function gives. The answers belong to other questions then, and cases
+   could be left out. So all runs start again, a few times at most. *)
+exception Asked_otherwise
+let max_restarts = 3
+
+let same_question options options' =
+  let same (r, p) (r', p') = r = r' && Poly.is_zero (Poly.sub p p') in
+  List.compare_lengths options options' = 0
+  && List.for_all2 (fun cs cs' -> List.compare_lengths cs cs' = 0 && List.for_all2 same cs cs') options options'
+
+(* The codes of characters have a gap, so each character would be two cases. For
+   most laws the gap does not matter: [simpler] leaves it out, and says so. *)
+let hull ranges =
+  let within r =
+    match Range.range r with { lo = Some (l, false); hi = Some (h, false); except = []; _ } -> Some (l, h) | _ -> None
+  in
+  match List.map within ranges with
+  | Some (l, h) :: (_ :: _ as more) when not (List.mem None more) ->
+    let low, high =
+      List.fold_left (fun (l, h) r -> match r with Some (a, b) -> (Q.min l a, Q.max h b) | None -> (l, h)) (l, h) more
+    in
+    Some (low, high)
+  | _ -> None
+
+let by_cases ?result ?(assume = true) ?simpler ?induction w ?(letter_of = fun _ -> None) type_of integer start pick found a law arg =
   let spend () = if not (spend ()) then raise Poly.Too_large in
   let count = List.length start in
   (* The answers to come back to: each is a list of choices, the last first. *)
-  let left = ref [ [] ] and runs = ref 0 and proven = ref true and stop = ref false in
+  let left = ref [ [] ] and runs = ref 0 and restarts = ref 0 and proven = ref true and stop = ref false in
   (* To multiply equations takes long, so it is only done if the law is not
      decided without it, and there was a question that it could answer. *)
   let cancelling = ref false and could_cancel = ref false in
@@ -2699,22 +2781,24 @@ let by_cases ?result ?(assume = true) ?induction w ?(letter_of = fun _ -> None) 
       match solve conditions with r -> r <> None | exception Poly.Too_large -> true
     in
     let choose options =
+      let question = List.map fst options in
       let take n =
-        made := n :: !made;
-        let conditions, answer =
-          match List.nth_opt options n with Some o -> o | None -> raise Poly.Too_large
-        in
+        made := (n, question) :: !made;
+        let conditions, answer = List.nth options n in
         known := conditions @ !known;
         answer
       in
       match !given with
-      | n :: rest -> given := rest; take n
+      | (n, before) :: rest ->
+        if not (same_question question before) then raise Asked_otherwise;
+        given := rest;
+        take n
       | [] -> (
         let fits n = possible (fst (List.nth options n) @ !known) in
         match List.filter fits (List.init (List.length options) Fun.id) with
         | [] -> raise Ruled_out
         | n :: others ->
-          left := List.map (fun n -> n :: !made) others @ !left;
+          left := List.map (fun n -> (n, question) :: !made) others @ !left;
           take n)
     in
     (* Each inverse is a new variable too. The last one comes first. *)
@@ -2844,7 +2928,14 @@ let by_cases ?result ?(assume = true) ?induction w ?(letter_of = fun _ -> None) 
         | `Count -> add true
         | (`Number _ | `Character _) as kind -> add ~kind whole
       in
-      choose (List.map (fun cs -> (cs, ())) (List.concat_map (conditions i) ranges));
+      (match simpler, kind, hull ranges with
+       | Some left_out, `Character _, Some (low, high) ->
+         left_out := true;
+         let x = Poly.variable i in
+         known :=
+           (Linear.Not_positive, Poly.sub (Poly.constant low) x)
+           :: (Not_positive, Poly.sub x (Poly.constant high)) :: !known
+       | _ -> choose (List.map (fun cs -> (cs, ())) (List.concat_map (conditions i) ranges)));
       Some i
     in
     let either options = Some (choose (List.mapi (fun i cs -> (cs, i)) options)) in
@@ -2893,8 +2984,13 @@ let by_cases ?result ?(assume = true) ?induction w ?(letter_of = fun _ -> None) 
       if !stop || !runs > max_runs || !work > max_work then false
       else begin
         left := rest;
-        run choices;
-        go ()
+        match run choices with
+        | () -> go ()
+        | exception Asked_otherwise ->
+          incr restarts;
+          left := [ [] ];
+          proven := true;
+          !restarts <= max_restarts && go ()
       end
   in
   let before = !work in
@@ -2905,6 +3001,7 @@ let by_cases ?result ?(assume = true) ?induction w ?(letter_of = fun _ -> None) 
        work := before;
        left := [ [] ];
        runs := 0;
+       restarts := 0;
        proven := true;
        go ()
      end
@@ -2945,9 +3042,13 @@ let lemmas w law low =
     let induction =
       { below = 0; smaller_cases = false; facts = []; list = None; proving = Some goal; lemma = look busy; gives = gives busy }
     in
-    by_cases w ~assume:false ~induction (fun _ -> None) (fun _ -> true)
-      [ List.map (fun cs -> (cs, ())) (conditions 0 range) ]
-      (fun _ lo hi -> simplest lo hi) (fun _ -> true) law law (Parts [])
+    let cases ?simpler () =
+      by_cases w ~assume:false ?simpler ~induction (fun _ -> None) (fun _ -> true)
+        [ List.map (fun cs -> (cs, ())) (conditions 0 range) ]
+        (fun _ lo hi -> simplest lo hi) (fun _ -> true) law law (Parts [])
+    in
+    let left_out = ref false in
+    cases ~simpler:left_out () || (!left_out && cases ())
   (* The kinds that f may give, from what it gives for the first few m. *)
   and guesses low busy f j givens =
     let seen = ref Nothing in
@@ -3167,7 +3268,7 @@ let fact w about holds_for_all =
       { below = count; smaller_cases = false; facts = []; list = None; proving = Some (Calls tell); lemma; gives }
     in
     let (_ : bool) =
-      limited (fun () ->
+      limited ~more:(9 * max_work) (fun () ->
           by_cases w ~induction ~letter_of type_of (List.nth (integer @ [ true ])) (start @ [ not_negative count ])
             (fun _ lo hi -> simplest lo hi) (fun _ -> true) about holds_for_all variables)
     in
@@ -3201,9 +3302,13 @@ let induction_for w a b form =
             | None -> options)
           start
       in
-      limited ~more:(9 * max_work) (fun () ->
-          by_cases w ?induction ~letter_of type_of (List.nth (integer @ [ true ])) start
-            (fun _ lo hi -> simplest lo hi) (fun _ -> true) a b arg)
+      let run ?simpler () =
+        limited ~more:(9 * max_work) (fun () ->
+            by_cases w ?simpler ?induction ~letter_of type_of (List.nth (integer @ [ true ])) start
+              (fun _ lo hi -> simplest lo hi) (fun _ -> true) a b arg)
+      in
+      let left_out = ref false in
+      run ~simpler:left_out () || (!left_out && run ())
     in
     let numbers =
       List.mapi (fun i t -> match t with `Number _, ranges -> (i, lowest ranges) | _ -> (i, None)) types
@@ -3282,6 +3387,282 @@ let numeric_law ?(law_for = law_for) w a b =
   | `Undecided, _ :: _ :: _ -> each true more
   | r, _ -> r
 
+(* ---- for all, inside for all ---- *)
+
+(* A law such as fn(n, sub(×(Word(Char, n), Word(Char, n)), fn((x, y), ...))) is
+   about n, x and y at once. It is written here as one law about all of them,
+   where what the types say is a condition: if len(x) = n, and len(y) = n, then
+   the law. A number that one of these equations gives is left out: with n = len(x)
+   what is left is len(y) = len(x). That is a law about lists only, for which
+   there is induction.
+
+   A constant such as 3 in Word(Char, 3) becomes such a number, so that shorter
+   lists are in the type too. The law then says more than was asked, so only a
+   proof of it is an answer.
+
+   All names here have a % in front, which a program cannot write, and each is
+   used once. *)
+exception Not_flat
+
+type 'f flat = {
+  mutable values : (string * 'f) list;  (* what the new names mean *)
+  mutable count : int;
+  mutable inlined : int;
+}
+
+(* One law: its variables with their types, the conditions, and what must hold.
+   [place] is a function in the place where [body] is evaluated. *)
+type 'f flat_law = {
+  about_ : (string * 'f) list;
+  conditions : Ast.t list;
+  equations : (Ast.t * Ast.t) list;
+  place : 'f;
+  goal : Ast.t;
+}
+
+let node node : Ast.t = { pos = Ast.no_pos; node }
+let name_of x = node (Ast.Name x)
+
+(* e with other code for these names. The new code has only names with a %. *)
+let rec replace_names values (e : Ast.t) : Ast.t =
+  let go = replace_names values in
+  let without names = List.filter (fun (x, _) -> not (List.mem x names)) values in
+  let is node = { e with node } in
+  if values = [] then e
+  else
+    match e.node with
+    | Name x -> (match List.assoc_opt x values with Some v -> v | None -> e)
+    | Num _ | Chr _ | Str _ | Bool _ | Wild | Op _ | Import _ -> e
+    | Paren e -> is (Paren (go e))
+    | Infix (n, e) -> is (Infix (n, go e))
+    | Defer e -> is (Defer (go e))
+    | Call (f, es) -> is (Call (go f, List.map go es))
+    | Tuple es -> is (Tuple (List.map go es))
+    | List es -> is (List (List.map go es))
+    | Get (a, b) -> is (Get (go a, go b))
+    | Fn (ps, body) -> is (Fn (ps, replace_names (without ps) body))
+    | Map { pairs; default } ->
+      is (Map { pairs = List.map (fun (k, v) -> (go k, go v)) pairs; default = Option.map go default })
+    | Let { items; body } ->
+      let values = without (Ast.names_of_let items) in
+      let go = replace_names values in
+      let item : Ast.stmt -> Ast.stmt = function
+        | Bind (p, x, e) -> Bind (p, x, go e)
+        | Claim (p, l, r) -> Claim (p, go l, go r)
+        | Expr e -> Expr (go e)
+        | Unpack (p, xs, e) -> Unpack (p, xs, go e)
+      in
+      is (Let { items = List.map item items; body = go body })
+    | Export _ | Open _ | From _ -> if List.exists (fun (x, _) -> mentions x e) values then raise Not_flat else e
+
+let max_inlined = 40
+
+let flat w a law =
+  let s = { values = []; count = 0; inlined = 0 } in
+  let some = function Some x -> x | None -> raise Not_flat in
+  let fresh prefix = s.count <- s.count + 1; Printf.sprintf "%%%s%d" prefix s.count in
+  let define prefix f =
+    let is_same g =
+      w.same f g || match w.constant f, w.constant g with Some (`Num p), Some (`Num q) -> Q.equal p q | _ -> false
+    in
+    match List.find_opt (fun (_, g) -> is_same g) s.values with
+    | Some (x, _) -> x
+    | None ->
+      let x = fresh prefix in
+      s.values <- (x, f) :: s.values;
+      x
+  in
+  let used vars e = List.filter (fun x -> mentions x e) vars in
+  let value place e =
+    let f = some (w.derive place [ "%" ] e s.values) in
+    match w.code f with Some (_, _, outside) -> outside e | None -> None
+  in
+  (* The same code, for any place. *)
+  let portable place vars (e : Ast.t) =
+    match (strip e).node with
+    | Name x when List.mem x vars -> e
+    | _ -> (
+      match used vars e with
+      | [] -> name_of (define "c" (some (value place e)))
+      | vars ->
+        let x = fresh "f" in
+        s.values <- (x, some (w.derive place vars e s.values)) :: s.values;
+        node (Call (name_of x, List.map name_of vars)))
+  in
+  let constant place vars e = if used vars e = [] then value place e else None in
+  let operation place vars f = Option.bind (constant place vars f) w.name in
+  (* The body of a function for these arguments. *)
+  let inlined place vars f args =
+    s.inlined <- s.inlined + 1;
+    if s.inlined > max_inlined then raise Not_flat;
+    match w.code f with
+    | Some (ps, body, _) when List.compare_lengths ps args = 0 && not (recursive w f) ->
+      Some (f, replace_names (List.combine ps (List.map (portable place vars) args)) body)
+    | _ -> None
+  in
+  (* What a type says about x: the type that it is a part of, if there is one,
+     with conditions and equations. *)
+  let rec says place vars t x =
+    let call (e : Ast.t) = match (strip e).node with Call (f, es) -> Some (f, es) | _ -> None in
+    let is_x e = match (strip e).node with Ast.Name y -> x = y | _ -> false in
+    let rec part place (e : Ast.t) =
+      match call e with
+      | Some (f, es) when operation place vars f = Some "and" ->
+        List.fold_left
+          (fun (base, conditions, equations) e ->
+            let base', more, equal = part place e in
+            match base, base' with
+            | Some _, Some t ->
+              (base, conditions @ more @ [ node (Ast.Call (name_of (define "t" t), [ name_of x ])) ], equations @ equal)
+            | _ -> ((if base = None then base' else base), conditions @ more, equations @ equal))
+          (None, [], []) es
+      | Some (f, [ l; r ]) when operation place vars f = Some "=" ->
+        let l = portable place (x :: vars) l and r = portable place (x :: vars) r in
+        (None, [], [ (l, r) ])
+      | Some (f, [ y ]) when is_x y && constant place (x :: vars) f <> None ->
+        (Some (some (constant place vars f)), [], [])
+      | _ -> (None, [ portable place (x :: vars) e ], [])
+    in
+    match (strip t).node with
+    | Fn ([ y ], body) -> part place (replace_names [ (y, name_of x) ] body)
+    | _ -> (
+      let through f args =
+        match inlined place vars f args with Some (place, body) -> says place vars body x | None -> raise Not_flat
+      in
+      match constant place vars t with
+      | Some f -> (
+        match w.code f with
+        | Some ([ y ], body, _) when not (recursive w f) -> (
+          match part f (replace_names [ (y, name_of x) ] body) with
+          | Some _, _, _ :: _ as r -> r
+          | _ -> (Some f, [], []))
+        | _ -> (Some f, [], []))
+      | None -> (
+        match call t with
+        | Some (f, args) -> through (some (constant place vars f)) args
+        | None -> raise Not_flat))
+  in
+  let add law place t x =
+    let vars = List.map fst law.about_ in
+    let base, conditions, equations = says place vars t x in
+    { law with
+      about_ = law.about_ @ [ (x, some base) ];
+      conditions = law.conditions @ conditions;
+      equations = law.equations @ equations }
+  in
+  let nested = ref false in
+  let rec laws law =
+    let vars = List.map fst law.about_ and place = law.place in
+    let e = strip law.goal in
+    match e.node with
+    | Call (f, es) -> (
+      match operation place vars f, es with
+      | Some "and", es -> List.concat_map (fun goal -> laws { law with goal }) es
+      | Some "sub", [ t; l ] ->
+        nested := true;
+        let l = strip l in
+        let ps, body =
+          match l.node with
+          | Fn (ps, body) -> (ps, body)
+          | _ -> ([ "%x" ], node (Call (l, [ name_of "%x" ])))
+        in
+        let types =
+          match ps, (strip t).node with
+          | [ _ ], _ -> [ t ]
+          | _, Call (f, ts)
+            when List.mem (operation place vars f) [ Some "product"; Some "×" ] && List.compare_lengths ps ts = 0 -> ts
+          | _ -> raise Not_flat
+        in
+        let xs = List.map (fun _ -> fresh "x") ps in
+        let law = List.fold_left2 (fun law t x -> add law place t x) law types xs in
+        laws { law with goal = replace_names (List.combine ps (List.map name_of xs)) body }
+      | _ -> (
+        match constant place vars f with
+        | Some g when w.code g <> None -> (
+          (* Only for what is inside. *)
+          let before = !nested in
+          nested := false;
+          let found =
+            match inlined place vars g es with
+            | Some (place, goal) -> laws { law with place; goal }
+            | None -> []
+          in
+          if !nested then found else begin nested := before; [ law ] end)
+        | _ -> [ law ]))
+    | _ -> [ law ]
+  in
+  (* Leave out the numbers that an equation gives. *)
+  let simple law =
+    let variable (e : Ast.t) = match e.node with Name x when List.mem_assoc x law.about_ -> Some x | _ -> None in
+    let is_constant (e : Ast.t) =
+      match e.node with
+      | Name x -> (match List.assoc_opt x s.values with
+          | Some f -> (match w.constant f with Some (`Num _) -> true | _ -> false)
+          | None -> false)
+      | _ -> false
+    in
+    let rec go law = function
+      | [] -> law
+      | (l, r) :: rest -> (
+        let l, r = if variable l <> None || is_constant l then (r, l) else (l, r) in
+        let instead x value =
+          let put = replace_names [ (x, value) ] in
+          let t = List.assoc x law.about_ in
+          go
+            { law with
+              about_ = List.remove_assoc x law.about_;
+              conditions = List.map put law.conditions @ [ node (Call (name_of (define "t" t), [ value ])) ];
+              goal = put law.goal }
+            (List.map (fun (l, r) -> (put l, put r)) rest)
+        in
+        match variable r with
+        | Some x when not (mentions x l) -> instead x l
+        | _ ->
+          if is_constant r then begin
+            let same_side (_, r') = Ast.same r r' in
+            let same, others = List.partition same_side rest in
+            let equal = if same = [] then [ (l, r) ] else List.map (fun (l', _) -> (l', l)) same in
+            go { law with equations = law.equations @ equal } others
+          end
+          else go { law with equations = law.equations @ [ (l, r) ] } rest)
+    in
+    go { law with equations = [] } law.equations
+  in
+  let whole law =
+    let law = simple law in
+    let equal (l, r) = node (Ast.Call (node (Op "="), [ l; r ])) in
+    let given = law.conditions @ List.map equal law.equations in
+    let body =
+      List.fold_right
+        (fun c body ->
+          node (Get (node (Map { pairs = [ (node (Bool true), body); (node (Bool false), node (Bool true)) ]; default = None }), c)))
+        given law.goal
+    in
+    let xs, ts = List.split law.about_ in
+    (w.product ts, some (w.derive law.place xs body s.values))
+  in
+  match w.code law with
+  | None -> None
+  | Some (ps, body, _) -> (
+    match
+      let types =
+        match ps, w.view a with
+        | [ _ ], _ -> [ a ]
+        | _, Product ts when List.compare_lengths ps ts = 0 -> ts
+        | _ -> raise Not_flat
+      in
+      let xs = List.map (fun _ -> fresh "x") ps in
+      let start = { about_ = []; conditions = []; equations = []; place = law; goal = body } in
+      let start =
+        List.fold_left2 (fun l t x -> add l law (name_of (define "t" t)) x) start types xs
+      in
+      let refined = start.equations <> [] in
+      let all = laws { start with goal = replace_names (List.combine ps (List.map name_of xs)) body } in
+      if (!nested || refined) then Some (List.map whole all) else None
+    with
+    | r -> r
+    | exception Not_flat -> None)
+
 (* ---- answers ---- *)
 
 (* Is every a also a b? If not, `Not has a value that shows it. *)
@@ -3292,7 +3673,14 @@ type structures = {
 
 let structures = ref { decide = (fun _ _ _ -> `Undecided) }
 
-let decide_alone w a b =
+(* How many questions this one is inside of, and itself. *)
+let asked_inside = ref 0
+
+let inside_question f =
+  incr asked_inside;
+  Fun.protect f ~finally:(fun () -> decr asked_inside)
+
+let rec decide_alone w a b =
   progress := None;
   match ask_all w a b with
   | (`Proven | `Not _) as r -> r
@@ -3305,11 +3693,29 @@ let decide_alone w a b =
         match witness w a b with
         | Some v -> `Not v
         | None -> (
-          match numeric_law w a b with `Undecided -> !structures.decide w a b | r -> r)
+          match numeric_law w a b with
+          | `Undecided when proven_flat w a b -> `Proven
+          | `Undecided -> !structures.decide w a b
+          | r -> r)
       in
       (* The questions in between may have asked others. *)
       progress := if r = `Undecided then got_to else None;
       r)
+
+(* Not for a question inside another one: that is asked for many values. Each law
+   has its own limit. *)
+and proven_flat w a b =
+  !asked_inside = 1 && w.steps.next = None && w.steps.shown = []
+  &&
+  match flat w a b with
+  | None | Some [] -> false
+  | Some laws ->
+    let before = !total in
+    let holds (a, b) =
+      total := 0;
+      match inside_question (fun () -> decide_alone w a b) with `Proven -> true | _ -> false
+    in
+    Fun.protect ~finally:(fun () -> total := before) (fun () -> List.for_all holds laws)
 
 (* The values that the claims next to the one that is being checked are about.
    One of them may show that this one is false. [search] runs the search with
@@ -3344,21 +3750,23 @@ let trying w f =
   match !trial with
   | None -> ()
   | Some t ->
-    let before = (!total, !work, !nested, !progress, !preferred, !mentioned) in
+    let before = (!total, !work, !nested, !progress, !preferred, !mentioned, !asked_inside) in
     trial := None;
     total := 0;
     nested := true;  (* it sets [total] itself *)
     mentioned := none;
+    asked_inside := 1;  (* what is asked now is inside this question *)
     Fun.protect
       (fun () -> w.apart (fun pos -> t.at pos; f t))
       ~finally:(fun () ->
-        let a, b, c, d, e, g = before in
-        total := a; work := b; nested := c; progress := d; preferred := e; mentioned := g;
+        let a, b, c, d, e, g, h = before in
+        total := a; work := b; nested := c; progress := d; preferred := e; mentioned := g; asked_inside := h;
         trial := Some t)
 
 let decide_plain w a b =
   let { values; search } = !mentioned in
   altogether @@ fun () ->
+  inside_question @@ fun () ->
   mentioning none @@ fun () ->
   match decide_alone w a b with
   | `Proven ->

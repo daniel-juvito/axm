@@ -1094,6 +1094,12 @@ power  =>  on(Monoid, fn((S, op, e), fn((x, n), get(map(\n\
   List.iter quoted after;
   prints ~defs (Printf.sprintf "claim(%s, 1)" (String.concat ", " after)) "1";
   holds "proof(Number, fn(x, or(true, 1(/)(x) = 0)))";
+  holds
+    ~defs:
+      (natural
+       ^ "\nWord   => fn((a, n), fn(xs, and(List(a)(xs), len(xs) = n)))\n\
+          plus   => fn((xs, ys), if(or(xs = [], ys = []), [],\n            [head(xs) + head(ys)] ++ plus(tail(xs), tail(ys))))")
+    "proof(Natural, fn(n, sub(×(Word(Number, n), Word(Number, n)),\n  fn((x, y), plus(x, y) = plus(y, x)))))";
   holds ~defs:"Pairs  => ×(Integer, Integer)" "proof(Pairs, fn((n, k), assume(n = ((2 * k) + 1), not(mod(n * n, 2) = 0))))";
   rejects "proof(Integer, fn(n, assume(n > 3, n > 4)))" "the law does not hold for Number 4";
   holds "proof(×(Number, Number), fn((x, y), assume(x < y, y < x, false)))";
