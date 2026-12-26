@@ -690,6 +690,18 @@ let () =
   rejects ~defs:law "proof(×(Number, Number), law)" "the law does not hold for tuple (0, 1/2)";
   derived ~defs:(integer ^ "\n" ^ law) "[Integer(1(/)(2)), law(0, 1), law(0, 1(/)(2))] = [false, true, false]";
   holds ~defs:max "max(1, 3)          =  3";
+  let up =
+    [ "Inf   =>  map((inf, ()))"; "Up    =>  union(Number, {(Inf)})";
+      "near  =>  fn((x,y), if(=(x, Inf), y, if(=(y, Inf), x, if(x(<)(y), x, y))))";
+      "plus  =>  fn((x,y), if(or(=(x, Inf), =(y, Inf)), Inf, x(+)(y)))" ]
+  in
+  List.iter quoted up;
+  let up = String.concat "\n" up in
+  holds ~defs:up "proof(Up, fn(x, =(near(x, Inf), x)))";
+  rejects ~defs:up "proof(Up, fn(x, =(plus(x, 1), x)))" "the law does not hold for Number 0";
+  derived ~defs:up "=(plus(Inf, 1), Inf) = true";
+  holds ~defs:up "Semiring(Up, near, Inf, plus, 0)  =  true";
+  quoted "proof(Up, fn(x, =(x(+)(0), x)))";
   let extended =
     [ "NegInf    =>  map((neginf, ()))"; "Extended  =>  union(Number, {(NegInf)})";
       "join      =>  fn((x,y), if(=(x, NegInf), y, if(=(y, NegInf), x, max(x, y))))";
