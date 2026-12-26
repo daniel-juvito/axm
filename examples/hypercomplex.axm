@@ -1,0 +1,72 @@
+-- What lib/hypercomplex.axm gives. Every line is a claim: if one is false, the
+-- program is rejected.
+open(import("lib/hypercomplex"))
+open(import("lib/prelude"), maybe_map)
+
+-- ---- pairs a + bu ----
+
+times(complex)((0, 1), (0, 1))          =  (-1, 0)
+times(dual)((0, 1), (0, 1))             =  (0, 0)
+times(split_complex)((0, 1), (0, 1))    =  (1, 0)
+
+times(complex)((1, 2), (3, 4))          =  (-5, 10)
+norm_of(complex)((3, 4))                =  25
+conjugate(complex)((3, 4))              =  (3, -4)
+reciprocal(complex)((3, 4))             =  just((3(/)(25), -4(/)(25)))
+reciprocal(complex)((0, 0))             =  nothing
+
+-- ε has no inverse, and neither has 1 + j, because (1 + j)(1 - j) = 0
+reciprocal(dual)((0, 1))                =  nothing
+reciprocal(split_complex)((1, 1))       =  nothing
+times(split_complex)((1, 1), (1, -1))   =  (0, 0)
+
+-- ---- quaternions ----
+
+qmul  =  quaternion_mul
+i     =  ((0, 1), (0, 0))
+j     =  ((0, 0), (1, 0))
+k     =  ((0, 0), (0, 1))
+
+-- Hamilton's rule: i² = j² = k² = ijk = -1
+qmul(i, i)     =  embed(quaternion)(-1)
+qmul(j, j)     =  embed(quaternion)(-1)
+qmul(k, k)     =  embed(quaternion)(-1)
+qmul(i, j, k)  =  embed(quaternion)(-1)
+
+-- The order matters
+qmul(i, j)               =  k
+qmul(j, i)               =  scaled(quaternion)(-1, k)
+commutative(quaternion)  =  false
+
+-- A quaternion that is not 0 turns the vectors (x, y, z): v becomes qv(1/q)
+vector  =  fn((x, y, z), ((0, x), (y, z)))
+rotate  =  fn((q, v), maybe_map(fn(r, qmul(q, vector(v), r)))(reciprocal(quaternion)(q)))
+
+-- 1 + k is a quarter turn around the z axis, and 1 + i + j + k goes from x to y
+-- to z and back to x
+rotate(((1, 0), (0, 1)), (1, 0, 0))  =  just(vector(0, 1, 0))
+rotate(((1, 0), (0, 1)), (0, 1, 0))  =  just(vector(-1, 0, 0))
+rotate(((1, 0), (0, 1)), (0, 0, 1))  =  just(vector(0, 0, 1))
+rotate(((1, 1), (1, 1)), (1, 2, 3))  =  just(vector(3, 1, 2))
+
+-- ---- octonions and sedenions ----
+
+omul   =  times(octonion)
+zeroQ  =  embed(quaternion)(0)
+oi     =  (i, zeroQ)
+oj     =  (j, zeroQ)
+ol     =  (zeroQ, embed(quaternion)(1))
+
+-- (ij)l = -i(jl), so omul(oi, oj, ol) without brackets is an error
+omul(omul(oi, oj), ol)  =  scaled(octonion)(-1, omul(oi, omul(oj, ol)))
+
+-- Two sedenions that are not 0, but their product is. So the norm of a product
+-- is not always the product of the norms: here 0 is not 2 * 2.
+sx  =  (oi, oj)
+sy  =  (ol, (zeroQ, scaled(quaternion)(-1, k)))
+times(sedenion)(sx, sy)                         =  embed(sedenion)(0)
+[norm_of(sedenion)(sx), norm_of(sedenion)(sy)]  =  [2, 2]
+
+-- x(xy) is not (xx)y either
+times(sedenion)(sx, times(sedenion)(sx, sy))  =  embed(sedenion)(0)
+times(sedenion)(times(sedenion)(sx, sx), sy)  =  scaled(sedenion)(-2, sy)

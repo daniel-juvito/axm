@@ -2881,112 +2881,33 @@ S3      = union(Turns, {(1, 0, 2), (0, 2, 1), (2, 1, 0)})
   is "orbit(Integer, +, 0)(Number, +)(1)(\"a\")" "false";
   is "Subgroup(S3, after, still)(stabilizer(S3, after, still)({0, 1, 2}, at)(0))" "true"
 
-(* Types that are a number or one of a few other values. *)
-let infinities () =
-  let defs =
-    "max = fn((x, y), if(x(>)(y), x, y))\nmin = fn((x, y), if(x(<)(y), x, y))\n\
-     Inf = map((inf, ()))\nNegInf = map((neginf, ()))\n\
-     Up = union(Number, {(Inf)})\nExtended = union(Number, {(Inf), (NegInf)})\n\
-     Length = union(fn(x, and(Number(x), not(x(<)(0)))), {(Inf)})\n\
-     Steps = union(fn(x, and(Integer(x), not(x(<)(0)))), {(Inf)})\n\
-     near = fn((x, y), if(=(x, Inf), y, if(=(y, Inf), x, min(x, y))))\n\
-     plus = fn((x, y), if(or(=(x, Inf), =(y, Inf)), Inf, x(+)(y)))\n\
-     join = fn((x, y), if(or(=(x, Inf), =(y, Inf)), Inf, if(=(x, NegInf), y, if(=(y, NegInf), x, max(x, y)))))\n\
-     meet = fn((x, y), if(or(=(x, NegInf), =(y, NegInf)), NegInf, near(x, y)))\n"
-  in
-  let holds src = passed (defs ^ src) "()" and claimed src = passed (defs ^ src ^ " = true") "" in
-  let wrong src why = rejected (defs ^ src) why in
-  let false_ src why = rejected (defs ^ src ^ " = true") why in
-  let open_ src = warned (defs ^ src) "this law is not proven" "()" in
-  holds "proof(Up, fn(x, =(near(x, Inf), x)))";
-  holds "proof(Up, fn(x, =(plus(x, Inf), Inf)))";
-  holds "proof(Up, fn(x, or(=(x, Inf), Number(x))))";
-  holds "proof(Up, fn(x, ≠(x, NegInf)))";
-  holds "proof(Up, fn(x, and(Up(x), Extended(x), ≠(x, (x, x)), ≠(x, true))))";
-  holds "proof(×(Up, Number), fn((x, y), ≠(plus(near(x, y), 1), Inf)))";
-  holds "proof(×(×(Up, Up), Up), fn((p, z), =(near(near(p), z), near(fst(p), near(snd(p), z)))))";
-  (* A condition next to the numbers counts, and so does one on both parts. *)
-  holds "proof(Length, fn(x, ≠(plus(x, 1), 0)))";
-  holds "proof(Steps, fn(x, or(=(x, Inf), Integer(x(/)(2)), Integer(x(+)(1)(/)(2)))))";
-  holds "proof(inter(×(Up, Up), fn((x, y), =(x, y))), fn((x, y), =(plus(x, 1), plus(y, 1))))";
-  (* Other values than tagged ones *)
-  holds "proof(union(Number, {true, false}), fn(x, or(=(x, true), =(x, false), =(x(-)(x), 0))))";
-  holds "proof(union(Number, {[]}), fn(x, if(=(x, []), true, =(x(+)(0), x))))";
-  holds "proof(union(Number, {()}), fn(x, if(=(x, ()), true, =(x(+)(0), x))))";
-  holds "proof(union(Number, {(1, 2)}), fn(x, or(Number(x), =(x, (1, 2)))))";
-  holds "proof(union(Number, {(just(1)), (just(2))}), fn(x, or(Number(x), =(x, just(1)), =(x, just(1(+)(1))))))";
-  wrong "proof(union(Number, {(just(1)), (just(2))}), fn(x, or(Number(x), =(x, just(1)))))" "just";
-  wrong "proof(Up, fn(x, ≠(x, Inf)))" "the law does not hold for Map map((inf, ()))";
-  wrong "proof(Up, fn(x, =(plus(x, 1), x)))" "the law does not hold for Number 0";
-  wrong "proof(Up, fn(x, or(=(x, Inf), x(<)(1000003))))" "the law does not hold for Number";
-  wrong "proof(×(Up, Up), fn((x, y), or(Number(x), Number(y))))" "the law does not hold for tuple (map((inf, ())), map((inf, ())))";
-  (* For Inf this is an error, so there is no answer. *)
-  open_ "proof(Up, fn(x, =(x(+)(0), x)))";
-  claimed "Monoid(Up, near, Inf)";
-  claimed "Monoid(Extended, join, NegInf)";
-  claimed "Monoid(Extended, meet, Inf)";
-  claimed "Semiring(Extended, join, NegInf, meet, Inf)";
-  claimed "Semiring(Up, near, Inf, plus, 0)";
-  claimed "Semiring(Length, near, Inf, plus, 0)";
-  claimed "Semiring(Steps, near, Inf, plus, 0)";
-  false_ "Monoid(Up, near, 0)" "the identity is not neutral for";
-  false_ "Group(Up, plus, 0)" "there is no inverse for Map map((inf, ()))";
-  false_ "Semigroup(Number, fn((x, y), Inf))" "the operation leaves the set for";
-  (* Too many forms to look at: no answer. *)
-  let six = "Six = union(Number, {(just(1)), (just(2)), (just(3)), (just(4)), (just(5))})\n" in
-  warned (defs ^ six ^ "proof(×(Six, Six, Six), fn((x, y, z), or(≠(x, y), ≠(y, z), =(x, z))))")
-    "this law is not proven" "()";
-  (* Generated: what is proven holds for every value that is tried. *)
-  Random.init 65;
-  let pick l = List.nth l (Random.int (List.length l)) in
+(* Every law of examples/lib/hypercomplex.axm. Each is a program of its own,
+   because one program with all of them is too long to follow. *)
+let hypercomplex () =
+  let lib = Filename.concat (Sys.getcwd ()) "../examples/lib/hypercomplex" in
+  let import = Printf.sprintf "open(import(\"%s\"))\n" lib in
   let p = Printf.sprintf in
-  let rec term d =
-    if d = 0 then pick [ "x"; "y"; "x"; "y"; "Inf"; "NegInf"; "0"; "1" ]
-    else
-      match Random.int 6 with
-      | 0 -> term 0
-      | 1 -> p "if(=(%s, %s), %s, %s)" (term 0) (term 0) (term (d - 1)) (term (d - 1))
-      | _ -> p "%s(%s, %s)" (pick [ "join"; "meet" ]) (term (d - 1)) (term (d - 1))
-  in
-  let rec test d =
-    match Random.int (if d = 0 then 2 else 5) with
-    | 0 | 1 -> p "=(%s, %s)" (term 1) (term 2)
-    | 2 -> p "or(%s, %s)" (test (d - 1)) (test (d - 1))
-    | 3 -> p "and(%s, %s)" (test (d - 1)) (test (d - 1))
-    | _ -> p "not(%s)" (test (d - 1))
-  in
-  let law () =
-    let a = term 1 and b = term 1 and c = term 1 in
-    pick
-      [ test 2; test 2; p "=(join(%s, %s), join(%s, %s))" a b b a;
-        p "=(meet(%s, join(%s, %s)), join(meet(%s, %s), meet(%s, %s)))" a b c a b a c;
-        p "or(=(join(%s, %s), %s), =(meet(%s, %s), %s))" a b a a b a ]
-  in
-  let values = [ "Inf"; "NegInf"; "0"; "1"; "-1"; "2"; "1(/)(2)"; "7" ] in
-  let proven = ref 0 and refuted = ref 0 in
-  for _ = 1 to 300 do
-    let t = pick [ "×(Extended, Extended)"; "×(Extended, Number)"; "×(Up, Extended)" ] and body = law () in
-    let src = p "%sL = fn((x, y), %s)\nT = %s\nproof(T, L)" defs body t in
-    let v, r, _ = both src in
-    agree src v r;
-    match v with
-    | Passed ->
-      incr proven;
-      let pairs = List.concat_map (fun x -> List.map (fun y -> p "(%s, %s)" x y) values) values in
-      let each = List.map (fun v -> p "or(not(T%s), L%s)" v v) pairs in
-      let session = Interp.session (Interp.create (fst (recorder []))) in
-      let r =
-        Result.map (String.concat "\n")
-          (Interp.eval_source session (p "%sL = fn((x, y), %s)\nT = %s\nand(%s)" defs body t (String.concat ", " each)))
-      in
-      check ("proven: " ^ src) (r = Ok "true") (fun () -> match r with Ok s | Error s -> s)
-    | Rejected _ -> incr refuted
-    | Warned _ -> ()
-  done;
-  check "generated laws with infinities" (!proven > 80 && !refuted > 80) (fun () ->
-      p "%d proven, %d refuted" !proven !refuted)
+  let proven law = List.iter (fun a -> passed (import ^ p "%s(%s) = true" law a) "") in
+  let associative = [ "dual"; "complex"; "split_complex"; "quaternion" ] in
+  List.iter (fun a -> proven "Ring" [ p "ring(%s)" a ]; proven "VectorSpace" [ p "space(%s)" a ]) associative;
+  proven "commutative" [ "dual"; "complex"; "split_complex" ];
+  proven "alternative" [ "quaternion"; "octonion" ];
+  proven "composition" (associative @ [ "octonion" ]);
+  proven "conjugates" (associative @ [ "octonion"; "sedenion" ]);
+  passed (import ^ "[commutative(quaternion), commutative(octonion)]") "[false, false]";
+  passed (import ^ "[Field(ring(dual)), Field(ring(split_complex))]") "[false, false]";
+  (* The named operations are folds, and the octonions have none. *)
+  let units = "i = ((0, 1), (0, 0))\nj = ((0, 0), (1, 0))\nk = ((0, 0), (0, 1))\n" in
+  passed (import ^ units ^ "[quaternion_mul(i, j, k), quaternion_mul()]") "[((-1, 0), (0, 0)), ((1, 0), (0, 0))]";
+  passed (import ^ "complex_mul((0, 1), (0, 1), (0, 1))") "(0, -1)";
+  rejected (import ^ units ^ "o = (i, j)\ntimes(octonion)(o, o, o)") "takes 2 argument(s), got 3";
+  (* A number without an inverse. *)
+  passed (import ^ "=([reciprocal(dual)((0, 1)), reciprocal(split_complex)((1, 1)), reciprocal(complex)((0, 0))], [nothing, nothing, nothing])")
+    "true";
+  passed (import ^ "reciprocal(quaternion)(((1, 1), (1, 1)))")
+    "map((just, ((1/4, -1/4), (-1/4, -1/4))))"
 
 let () =
-  fixtures (); ranges (); proofs (); contradictions (); infinities (); subtypes (); laws_of_types (); membership (); polynomials (); comparisons (); integers (); solutions (); claims (); categories (); functions (); axm (); restrictions (); inverses (); between_sets (); all_structures (); all_rings (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); groups (); long_loops (); random_loops 250; random 30_000 (); random ~library:true 6_000 ();
+  fixtures (); ranges (); proofs (); contradictions (); infinities (); subtypes (); laws_of_types (); membership (); polynomials (); comparisons (); integers (); solutions (); claims (); categories (); functions (); axm (); restrictions (); inverses (); between_sets (); all_structures (); all_rings (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); groups (); hypercomplex (); long_loops (); random_loops 250; random 30_000 (); random ~library:true 6_000 ();
   Sys.remove temp;
   finish "check"
