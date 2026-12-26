@@ -1,49 +1,63 @@
 -- Subgroups, cosets, actions and orbits, for every group (S, op, e).
+let(
+  -- A subgroup is a part of S that is a group itself, with the same op and e
+  Subgroup  => on(Group, fn((S, op, e), fn(K, and(sub(K, S), Group(K, op, e))))),
 
--- A subgroup is a part of S that is a group itself, with the same op and e
-Subgroup  =  on(Group, fn((S, op, e), fn(K, and(sub(K, S), Group(K, op, e)))))
+  -- The left coset gK: every y in S with inverse(g) * y in K. S(y) comes first,
+  -- so that a coset is a type, which every value may be asked of.
+  coset  => on(Group, fn((S, op, e), fn(K, fn(g, fn(y,
+              and(S(y), K(op(inverse(S, op, e)(g), y)))
+            ))))),
 
--- The left coset gK: every y in S with inverse(g) * y in K. S(y) comes first,
--- so that a coset is a type, which every value may be asked of.
-coset  =  on(Group, fn((S, op, e), fn(K, fn(g, fn(y,
-            and(S(y), K(op(inverse(S, op, e)(g), y)))
-          )))))
+  -- The right coset Kg: every y in S with y * inverse(g) in K
+  right_coset  => on(Group, fn((S, op, e), fn(K, fn(g, fn(y,
+                    and(S(y), K(op(y, inverse(S, op, e)(g))))
+                  ))))),
 
--- The right coset Kg: every y in S with y * inverse(g) in K
-right_coset  =  on(Group, fn((S, op, e), fn(K, fn(g, fn(y,
-                  and(S(y), K(op(y, inverse(S, op, e)(g))))
-                )))))
+  -- act(g, x) moves x by g. It stays in X, e moves nothing, and moving by h and
+  -- then by g is moving by op(g, h).
+  Action  => on(Group, fn((S, op, e), fn((X, act), and(
+               sub(×(S, X), fn((g, x), has(X, act(g, x)))),
+               sub(X, fn(x, =(act(e, x), x))),
+               sub(×(S, S, X), fn((g, h, x), =(act(op(g, h), x), act(g, act(h, x)))))
+             )))),
 
--- act(g, x) moves x by g. It stays in X, e moves nothing, and moving by h and
--- then by g is moving by op(g, h).
-Action  =  on(Group, fn((S, op, e), fn((X, act), and(
-             sub(×(S, X), fn((g, x), has(X, act(g, x)))),
-             sub(X, fn(x, =(act(e, x), x))),
-             sub(×(S, S, X), fn((g, h, x), =(act(op(g, h), x), act(g, act(h, x)))))
-           ))))
+  -- The orbit of x: every y that some g moves x to
+  orbit  => on(Group, fn((S, op, e), fn((X, act), fn(x, fn(y,
+              and(X(y), not(sub(inter(S, fn(g, =(act(g, x), y))), {})))
+            ))))),
 
--- The orbit of x: every y that some g moves x to
-orbit  =  on(Group, fn((S, op, e), fn((X, act), fn(x, fn(y,
-            and(X(y), not(sub(inter(S, fn(g, =(act(g, x), y))), {})))
-          )))))
+  -- The stabilizer of x: every g that leaves x where it is
+  stabilizer  => on(Group, fn((S, op, e), fn((X, act), fn(x, fn(g,
+                   and(S(g), =(act(g, x), x))
+                 ))))),
 
--- The stabilizer of x: every g that leaves x where it is
-stabilizer  =  on(Group, fn((S, op, e), fn((X, act), fn(x, fn(g,
-                 and(S(g), =(act(g, x), x))
-               )))))
+  -- Two types with the same members, such as two cosets
+  same  => fn((A, B), and(sub(A, B), sub(B, A))),
 
--- Two types with the same members, such as two cosets
-same  =  fn((A, B), and(sub(A, B), sub(B, A)))
+  -- Conjugation: g moves x to g * x * inverse(g)
+  conjugate  => on(Group, fn((S, op, e), fn((g, x), op(op(g, x), inverse(S, op, e)(g))))),
 
--- Conjugation: g moves x to g * x * inverse(g)
-conjugate  =  on(Group, fn((S, op, e), fn((g, x), op(op(g, x), inverse(S, op, e)(g)))))
+  claim(
+    -- Every group is a subgroup of itself
+    proof(Group, fn((S, op, e), Subgroup(S, op, e)(S))),
 
--- Every group is a subgroup of itself
-proof(Group, fn((S, op, e), Subgroup(S, op, e)(S)))
+    -- Every group acts on itself, by op and by conjugation
+    proof(Group, fn((S, op, e), Action(S, op, e)(S, op))),
+    proof(Group, fn((S, op, e), Action(S, op, e)(S, conjugate(S, op, e)))),
 
--- Every group acts on itself, by op and by conjugation
-proof(Group, fn((S, op, e), Action(S, op, e)(S, op)))
-proof(Group, fn((S, op, e), Action(S, op, e)(S, conjugate(S, op, e))))
+    -- By op, e can be moved to every member: there is only one orbit
+    proof(Group, fn((S, op, e), sub(S, orbit(S, op, e)(S, op)(e)))),
 
--- By op, e can be moved to every member: there is only one orbit
-proof(Group, fn((S, op, e), sub(S, orbit(S, op, e)(S, op)(e))))
+    map(
+      Subgroup => Subgroup,
+      coset => coset,
+      right_coset => right_coset,
+      Action => Action,
+      orbit => orbit,
+      stabilizer => stabilizer,
+      same => same,
+      conjugate => conjugate
+    )
+  )
+)

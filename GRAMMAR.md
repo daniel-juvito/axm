@@ -25,20 +25,28 @@ Spaces, tabs, comments, and newlines inside brackets separate tokens and are oth
 
 A `symbol` is a value like any other. `+ * . ..` are operators, `=` is a relation, `- / < > ≠` are functions of two arguments, `×` is another name for `product`, and `→` for `functions`. `and`, `or`, `cat`, `union`, `inter` and `effect` are operators written as ordinary names.
 
-## Programs
+## Files
 
 ```ebnf
-program   = { newline | blank } [ statement { separator statement } ] { newline | blank } ;
-separator = ( newline | blank ) { newline | blank } ;             (* [D5] *)
-statement = binding | claim | open | item ;
-binding   = name "=" { newline | blank } item ;
-claim     = item "=" { newline | blank } item ;                           (* [D6] *)
-open      = "open" "(" expr { "," name } ")" ;                    (* [D14] *)
+file      = { newline | blank } item { newline | blank } ;        (* [D6] *)
 ```
 
-A statement that starts with `(` must be the first one or have a `blank` in the `separator` before it.
+A file is one `item` and nothing else. Definitions stand in a `let`, claims in a `claim`, and exports in a `map` at the end (section 14 of `SPEC.md`).
 
-A statement is a `binding` when its left side is a single `name`; any other left side makes it a `claim`.
+## Sessions
+
+What is typed in the REPL is read line by line, as if the rest of the session were the body of a `let` or a `claim`:
+
+```ebnf
+session   = { newline | blank } [ line { separator line } ] { newline | blank } ;
+separator = ( newline | blank ) { newline | blank } ;             (* [D5] *)
+line      = binding | open | "claim" "(" item ")" | item ;
+binding   = pattern "=>" expr ;                                   (* [D7] *)
+```
+
+A line that starts with `(` must be the first one or have a `blank` in the `separator` before it.
+
+After `=>` more newlines may follow, in files too.
 
 ## Expressions
 
@@ -93,7 +101,7 @@ set      = "set" "(" [ args ] ")" ;           (* same as { ... } *)
 - `claim(c, d, body)` rejects the program unless `c` and `d` are true, and is `body` otherwise. **[D13]**
 - `{a, b}` and `set(a, b)` are the same form.
 - `and` and `or` are not forms. They are ordinary values whose evaluation stops early (section 2 of `SPEC.md`), so the parser does not know about them.
-- `open(M, x, y)` is read as the bindings `x = M(x)` and `y = M(y)`, and `open(M)` as one for every name of `M`. It is a statement or an entry of a `let`, not an expression. **[D14]**
+- `open(M, x, y)` is read as the bindings `x => M(x)` and `y => M(y)`, and `open(M)` as one for every name of `M`. It is an entry of a `let` or a line of a session, not an expression. **[D14]**
 - `import("literal")` is resolved before the program runs. `import(expr)` with anything else is an effect.
 - `fn let claim map set defer if get import open true false _` are reserved and cannot be bound. **[D12]**
 
@@ -105,17 +113,17 @@ set      = "set" "(" [ args ] ")" ;           (* same as { ... } *)
 | D2 | **Decided.** Escapes `\n \t \\ \" \'`. | The spec shows none. | - |
 | D3 | **Decided.** Letters are ASCII letters and non-ASCII characters outside the symbol blocks, so `η` is a name and `∞` is not. `_` may be used inside a name (`fmap_Maybe`), not at its start or end. Alone it is the wildcard. | The spec uses `η` and `fmap_Maybe`. | - |
 | D4 | **Decided.** Only `≠`; there is no `!=`, `<=` or `>=`. | The spec only uses `≠`. | - |
-| D5 | **Decided.** A newline outside brackets ends the statement; after `=` more newlines may follow. A line that starts with `(` right below another statement is an error, because it looks like a call. A comment line does not count as empty. | `f` followed by `(x)` on the next line would otherwise silently be two statements. | - |
-| D6 | **Decided.** `lhs = rhs` with a non-name on the left is a claim. It is checked, and the program is rejected if the sides do not unify. | Section 5 calls bindings "simultaneous truth", and the spec writes `1(+)(2) = 3` everywhere. | Syntax error. |
-| D7 | **Decided.** `f(x) = body` does **not** define a function; it is a claim about an existing `f`. Write `f = fn(x, body)`. | The spec writes `if(cond, x, y) = ...` and `Vec(n) = ...` as explanation, but real definitions such as `fact` use `fn`. | Make it sugar for `f = fn(x, body)`. This would conflict with D6. |
+| D5 | **Decided.** A newline outside brackets ends the line; after `=>` more newlines may follow. In a session, a line that starts with `(` right below another one is an error, because it looks like a call. A comment line does not count as empty. | `f` followed by `(x)` on the next line would otherwise silently be two lines. | - |
+| D6 | **Decided.** A file is one expression. `=` only compares, so `lhs = rhs` is an error in a file and in a session. A name gets its value with `=>` in a `let`, and a claim is written `claim(=(lhs, rhs), body)`. | `import` can then give the value of the file, a file with parameters is a function, and a program needs no special name such as `main`. | Lines `name = value` and `lhs = rhs`, as it was. The same sign then had three meanings. |
+| D7 | **Decided.** `f(x) => body` does **not** define a function. Write `f => fn(x, body)`. | The spec writes `if(cond, x, y) = ...` and `Vec(n) = ...` as explanation, but real definitions such as `fact` use `fn`. | Make it sugar for `f => fn(x, body)`. |
 | D8 | **Decided.** No trailing comma. | Not in the spec. | - |
 | D9 | **Decided.** `_` is an ignored parameter, inside a tuple pattern or as the whole pattern: `fn(_, 7)`. It is also the default key of a map. Anywhere else it is an error, because it is a pattern and not a value; this is reported before the program runs, like an unbound name. | It matches anything, as in a map. | - |
 | D10 | **Decided.** A bare name in key position is the name itself, not the value of a variable, in `map(...)`, `set(...)` and `{...}` alike. Use `(k)` to evaluate it. `M(name)` and `get(M, name)` try the name first and then the variable. | `map((double, ...))`, `map((ok, x))` and `Math(double)` need this. | - |
 | D11 | **Decided.** Functions are written `fn(x, e)`; `map(...)` is data only. No arrow syntax. | `map(x, e)` used to mean both. | - |
 | D12 | **Decided.** The reserved words listed above, `fn` included. `if` and `get` stay special forms, because as ordinary functions they break tests: `if` would evaluate both branches, and `get(M, name)` could not look up a bare name (D10). `get` would also lose tail calls in its branches. | They do not evaluate all their arguments first. | - |
-| D13 | **Decided.** `let((x, value), body)` is the only way to name a value inside an expression; `fn` never names one. The names of one `let` see each other, so functions can be recursive. `claim(c, body)` is the only way to make a claim inside one. Both take any number of entries and then a body. | A `let` then says the same as the lines of a module, so that a file can become one expression. Pairs show which value belongs to which name. | `x := value` inside `let`; it needs a new symbol. `let(x, value, body)`; commas have to be counted. Claims among the names; then it does not show where they hold. `assume`; it says that nothing is checked. |
-| D14 | **Decided.** `open(M, x, y)` and `open(M)` bind names of a module. They are only notation for `x = M(x)`, so a name that is bound twice has to have equal values. Without a list, `M` is an `import("literal")` or a name bound to one, because the names have to be known before the program runs. | Every imported name needed a line of its own, with the name written twice. | `(x, y) = (M(x), M(y))`, but that is a claim, and still has each name twice. |
-| D15 | **Decided.** `a => b` is the pair `(a, b)`, and `↦` is another way to write `=>`. `a => b => c` is an error. `=>` is one token, so `f =>(1, 2)` no longer reads as `f = >(1, 2)`. | `let` and `map` take pairs, and this needs fewer brackets. | `:`; it is kept free for types. `->`; it is too close to `→`, the set of functions. |
+| D13 | **Decided.** `let((x, value), body)` is the only way to name a value inside an expression; `fn` never names one. In a session a line `x => value` does the same. The names of one `let` see each other, so functions can be recursive. `claim(c, body)` is the only way to make a claim inside one. Both take any number of entries and then a body. | A file is one expression, so a `let` has to hold everything that a file defines. Pairs show which value belongs to which name. | `x := value` inside `let`; it needs a new symbol. `let(x, value, body)`; commas have to be counted. Claims among the names; then it does not show where they hold. `assume`; it says that nothing is checked. |
+| D14 | **Decided.** `open(M, x, y)` and `open(M)` bind names of a module. They are only notation for `x => M(x)`, so a name that is bound twice has to have equal values. Without a list, `M` is an `import("literal")` or a name bound to one, and that file ends in `map(x => x, ...)`, because the names have to be known before the program runs. | Every imported name needed a line of its own, with the name written twice. | `(x, y) => (M(x), M(y))`, which still has each name twice. |
+| D15 | **Decided.** `a => b` is the pair `(a, b)`, and `↦` is another way to write `=>`. `a => b => c` is an error. | `let` and `map` take pairs, and this needs fewer brackets. | `:`; it is kept free for types. `->`; it is too close to `→`, the set of functions. |
 
 ## Notation in the spec that is not accepted
 
@@ -124,4 +132,4 @@ These appear in `SPEC.md` as explanation or belong to later stages:
 - `{k -> v}`, `x : T` (write `T(x)`), `a -> b`, `T\{0}`, `...`
 - `∧ ∨ ¬ ⟹ ∀ ∃ ≡ ∞ ∘`
 - `xs[0..n-1]`, `|x|`, `x + 1`
-- `proof(P) = ...` parses as a claim, but `proof` takes a type and a law: `proof(T, law)`
+- `a = b` on a line, which says that both sides are equal. In a program that is `claim(=(a, b), body)`

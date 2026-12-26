@@ -5,7 +5,10 @@ open Ast
 let reserved =
   [ "fn"; "let"; "claim"; "map"; "set"; "defer"; "if"; "get"; "import"; "open"; "true"; "false"; "_" ]
 
-type state = { mutable toks : (Lexer.token * pos) list }
+type state = {
+  mutable toks : (Lexer.token * pos) list;
+  mutable lets : (Ast.t * Ast.t) list;  (* a let that is written as calls, and as a let *)
+}
 
 let peek s = List.hd s.toks (* the list always ends in Eof *)
 
@@ -15,6 +18,8 @@ let next s =
   t
 
 let is s t = fst (peek s) = t
+
+let rec skip_lines s = if is s Newline || is s Blank then (ignore (next s); skip_lines s)
 
 let expect s t =
   let found, pos = next s in
@@ -54,14 +59,14 @@ let map_form args =
 
 (* claim(a, b, body): a and b are true. =(x, y) is kept as two sides, so that
    an error can show both, and proof(T, law) gives (). *)
+let claims e =
+  match e.node with
+  | Call ({ node = Op "="; _ }, a :: (_ :: _ as others)) ->
+    List.map (fun b -> Claim (e.pos, a, b)) others
+  | Call ({ node = Name "proof"; _ }, _) -> [ Claim (e.pos, e, { e with node = Tuple [] }) ]
+  | _ -> [ Claim (e.pos, e, { e with node = Bool true }) ]
+
 let claim_form pos args =
-  let claims e =
-    match e.node with
-    | Call ({ node = Op "="; _ }, a :: (_ :: _ as others)) ->
-      List.map (fun b -> Claim (e.pos, a, b)) others
-    | Call ({ node = Name "proof"; _ }, _) -> [ Claim (e.pos, e, { e with node = Tuple [] }) ]
-    | _ -> [ Claim (e.pos, e, { e with node = Bool true }) ]
-  in
   match List.rev args with
   | body :: (_ :: _ as rest) -> Let { items = List.concat_map claims (List.rev rest); body }
   | _ -> fail_at pos "`claim` takes claims and then a body, as in claim(=(x, 1), x)"
@@ -92,7 +97,7 @@ let call fn args =
     | Name "import", [ e ] -> Import_dyn e
     | Name "import", _ -> wrong "import" 1
     | Name "open", _ ->
-      fail_at pos "`open` stands on a line of its own, or among the names of a `let`"
+      fail_at pos "`open` stands among the names of a `let`, before its body"
     | _ -> Call (fn, args)
   in
   { pos; node }
@@ -110,6 +115,18 @@ let open_form pos = function
     in
     Open (pos, m, List.rev (List.fold_left add [] names))
 
+let is_names (e : Ast.t) =
+  let name = function { node = Name _ | Wild; _ } -> true | _ -> false in
+  name e || match e.node with Tuple es -> List.for_all name es | _ -> false
+
+(* l => r, where l is a name or a tuple of names. *)
+let binding l r =
+  match l.node with
+  | Name x when List.mem x reserved -> fail_at l.pos "`%s` is reserved" x
+  | Name x -> Bind (l.pos, x, r)
+  | Wild -> Unpack (l.pos, [ "_" ], r)
+  | _ -> Unpack (l.pos, params "let" l, r)
+
 (* The entries of a let, and its body. An entry is a pair, of a name or a
    tuple of names and its value, or an open. *)
 let entries pos parts =
@@ -118,16 +135,9 @@ let entries pos parts =
     | [ `Expr body ] when acc <> [] -> (List.rev acc, body)
     | `Open o :: rest -> go (o :: acc) rest
     | `Expr { node = Tuple [ l; r ]; _ } :: (_ :: _ as rest) ->
-      let names = function { node = Name _ | Wild; _ } -> true | _ -> false in
-      let item =
-        match l.node with
-        | Name x when List.mem x reserved -> fail_at l.pos "`%s` is reserved" x
-        | Name x -> Bind (l.pos, x, r)
-        | Wild -> Unpack (l.pos, [ "_" ], r)
-        | Tuple es when List.for_all names es -> Unpack (l.pos, params "let" l, r)
-        | _ -> fail_at l.pos "`let` expects a name here; claims stand in claim(=(a, b), body)"
-      in
-      go (item :: acc) rest
+      if not (is_names l) then
+        fail_at l.pos "`let` expects a name here; claims stand in claim(=(a, b), body)";
+      go (binding l r :: acc) rest
     | `Expr e :: _ :: _ -> usage e.pos
     | _ -> usage pos
   in
@@ -135,7 +145,7 @@ let entries pos parts =
 
 (* If every value only uses names that are bound before it, let((x, value), body)
    is fn(x, body)(value), and more names are one let inside another. *)
-let let_form pos parts =
+let let_form s pos parts =
   let items, body = entries pos parts in
   let names = names_of_let items in
   let rec twice = function
@@ -152,6 +162,8 @@ let let_form pos parts =
   twice items;
   let rec ordered = function
     | [] -> true
+    (* open(L) in the body has to know that L is an import. *)
+    | Bind (_, _, { node = Import _; _ }) :: _ -> false
     | ((Bind (_, _, e) | Unpack (_, _, e)) :: rest) as items ->
       let later = names_of_let items in
       List.length (List.sort_uniq compare later) = List.length later
@@ -165,29 +177,38 @@ let let_form pos parts =
     | Unpack (_, xs, e) -> { pos; node = Call ({ pos; node = Fn (xs, body) }, [ e ]) }
     | Claim _ | Open _ | Expr _ -> assert false
   in
-  if ordered items then List.fold_right nest items body else { pos; node = Let { items; body } }
+  let whole = { pos; node = Let { items; body } } in
+  if ordered items then begin
+    let calls = List.fold_right nest items body in
+    s.lets <- (calls, whole) :: s.lets;
+    calls
+  end
+  else whole
 
 let rec expr s =
   let rec postfix e =
     if is s (Punct "(") then begin
       ignore (next s);
-      postfix (match e.node with Name "let" -> let_form e.pos (let_parts s) | _ -> call e (list s ")"))
+      postfix (match e.node with Name "let" -> let_form s e.pos (let_parts s) | _ -> call e (list s ")"))
     end
     else e
   in
   postfix (primary s)
 
 (* An expression, or a => b for the pair (a, b). *)
-and item s =
-  let a = expr s in
-  if not (is s (Punct "=>")) then a
-  else begin
-    ignore (next s);
-    let b = expr s in
-    if is s (Punct "=>") then
-      fail_at (snd (peek s)) "a => b => c could mean two things; write (a => b) => c or a => (b => c)";
-    { a with node = Tuple [ a; b ] }
-  end
+and item s = rest_of_item s (expr s)
+
+and rest_of_item s a =
+  if not (is s (Punct "=>")) then a else { a with node = Tuple [ a; right s ] }
+
+(* => and what stands to its right, which may start on the next line. *)
+and right s =
+  ignore (next s);
+  skip_lines s;
+  let b = expr s in
+  if is s (Punct "=>") then
+    fail_at (snd (peek s)) "a => b => c could mean two things; write (a => b) => c or a => (b => c)";
+  b
 
 (* As [list], but open(M, x) may stand among the entries of a let. *)
 and let_parts s =
@@ -244,28 +265,39 @@ and primary s =
   in
   { pos; node }
 
-let stmt s =
+let start file src = { toks = Lexer.tokens file src; lets = [] }
+
+(* After an expression at the top there is nothing more on its line. *)
+let end_of_line s l =
+  match peek s with
+  | (Newline | Blank | Eof), _ -> ()
+  | Operator "=", pos -> (
+    match l.node with
+    | Name x -> fail_at pos "`=` only compares; a name gets its value in let(%s => ..., body)" x
+    | _ -> fail_at pos "`=` only compares; write claim(=(a, b), body) for what must be equal")
+  | t, pos -> fail_at pos "expected end of line, found %s" (Lexer.show t)
+
+(* What is typed in a session, one entry on each line, as if the rest of the
+   session were the body: x => 1, open(M, x), claim(c), or an expression. *)
+let entry s =
   match s.toks with
   | (Ident "open", pos) :: (Punct "(", _) :: rest ->
     s.toks <- rest;
-    open_form pos (list s ")")
+    [ open_form pos (list s ")") ]
+  | (Ident "claim", _) :: (Punct "(", _) :: rest -> (
+    let before = s.toks in
+    s.toks <- rest;
+    match list s ")" with
+    | [ e ] when not (is s (Punct "(")) -> claims e
+    | _ ->
+      s.toks <- before;
+      [ Expr (item s) ])
   | _ ->
-  let lhs = item s in
-  if not (is s (Operator "=")) then Expr lhs
-  else begin
-    ignore (next s);
-    while is s Newline || is s Blank do ignore (next s) done;
-    let rhs = item s in
-    match lhs.node with
-    | Name x when List.mem x reserved -> fail_at lhs.pos "`%s` is reserved" x
-    | Name x -> Bind (lhs.pos, x, rhs)
-    | Bool _ | Wild -> fail_at lhs.pos "the left side is reserved"
-    | Op _ -> fail_at lhs.pos "a built-in operator cannot be redefined"
-    | _ -> Claim (lhs.pos, lhs, rhs)
-  end
+    let l = expr s in
+    if is s (Punct "=>") && is_names l then [ binding l (right s) ] else [ Expr (rest_of_item s l) ]
 
-let program file src =
-  let s = { toks = Lexer.tokens file src } in
+let session file src =
+  let s = start file src in
   (* [apart]: nothing above, or an empty line in between. *)
   let rec go apart acc =
     match peek s with
@@ -274,13 +306,33 @@ let program file src =
     | Eof, _ -> List.rev acc
     | Punct "(", pos when not apart ->
       fail_at pos
-        "a line cannot start with `(` right below another statement; join it \
+        "a line cannot start with `(` right below another one; join it \
          to the line above, or leave an empty line between them"
-    | _ ->
-      let st = stmt s in
-      (match peek s with
-       | (Newline | Blank | Eof), _ -> ()
-       | t, pos -> fail_at pos "expected end of line, found %s" (Lexer.show t));
-      go false (st :: acc)
+    | _, pos ->
+      let entries = entry s in
+      end_of_line s (match entries with [ Expr e ] -> e | _ -> { pos; node = Wild });
+      go false (List.rev_append entries acc)
   in
   go true []
+
+(* A file is one expression. The lets around its value are kept as lets, so
+   that its names are known before anything runs. *)
+let file name src =
+  let s = start name src in
+  skip_lines s;
+  if is s Eof then fail_at (snd (peek s)) "a file is one expression, and this one is empty";
+  let e = item s in
+  end_of_line s e;
+  skip_lines s;
+  if not (is s Eof) then
+    fail_at (snd (peek s)) "a file is one expression, which ends above; put names in let(x => ..., body)";
+  let rec keep e =
+    match List.assq_opt e s.lets with
+    | Some whole -> keep whole
+    | None -> (
+      match e.node with
+      | Let b -> { e with node = Let { b with body = keep b.body } }
+      | Paren e -> keep e
+      | _ -> e)
+  in
+  keep e

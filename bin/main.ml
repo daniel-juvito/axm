@@ -1,4 +1,4 @@
-(* axm file.axm         check a file, evaluate it and run its main effect
+(* axm file.axm a b     check a file and run it, with the arguments a and b
    axm check file.axm   only check it
    axm                  start the REPL *)
 open Axm
@@ -58,9 +58,9 @@ let () =
     let v = Check.file path in
     if not (report v) then exit 1;
     if v = Passed then print_endline "passed"
-  | [ _; path ] -> (
-    if not (report (Check.file path)) then exit 1;
-    match Interp.run_file (Interp.create os) ~print:print_endline path with
+  | _ :: path :: args -> (
+    if not (report (Check.file ~args path)) then exit 1;
+    match Interp.run_file ~args (Interp.create os) ~print:print_endline path with
     | Ok () -> ()
     | Error msg -> failed msg)
-  | _ -> failed "usage: axm [file.axm | check file.axm]"
+  | [] -> failed "usage: axm [file.axm arguments | check file.axm]"

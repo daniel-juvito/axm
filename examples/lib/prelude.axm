@@ -1,127 +1,163 @@
 -- A small library, written in axm. A claim here is checked whenever a program
--- imports this file: `proof(...)`, `Semigroup(...) = true` and so on hold for
--- all values, not only for some examples.
+-- imports this file: `proof(...)`, `Semigroup(...)` and so on hold for all
+-- values, not only for some examples. The map at the end is what it exports.
+let(
+  -- ---- functions ----
 
--- ---- functions ----
+  const    => fn(x, fn(_, x)),
+  flip     => fn(f, .(f, swap)),
+  curry    => fn(f, fn(x, fn(y, f(x, y)))),
+  uncurry  => fn(f, fn((x, y), f(x)(y))),
 
-const    =  fn(x, fn(_, x))
-flip     =  fn(f, .(f, swap))
-curry    =  fn(f, fn(x, fn(y, f(x, y))))
-uncurry  =  fn(f, fn((x, y), f(x)(y)))
+  -- ---- numbers ----
 
--- ---- numbers ----
+  max  => fn((x, y), if(x(>)(y), x, y)),
+  min  => fn((x, y), if(x(<)(y), x, y)),
 
-max  =  fn((x, y), if(x(>)(y), x, y))
-min  =  fn((x, y), if(x(<)(y), x, y))
+  -- The greatest common divisor, by Euclid
+  gcd  => fn((a, b), if(=(b, 0), abs(a), gcd(b, mod(a, b)))),
 
--- So max(1, 2, 3) is a fold.
-Semigroup(Number, max)  =  true
-Semigroup(Number, min)  =  true
+  -- a ≡ b (mod n): the difference of a and b is a multiple of n
+  congruent  => fn(n, fn((a, b), =(mod(a(-)(b), n), 0))),
 
-proof(×(Number, Number), fn((x, y), =(max(x, y), max(y, x))))
-proof(×(Number, Number), fn((x, y), =(max(x, y)(+)(min(x, y)), x(+)(y))))
+  -- ---- Maybe ----
 
--- The greatest common divisor, by Euclid
-gcd  =  fn((a, b), if(=(b, 0), abs(a), gcd(b, mod(a, b))))
+  Maybe  => fn(a, fn(m, and(Tagged(m), match(map(
+               nothing => fn(x, not(≠(x, ()))),
+               just => a,
+               _ => fn(_, false)
+             ), m)))),
 
--- a ≡ b (mod n): the difference of a and b is a multiple of n
-congruent  =  fn(n, fn((a, b), =(mod(a(-)(b), n), 0)))
+  maybe_map   => fn(f, fn(m, match(map(
+                    nothing => fn((), nothing),
+                    just => fn(x, just(f(x)))
+                  ), m))),
+  maybe_then  => fn((m, f), match(map(nothing => fn((), nothing),  just => f), m)),
+  or_else     => fn((m, x), match(map(nothing => fn((), x),  just => id), m)),
 
--- For a fixed modulus this is an equivalence relation,
-proof(Integer, fn(a, congruent(5)(a, a)))
-proof(×(Integer, Integer), fn((a, b), if(congruent(5)(a, b), congruent(5)(b, a), true)))
-proof(×(Integer, Integer, Integer), fn((a, b, c),
-  if(and(congruent(5)(a, b), congruent(5)(b, c)), congruent(5)(a, c), true)))
+  -- ---- lists ----
 
--- it says that the remainders are equal,
-proof(×(Integer, Integer), fn((a, b), =(congruent(5)(a, b), =(mod(a, 5), mod(b, 5)))))
+  list_map  => fn(f, fn(xs, lmap(f, xs))),
+  first     => fn(xs, if(=(xs, []), nothing, just(head(xs)))),
 
--- and it preserves + and *.
-proof(×(Integer, Integer, Integer, Integer), fn((a, b, c, d),
-  if(and(congruent(5)(a, b), congruent(5)(c, d)), congruent(5)(a(+)(c), b(+)(d)), true)))
-proof(×(Integer, Integer, Integer, Integer), fn((a, b, c, d),
-  if(and(congruent(5)(a, b), congruent(5)(c, d)), congruent(5)(a(*)(c), b(*)(d)), true)))
+  reverse  => fn(xs, fold(fn((done, x), cat([x], done)), [], xs)),
+  foldr    => fn((f, e, xs), fold(fn((acc, x), f(x, acc)), e, reverse(xs))),
+  concat   => fn(xss, fold(cat, [], xss)),
+  all      => fn((p, xs), fold(and, true, lmap(p, xs))),
+  any      => fn((p, xs), fold(or, false, lmap(p, xs))),
+  find     => fn((p, xs), first(filter(p, xs))),
+  drop     => fn((n, xs), snd(split(xs, n))),
 
--- Congruent modulo 6 is also congruent modulo 3. The converse is false.
-proof(×(Integer, Integer), fn((a, b), if(congruent(6)(a, b), congruent(3)(a, b), true)))
+  -- These give a list whose tail is not computed before it is needed.
+  range    => fn((a, b), if(a(>)(b), [], cat([a], defer(range(a(+)(1), b))))),
+  iterate  => fn((f, x), cat([x], defer(iterate(f, f(x))))),
+  zip      => fn((xs, ys), if(or(=(xs, []), =(ys, [])),
+                 [],
+                 cat([(head(xs), head(ys))], defer(zip(tail(xs), tail(ys))))
+               )),
+  take_while  => fn((p, xs), if(=(xs, []),
+                    [],
+                    let(x => head(xs), if(p(x), cat([x], defer(take_while(p, tail(xs)))), []))
+                  )),
 
--- ---- Maybe ----
+  -- ---- algorithms over a structure ----
 
-Maybe  =  fn(a, fn(m, and(Tagged(m), match(map(
-             (nothing,  fn(x, not(≠(x, ())))),
-             (just,     a),
-             (_,        fn(_, false))
-           ), m))))
+  total     => on(Monoid, fn((S, op, e), fn(xs, fold(op, e, xs)))),
+  fold_map  => on(Monoid, fn((S, op, e), fn((f, xs), fold(op, e, lmap(f, xs))))),
+  power     => on(Monoid, fn((S, op, e), fn((x, n),
+                  if(=(n, 0), e, op(x, power(S, op, e)(x, n(-)(1))))
+                ))),
 
-maybe_map   =  fn(f, fn(m, match(map(
-                  (nothing,  fn((), nothing)),
-                  (just,     fn(x, just(f(x))))
-                ), m)))
-maybe_then  =  fn((m, f), match(map((nothing, fn((), nothing)),  (just, f)), m))
-or_else     =  fn((m, x), match(map((nothing, fn((), x)),  (just, id)), m))
+  -- ---- text ----
 
-Functor(Axm, Axm, Maybe, maybe_map)  =  true
+  join  => fn((sep, parts), if(=(parts, []),
+              "",
+              cat(head(parts), concat(lmap(fn(part, cat(sep, part)), tail(parts))))
+            )),
 
--- ---- lists ----
+  -- The parts of a text between the places where c is
+  split_on  => fn((c, text), let(
+                  (part, parts) => foldr(
+                    fn((x, found), let((part, parts) => found, if(=(x, c),
+                      ("", cat([part], parts)),
+                      (cat([x], part), parts)
+                    ))),
+                    ("", []), text),
+                  cat([part], parts)
+                )),
 
-list_map  =  fn(f, fn(xs, lmap(f, xs)))
-first     =  fn(xs, if(=(xs, []), nothing, just(head(xs))))
+  claim(
+    -- So max(1, 2, 3) is a fold.
+    Semigroup(Number, max),
+    Semigroup(Number, min),
 
-Functor(Axm, Axm, List, list_map)  =  true
+    proof(×(Number, Number), fn((x, y), =(max(x, y), max(y, x)))),
+    proof(×(Number, Number), fn((x, y), =(max(x, y)(+)(min(x, y)), x(+)(y)))),
 
--- first(lmap(f, xs)) is maybe_map(f)(first(xs)), for every f and every list xs
-NatTrans(Axm, Axm, (List, list_map), (Maybe, maybe_map), fn(a, first))  =  true
+    -- For a fixed modulus this is an equivalence relation,
+    proof(Integer, fn(a, congruent(5)(a, a))),
+    proof(×(Integer, Integer), fn((a, b), if(congruent(5)(a, b), congruent(5)(b, a), true))),
+    proof(×(Integer, Integer, Integer), fn((a, b, c),
+      if(and(congruent(5)(a, b), congruent(5)(b, c)), congruent(5)(a, c), true))),
 
-reverse  =  fn(xs, fold(fn((done, x), cat([x], done)), [], xs))
-foldr    =  fn((f, e, xs), fold(fn((acc, x), f(x, acc)), e, reverse(xs)))
-concat   =  fn(xss, fold(cat, [], xss))
-all      =  fn((p, xs), fold(and, true, lmap(p, xs)))
-any      =  fn((p, xs), fold(or, false, lmap(p, xs)))
-find     =  fn((p, xs), first(filter(p, xs)))
-drop     =  fn((n, xs), snd(split(xs, n)))
+    -- it says that the remainders are equal,
+    proof(×(Integer, Integer), fn((a, b), =(congruent(5)(a, b), =(mod(a, 5), mod(b, 5))))),
 
--- These give a list whose tail is not computed before it is needed.
-range    =  fn((a, b), if(a(>)(b), [], cat([a], defer(range(a(+)(1), b)))))
-iterate  =  fn((f, x), cat([x], defer(iterate(f, f(x)))))
-zip      =  fn((xs, ys), if(or(=(xs, []), =(ys, [])),
-               [],
-               cat([(head(xs), head(ys))], defer(zip(tail(xs), tail(ys))))
-             ))
-take_while  =  fn((p, xs), if(=(xs, []),
-                  [],
-                  let((x, head(xs)), if(p(x), cat([x], defer(take_while(p, tail(xs)))), []))
-                ))
+    -- and it preserves + and *.
+    proof(×(Integer, Integer, Integer, Integer), fn((a, b, c, d),
+      if(and(congruent(5)(a, b), congruent(5)(c, d)), congruent(5)(a(+)(c), b(+)(d)), true))),
+    proof(×(Integer, Integer, Integer, Integer), fn((a, b, c, d),
+      if(and(congruent(5)(a, b), congruent(5)(c, d)), congruent(5)(a(*)(c), b(*)(d)), true))),
 
--- ---- algorithms over a structure ----
+    -- Congruent modulo 6 is also congruent modulo 3. The converse is false.
+    proof(×(Integer, Integer), fn((a, b), if(congruent(6)(a, b), congruent(3)(a, b), true))),
 
-total     =  on(Monoid, fn((S, op, e), fn(xs, fold(op, e, xs))))
-fold_map  =  on(Monoid, fn((S, op, e), fn((f, xs), fold(op, e, lmap(f, xs)))))
-power     =  on(Monoid, fn((S, op, e), fn((x, n),
-                if(=(n, 0), e, op(x, power(S, op, e)(x, n(-)(1))))
-              )))
+    Functor(Axm, Axm, Maybe, maybe_map),
 
--- In every monoid
-proof(Monoid, fn((S, op, e), sub(×(S, S, S), fn((x, y, z),
-  =(total(S, op, e)([x, y, z]), op(x, op(y, z)))))))
+    Functor(Axm, Axm, List, list_map),
 
--- In every abelian group. It is false in some other groups.
-proof(Abelian, fn((S, op, e), sub(×(S, S), fn((x, y),
-  =(power(S, op, e)(op(x, y), 3), op(power(S, op, e)(x, 3), power(S, op, e)(y, 3)))))))
+    -- first(lmap(f, xs)) is maybe_map(f)(first(xs)), for every f and every list xs
+    NatTrans(Axm, Axm, (List, list_map), (Maybe, maybe_map), fn(a, first)),
 
--- ---- text ----
+    -- In every monoid
+    proof(Monoid, fn((S, op, e), sub(×(S, S, S), fn((x, y, z),
+      =(total(S, op, e)([x, y, z]), op(x, op(y, z))))))),
 
-join  =  fn((sep, parts), if(=(parts, []),
-            "",
-            cat(head(parts), concat(lmap(fn(part, cat(sep, part)), tail(parts))))
-          ))
+    -- In every abelian group. It is false in some other groups.
+    proof(Abelian, fn((S, op, e), sub(×(S, S), fn((x, y),
+      =(power(S, op, e)(op(x, y), 3), op(power(S, op, e)(x, 3), power(S, op, e)(y, 3))))))),
 
--- The parts of a text between the places where c is
-split_on  =  fn((c, text), let(
-                ((part, parts), foldr(
-                  fn((x, found), let(((part, parts), found), if(=(x, c),
-                    ("", cat([part], parts)),
-                    (cat([x], part), parts)
-                  ))),
-                  ("", []), text)),
-                cat([part], parts)
-              ))
+    map(
+      const => const,
+      flip => flip,
+      curry => curry,
+      uncurry => uncurry,
+      max => max,
+      min => min,
+      gcd => gcd,
+      congruent => congruent,
+      Maybe => Maybe,
+      maybe_map => maybe_map,
+      maybe_then => maybe_then,
+      or_else => or_else,
+      list_map => list_map,
+      first => first,
+      reverse => reverse,
+      foldr => foldr,
+      concat => concat,
+      all => all,
+      any => any,
+      find => find,
+      drop => drop,
+      range => range,
+      iterate => iterate,
+      zip => zip,
+      take_while => take_while,
+      total => total,
+      fold_map => fold_map,
+      power => power,
+      join => join,
+      split_on => split_on
+    )
+  )
+)
