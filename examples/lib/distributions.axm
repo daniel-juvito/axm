@@ -5,11 +5,12 @@
 --   hypergeometric(52, 4, 5)      take 5 of 52 cards, 4 are aces: how many aces?
 --   geometric(1/6, 10)            throw a die, at most 10 times, until the
 --                                 first six: which throw is it?
-let(
-  open(import("prelude"), min, max, range, power),
-  open(import("statistics"), Probability, total_probability, expectation, distribution_variance),
-  open(import("combinatorics"), Natural, choose),
+import(
+  "prelude" => Prelude(min, max, range, power),
+  "statistics" => Statistics(Probability, total_probability, expectation, distribution_variance),
+  "combinatorics" => Combinatorics(Natural, choose),
 
+let(
   pow  => power(Number, *, 1),
 
   -- ---- binomial ----
@@ -89,4 +90,4 @@ let(
       expected_tries
     )
   )
-)
+))

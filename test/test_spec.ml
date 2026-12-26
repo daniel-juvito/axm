@@ -112,12 +112,26 @@ let files () =
     check ("a file: " ^ src) (contains got want && trace () = log && (r = Ok ()) = (Axm.Check.file ~args path = Axm.Check.Passed))
       (fun () -> got ^ " / " ^ trace ())
   in
-  let import = {|import("lib/power")(Number, *, 1)("four")(3)|} in
+  let import = {|import("lib/power" => P, P(Number, *, 1)("four")(3))|} in
   quoted import;
   go import "81" "";
-  go {|let(open(import("lib/numbers")), max(1, 9, 3))|} "9" "";
-  go {|import("lib/numbers")(twice)|} "`twice` is not bound" "";
-  go {|import("lib/power")|} "not of a list of texts" "";
+  let import = {|import("lib/power"(Number, *, 1) => P(four), four(3))|} in
+  quoted import;
+  go import "81" "";
+  write "lib/math.axm" ("let(" ^ math ^ ", Math)");
+  go (block "import(\n  \"lib/numbers\"") "6" "";
+  write "a.axm" "let(max => fn((x, y), x), export(max))";
+  write "b.axm" "let(max => fn((x, y), y), export(max))";
+  go (block "import(\n  \"a\"") "1" "";
+  Sys.mkdir (Filename.concat dir "plugins") 0o755;
+  write "plugins/hello.axm" "let(title => \"hi\", export(title))";
+  go (match String.split_on_char '\n' (String.trim (block "load  =>")) with
+      | load :: rest -> Printf.sprintf "let(%s, %s)" load (String.concat "\n" rest)
+      | [] -> "")
+    "" "log hi";
+  go {|import("lib/numbers" => N(max), max(1, 9, 3))|} "9" "";
+  go {|import("lib/numbers" => N(twice), 1)|} "the Theory does not export \"twice\"" "";
+  go {|import("lib/power" => P, P)|} "not of a list of texts" "";
   let hello = block "-- axm hello.axm Ani" in
   go ~args:[ "Ani" ] hello "" "log hello, Ani";
   go hello "err: give a name" ""
@@ -610,10 +624,6 @@ let () =
   rejects "let(yes => true, export(yes))(\"no\")" "the Theory does not export \"no\"";
   holds ~defs:(math ^ "\nMathInterface  =>  set(\"double\", \"square\", \"inc\")")
     "sub(MathInterface, domain(Math))  =  true";
-  let opened = math ^ "\nopen(Math, double, square)" in
-  quoted "open(Math, double, square)";
-  holds ~defs:opened "double(3)          =  6";
-  holds ~defs:opened "square(double(1))  =  4";
   holds ~defs:(math ^ "\nStdlib => map((\"Math\", Math), (\"Other\", 0))") "Stdlib(\"Math\")(\"double\")(3)  =  6";
 
   (* 17. Constants *)

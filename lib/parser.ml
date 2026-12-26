@@ -102,27 +102,45 @@ let call fn args =
       in
       ignore (List.fold_left add [] args);
       Export args
-    | Name "import", [ { node = Str p; _ } ] -> Import p
-    | Name "import", [ e ] -> Import_dyn e
-    | Name "import", _ -> wrong "import" 1
+    | Name "open", [ e ] -> Open e
     | Name "open", _ ->
-      fail_at pos "`open` stands among the names of a `let`, before its body"
+      fail_at pos "`open` takes the path of a file, and gives an effect; names come from a file with import(\"m\" => M(x), ...)"
     | _ -> Call (fn, args)
   in
   { pos; node }
 
-let open_form pos = function
-  | [] -> fail_at pos "`open` takes a module, as in open(P) or open(P, x, y)"
-  | m :: names ->
-    let add seen = function
-      | { node = Name x; pos } ->
-        if List.mem x reserved then fail_at pos "`%s` is reserved" x;
-        if List.exists (fun (_, y) -> x = y) seen then
-          fail_at pos "`%s` appears twice in one `open`" x;
-        (pos, x) :: seen
-      | { pos; _ } -> fail_at pos "after its module, `open` takes names"
+let import_usage pos =
+  fail_at pos "`import` takes files and then a body, as in import(\"m\" => M, M(\"f\")(1)); a path that is computed goes in open(...)"
+
+(* The bindings of an import: "m" => M is one name for the value of the file, and
+   "m" => M(f, g) also takes f and g from its Theory. A path may have arguments,
+   as in "p"(Number, *, 1) => P. *)
+let imported files =
+  let name seen { node; pos } =
+    match node with
+    | Name x when List.mem x reserved -> fail_at pos "`%s` is reserved" x
+    | Name x when List.mem x !seen ->
+      fail_at pos "`%s` is bound twice in one `import`; take one of them through its file, as in let(other => M(\"%s\"), ...)" x x
+    | Name x -> seen := x :: !seen; x
+    | Wild -> fail_at pos "`import` has no form for all names; list them, as in \"m\" => M(f, g)"
+    | _ -> fail_at pos "`import` takes only names from a file, as in \"m\" => M(f, g)"
+  in
+  let one seen (l, r) =
+    let file =
+      match l.node with
+      | Str path -> { l with node = Import path }
+      | Call (({ node = Str path; _ } as p), args) -> { l with node = Call ({ p with node = Import path }, args) }
+      | _ -> fail_at l.pos "`import` expects the path of a file as a text; a path that is computed goes in open(...)"
     in
-    Open (pos, m, List.rev (List.fold_left add [] names))
+    match r.node with
+    | Name _ -> [ Bind (r.pos, name seen r, file) ]
+    | Call (({ node = Name _; _ } as m), (_ :: _ as names)) ->
+      let bind = Bind (m.pos, name seen m, file) in
+      bind :: List.map (fun f -> let x = name seen f in Bind (f.pos, x, { f with node = From (m, x) })) names
+    | _ -> fail_at r.pos "`import` gives a file a name, and then takes names from it, as in \"m\" => M or \"m\" => M(f, g)"
+  in
+  let seen = ref [] in
+  List.concat_map (one seen) files
 
 let is_names (e : Ast.t) =
   let name = function { node = Name _ | Wild; _ } -> true | _ -> false in
@@ -137,17 +155,18 @@ let binding l r =
   | _ -> Unpack (l.pos, params "let" l, r)
 
 (* The entries of a let, and its body. An entry is a pair, of a name or a
-   tuple of names and its value, or an open. *)
+   tuple of names and its value. *)
 let entries pos parts =
   let usage pos = fail_at pos "`let` takes pairs of a name and its value, and then a body, as in let((x, 1), x)" in
   let rec go acc = function
-    | [ `Expr body ] when acc <> [] -> (List.rev acc, body)
-    | `Open o :: rest -> go (o :: acc) rest
-    | `Expr { node = Tuple [ l; r ]; _ } :: (_ :: _ as rest) ->
+    | [ body ] when acc <> [] -> (List.rev acc, body)
+    | { node = Tuple [ l; r ]; _ } :: (_ :: _ as rest) ->
       if not (is_names l) then
         fail_at l.pos "`let` expects a name here; claims stand in claim(=(a, b), body)";
       go (binding l r :: acc) rest
-    | `Expr e :: _ :: _ -> usage e.pos
+    | { node = Open _; pos } :: _ :: _ ->
+      fail_at pos "`open` is an effect and binds no names; use import(\"m\" => M(x), ...), or let(x => M(\"x\"), ...)"
+    | e :: _ :: _ -> usage e.pos
     | _ -> usage pos
   in
   go [] parts
@@ -171,8 +190,6 @@ let let_form s pos parts =
   twice items;
   let rec ordered = function
     | [] -> true
-    (* open(L) in the body has to know that L is an import. *)
-    | Bind (_, _, { node = Import _; _ }) :: _ -> false
     | ((Bind (_, _, e) | Unpack (_, _, e)) :: rest) as items ->
       let later = names_of_let items in
       List.length (List.sort_uniq compare later) = List.length later
@@ -184,7 +201,7 @@ let let_form s pos parts =
     match item with
     | Bind (_, x, e) -> { pos; node = Call ({ pos; node = Fn ([ x ], body) }, [ e ]) }
     | Unpack (_, xs, e) -> { pos; node = Call ({ pos; node = Fn (xs, body) }, [ e ]) }
-    | Claim _ | Open _ | Expr _ -> assert false
+    | Claim _ | Expr _ -> assert false
   in
   let whole = { pos; node = Let { items; body } } in
   if ordered items then begin
@@ -255,7 +272,7 @@ and operand s =
   let rec postfix e =
     if is s (Punct "(") then begin
       ignore (next s);
-      postfix (match e.node with Name "let" -> let_form s e.pos (let_parts s) | _ -> call e (list s ")"))
+      postfix (match e.node with Name "let" -> let_form s e.pos (list s ")") | Name "import" -> import_form s e.pos | _ -> call e (list s ")"))
     end
     else e
   in
@@ -276,23 +293,25 @@ and right s =
     fail_at (snd (peek s)) "a => b => c could mean two things; write (a => b) => c or a => (b => c)";
   b
 
-(* As [list], but open(M, x) may stand among the entries of a let. *)
-and let_parts s =
-  let part () =
-    match s.toks with
-    | (Ident "open", pos) :: (Punct "(", _) :: rest ->
-      s.toks <- rest;
-      `Open (open_form pos (list s ")"))
-    | _ -> `Expr (item s)
+(* The files of an import, and its body if there is one. Only a file is written
+   with =>, so a pair as the body needs brackets. *)
+and import_parts s =
+  let rec go files =
+    let l = expr s in
+    if is s (Punct "=>") then begin
+      let files = (l, right s) :: files in
+      if is s (Punct ",") then (ignore (next s); go files)
+      else (expect s (Punct ")"); (List.rev files, None))
+    end
+    else if files = [] || not (is s (Punct ")")) then import_usage l.pos
+    else (ignore (next s); (List.rev files, Some l))
   in
-  if is s (Punct ")") then (ignore (next s); [])
-  else
-    let rec go acc =
-      let acc = part () :: acc in
-      if is s (Punct ",") then (ignore (next s); go acc)
-      else (expect s (Punct ")"); List.rev acc)
-    in
-    go []
+  if is s (Punct ")") then import_usage (snd (peek s)) else go []
+
+and import_form s pos =
+  match import_parts s with
+  | files, Some body -> { pos; node = Let { items = imported files; body } }
+  | _, None -> import_usage pos
 
 (* Comma-separated expressions up to and including the closer. *)
 and list s close =
@@ -340,12 +359,17 @@ let end_of_line s =
   | t, pos -> fail_at pos "expected end of line, found %s" (Lexer.show t)
 
 (* What is typed in a session, one entry on each line, as if the rest of the
-   session were the body: x => 1, open(M, x), claim(c), or an expression. *)
+   session were the body: x => 1, import("m" => M), claim(c), or an expression. *)
 let entry s =
   match s.toks with
-  | (Ident "open", pos) :: (Punct "(", _) :: rest ->
+  | (Ident "import", _) :: (Punct "(", _) :: rest -> (
+    let before = s.toks in
     s.toks <- rest;
-    [ open_form pos (list s ")") ]
+    match import_parts s with
+    | files, None -> imported files
+    | _ ->
+      s.toks <- before;
+      [ Expr (item s) ])
   | (Ident "claim", _) :: (Punct "(", _) :: rest -> (
     let before = s.toks in
     s.toks <- rest;

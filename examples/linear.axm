@@ -1,8 +1,11 @@
 -- What lib/linear.axm gives: the pseudo-inverse and least squares, all exact. If a
 -- claim is false, the program is rejected.
-let(
-  open(import("lib/linear")),
+import(
+  "lib/linear" => Linear(
+    transpose, row_reduce, rank, mat_inverse, mat_apply, Penrose, pseudo_inverse, squared_error,
+    least_squares, solvable, fit),
 
+let(
   numbers  => (Number, +, 0, *, 1),
 
   -- Three matrices without an inverse
@@ -68,4 +71,4 @@ let(
 
     log("linear.axm: every claim holds")
   )
-)
+))

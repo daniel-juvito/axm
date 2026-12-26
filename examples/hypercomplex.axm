@@ -1,9 +1,12 @@
 -- What lib/hypercomplex.axm gives. If one of the claims is false, the program
 -- is rejected.
-let(
-  open(import("lib/hypercomplex")),
-  open(import("lib/prelude"), maybe_map),
+import(
+  "lib/hypercomplex" => Hypercomplex(
+    dual, complex, split_complex, quaternion, octonion, sedenion, ring, times, scaled, conjugate,
+    norm_of, embed, reciprocal, quaternion_mul, commutative),
+  "lib/prelude" => Prelude(maybe_map),
 
+let(
   -- ---- quaternions ----
 
   qmul  => quaternion_mul,
@@ -79,4 +82,4 @@ let(
 
     log("hypercomplex.axm: every claim holds")
   )
-)
+))

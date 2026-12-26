@@ -99,7 +99,6 @@ and modul = {
   mutable names : string list;  (* in declaration order *)
   mutable operations : string list;  (* see Structure.is_operation *)
   mutable claims : claim list;
-  mutable imports : (string * string) list;  (* the names bound to import("path") *)
   inside : (Ast.block * env) option;  (* for the names of a let: what is around it *)
 }
 
@@ -152,7 +151,7 @@ let is_function = function
   | _ -> false
 
 let new_module ?inside dir =
-  { inside; dir; binds = Hashtbl.create 16; names = []; operations = []; claims = []; imports = [] }
+  { inside; dir; binds = Hashtbl.create 16; names = []; operations = []; claims = [] }
 
 let rec find_binding m x =
   match Hashtbl.find_opt m.binds x, m.inside with

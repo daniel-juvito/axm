@@ -143,42 +143,65 @@ let claimed s = String.sub s 6 (String.length s - 7)
 let claiming claims body =
   if claims = [] then body else "claim(" ^ String.concat ",\n" (claims @ [ body ]) ^ ")"
 
-(* The file that says the same as a session with one expression: its entries
-   in a let, its claims in a claim, and the expression as the body. *)
+(* let(entries, body), inside the imports, which a session writes as lines. *)
+let around imports entries body =
+  let body =
+    if entries = [] then (if imports = [] then body else "\n" ^ body)
+    else "let(\n" ^ String.concat ",\n" (entries @ [ body ]) ^ ")"
+  in
+  let files s = String.sub s 7 (String.length s - 8) in
+  if imports = [] then body else "import(\n" ^ String.concat ", " (List.map files imports @ [ body ]) ^ ")"
+
+let is_import s = String.starts_with ~prefix:"import(" s
+
+(* The file that says the same as a session with one expression: its imports
+   around a let, its entries in the let, its claims in a claim, and the
+   expression as the body. *)
 let file_of src =
   let parsed s = match Parser.session "" s with l -> l | exception Ast.Error _ -> raise Exit in
-  let sort (entries, claims, bodies) s =
+  let sort (imports, entries, claims, bodies) s =
     match parsed s with
-    | Expr _ :: _ -> (entries, claims, s :: bodies)
-    | Claim _ :: _ -> (entries, s :: claims, bodies)
-    | _ -> (s :: entries, claims, bodies)
+    | Expr _ :: _ -> (imports, entries, claims, s :: bodies)
+    | Claim _ :: _ -> (imports, entries, s :: claims, bodies)
+    | _ when is_import s -> (s :: imports, entries, claims, bodies)
+    | _ -> (imports, s :: entries, claims, bodies)
   in
-  match List.fold_left sort ([], [], []) (statements src) with
-  | entries, claims, [ body ] ->
-    let body = claiming (List.rev_map claimed claims) body in
-    Some (if entries = [] then body else "let(\n" ^ String.concat ",\n" (List.rev (body :: entries)) ^ ")")
+  match List.fold_left sort ([], [], [], []) (statements src) with
+  | imports, entries, claims, [ body ] ->
+    Some (around (List.rev imports) (List.rev entries) (claiming (List.rev_map claimed claims) body))
   | _ | (exception Exit) -> None
 
-(* The library that exports all names of a session: let(..., export(x)), with
-   proofs as claims. Text that has a value of its own is left as it is. *)
+(* The library that exports all names of a session, but for those that it takes
+   from another file: let(..., export(x)), with proofs as claims. Text that has a
+   value of its own is left as it is. *)
 let library_of src =
-  let kind s = match Parser.session "" s with item :: _ -> item | [] -> raise Exit in
-  let sort (entries, claims, names) s =
-    let claim c = (entries, c :: claims, names) in
-    match kind s with
-    | Expr { node = Call ({ node = Name "proof"; _ }, _); _ } -> claim s
-    | Expr _ -> raise Exit
-    | Claim _ -> claim (claimed s)
-    | item -> (s :: entries, claims, names @ Ast.names_of_let [ item ])
+  let own (s : Ast.stmt) = match s with Bind (_, _, { node = From _; _ }) -> [] | s -> Ast.names_of_let [ s ] in
+  let sort (imports, entries, claims, names) s =
+    let claim c = (imports, entries, c :: claims, names) in
+    match Parser.session "" s with
+    | Expr { node = Call ({ node = Name "proof"; _ }, _); _ } :: _ -> claim s
+    | [] | Expr _ :: _ -> raise Exit
+    | Claim _ :: _ -> claim (claimed s)
+    | items when is_import s -> (s :: imports, entries, claims, names @ List.concat_map own items)
+    | items -> (imports, s :: entries, claims, names @ List.concat_map own items)
   in
-  match List.fold_left sort ([], [], []) (statements src) with
+  match List.fold_left sort ([], [], [], []) (statements src) with
   | exception (Exit | Ast.Error _) -> src
-  | entries, claims, names ->
-    let opened = List.concat_map (fun s -> match kind s with Open (_, _, l) -> List.map snd l | _ -> []) entries in
-    let own = List.sort_uniq compare (List.filter (fun x -> x <> "_" && not (List.mem x opened)) names) in
-    let body = "export(" ^ String.concat ", " own ^ ")" in
-    let body = claiming (List.rev claims) body in
-    if entries = [] then body else "let(\n" ^ String.concat ",\n" (List.rev (body :: entries)) ^ ")"
+  | imports, entries, claims, names ->
+    let names = List.sort_uniq compare (List.filter (( <> ) "_") names) in
+    around (List.rev imports) (List.rev entries)
+      (claiming (List.rev claims) ("export(" ^ String.concat ", " names ^ ")"))
+
+(* The line of a session that takes all names of a library. *)
+let taking ?(name = "Lib") path =
+  let rec exports (e : Ast.t) =
+    match e.node with
+    | Let b -> exports b.body
+    | Export names -> List.map (fun (e : Ast.t) -> match e.node with Name x -> x | _ -> assert false) names
+    | _ -> failwith (path ^ " has no names")
+  in
+  let src = In_channel.with_open_bin (path ^ if Filename.check_suffix path ".axm" then "" else ".axm") In_channel.input_all in
+  Printf.sprintf "import(\"%s\" => %s(%s))" path name (String.concat ", " (exports (Parser.file path src)))
 
 (* The text of a file in a test: main.axm is a program, the rest are libraries. *)
 let as_file name src =

@@ -52,11 +52,12 @@ Places where the spec disagrees with itself. `SPEC-v0.md` is the original text; 
 | 44 | Section 15 said that a generic algorithm declares which structure it requires, but there was no way to do so: with `total = fn((S, op, e), fn(xs, fold(op, e, xs)))`, `total(Number, -, 0)` gave a result | `on(A, f)` is `f` restricted to `A` (section 6), so `on(Monoid, ...)` is an algorithm over monoids. `Monoid(List(T), cat, [])` is known to be true (section 15) |
 | 45 | `solve` in section 15 was meant for any Field, but used `/`, which only takes Numbers. A structure `(S, op, e)` does not contain the inverses | `inverse(S, op, e)` gives them (section 15). They follow from the structure, because in a group every value has exactly one inverse |
 | 46 | A Char was the number of its code point, so `'a' = 97` and `[72, 105]` was the String `"Hi"`. A list of small numbers could then not be told from text, and `log` and `show` had to choose one reading for both | Char is a kind of value of its own, isomorphic to the whole numbers 0..1114111 without the surrogates, and not equal to them (section 8). `code` and `char` are the two directions. `Char < Number` no longer holds |
-| 47 | Section 14 had no way to use the names of a module without the module, except a binding `x = M(x)` for each | `open(M, x, y)` and `open(M)` are notation for those bindings (section 14) |
+| 47 | Section 14 had no way to use the names of a module without the module, except a binding `x = M(x)` for each | `open(M, x, y)` and `open(M)` were notation for those bindings. Issue 52 replaces them (section 14) |
 | 48 | An error inside an imported file was reported there, and the call that caused it was not mentioned | The message starts with the last call in the program, and then gives the place in the module (section 14) |
 | 49 | `=` meant three things: a definition, a claim and a comparison. A file was a list of lines, with `main` and the last lines as special cases, and could not take a parameter | A file is one expression. `=` only compares, `=>` in a `let` gives a name its value, `claim` states what must hold, and a library ends in a map of its exports (sections 5, 7 and 14) |
 | 50 | A bare name as a key, or as the one argument of a map, was the name itself: `M(double)`. So in `let(m => map(k => 1, "x" => 2), f => fn(k, m(k)), f("x"))` the parameter `k` was passed over without a message, and the answer was 1 | A bare name is always a variable. A key that is a text has quotes, `M("double")`, and `export(x, y)` writes each name of a library once. There is no separate kind of value for names, so `ok(true)` is the set `{"ok"}`, and a set of texts is a type (sections 3, 7 and 14) |
 | 51 | A library was a map, and a map in which every value is `true` is a set. So a misspelled name of a library that exports only `true` gave `false` and no error, and `union` could join two libraries by accident | `export(x, y)` gives a Theory, a kind of value of its own, which is not equal to a map with the same contents. A name that it does not export is always an error. The name is not "module", because `Module` is a structure of algebra (section 14) |
+| 52 | `import("m")` was a value and `import(path)` an effect, and `open(M)` took names that the file did not show. A new version of a library could then replace a name in a program | `import("m" => M(f, g), body)` names files, lists what it takes, and is a `let`. `open(path)` is always the effect (section 14) |
 | 22 | `filter` was eager beside a lazy `lmap` | `filter` defers its tail (section 12) |
 
 All Stage 1 contradictions found so far are decided. The rest belong to later stages.
@@ -75,7 +76,7 @@ The spec was silent on these. All but N6 are now in `SPEC.md`.
 | N2 | Division is Euclidean: `mod` is never negative | 6 |
 | N3 | A repeated key in one `map(...)` is an error, even with equal values | 7 |
 | N4 | `union` and `inter` keep the left value. Boolean answers are joined with `or` and `and` | 3, 8 |
-| N5 | I/O effects are never cached; only pure values are. This includes a dynamic `import`, which reads the file again | 2, 13 |
+| N5 | I/O effects are never cached; only pure values are. This includes `open`, which reads the file again | 2, 13 |
 | N6 | The REPL prints at most 100 newly computed elements of a list. This is not part of the language | - |
 | N7 | An argument list is a tuple: `f(a, b)` is `f((a, b))` and `f()` is `f(())` | 1 |
 | N8 | Operators do not accept a list in place of arguments. `sum` is defined with `fold` | 12, 15 |

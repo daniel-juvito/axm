@@ -1,10 +1,12 @@
 -- What lib/derivative.axm gives: exact derivatives. If a claim is false, the
 -- program is rejected.
-let(
-  open(import("lib/derivative")),
-  open(import("lib/hypercomplex"), split_complex, ring),
-  open(import("lib/prelude"), iterate),
+import(
+  "lib/derivative" => Derivatives(
+    numbers, whole, derivative, numbers_with_inverse, rational_derivative, newton),
+  "lib/hypercomplex" => Hypercomplex(split_complex, ring),
+  "lib/prelude" => Prelude(iterate),
 
+let(
   -- Functions over any ring. `whole(S, add, zero, mul, one)(n)` is the number n.
 
   cube  => fn((S, add, zero, mul, one), fn(x, mul(x, mul(x, x)))),
@@ -60,4 +62,4 @@ let(
 
     log("derivative.axm: every claim holds")
   )
-)
+))

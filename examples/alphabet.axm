@@ -1,9 +1,11 @@
 -- What lib/alphabet.axm gives: moving characters along Unicode and around in an
 -- alphabet. If a claim is false, the program is rejected.
-let(
-  open(import("lib/alphabet")),
-  open(import("lib/group"), Action),
+import(
+  "lib/alphabet" => Alphabets(
+    offset, Alphabet, Letters, Places, turn, rotate, lowercase, uppercase, digits, greek),
+  "lib/group" => Groups(Action),
 
+let(
   -- ---- a secret text ----
 
   -- Every small letter n places further, and the rest as it is
@@ -56,4 +58,4 @@ let(
 
     log(secret)
   )
-)
+))

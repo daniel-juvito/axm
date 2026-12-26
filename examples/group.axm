@@ -1,8 +1,9 @@
 -- What lib/group.axm gives: subgroups, cosets, actions and orbits. If a
 -- claim is false, the program is rejected.
-let(
-  open(import("lib/group")),
+import(
+  "lib/group" => Groups(Subgroup, coset, right_coset, Action, orbit, stabilizer, same),
 
+let(
   -- ---- whole numbers ----
 
   Even  => fn(n, and(Integer(n), =(mod(n, 2), 0))),
@@ -66,4 +67,4 @@ let(
 
     log("group.axm: every claim holds")
   )
-)
+))

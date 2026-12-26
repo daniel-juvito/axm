@@ -1,9 +1,11 @@
 -- What lib/prelude.axm gives. If a claim is false, the program is
 -- rejected.
--- Every name of the library, such as max, can be used here. To take only some:
--- open(import("lib/prelude"), max, range)
-let(
-  open(import("lib/prelude")),
+-- An import lists the names that it takes. The others are there as Prelude("name").
+import(
+  "lib/prelude" => Prelude(
+    const, flip, curry, uncurry, kernel, max, min, gcd, congruent, maybe_map, maybe_then, or_else,
+    first, reverse, foldr, concat, all, any, find, drop, range, iterate, zip, take_while, total,
+    fold_map, power, join, split_on),
 
   claim(
     =(const(1)(2), 1),

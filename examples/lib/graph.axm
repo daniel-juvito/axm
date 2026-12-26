@@ -1,8 +1,9 @@
 -- Finite graphs. A graph is a pair (V, edge): edge(u, v) says whether there is
 -- an edge from u to v, and V has the vertices.
-let(
-  open(import("prelude"), all, any, concat, maybe_map, min),
+import(
+  "prelude" => Prelude(all, any, concat, maybe_map, min),
 
+let(
   -- ---- laws ----
 
   -- Here V is a type, such as the set {1, 2, 3}. The answer is a proof for all
@@ -73,4 +74,4 @@ let(
       lengths
     )
   )
-)
+))

@@ -1,9 +1,10 @@
 -- What lib/bernoulli.axm gives. If a claim is false, the program is
 -- rejected.
-let(
-  open(import("lib/prelude"), all, any, range),
-  open(import("lib/bernoulli"), bernoulli),
+import(
+  "lib/prelude" => Prelude(all, any, range),
+  "lib/bernoulli" => Bernoulli(bernoulli),
 
+let(
   -- The theorem of von Staudt and Clausen: bernoulli(n) for an even n from 2, plus
   -- 1/p for every prime p where p - 1 divides n, is a whole number.
   divides   => fn((d, n), =(mod(n, d), 0)),
@@ -28,4 +29,4 @@ let(
 
     log(cat("bernoulli(12) is ", show(bernoulli(12))))
   )
-)
+))

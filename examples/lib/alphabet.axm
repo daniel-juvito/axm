@@ -1,9 +1,10 @@
 -- Moving a character: along all of Unicode with offset, or around in a circle
 -- inside an alphabet with rotate. An alphabet is a text in which no character
 -- comes twice, so any script can be one.
-let(
-  open(import("prelude"), zip, range),
+import(
+  "prelude" => Prelude(zip, range),
 
+let(
   -- ---- along Unicode ----
 
   -- The character that is n places after c. It is an error if there is none:
@@ -97,4 +98,4 @@ let(
       greek
     )
   )
-)
+))

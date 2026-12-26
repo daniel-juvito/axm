@@ -1,7 +1,8 @@
 -- Combinatorics: how many there are, exactly, and the lists of them.
-let(
-  open(import("prelude"), concat),
+import(
+  "prelude" => Prelude(concat),
 
+let(
   Natural  => fn(n, and(Integer(n), not(n(<)(0)))),
 
   -- ---- counting ----
@@ -77,4 +78,4 @@ let(
       picks
     )
   )
-)
+))

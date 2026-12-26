@@ -100,7 +100,6 @@ and modul = {
   mutable names : string list;
   mutable operations : string list;  (* as in Value *)
   mutable claims : claim list;
-  mutable imports : (string * string) list;
   inside : (Ast.block * env) option;  (* for the names of a let: what is around it *)
 }
 
@@ -247,7 +246,7 @@ let err v = tagged "err" v
 let empty_map = { entries = []; default = None; universe = false }
 
 let new_module ?inside dir =
-  { inside; dir; binds = Hashtbl.create 16; names = []; operations = []; claims = []; imports = [] }
+  { inside; dir; binds = Hashtbl.create 16; names = []; operations = []; claims = [] }
 
 let rec find_binding m x =
   match Hashtbl.find_opt m.binds x, m.inside with
@@ -1533,7 +1532,7 @@ let rec free (e : Ast.t) =
   match e.node with
   | Name x -> [ x ]
   | Num _ | Chr _ | Str _ | Bool _ | Wild | Op _ | Import _ | Fn _ | Let _ -> []
-  | Paren e | Infix (_, e) | Defer e | Import_dyn e | From (e, _) -> free e
+  | Paren e | Infix (_, e) | Defer e | Open e | From (e, _) -> free e
   | Call (f, es) -> List.concat_map free (f :: es)
   | Tuple es | List es | Export es -> List.concat_map free es
   | Get (a, b) -> free a @ free b
@@ -1576,7 +1575,7 @@ let rec calls_in (body : Ast.t) e =
   ||
   let any = List.exists (fun b -> calls_in b e) in
   match body.node with
-  | Paren b | Infix (_, b) | Defer b | Import_dyn b -> calls_in b e
+  | Paren b | Infix (_, b) | Defer b | Open b -> calls_in b e
   | Call (f, es) -> any (f :: es)
   | Tuple es | List es -> any es
   | Get (a, b) -> any [ a; b ]
@@ -1722,16 +1721,16 @@ and eval_here st env (e : Ast.t) =
     Theory { empty_map with entries = List.map entry names }
   | Let b -> eval st (!enter_let st env b) b.body
   | Import path -> !static_import st env.modul path
-  | Import_dyn e ->
-    text st "import" (eval st env e);
+  | Open e ->
+    text st "open" (eval st env e);
     (* The file is read when the effect runs, so its content is not known. *)
     Io (Perform (ok Any))
   | From (m, x) ->
     each st (strict st (eval st env m)) (fun v ->
         st.pos <- e.pos;
         match v with
-        | Map _ | Theory _ | Any | Kind ("Map" | "Theory") -> apply st v (Sym x)
-        | v -> fail st "`open` expects a Theory or a map, got %s" (describe v))
+        | Theory _ | Any | Kind "Theory" -> apply st v (Sym x)
+        | v -> fail st "names in brackets need a Theory, the value of export(...), got %s" (describe v))
   | Get ({ node = Map m; _ }, k) -> select st env e.pos m k
   | Get (m, k) ->
     each st (strict st (eval st env m)) (fun m ->
@@ -3556,35 +3555,6 @@ let mark m x =
   | Done (Fn c) -> c.folds <- List.filter (fun a -> a.operation = x) m.claims
   | _ -> ()
 
-(* A module may get a new name later that a program already uses for something
-   built in. So `open` without a list says when it hides one, unless the file
-   binds that name itself as well. *)
-let hidden_builtins st ~bound stmts whole =
-  let own =
-    List.concat_map
-      (fun (s : Ast.stmt) ->
-        match s with
-        | Bind (_, x, _) -> [ x ]
-        | Open (_, _, names) -> List.map snd names
-        | Unpack (_, xs, _) -> xs
-        | Claim _ | Expr _ -> [])
-      stmts
-  in
-  let hides x = Hashtbl.mem Eval.builtins x && not (List.mem x own || bound x) in
-  List.iter
-    (fun (pos, names) ->
-      match List.filter hides names with
-      | [] -> ()
-      | names ->
-        let list = String.concat ", " in
-        warn st
-          (issue st pos
-             (Printf.sprintf
-                "this `open` replaces the built-in %s; if that is meant, also open %s by name"
-                (list (List.map (fun x -> "`" ^ x ^ "`") names))
-                (match names with [ _ ] -> "it" | _ -> "them"))))
-    whole
-
 let is_bound env x = List.mem_assoc x env.vars || find_binding env.modul x <> None
 
 let claim_of st env (at, { Structure.operation; on; relation; identity }) =
@@ -3602,7 +3572,6 @@ let bind_names st env ~site stmts =
   m.claims <- claims @ m.claims;
   let add acc (s : Ast.stmt) =
     match s with
-    | Open _ -> acc
     | Expr e -> { acc with exprs = e :: acc.exprs }
     | Claim (p, l, r) -> { acc with claims = (p, l, r, "") :: acc.claims }
     | Bind (p, x, r) when Hashtbl.mem m.binds x ->
@@ -3651,15 +3620,8 @@ let load_import st m pos path =
   ignore (!static_import st m path)
 
 let declare st m stmts =
-  let written = stmts in
-  let stmts, whole, imports =
-    Interp.expand ~dir:m.dir ~imports:m.imports ~bound:(Hashtbl.mem m.binds) stmts
-  in
-  hidden_builtins st ~bound:(Hashtbl.mem m.binds) written whole;
-  m.imports <- imports;
   let todo = bind_names st (env_of m) ~site:Ast.no_pos stmts in
-  Interp.resolving ~dir:m.dir ~imports ~opened:(hidden_builtins st) ~bound:(Hashtbl.mem m.binds)
-    ~import:(load_import st m)
+  Interp.resolving ~bound:(Hashtbl.mem m.binds) ~import:(load_import st m)
     (fun resolve -> List.iter (Interp.resolve_stmt resolve) stmts) ();
   todo
 
@@ -3846,8 +3808,7 @@ let load st path =
       let run () =
         let e = Parser.file (Interp.shown path) src in
         let load_files =
-          Interp.resolving ~dir:m.dir ~imports:[] ~opened:(hidden_builtins st) ~bound:(fun _ -> false)
-            ~import:(load_import st m) (fun resolve -> resolve e)
+          Interp.resolving ~bound:(fun _ -> false) ~import:(load_import st m) (fun resolve -> resolve e)
         in
         let blocks, value = Interp.around e in
         let enter (env, todo) b =
@@ -4039,14 +4000,13 @@ let session () =
     m = new_module (Sys.getcwd ()) }
 
 (* Drop what an input that did not make it has added. *)
-let save { m; _ } = (m.names, m.operations, m.claims, m.imports)
+let save { m; _ } = (m.names, m.operations, m.claims)
 
-let restore { m; _ } (names, operations, claims, imports) =
+let restore { m; _ } (names, operations, claims) =
   List.iter (fun n -> if not (List.mem n names) then Hashtbl.remove m.binds n) m.names;
   m.names <- names;
   m.operations <- operations;
   m.claims <- claims;
-  m.imports <- imports;
   List.iter (mark m) operations
 
 let source ({ st; m } as s) src =

@@ -2,10 +2,11 @@
 -- for all x and y in S. What works for one distance, such as looking for the
 -- nearest, then works for all of them. A distance is a Length: a number that is
 -- not negative, or Inf, if there is no way from x to y.
-let(
-  open(import("prelude"), zip),
-  open(import("graph"), lengths, distance),
+import(
+  "prelude" => Prelude(zip),
+  "graph" => Graphs(lengths, distance),
 
+let(
   (Length, nearer, Inf, then, _) => lengths,
 
   -- d(x, y) is 0 exactly when x = y, it is as far back as it is there, and a
@@ -88,4 +89,4 @@ let(
       ball
     )
   )
-)
+))

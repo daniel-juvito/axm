@@ -1,8 +1,9 @@
 -- Matrices over any semiring. A matrix is the list of its rows. What a product
 -- of matrices means depends on the semiring: see examples/graph.axm.
-let(
-  open(import("prelude"), concat, range, zip),
+import(
+  "prelude" => Prelude(concat, range, zip),
 
+let(
   Natural  => fn(n, and(Integer(n), not(n(<)(0)))),
 
   -- The matrix with f(r, c) in row r and column c
@@ -35,4 +36,4 @@ let(
     mat_mul,
     mat_power
   )
-)
+))

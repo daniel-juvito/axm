@@ -3,10 +3,11 @@
 --
 -- The pseudo-inverse needs no roots: if the entries of A are fractions, so are
 -- those of A⁺. The singular values of A are roots, so they are not in this file.
-let(
-  open(import("prelude"), concat, drop, range, zip),
-  open(import("matrix"), mat_identity, mat_mul),
+import(
+  "prelude" => Prelude(concat, drop, range, zip),
+  "matrix" => Matrices(mat_identity, mat_mul),
 
+let(
   numbers  => (Number, +, 0, *, 1),
 
   -- The matrices with entries in T, with one row and one column or more. All rows
@@ -157,4 +158,4 @@ let(
     Points,
     fit
   )
-)
+))

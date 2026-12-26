@@ -1075,7 +1075,7 @@ let names_in (e : Ast.t) =
     match e.node with
     | Name x -> if not (List.mem x !found) then found := x :: !found
     | Num _ | Chr _ | Str _ | Bool _ | Wild | Op _ | Import _ | Let _ -> ()
-    | Paren e | Infix (_, e) | Defer e | Import_dyn e | From (e, _) | Fn (_, e) -> go e
+    | Paren e | Infix (_, e) | Defer e | Open e | From (e, _) | Fn (_, e) -> go e
     | Call (f, es) -> List.iter go (f :: es)
     | Tuple es | List es | Export es -> List.iter go es
     | Get (a, b) -> go a; go b
