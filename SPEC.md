@@ -1548,6 +1548,29 @@ proof(Natural, fn(n, claim((2 * sum_to(n)) = (n * (n + 1)),
 - A step that is false for some value rejects the law, because a false claim is an error there. The message has the value and the place of the step.
 - A `claim` inside a function in the law, such as `f` in `lmap(f, xs)`, is no step. It must hold wherever the function is called, and gives a warning if that is not proven.
 
+### For All, Inside For All
+
+A type in a law can depend on a value that the law is about. Then `sub` stands inside the law:
+
+```
+Word   => fn((a, n), fn(xs, and(List(a)(xs), len(xs) = n)))    -- the lists of n elements
+plus   => fn((xs, ys), if(or(xs = [], ys = []), [],
+            [head(xs) + head(ys)] ++ plus(tail(xs), tail(ys))))
+
+proof(Natural, fn(n, sub(×(Word(Number, n), Word(Number, n)),
+  fn((x, y), plus(x, y) = plus(y, x)))))                          -- passed: for every n
+```
+
+The checker reads this as one law about `n`, `x` and `y`, where what the types say is given: `len(x) = n` and `len(y) = n`. So `n` is `len(x)`, and what is left is a law about two lists with `len(y) = len(x)`. That one is proven by induction on `x`.
+
+The law may be inside a function, such as `Metric` in `examples/lib/metric.axm`, which has four of them:
+
+```
+proof(Natural, fn(n, Metric(Word(Char, n), hamming)))    -- passed
+```
+
+A law about lists of one given length, such as `Metric(Word(Char, 3), hamming)`, is also proven if it holds for every length. If it does not, that says nothing about length 3, so it is never a reason to reject the law.
+
 ### Proofs and Theorems
 
 `proof(assumption, claim, steps)` proves a claim, and its value is a `Theorem`:

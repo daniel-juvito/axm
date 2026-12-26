@@ -102,6 +102,23 @@ let in_class set rel x =
     Closure { params; body; env = { modul = Subtype.no_module; vars }; folds = [] }
   | _ -> assert false
 
+(* ---- products ---- *)
+
+let is_tuple_of ts ctx v =
+  let has t v = boolean ctx "product" (strict ctx (apply ctx t v)) in
+  match pure ctx v with
+  | Tuple vs -> Bool (List.compare_lengths ts vs = 0 && List.for_all2 has ts vs)
+  | _ -> Bool false
+
+let product = function
+  (* A tuple of one part is that part. *)
+  | [ t ] -> t
+  | ts ->
+    let name = "product(" ^ String.concat ", " (List.map (show (fun _ -> None)) ts) ^ ")" in
+    Builtin { name; arity = 1; strict = false; made = Product_of ts; run = (fun ctx -> function
+      | [ v ] -> is_tuple_of ts ctx v
+      | _ -> assert false) }
+
 (* The class of x in the quotient q. *)
 let class_value q x =
   match q with
@@ -112,8 +129,6 @@ let class_value q x =
         made = Class_of { quotient = q; member = x };
         run = (fun ctx -> function [ y ] -> apply ctx has y | _ -> assert false) }
   | _ -> assert false
-
-let product_hook : (t list -> t) ref = ref (fun _ -> assert false)
 
 (* Type predicates as Subtype sees them. *)
 let predicates ctx : t Subtype.world =
@@ -214,7 +229,7 @@ let predicates ctx : t Subtype.world =
         | Fn (params, body) -> Closure { params; body; env = { modul = Subtype.no_module; vars }; folds = [] }
         | _ -> assert false
       in
-      let base = !product_hook types in
+      let base = product types in
       let base =
         match test with
         | None -> base
@@ -272,6 +287,11 @@ let predicates ctx : t Subtype.world =
           let entry = function Value.Sym s, t -> (s, get t) | _ -> assert false in
           Some (`Record (List.map entry entries, Option.map get m.default))
         | _ -> None);
+    derive = (fun f params body binds ->
+        match f with
+        | Closure { env; _ } -> Some (Closure { params; body; env = { env with vars = binds @ env.vars }; folds = [] })
+        | _ -> None);
+    product = product;
     code = (function
         | Closure { params; body; env; _ } -> Some (params, body, inside env)
         | Builtin { made = Class_of _; _ } as c -> Some (members_of c)
@@ -329,23 +349,6 @@ let same_type ctx a b =
     `Answer (Subtype.same_theorem (predicates ctx) (s.set, s.statement) (t.set, t.statement))
   | _ when is_theorem a || is_theorem b -> `Answer false
   | _ -> Subtype.same_type (predicates ctx) a b
-
-(* ---- products ---- *)
-
-let is_tuple_of ts ctx v =
-  let has t v = boolean ctx "product" (strict ctx (apply ctx t v)) in
-  match pure ctx v with
-  | Tuple vs -> Bool (List.compare_lengths ts vs = 0 && List.for_all2 has ts vs)
-  | _ -> Bool false
-
-let product = function
-  (* A tuple of one part is that part. *)
-  | [ t ] -> t
-  | ts ->
-    let name = "product(" ^ String.concat ", " (List.map (show (fun _ -> None)) ts) ^ ")" in
-    Builtin { name; arity = 1; strict = false; made = Product_of ts; run = (fun ctx -> function
-      | [ v ] -> is_tuple_of ts ctx v
-      | _ -> assert false) }
 
 (* ---- functions from a to b ---- *)
 
@@ -1201,7 +1204,6 @@ let register () =
     Eval.same_type := same_type;
     Eval.same_quotient := same_quotient;
     quotient_hook := quotient;
-    product_hook := product;
     Symbolic.register ();
     List.iter (fun o -> Hashtbl.replace symbols o.op (Operator o)) operators;
     List.iter (fun b -> Hashtbl.replace symbols b.name (Builtin b)) binary;
