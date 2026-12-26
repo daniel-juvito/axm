@@ -35,14 +35,6 @@ let(
   back  => class(Sides)(1, 0, 2),
   sign  => fn(p, if(Turns(p), 1, -1)),
 
-  -- ---- fractions ----
-
-  -- A fraction is a pair (a, b), and (1, 2) and (2, 4) are the same one.
-  Pairs  => ×(Integer, fn(n, and(Integer(n), n > 0))),
-  Ratio  => Pairs / fn((p, q), (fst(p) / snd(p)) = (fst(q) / snd(q))),
-  ratio  => class(Ratio),
-  value  => lift(Ratio, fn((a, b), a / b)),
-
 claim(
   hour(17) = hour(5),
   hour(17) ≠ hour(6),
@@ -57,7 +49,5 @@ claim(
   (back then back) = front,
   -- The two sides are the same as 1 and -1.
   iso(Sides, {1, -1}, on_kernel(S3, sign), fn(n, if(n = 1, front, back))),
-  ratio(2, 4) = ratio(1, 2),
-  value(ratio(2, 4)) = (1 / 2),
   effect(log(name(hour(24))), log(name(hour(15))))
 )))

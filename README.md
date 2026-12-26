@@ -38,7 +38,9 @@ A file is checked before it runs. A program that certainly fails is rejected; co
 
 A file is one expression. Running it checks its claims and then looks at its value: an effect is run, a function is called with the arguments as a list of texts, and anything else is printed. A library ends in `export(x, y)`, which gives a Theory with those names. `examples/hello.axm` ends in an error on purpose, to show `err` stopping a sequence.
 
-CI runs the build, the tests and the examples on every pull request and on every push to `main`. A new example that fails on purpose must be listed in `test/examples.sh`. `examples/lib/prelude.axm` is a small library, and `examples/prelude.axm` shows what it gives. In the same way `examples/lib/group.axm` has subgroups, cosets, actions and orbits, shown in `examples/group.axm`. `examples/lib/quotient.axm` has the numbers modulo `n` and quotient groups. `examples/clock.axm` shows them, and quotient types in general: the hours of a clock, and fractions as classes of pairs. `examples/lib/hypercomplex.axm` has the complex, dual and split-complex numbers, the quaternions, the octonions and the sedenions, and `examples/hypercomplex.axm` shows them.
+While the tests run, every law that the prover calls proven is tried with random members of its type, and one that is false for some value fails the tests. The output says, for each group, how many laws were tried, and how many had no value to try.
+
+CI runs the build, the tests and the examples on every pull request and on every push to `main`. A new example that fails on purpose must be listed in `test/examples.sh`. `examples/lib/prelude.axm` is a small library, and `examples/prelude.axm` shows what it gives. In the same way `examples/lib/group.axm` has subgroups, cosets, actions and orbits, shown in `examples/group.axm`. `examples/lib/quotient.axm` has the numbers modulo `n` and quotient groups. `examples/clock.axm` shows them, and quotient types in general: the hours of a clock. `examples/fractions.axm` makes the field of the fractions from pairs of whole numbers. `examples/lib/hypercomplex.axm` has the complex, dual and split-complex numbers, the quaternions, the octonions and the sedenions, and `examples/hypercomplex.axm` shows them.
 
 `examples/lib/combinatorics.axm` counts and lists choices, `examples/lib/graph.axm` searches finite graphs, and `examples/lib/matrix.axm` multiplies matrices over any semiring. `examples/combinatorics.axm` and `examples/graph.axm` show them.
 
@@ -85,6 +87,7 @@ CI runs the build, the tests and the examples on every pull request and on every
 | `test/test_check.ml` | The checker's answers, compared with real runs |
 | `test/test_spec.ml` | The examples in `SPEC.md`, as tests |
 | `test/test_interp.ml` | Everything else |
+| `test/trial.ml` | Tries random values for every law that counts as proven, while the other tests run |
 | `test/examples.sh` | Runs every program in `examples/` with the real binary, and checks `examples/lib/` |
 | `examples/lib/statistics.axm` | Exact probability and statistics, with dice and Bayes in `examples/statistics.axm` |
 | `examples/lib/distributions.axm` | The binomial, hypergeometric and geometric distributions, with coins, cards and dice in `examples/distributions.axm` |

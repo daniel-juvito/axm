@@ -1,5 +1,7 @@
 open Axm
 
+let () = Trial.start ()
+
 let failures = ref 0
 let total = ref 0
 
@@ -10,7 +12,13 @@ let check name ok detail =
     Printf.printf "FAIL %s\n     %s\n" name (detail ())
   end
 
+(* What Trial found in this process. *)
+let conclude name =
+  Trial.report name;
+  List.iteri (fun i w -> if i < 20 then check "proven" false (fun () -> w)) (List.rev !Trial.wrong)
+
 let finish suite =
+  conclude suite;
   Printf.printf "%s: %d checks, %d failed\n" suite !total !failures;
   if !failures > 0 then exit 1
 
@@ -209,6 +217,7 @@ let as_file name src =
 
 (* Run src in a fresh session: the last printed expression, and the effects. *)
 let run ?(files = [ ("in", "data") ]) src =
+  Trial.source := src;
   let rt, trace = recorder files in
   let r = Interp.eval_source (Interp.session (Interp.create rt)) src in
   let verdict = Check.source (Check.session ()) src in
@@ -249,6 +258,7 @@ let start_group (name, run) =
     total := 0;
     failures := 0;
     run ();
+    conclude name;
     let oc = Unix.out_channel_of_descr to_parent in
     Printf.fprintf oc "%d %d\n" !total !failures;
     close_out oc;

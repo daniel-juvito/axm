@@ -65,6 +65,8 @@ type 'f world = {
   pending : ('f * 'f) list;
   laws : ('f * 'f) list;  (* proven before this question: types, and what holds for all their values *)
   steps : steps;
+  apart : (Ast.pos -> unit) -> unit;
+      (* for [trying]: run this without a trace and with limits of its own. It gets the place in the program *)
 }
 
 let no_steps = { shown = []; next = None }
@@ -417,6 +419,11 @@ let spend () =
   incr work;
   incr total;
   !work <= max_work && !total <= max_total
+
+(* A proof by cases runs a law again for each case, up to the choice that is
+   different. Near the limit a run can see fewer cases than the one before it.
+   Then a case may be left out, so nothing is proven. *)
+let in_time () = !work <= max_work && !total <= max_total
 
 let depth = 12  (* how deep to look into definitions *)
 
@@ -1452,6 +1459,9 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
   in
   (* The variables to solve for, and what must be zero. See [solution]. *)
   let solving = ref None in
+  (* Are equal classes solved through equal members, or through the relation?
+     Then a solution can be taken with the other sign too. *)
+  let solve_by = ref `Members in
   let solves p =
     match !solving with
     | Some (unknowns, _) -> List.exists (fun i -> Poly.mentions i p) unknowns
@@ -1518,7 +1528,7 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
     | Tag (s, a), Tag (t, b) -> if s = t then equal a b else Some false
     | Data a, Data b -> Some (same_value a b)
     (* Equal members give equal classes. The value that this finds is tried. *)
-    | Class (p, a), Class (q, b) when !solving <> None && w.same p q -> equal a b
+    | Class (p, a), Class (q, b) when !solving <> None && !solve_by = `Members && w.same p q -> equal a b
     | Class (p, a), Class (q, b) when w.same p q -> (
       match w.constant p with
       | Some (`Quotient (_, r, true)) -> truth (apply (Known r) (Parts [ a; b ]))
@@ -1794,6 +1804,8 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
         | (exception No_answer) when equations <> None ->
           (* It is asked again when there is a solution. *)
           solving := equations
+        (* The same if it was false because something was taken to be zero. *)
+        | _ when equations <> None && !solving != equations -> solving := equations
         | _ -> raise No_answer
       in
       match w.constant f with
@@ -2128,26 +2140,51 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
     | _ -> None
   (* A value of type t that meets the conditions, and is in [also]. The
      conditions that are equations are solved, as in x + y = 0, which gives
-     y = -x. Then the value is tried. No answer if this finds none. *)
-  and solution ?(also = []) t conditions =
+     y = -x. Then the value is tried. No answer if this finds none. Two classes
+     are equal if their members are, or else if these are related. *)
+  and solution ?also t conditions =
     if !solving <> None then raise No_answer;
+    let rec first = function
+      | [] -> raise No_answer
+      | way :: more -> (
+        solve_by := way;
+        match Fun.protect ~finally:(fun () -> solve_by := `Members) (fun () -> solution_with ?also t conditions) with
+        | y -> y
+        | exception No_answer -> first more)
+    in
+    first (if w.cover t = None then [ `Members ] else [ `Members; `Relation; `Other_sign ])
+  and solution_with ?(also = []) t conditions =
     let new_ () = match unknown () with Some i -> i | None -> raise No_answer in
     let unknowns = ref [] in
     let number _ = let i = new_ () in unknowns := i :: !unknowns; Poly.variable i in
+    (* The set with quotients that a type such as diff(S / r, {c}) is a part of *)
+    let quotient_in t =
+      match w.code t with
+      | Some (_, body, outside) ->
+        List.find_map
+          (fun (x, yes) ->
+            match outside { Ast.pos = body.pos; node = Name x } with
+            | Some u when yes && w.cover u <> None -> Some u
+            | _ -> None)
+          (Option.value (asks body) ~default:[])
+      | None -> None
+    in
     let rec some_value t =
       match w.constant t, w.view t with
       | Some (`Quotient (s, _, _)), _ -> Class (t, some_value s)
       | _, Product ts when w.cover t <> None -> Parts (List.map some_value ts)
+      | _ when w.cover t <> None -> some_value (some (quotient_in t))
       | _ -> term_of_form number (form w t)
     in
     let y = some_value t in
-    let rec is_member t y =
-      match w.constant t, w.view t, y with
-      | Some (`Quotient (s, _, _)), _, Class (_, x) -> is_member s x
-      | _, Product ts, Parts ys when List.compare_lengths ts ys = 0 -> List.for_all2 is_member ts ys
-      | _ -> (match apply (Known t) y with Truth (Some true) -> true | _ -> false)
-    in
     let is_true = function Truth (Some true) -> true | _ -> false in
+    (* A class that was made here is one only if its member is in the set. *)
+    let rec is_member t y = are_classes y && is_true (apply (Known t) y)
+    and are_classes = function
+      | Class (q, x) -> (match w.constant q with Some (`Quotient (s, _, _)) -> is_member s x | _ -> false)
+      | Parts ys -> List.for_all are_classes ys
+      | _ -> true
+    in
     let equations =
       solving := Some (!unknowns, []);
       Fun.protect ~finally:(fun () -> solving := None) (fun () ->
@@ -2165,7 +2202,10 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
       | t -> t
     in
     let rec solve y left = function
-      | [] -> List.fold_left (fun y i -> put i Poly.zero y) y left
+      | [] ->
+        (* Any value will do. A pair such as (0, 1) can stand for 0 / 1, and (0, 0) not. *)
+        let free = if !solve_by = `Members then Poly.zero else Poly.constant Q.one in
+        List.fold_left (fun y i -> put i free y) y left
       | p :: rest -> (
         let candidates =
           List.filter_map
@@ -2178,8 +2218,24 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
             left
         in
         let constant (_, a, _) = Poly.to_constant a <> None in
-        match List.find_opt constant candidates, candidates with
-        | Some c, _ | None, c :: _ -> (
+        (* a * i + b * j = 0 has the solution i = b, j = -a, without a division. *)
+        let pair =
+          match candidates with
+          | [ (i, a, _); (j, b, _) ]
+            when !solve_by <> `Members
+                 && Poly.is_zero (Poly.sub p (Poly.add (Poly.mul a (Poly.variable i)) (Poly.mul b (Poly.variable j)))) ->
+            (* Of the two signs, the one that suits a denominator, which comes last *)
+            if Q.sign (snd (Ideal.leading b)) > 0 = (!solve_by = `Relation) then Some [ (i, b); (j, Poly.neg a) ]
+            else Some [ (i, Poly.neg b); (j, a) ]
+          | _ -> None
+        in
+        match pair, List.find_opt constant candidates, candidates with
+        | Some values, _, _ ->
+          solve
+            (List.fold_left (fun y (i, e) -> put i e y) y values)
+            (List.filter (fun i -> not (List.mem_assoc i values)) left)
+            (List.map (fun p -> List.fold_left (fun p (i, e) -> Poly.substitute i e p) p values) rest)
+        | None, Some c, _ | None, None, c :: _ -> (
           let i, a, b = c in
           match zero a with
           | Some true -> solve y left (b :: rest)
@@ -2189,7 +2245,7 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
               (List.filter (( <> ) i) left)
               (List.map (Poly.substitute i e) rest)
           | None -> raise No_answer)
-        | None, [] ->
+        | None, None, [] ->
           if List.exists (fun i -> Poly.mentions i p) left || zero p <> Some true then
             raise No_answer;
           solve y left rest)
@@ -2597,12 +2653,16 @@ let whole_numbers = 0 :: List.concat_map (fun n -> [ n; -n ]) (List.init Poly.ma
    and it says whether that is enough. The result is whether the law is true in
    all runs. *)
 let max_runs = 500
+let max_cancelling = 1_000
 
 let by_cases ?result ?(assume = true) ?induction w ?(letter_of = fun _ -> None) type_of integer start pick found a law arg =
   let spend () = if not (spend ()) then raise Poly.Too_large in
   let count = List.length start in
   (* The answers to come back to: each is a list of choices, the last first. *)
   let left = ref [ [] ] and runs = ref 0 and proven = ref true and stop = ref false in
+  (* To multiply equations takes long, so it is only done if the law is not
+     decided without it, and there was a question that it could answer. *)
+  let cancelling = ref false and could_cancel = ref false in
   let run choices =
     let given = ref (List.rev choices) and made = ref [] and known = ref [] in
     (* New variables, whether they are whole numbers, and their types. *)
@@ -2625,7 +2685,9 @@ let by_cases ?result ?(assume = true) ?induction w ?(letter_of = fun _ -> None) 
     let choose options =
       let take n =
         made := n :: !made;
-        let conditions, answer = List.nth options n in
+        let conditions, answer =
+          match List.nth_opt options n with Some o -> o | None -> raise Poly.Too_large
+        in
         known := conditions @ !known;
         answer
       in
@@ -2654,11 +2716,46 @@ let by_cases ?result ?(assume = true) ?induction w ?(letter_of = fun _ -> None) 
         | r -> Some r
         | exception Poly.Too_large -> None
     in
+    (* Do the equations that are known say that p = 0? If it is not, then it has
+       an inverse. What follows from that is compared with all that is known. *)
+    let surely_zero p =
+      let is_usable q = not (List.exists (fun (_, i) -> Poly.mentions i q) !inverses) in
+      let equations =
+        List.filter_map (function Linear.Zero, q when is_usable q -> Some q | _ -> None) !known
+      in
+      (* Only those that say something about p, maybe through others *)
+      let rec about variables left =
+        let near, far = List.partition (fun q -> List.exists (fun i -> Poly.mentions i q) variables) left in
+        if near = [] then [] else near @ about (List.concat_map Poly.variables near) far
+      in
+      let equations = if is_usable p then about (Poly.variables p) equations else [] in
+      let has_product q = List.exists (fun (m, _) -> Ideal.degree m > 1) (Poly.terms q) in
+      (* A search that is not short is given up, so that it takes little from the
+         steps that there are for the law itself. *)
+      let steps = ref 0 in
+      let spend () =
+        incr steps;
+        if !steps mod 10 = 0 then spend ();
+        if !steps > max_cancelling then raise Poly.Too_large
+      in
+      List.exists has_product equations
+      && (could_cancel := true; !cancelling)
+      &&
+      match
+        let inverse = Poly.sub (Poly.mul p (Poly.variable Ideal.last)) (Poly.constant Q.one) in
+        Ideal.consequences ~spend (inverse :: equations)
+        |> List.filter (fun q -> not (Poly.mentions Ideal.last q))
+        |> List.map (fun q -> (Linear.Zero, q))
+      with
+      | found -> found <> [] && not (possible (found @ !known))
+      | exception Poly.Too_large -> false
+    in
     let options p =
       Linear.[ ([ (Zero, p) ], 0); ([ (Negative, p) ], -1); ([ (Negative, Poly.neg p) ], 1) ]
     in
     let rec sign p =
       match cleared p with
+      | None when surely_zero p -> known := (Zero, p) :: !known; 0
       | None -> choose (options p)
       | Some (q, odd) ->
         let s = product ((fun () -> sign_by_factors q) :: List.map (fun e () -> sign e) odd) in
@@ -2687,7 +2784,8 @@ let by_cases ?result ?(assume = true) ?induction w ?(letter_of = fun _ -> None) 
       | `Negative, (variables, rest)
         when variables = []
              || (match variables with [ (_, 1) ] -> Poly.to_constant rest <> None | _ -> false) ->
-        Some (choose Linear.[ ([ (Negative, p) ], true); ([ (Not_positive, Poly.neg p) ], false) ])
+        if surely_zero p then Some false
+        else Some (choose Linear.[ ([ (Negative, p) ], true); ([ (Not_positive, Poly.neg p) ], false) ])
       | `Negative, _ -> Some (sign_by_factors p < 0)
       (* A product is zero if one of its factors is. *)
       | `Zero, ([], _) -> Some (sign p = 0)
@@ -2769,10 +2867,11 @@ let by_cases ?result ?(assume = true) ?induction w ?(letter_of = fun _ -> None) 
       proven := false
     | Some false -> proven := false; try_ ()
     | exception Ruled_out -> ()
+    | exception Poly.Too_large -> proven := false
   in
   let rec go () =
     match !left with
-    | [] -> !proven
+    | [] -> !proven && in_time ()
     | choices :: rest ->
       incr runs;
       if !stop || !runs > max_runs || !work > max_work then false
@@ -2782,7 +2881,17 @@ let by_cases ?result ?(assume = true) ?induction w ?(letter_of = fun _ -> None) 
         go ()
       end
   in
+  let before = !work in
   go ()
+  || (not !stop) && !could_cancel
+     && begin
+       cancelling := true;
+       work := before;
+       left := [ [] ];
+       runs := 0;
+       proven := true;
+       go ()
+     end
 
 (* The number between two bounds that is easiest to read. *)
 let simplest lo hi =
@@ -3202,11 +3311,44 @@ let mentioning m f =
   mentioned := m;
   Fun.protect f ~finally:(fun () -> mentioned := before)
 
+(* The tests look for mistakes in the proofs: they try values for every law that
+   counts as proven, see test/trial.ml. Nothing else sets this. *)
+type trial = {
+  at : Ast.pos -> unit;  (* where the program is; it is called before the others *)
+  law : 'f. 'f world -> 'f -> 'f -> unit;  (* every a is a b *)
+  answers : 'f. 'f world -> 'f -> unit;  (* it answers every value, see [is_type] *)
+  about_types : 'f. 'f world -> string -> 'f list -> (unit -> bool) -> unit;
+      (* a law about all types, what it is about, and whether there is a type for which it is false *)
+}
+
+let trial : trial option ref = ref None
+
+(* Run this next to the program: afterwards everything is as it was. *)
+let trying w f =
+  match !trial with
+  | None -> ()
+  | Some t ->
+    let before = (!total, !work, !nested, !progress, !preferred, !mentioned) in
+    trial := None;
+    total := 0;
+    nested := true;  (* it sets [total] itself *)
+    mentioned := none;
+    Fun.protect
+      (fun () -> w.apart (fun pos -> t.at pos; f t))
+      ~finally:(fun () ->
+        let a, b, c, d, e, g = before in
+        total := a; work := b; nested := c; progress := d; preferred := e; mentioned := g;
+        trial := Some t)
+
 let decide_plain w a b =
   let { values; search } = !mentioned in
   altogether @@ fun () ->
   mentioning none @@ fun () ->
   match decide_alone w a b with
+  | `Proven ->
+    (* A step of a law is tried with the law itself. *)
+    if w.steps.next = None then trying w (fun t -> t.law w a b);
+    `Proven
   | `Undecided -> (
     let values = Lazy.force values in
     let tried v = List.exists (equal v) candidates in
@@ -3343,11 +3485,14 @@ let inverse_class w (s, op, e) f ~is x =
     | None ->
       let found = ref None in
       let rec leaves s t =
-        match w.constant s, w.view s, t with
-        | Some (`Quotient (s, _, _)), _, Class (_, t) -> leaves s t
-        | _, Product ss, Parts ts when w.cover s <> None && List.compare_lengths ss ts = 0 ->
-          List.concat (List.map2 leaves ss ts)
-        | _ -> [ closed t ]
+        match t with
+        | Class (q, t) -> (
+          match w.constant q with Some (`Quotient (s, _, _)) -> leaves s t | _ -> [ None ])
+        | _ ->
+          match w.view s, t with
+          | Product ss, Parts ts when w.cover s <> None && List.compare_lengths ss ts = 0 ->
+            List.concat (List.map2 leaves ss ts)
+          | _ -> [ closed t ]
       in
       let result t =
         let ys = leaves s t in
@@ -3388,7 +3533,10 @@ let is_type w f =
   let answers = List.map (w.answer f) candidates in
   if List.exists (function `Other | `Fails -> true | _ -> false) answers then `No
   else if List.mem `Unknown answers then `Unknown
-  else if limited (fun () -> asked w ~sure:true depth nothing f) then `Yes
+  else if limited (fun () -> asked w ~sure:true depth nothing f) then begin
+    trying w (fun t -> t.answers w f);
+    `Yes
+  end
   else `Unproven
 
 (* `=` on functions that are types: a is a subtype of b, and b of a. A value
