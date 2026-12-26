@@ -64,6 +64,7 @@ What is not proven is a warning (section 8 of the spec). Limits so far:
 
 - [x] `product(A, B, ...)`, the type of tuples, also written `×`
 - [x] `proof(T, law)` — rejected with a counterexample, passed when proven, otherwise a warning (issue 19 in `SPEC-ISSUES.md`)
+- [x] A law that contradicts a claim next to it is rejected (issue 51)
 - [x] Proof by checking every member of a finite type
 - [x] Proof of equations between polynomials, such as distributivity on `Number`
 - [x] Proof by linear arithmetic on `Number`, such as `Semigroup(Number, max)`
@@ -102,8 +103,10 @@ Pieces written in axm itself. They do not belong to one stage.
 
 - [x] A small library in axm, `examples/lib/prelude.axm`, with helpers for lists, `Maybe`, text and structures. The checker proves its laws, such as that `List` is a functor. `sort` comes later (Stage 5).
 - [x] A library for subgroups, cosets, actions and orbits, `examples/lib/group.axm`, that works over every group. Quotient groups need a quotient type, which axm does not have yet.
+- [x] Graphs and combinatorics (issue 46): `examples/lib/graph.axm`, `matrix.axm` and `combinatorics.axm`. Formal power series are not there yet.
 - [ ] Small programs with effects, such as Collatz with its results written to a file, or a summary of the output of `dune test`. They try out effects and strings.
 - [ ] A small evaluator for arithmetic expressions. A full interpreter in axm that replaces the one in OCaml is not planned.
+- [x] Exact probability and statistics, `examples/lib/statistics.axm`: finite distributions as lists of pairs (outcome, probability), expectation, variance, conditional probability, and the mean, variance and median of a list. Random sampling and continuous distributions are not in it.
 
 The programs live in `examples/`, and CI runs them, so that they keep working.
 

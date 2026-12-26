@@ -1,0 +1,28 @@
+-- What lib/combinatorics.axm gives. Every line is a claim: if one is false,
+-- the program is rejected.
+open(import("lib/combinatorics"))
+
+factorial(5)    =  120
+choose(10, 3)   =  120
+choose(3, 5)    =  0
+choose(5, -1)   =  0
+choose(-1, 3)   =  -1
+choose(60, 30)  =  118264581564861424
+
+-- Row 4 of Pascal's triangle. Its sum is the number of all parts of 4 things.
+lmap(fn(k, choose(4, k)), [0, 1, 2, 3, 4])           =  [1, 4, 6, 4, 1]
+sum(+, lmap(fn(k, choose(4, k)), [0, 1, 2, 3, 4]))   =  len(subsets("abcd"))
+
+-- 50 paid with coins of 1, 5 and 10
+ways([1, 5, 10], 50)  =  36
+
+combinations(2, "abc")   =  ["ab", "ac", "bc"]
+combinations(4, "abc")   =  []
+subsets("abc")           =  ["abc", "ab", "ac", "a", "bc", "b", "c", ""]
+permutations("abc")      =  ["abc", "acb", "bac", "bca", "cab", "cba"]
+
+-- The lists are as many as the numbers say
+len(combinations(3, "abcdef"))  =  choose(6, 3)
+len(permutations("abcde"))      =  factorial(5)
+
+main  =  log(cat("10 choose 3 is ", show(choose(10, 3))))
