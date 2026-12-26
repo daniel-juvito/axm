@@ -36,6 +36,8 @@ A file is checked before it runs. A program that certainly fails is rejected; co
 
 A file is one expression. Running it checks its claims and then looks at its value: an effect is run, a function is called with the arguments as a list of texts, and anything else is printed. A library ends in `export(x, y)`, which gives a Theory with those names. `examples/hello.axm` ends in an error on purpose, to show `err` stopping a sequence.
 
+`dune test` runs the groups of `test/test_check.ml` at the same time, one for each processor. To run only some of them, name them: `cd test && ../_build/default/test/test_check.exe laws steps`. CI runs the slow groups in a job of their own; they are listed in `.github/workflows/ci.yml`.
+
 CI runs the build, the tests and the examples on every pull request and on every push to `main`. A new example that fails on purpose must be listed in `test/examples.sh`. `examples/lib/prelude.axm` is a small library, and `examples/prelude.axm` shows what it gives. In the same way `examples/lib/group.axm` has subgroups, cosets, actions and orbits, shown in `examples/group.axm`. `examples/clock.axm` shows quotient types: the hours of a clock, and fractions as classes of pairs. `examples/lib/hypercomplex.axm` has the complex, dual and split-complex numbers, the quaternions, the octonions and the sedenions, and `examples/hypercomplex.axm` shows them.
 
 `examples/lib/combinatorics.axm` counts and lists choices, `examples/lib/graph.axm` searches finite graphs, and `examples/lib/matrix.axm` multiplies matrices over any semiring. `examples/combinatorics.axm` and `examples/graph.axm` show them.

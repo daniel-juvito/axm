@@ -229,14 +229,66 @@ let fails ?(defs = "") src want =
   check src (ok && trace = "") (fun () ->
       Printf.sprintf "got  %s [%s]\n     want an error with %S" (show r) trace want)
 
-(* Run the groups that the command line names, or all of them. *)
+let processors () =
+  let ic = Unix.open_process_in "getconf _NPROCESSORS_ONLN" in
+  let n = Option.bind (In_channel.input_line ic) int_of_string_opt in
+  ignore (Unix.close_process_in ic);
+  max 1 (Option.value n ~default:1)
+
+(* Runs a group in a process of its own, which writes to a file, so that the
+   lines of two groups do not mix. The numbers of checks come through a pipe. *)
+let start_group (name, run) =
+  let file = Filename.temp_file "axm" ".out" in
+  let from_child, to_parent = Unix.pipe ~cloexec:true () in
+  flush_all ();
+  match Unix.fork () with
+  | 0 ->
+    let out = Unix.openfile file [ O_WRONLY; O_TRUNC ] 0 in
+    Unix.dup2 out Unix.stdout;
+    Unix.dup2 out Unix.stderr;
+    total := 0;
+    failures := 0;
+    run ();
+    let oc = Unix.out_channel_of_descr to_parent in
+    Printf.fprintf oc "%d %d\n" !total !failures;
+    close_out oc;
+    exit 0
+  | pid ->
+    Unix.close to_parent;
+    (pid, (name, file, Unix.in_channel_of_descr from_child, Unix.gettimeofday ()))
+
+let end_group (name, file, ic, started) status =
+  print_string (In_channel.with_open_bin file In_channel.input_all);
+  Sys.remove file;
+  let counts = In_channel.input_line ic in
+  close_in ic;
+  (match status, counts with
+   | Unix.WEXITED 0, Some line ->
+     Scanf.sscanf line "%d %d" (fun n failed ->
+         total := !total + n;
+         failures := !failures + failed;
+         Printf.printf "%s: %d checks, %d failed, %.1f s\n" name n failed (Unix.gettimeofday () -. started))
+   | _ -> check ("the group " ^ name) false (fun () -> "it did not run to its end"));
+  flush stdout
+
+(* Run the groups that the command line names, or all of them but those in
+   AXM_SKIP. As many run at the same time as there are processors, in the order
+   of the list. A name may stand for several groups, the parts of a slow one. *)
 let groups all =
-  match List.tl (Array.to_list Sys.argv) with
-  | [] -> List.iter (fun (_, run) -> run ()) all
-  | names ->
-    List.iter
-      (fun name ->
-        match List.assoc_opt name all with
-        | Some run -> run ()
-        | None -> failwith ("there is no group " ^ name))
-      names
+  let known name = if not (List.mem_assoc name all) then failwith ("there is no group " ^ name) in
+  let words s = List.filter (( <> ) "") (String.split_on_char ' ' s) in
+  let named = List.tl (Array.to_list Sys.argv) in
+  let skipped = words (Option.value (Sys.getenv_opt "AXM_SKIP") ~default:"") in
+  List.iter known (named @ skipped);
+  let chosen (name, _) = if named = [] then not (List.mem name skipped) else List.mem name named in
+  let limit = processors () in
+  let rec go running waiting =
+    match waiting with
+    | group :: rest when List.length running < limit -> go (start_group group :: running) rest
+    | _ when running = [] -> ()
+    | _ ->
+      let pid, status = Unix.wait () in
+      end_group (List.assoc pid running) status;
+      go (List.remove_assoc pid running) waiting
+  in
+  go [] (List.filter chosen all)
