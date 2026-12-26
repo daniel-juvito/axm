@@ -281,7 +281,16 @@ let () =
   fails ~defs "lift(Z12, fn(x, mod(x, 5)))" "stand for the same argument";
   fails ~defs "show(hour(5))" "`show` expects";
   derived ~defs "(hour(5) = fn(x, and(Integer(x), mod(x - 5, 12) = 0))) = false";
-  fails ~defs "Group(Z12, plus, hour(0))" "cannot decide";
+  let times = "times  =>  lift(×(Z12, Z12), fn((a, b), hour(a * b)))" in
+  quoted times;
+  let defs = defs ^ "\n" ^ times in
+  holds ~defs "Ring(Z12, plus, hour(0), times, hour(1))    =  true";
+  holds ~defs "Field(Z12, plus, hour(0), times, hour(1))    =  false";
+  holds ~defs "proof(Z12, fn(h, (h plus h) = (hour(2) times h)))    =  ()";
+  rejects ~defs "proof(Z12, fn(h, (h plus h) = h))" "the law does not hold for class(";
+  holds ~defs "(inverse(Z12, plus, hour(0))(hour(3)) = hour(9))    =  true";
+  holds ~defs "Group({hour(0), hour(6)}, plus, hour(0))    =  true";
+  holds ~defs "has({hour(0), hour(6)}, hour(18))    =  true";
   let ratio =
     [ "Pairs  =>  ×(Integer, fn(n, and(Integer(n), n > 0)))";
       "Ratio  =>  Pairs / fn((p, q), (fst(p) / snd(p)) = (fst(q) / snd(q)))"; "ratio  =>  class(Ratio)" ]

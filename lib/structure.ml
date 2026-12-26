@@ -383,6 +383,72 @@ let rec has_quotient = function
   | Parts ps -> List.exists has_quotient ps
   | Plain _ -> false
 
+(* Laws with a text that is made here. The same text gives the same code. *)
+let made : (string, Ast.t) Hashtbl.t = Hashtbl.create 16
+let parse_once source =
+  match Hashtbl.find_opt made source with
+  | Some e -> e
+  | None ->
+    let e = parse source in
+    Hashtbl.replace made source e;
+    e
+
+(* What a type with quotients in it is made of, see Subtype.cover. *)
+type 'f covered =
+  | Itself of 'f
+  | Classes of { of_ : 'f; members : 'f covered }  (* [of_] gives the class of a member *)
+  | Tuples of 'f covered list
+  | Some_of of { all : 'f covered; tests : ('f * bool) list }  (* inter and diff *)
+  | Listed of { places : 'f; at : 'f }  (* a finite set: [at] gives the member at each place *)
+
+let rec is_covered = function
+  | Itself _ -> false
+  | Classes _ | Listed _ -> true
+  | Tuples ts -> List.exists is_covered ts
+  | Some_of { all; _ } -> is_covered all
+
+(* The types of the variables, their names, the member that they stand for, what
+   must hold for them, and what the other names are. *)
+let cover covered =
+  let types = ref [] and names = ref [] and tests = ref [] and vars = ref [] in
+  let name letter list = Printf.sprintf "%s%d" letter (List.length !list) in
+  let variable t =
+    let x = name "x" names in
+    types := t :: !types;
+    names := x :: !names;
+    x
+  in
+  let bind letter f =
+    let x = name letter vars in
+    vars := (x, f) :: !vars;
+    x
+  in
+  let rec go = function
+    | Itself t -> variable t
+    | Classes { of_; members } -> let x = go members in Printf.sprintf "%s(%s)" (bind "c" of_) x
+    | Tuples ts -> "(" ^ String.concat ", " (List.map go ts) ^ ")"
+    | Listed { places; at } -> let x = variable places in Printf.sprintf "%s(%s)" (bind "k" at) x
+    | Some_of { all; tests = ts } ->
+      let y = go all in
+      List.iter
+        (fun (t, yes) -> tests := Printf.sprintf (if yes then "%s(%s)" else "not(%s(%s))") (bind "t" t) y :: !tests)
+        ts;
+      y
+  in
+  let y = go covered in
+  let names = List.rev !names in
+  let function_ body =
+    let params = match names with [ x ] -> x | xs -> "(" ^ String.concat ", " xs ^ ")" in
+    parse_once (Printf.sprintf "fn(%s, %s)" params body)
+  in
+  let test = match !tests with [] -> None | ts -> Some (function_ ("and(" ^ String.concat ", " (List.rev ts) ^ ")")) in
+  (List.rev !types, test, function_ ("law(" ^ y ^ ")"), !vars)
+
+(* A set with these members as a type. `=` finds them. *)
+let one_of count =
+  parse_once
+    ("fn(x, or(" ^ String.concat ", " (List.init count (fun i -> Printf.sprintf "x = k(%d)" i)) ^ "))")
+
 (* Equal classes must give the same result: if x and y are in the same class, then
    f(x) = f(y). In a product all the members change at once, and what is in no class
    stays the same. The answer is the types of the variables, the law, and what the
