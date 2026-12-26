@@ -117,6 +117,39 @@ let(
                at(div(n(-)(1), 2))(+)(at(div(n, 2)))(/)(2)
              ))),
 
+  -- ---- are two groups different? ----
+
+  -- All ways to choose k elements of xs, each with the elements left over
+  splits  => fn((k, xs), if(k(<)(0), [], if(=(xs, []), if(=(k, 0), [([], [])], []), let(
+               x => head(xs),
+               cat(
+                 lmap(fn((ins, outs), (cat([x], ins), outs)), splits(k(-)(1), tail(xs))),
+                 lmap(fn((ins, outs), (ins, cat([x], outs))), splits(k, tail(xs)))
+               )
+             )))),
+
+  -- The permutation test. Suppose that the groups do not differ, so that it
+  -- was chance who came in which. Then every way to divide the same numbers
+  -- into groups of these sizes was as likely. The result is the part of them
+  -- with a difference at least as large as the real one: a small result says
+  -- that chance is a poor explanation.
+  --
+  -- `difference` takes two groups and gives a number: `lead` asks whether the
+  -- first group is higher, `gap` whether they differ in either direction.
+  -- All ways are tried, and there are many for large groups: 252 for 5 and 5,
+  -- 184,756 for 10 and 10.
+  --
+  -- `lead` is the difference of the means times both sizes. The sizes are the
+  -- same for all ways, so the order is that of the means, without a division.
+  sum   => fn(xs, fold(+, 0, xs)),
+  lead  => fn((as, bs), sum(as)(*)(len(bs))(-)(sum(bs)(*)(len(as)))),
+  gap   => fn((as, bs), abs(lead(as, bs))),
+  permutation_test  => fn(difference, on(×(Sample, Sample), fn((as, bs), let(
+                         seen => difference(as, bs),
+                         ways => splits(len(as), cat(as, bs)),
+                         len(filter(fn((xs, ys), not(difference(xs, ys)(<)(seen))), ways))(/)(len(ways))
+                       )))),
+
   claim(
     Functor(Axm, Axm, fn(a, List(×(a, Number))), dist_map),
 
@@ -153,7 +186,11 @@ let(
       variance => variance,
       sample_variance => sample_variance,
       ascending => ascending,
-      median => median
+      median => median,
+      splits => splits,
+      lead => lead,
+      gap => gap,
+      permutation_test => permutation_test
     )
   )
 )
