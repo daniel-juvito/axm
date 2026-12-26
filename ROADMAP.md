@@ -106,6 +106,7 @@ Pieces written in axm itself. They do not belong to one stage.
 - [x] A library for subgroups, cosets, actions and orbits, `examples/lib/group.axm`, that works over every group. Quotient groups need a quotient type, which axm does not have yet.
 - [x] Graphs and combinatorics (issue 46): `examples/lib/graph.axm`, `matrix.axm` and `combinatorics.axm`. Formal power series are not there yet.
 - [x] Distances, `examples/lib/metric.axm`: `Metric(S, d)`, and `nearest` and `ball` for every metric. The laws are proven for numbers, Chars, pairs of numbers and finite sets, but not yet for all texts of one length. The distance in a finite graph is one of them, with `Inf` where there is no way.
+- [x] Moving characters, `examples/lib/alphabet.axm`: `offset` along Unicode and `rotate` around in an alphabet. For the ten digits it is proven that the numbers modulo 10 act on them. For 24 or 26 letters it is proven that the whole numbers act on the places and that letters and places match one to one, but `Action` on the letters itself is not decided.
 - [x] Hypercomplex numbers, `examples/lib/hypercomplex.axm`: one construction gives the complex, dual and split-complex numbers, the quaternions, the octonions and the sedenions, with their laws (issue 40).
 - [ ] Small programs with effects, such as Collatz with its results written to a file, or a summary of the output of `dune test`. They try out effects and strings.
 - [ ] A small evaluator for arithmetic expressions. A full interpreter in axm that replaces the one in OCaml is not planned.

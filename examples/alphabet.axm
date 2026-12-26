@@ -1,0 +1,59 @@
+-- What lib/alphabet.axm gives: moving characters along Unicode and around in an
+-- alphabet. If a claim is false, the program is rejected.
+let(
+  open(import("lib/alphabet")),
+  open(import("lib/group"), Action),
+
+  -- ---- a secret text ----
+
+  -- Every small letter n places further, and the rest as it is
+  caesar  => fn(n, let(
+               Small => Letters(lowercase),
+               move => rotate(lowercase),
+               fn(text, lmap(fn(c, if(Small(c), move(c, n), c)), text))
+             )),
+
+  secret  => caesar(3)("hello, xyz"),
+
+  -- ---- rotate as an action ----
+
+  spin  => rotate(digits),
+
+  -- The whole numbers from 0 up to n, without n
+  Below  => fn(n, fn(k, and(Integer(k), not(k(<)(0)), k(<)(n)))),
+
+  claim(
+    -- Along Unicode there is no circle: after z comes {
+    =(offset('a', 2), 'c'),
+    =(offset('z', 1), '{'),
+    =(offset('ρ', 1), 'ς'),    -- not σ
+
+    -- In an alphabet the first letter comes after the last, and any script will do
+    =(rotate(lowercase)('z', 1), 'a'),
+    =(rotate(uppercase)('A', -1), 'Z'),
+    =(rotate(digits)('9', 1), '0'),
+    =(rotate(greek)('ρ', 1), 'σ'),
+    =(rotate(greek)('ω', 1), 'α'),
+    =(rotate("あいうえお")('お', 1), 'あ'),
+
+    -- An alphabet has at least one letter, and none of them twice
+    =(Alphabet("abca"), false),
+    =(Alphabet(""), false),
+
+    =(secret, "khoor, abc"),
+    =(caesar(-3)(secret), "hello, xyz"),
+
+    -- The numbers modulo 10 act on the ten digits
+    Action(Places(digits), turn(10), 0)(Letters(digits), fn((n, c), spin(c, n))),
+
+    -- All whole numbers act on the places, and rotate is that action carried over
+    -- to the letters: from a letter to its place, a turn there, and back again.
+    -- That last step is an argument on paper: the checker does not decide whether
+    -- all whole numbers act on the letters themselves.
+    Action(Integer, +, 0)(Below(10), turn(10)),
+    Action(Integer, +, 0)(Below(24), turn(24)),
+    Action(Integer, +, 0)(Below(26), turn(26)),
+
+    log(secret)
+  )
+)
