@@ -71,6 +71,8 @@ and made =
       (* [check] fails for an argument that is not in the domain *)
   | Inverse_of of { set : t; op : t; e : t; proven : bool }  (* that it is a group *)
   | Quotient_of of { set : t; rel : t; proven : bool }  (* that it is an equivalence relation *)
+  | Theorem_of of { set : t; statement : t }
+      (* what proof(...) gives: the statement is true for every member of the set *)
   | Class_maker of t  (* class(q) without the check of its domain *)
   | Class_of of { quotient : t; member : t }
   | Lifted of { domain : t; inside : t }  (* lift(a, f), also without the check *)
@@ -160,6 +162,8 @@ let is_function = function
   | _ -> false
 
 let unit = Tuple []
+let is_theorem = function Builtin { made = Theorem_of _; _ } -> true | _ -> false
+
 let is_class = function Builtin { made = Class_of _; _ } -> true | _ -> false
 
 (* A class for a message, where only its text is needed. *)

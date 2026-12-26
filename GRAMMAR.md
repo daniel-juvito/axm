@@ -86,7 +86,7 @@ form     = function | let | claims | map | set | export | import
 
 function = "fn" "(" pattern "," expr ")" ;
 pattern  = param | "(" ")" | "(" param "," param { "," param } ")" ;
-param    = name | "_" | "defer" "(" name ")" ;                    (* [D9] [D18] *)
+param    = name | "_" | "defer" "(" name ")" ;                    (* [D9] [D19] *)
 
 let      = "let" "(" local { "," local } "," expr ")" ;           (* [D13] *)
 local    = "(" pattern "," expr ")"           (* names and their value; no "defer" *)
@@ -108,6 +108,7 @@ set      = "set" "(" [ args ] ")" ;           (* same as { ... } *)
 - In `let((p, v), (q, w), body)` all names see each other, in any order. If no value uses its own name or a later one, it is read as `fn(p, fn(q, body)(w))(v)`. **[D13]**
 - `claim(c, d, body)` rejects the program unless `c` and `d` are true, and is `body` otherwise. **[D13]**
 - `assume(p, q, body)` is notation for `if(p, if(q, body, true), true)`: where `p` and `q` are true, `body` has to be.
+- `proof(given, claim, steps)` has in `given` variables `x => T` or `(x, y) => T` and conditions, in brackets if there is more than one thing, and in `steps` none, one, or several in brackets. The variables are bound in the conditions, the claim and the steps, and not in a type. `proof(T, law)` is still accepted, and will be removed. **[D18]**
 - `{a, b}` and `set(a, b)` are the same form.
 - `and` and `or` are not forms. They are ordinary values whose evaluation stops early (section 2 of `SPEC.md`), so the parser does not know about them.
 - `export(x, y)` gives a Theory, with the names `x` and `y` as texts. It takes only names, each once. **[D17]**
@@ -136,7 +137,8 @@ set      = "set" "(" [ args ] ")" ;           (* same as { ... } *)
 | D15 | **Decided.** `a => b` is the pair `(a, b)`, and `↦` is another way to write `=>`. `a => b => c` is an error. | `let` and `map` take pairs, and this needs fewer brackets. | `:`; it is kept free for types. `->`; it is too close to `→`, the set of functions. |
 | D16 | **Decided.** Any operator or function may stand between two values: `a op b` is `op(a, b)`. With more, `a op b op c` is `op(a, b, c)`, and `op` must be associative (`+ * . .. and or cat ++ union inter effect`, or a claim such as `Semigroup(T, op)`) or a transitive relation (`= < > sub`, or a claim `Transitive(T, op)`). Different operators need brackets, and so does an operand `x(op)(y)` where both operators compute. | For an associative operator it does not matter where brackets would go, and a transitive relation holds for all neighbours. So neither a direction nor a precedence has to be chosen. | `a(op)(b)`, which is wrong for functions, types and sets (section 1 of `SPEC.md`). Left to right for all operators; then `1 + 2 * 3` is 9. A table of precedence. |
 | D17 | **Decided.** `export(x, y)` takes names and gives a Theory, a kind of value of its own. | It says what a library is for, and writes each name once. A name that is not there is always an error. | `map("x" => x, "y" => y)`, which has each name twice, and is a set if all values are `true`. `module(x, y)`; `Module` is already a structure of algebra. |
-| D18 | **Decided.** A parameter whose argument may never be needed is written `defer(x)` in the `fn`. The call does not show it, and messages show the function as `fn((c, defer(a)), ...)`. `if` stays a special form, because it is how a program decides. | A program can have its own functions that work like `and` and `or`, and their calls stay short. | `defer(...)` around the argument in every call. Then one that is forgotten makes a recursive function run forever, and the checker does not know in it what the other arguments say. |
+| D18 | **Decided.** `proof((x => T, p), claim, steps)` has the three parts of a proof, and its value is a `Theorem`. | It reads as mathematics: let `x` be in `T` with `p`; then the claim, because of the steps. | `proof(T, fn(x, assume(p, claim(step, body))))`, which needs three forms. The claim first; then its variables come before the place where they are bound. |
+| D19 | **Decided.** A parameter whose argument may never be needed is written `defer(x)` in the `fn`. The call does not show it, and messages show the function as `fn((c, defer(a)), ...)`. `if` stays a special form, because it is how a program decides. | A program can have its own functions that work like `and` and `or`, and their calls stay short. | `defer(...)` around the argument in every call. Then one that is forgotten makes a recursive function run forever, and the checker does not know in it what the other arguments say. |
 
 ## Notation in the spec that is not accepted
 

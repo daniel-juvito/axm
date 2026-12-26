@@ -218,6 +218,7 @@ let proofs ~bound exprs =
   let is_proof (e : Ast.t) =
     match (Subtype.strip e).node with
     | Call ({ node = Name "proof"; _ }, _) -> not (bound "proof")
+    | Call ({ node = Op "theorem"; _ }, _) -> true
     | _ -> false
   in
   List.filter is_proof exprs
@@ -472,7 +473,7 @@ let run_file ?(args = []) ctx ~print path =
       let given = of_list (List.map of_string args) in
       let v =
         match v with
-        | v when is_function v && not (is_class v) ->
+        | v when is_function v && not (is_class v || is_theorem v) ->
           let fits = takes ctx v given in
           ctx.pos <- Ast.no_pos;
           if fits then apply ctx v given else fail ctx "%s" not_a_program
