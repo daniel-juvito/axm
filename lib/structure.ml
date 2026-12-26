@@ -13,6 +13,13 @@ let not_proven what =
 let false_step = "a step of this proof is false"
 let no_step v = "a step of a proof is a claim or a Theorem, got " ^ v
 
+
+(* What shows that two functions differ: one value, for which they give different
+   results. Several steps are the parts of a tuple. *)
+let is_value is_theorem steps = steps <> [] && not (List.exists is_theorem steps)
+
+let no_difference ~at ~result = Printf.sprintf "both functions give %s for %s, so that does not show a difference" result at
+
 type law = {
   about : string;
   sets : string list;  (* it is about one value of each of these *)

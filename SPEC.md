@@ -1600,6 +1600,21 @@ proof(n => Natural, Metric(Word(Char, n), hamming))    -- passed
 
 A law about lists of one given length, such as `Metric(Word(Char, 3), hamming)`, is also proven if it holds for every length. If it does not, that says nothing about length 3, so it is never a reason to reject the law.
 
+### Two Functions That Differ
+
+`=` on two functions or types is an error if the checker cannot decide it (section 3). To prove that they differ, one value is enough. It is the step:
+
+```
+W  => fn(x, and(Number(x), ((x * x * x) - x) ≠ 1030200))
+
+Number = W                       -- ERROR: cannot decide whether two functions are equal
+proof((), Number ≠ W, 101)       -- passed: 101 is a Number, and not in W
+proof((), Number ≠ W, 100)
+-- rejected: both functions give Boolean true for Number 100, so that does not show a difference
+```
+
+Both functions are called with the value, and must give different results. For functions of several values it is a tuple: `proof((), f ≠ g, (1, 2))`. What `Number = W` gives does not change, because `=` does not look for theorems.
+
 ### Theorems
 
 A theorem can be a step of another proof. `product(x + 1, y + 1)` is what `product` says about `x + 1` and `y + 1`. Then it only has to be proven that both are in the types of `product`:

@@ -3959,18 +3959,21 @@ and prove st set law statement about facts =
   let known = ref true in
   let set = as_type st "proof" set in
   let facts = match strict st facts with List (cells, End) -> cells | _ -> known := false; [] in
-  let theorems =
-    List.filter_map
-      (fun v ->
-        match strict st v with
-        | Builtin { name = "theorem"; arg = Some (Tuple [ set; statement ]) } -> Some (set, statement)
-        | Bool (Some true) -> None
-        | Bool (Some false) -> fail_at st pos "%s" Structure.false_step
-        | Bool None | Any | Union _ | Kind "function" -> known := false; None
-        | v -> fail_at st pos "%s" (Structure.no_step (describe v)))
-      facts
+  let theorems () =
+    let found =
+      List.filter_map
+        (fun v ->
+          match strict st v with
+          | Builtin { name = "theorem"; arg = Some (Tuple [ set; statement ]) } -> Some (set, statement)
+          | Bool (Some true) -> None
+          | Bool (Some false) -> fail_at st pos "%s" Structure.false_step
+          | Bool None | Any | Union _ | Kind "function" -> known := false; None
+          | v -> fail_at st pos "%s" (Structure.no_step (describe v)))
+        facts
+    in
+    st.pos <- pos;
+    found
   in
-  st.pos <- pos;
   let w = { (predicates st) with laws = st.laws } in
   let rec is_known = function
     | Fn _ | Op _ | Builtin _ | Composite _ | Seed _ | Deferred _ -> true
@@ -3992,9 +3995,10 @@ and prove st set law statement about facts =
     else if not st.assumed then warn st (issue st pos text)
   in
   match set with
-  | None -> Subtype.progress := None; known := false; gap [] ""; Kind "function"
+  | None -> ignore (theorems ()); Subtype.progress := None; known := false; gap [] ""; Kind "function"
   | Some set ->
     let plain () =
+      let theorems = theorems () in
       match
         aside st (fun () ->
             Subtype.by_theorems w theorems set statement (fun w -> Subtype.prove w set law))
@@ -4010,6 +4014,7 @@ and prove st set law statement about facts =
         match pure st f with
         | Builtin { name; arg = None } when List.mem_assoc name Structure.all ->
           let args = unpack st (fun () -> "`" ^ name ^ "`") (Structure.arity name) (apply st parts unit) in
+          let theorems = theorems () in
           let proven = ref true in
           ignore
             (named st name (List.map (strict st) args) @@ fun values ->
@@ -4019,16 +4024,27 @@ and prove st set law statement about facts =
               | `Open laws -> proven := false; gap (List.map snd values) laws);
              unit);
           !proven
+        | Builtin { name = "≠"; _ } when Structure.is_value (fun v -> is_theorem (strict st v)) facts -> (
+          match List.map (strict st) (unpack st (fun () -> "`≠`") 2 (apply st parts unit)) with
+          | [ a; b ] when is_function a && is_function b -> (
+            let x = match facts with [ x ] -> x | xs -> Tuple xs in
+            let result f = strict st (apply st f x) in
+            let r = result a in
+            match equal st r (result b) with
+            | Some false -> true
+            | Some true ->
+              fail_at st pos "%s" (Structure.no_difference ~at:(hole (describe x)) ~result:(hole (describe r)))
+            | None -> known := false; gap [] ""; false)
+          | args when List.exists (function Any | Union _ -> true | _ -> false) args -> known := false; gap [] ""; false
+          | _ -> plain ())
         | _ -> plain ())
       | _ -> plain ()
     in
     st.pos <- pos;
-    if proven then begin
-      aside st (fun () -> st.laws <- Subtype.with_law w (set, statement) st.laws);
-      (* The claims in it hold for what is assumed, and are not asked about any
-         value: `unreached` would. *)
-      List.iter (function Fn c -> Hashtbl.replace st.generic c.body.pos () | _ -> ()) [ law; statement ]
-    end;
+    if proven then aside st (fun () -> st.laws <- Subtype.with_law w (set, statement) st.laws);
+    (* What is to say about these functions is said by now. The claims in them
+       hold for what is assumed, and not for any value, as `unreached` asks. *)
+    List.iter (function Fn c -> Hashtbl.replace st.generic c.body.pos () | _ -> ()) [ law; statement ];
     Builtin { name = "theorem"; arg = Some (Tuple [ set; statement ]) }
 
 and has_kind st test v =

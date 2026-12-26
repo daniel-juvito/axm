@@ -818,7 +818,8 @@ let theorem set statement =
 let prove ctx set law statement about facts =
   let pos = ctx.pos in
   let set = as_type ctx "proof" set in
-  let theorems =
+  let facts = slice ctx "proof" facts in
+  let theorems () =
     List.filter_map
       (fun v ->
         match strict ctx v with
@@ -826,22 +827,33 @@ let prove ctx set law statement about facts =
         | Bool true -> None
         | Bool false -> Ast.fail_at pos "%s" Structure.false_step
         | v -> Ast.fail_at pos "%s" (Structure.no_step (describe v)))
-      (slice ctx "proof" facts)
+      facts
   in
   let w = { (predicates ctx) with laws = ctx.laws } in
   let plain () =
-    match Subtype.by_theorems w theorems set statement (fun w -> Subtype.prove w set law) with
+    match Subtype.by_theorems w (theorems ()) set statement (fun w -> Subtype.prove w set law) with
     | `Proven -> ()
     | `Not (Tuple [], None) -> Ast.fail_at pos "the claim is false"
     | `Not (v, claim) -> Ast.fail_at pos "%s" (Subtype.false_law (Structure.describe v) claim)
     | `Undecided -> Ast.fail_at pos "%s" (Structure.not_proven "")
   in
+  let differ a b x =
+    let result f = strict ctx (apply ctx f x) in
+    let r = result a in
+    if equal ctx r (result b) then
+      Ast.fail_at pos "%s" (Structure.no_difference ~at:(describe x) ~result:(describe r))
+  in
   (match about with
    | Tuple [ f; parts ] -> (
      match strict ctx f with
+     | Builtin { name = "≠"; _ } when Structure.is_value (fun v -> is_theorem (strict ctx v)) facts -> (
+       match List.map (strict ctx) (unpack ctx (fun () -> "`≠`") 2 (apply ctx parts unit)) with
+       | [ a; b ] when is_function a && is_function b ->
+         differ a b (match facts with [ x ] -> x | xs -> Tuple xs)
+       | _ -> plain ())
      | Builtin { name; made = Itself; _ } when List.mem_assoc name Structure.all -> (
        let args = unpack ctx (fun () -> "`" ^ name ^ "`") (Structure.arity name) (apply ctx parts unit) in
-       match structure ~laws:ctx.laws ~theorems ctx name (List.map (strict ctx) args) with
+       match structure ~laws:ctx.laws ~theorems:(theorems ()) ctx name (List.map (strict ctx) args) with
        | `Proven -> ()
        | `Broken why -> Ast.fail_at pos "the claim %s is false: %s" name why
        | `Open laws -> Ast.fail_at pos "%s" (Structure.not_proven laws))

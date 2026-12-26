@@ -1113,6 +1113,12 @@ power  =>  on(Monoid, fn((S, op, e), fn((x, n), get(map(\n\
     "proof(n => Natural, sub(×(Word(Number, n), Word(Number, n)),\n  fn((x, y), plus(x, y) = plus(y, x))))";
   holds ~defs
     "proof(n => Natural, \n  cubes(n) = (sum_to(n) * sum_to(n)), (2 * sum_to(n)) = (n * (n + 1)))";
+  let far_type = "W  => fn(x, and(Number(x), ((x * x * x) - x) ≠ 1030200))" in
+  quoted far_type;
+  rejects ~defs:far_type "Number = W" "cannot decide whether two functions are equal";
+  holds ~defs:(far_type ^ "\n") "proof((), Number ≠ W, 101)";
+  rejects ~defs:far_type "proof((), Number ≠ W, 100)"
+    "both functions give Boolean true for Number 100, so that does not show a difference";
   let three =
     "S        => diff(Number, {-1})\nNonZero  => diff(Number, {0})\nop       => fn((x, y), x + y + (x * y))\n\n\
      product  => proof((a => NonZero, b => NonZero), (a * b) ≠ 0)\n\
