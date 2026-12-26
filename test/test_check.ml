@@ -18,13 +18,18 @@ count  => fn(n, if(=(n, 0), "done", count(pred(n))))
 nat    => cat([0], defer(lmap(succ, nat)))
 |}
 
-let temp = Filename.temp_file "axm" ".axm"
+(* Each group runs in its own process, and needs its own file. *)
+let temp =
+  lazy
+    (let file = Filename.temp_file "axm" ".axm" in
+     at_exit (fun () -> Sys.remove file);
+     file)
 
 let verdict_of src =
-  let oc = open_out_bin temp in
+  let oc = open_out_bin (Lazy.force temp) in
   output_string oc (as_file "main.axm" src);
   close_out oc;
-  Check.file ~args:[] temp
+  Check.file ~args:[] (Lazy.force temp)
 
 (* Check and run a program, written as a session. With one expression it is
    also a file. The checker never sees what the files contain. *)
@@ -35,7 +40,7 @@ let both ?(files = [ ("in", "data") ]) src =
   | Some file ->
     let verdict = verdict_of file in
     let out = ref [] in
-    let r = Interp.run_file (Interp.create rt) ~print:(fun s -> out := s :: !out) temp in
+    let r = Interp.run_file (Interp.create rt) ~print:(fun s -> out := s :: !out) (Lazy.force temp) in
     (verdict, Result.map (fun () -> String.concat ";" (List.rev !out)) r, trace ())
   | None ->
     let verdict = Check.source (Check.session ()) src in
@@ -2761,9 +2766,6 @@ let laws () =
   check "laws of the order" (!proven > 10 * !open_) (fun () ->
       p "%d proven, %d undecided" !proven !open_)
 
-(* Mostly well-typed random programs, with functions, recursion and a file
-   whose content the checker does not know. *)
-(* With [library], a part of each program is in a file that it imports. *)
 (* The forms that do not evaluate all their arguments, written as functions. *)
 let own_forms = {|If  => fn((c, defer(a), defer(b)), get(map(true => a, false => b), c))
 And => fn((a, defer(b)), and(a, b))
@@ -2846,7 +2848,13 @@ let deferred () =
   rejected "fn(defer(1), 2)" "`fn` expects a name";
   rejected "let(defer(x) => 1, x)" "`let` expects a name"
 
-let random ?(library = false) ?(own = false) times () =
+(* Mostly well-typed random programs, with functions, recursion and a file
+   whose content the checker does not know. *)
+(* With [library], a part of each program is in a file that it imports. With [own],
+   it uses [own_forms]. *)
+(* Part k of n checks every n-th program, from the k-th on. All parts generate all
+   programs, so together they check the same ones as a single part. *)
+let random ?(library = false) ?(own = false) ?(part = (1, 1)) times () =
   Random.init (if own then 12 else 7);
   let pick a = a.(Random.int (Array.length a)) in
   let p = Printf.sprintf in
@@ -2945,18 +2953,19 @@ let random ?(library = false) ?(own = false) times () =
   in
   let counts = Array.make 3 0 and fine = ref 0 and inside = ref 0 in
   let lib = Filename.temp_file "axm" ".axm" in
-  for _ = 1 to times do
+  for i = 1 to times do
+    let mine = i mod snd part = fst part mod snd part in
     let vars = [| "n"; "m" |] in
     let src =
       if library then begin
-        let oc = open_out_bin lib in
-        output_string oc
-          (library_of (p "%s\nn => 2\ns => \"xyz\"\nf => fn(n, %s)\ng => fn((h, n), %s)\nlater => fn((h, n), cat([n], defer(later(h, h(n)))))"
-             prelude (num 2 [| "n" |]) (num 1 [| "h(n)"; "n"; "h(f(n))" |])));
-        close_out oc;
+        let text =
+          p "%s\nn => 2\ns => \"xyz\"\nf => fn(n, %s)\ng => fn((h, n), %s)\nlater => fn((h, n), cat([n], defer(later(h, h(n)))))"
+            prelude (num 2 [| "n" |]) (num 1 [| "h(n)"; "n"; "h(f(n))" |])
+        in
+        if mine then Out_channel.with_open_bin lib (fun oc -> output_string oc (library_of text));
         let own = [| "n"; "f(n)"; "f(0)"; p "g(fn(v, %s), n)" (num 1 [| "v"; "f(v)" |]); "g(f, n)"; "head(tail(later(f, n)))" |] in
         p "%s\nm => %s\nasync(read(\"in\"), fn(s, async(ok(%s), fn(m, effect(log(%s), log(%s))))))"
-          (taking lib)
+          (if mine then taking lib else "")
           (if Random.int 3 = 0 then num 1 own else "3")
           (num 1 (Array.append own [| "m"; "f(m)"; "f(len(s))" |]))
           (num 2 [| "m"; "f(m)"; "g(f, m)"; "f(len(s))" |])
@@ -2978,6 +2987,7 @@ let random ?(library = false) ?(own = false) times () =
         src'
       end
     in
+    if mine then
     match both ~files src with
     | v, r, _ ->
       if Result.is_ok r then incr fine;
@@ -2998,13 +3008,14 @@ let random ?(library = false) ?(own = false) times () =
 (* A call that takes too long to run. *)
 exception Endless
 
+(* Seconds of processor time, so that other processes make no difference. *)
 let within seconds f =
-  let old = Sys.signal Sys.sigalrm (Signal_handle (fun _ -> raise Endless)) in
-  let timer value = ignore (Unix.setitimer ITIMER_REAL { it_interval = 0.; it_value = value }) in
+  let old = Sys.signal Sys.sigvtalrm (Signal_handle (fun _ -> raise Endless)) in
+  let timer value = ignore (Unix.setitimer ITIMER_VIRTUAL { it_interval = 0.; it_value = value }) in
   timer seconds;
   match f () with
-  | v -> timer 0.; Sys.set_signal Sys.sigalrm old; Some v
-  | exception Endless -> Sys.set_signal Sys.sigalrm old; None
+  | v -> timer 0.; Sys.set_signal Sys.sigvtalrm old; Some v
+  | exception Endless -> Sys.set_signal Sys.sigvtalrm old; None
 
 (* Random recursion on numbers and lists that the checker does not know,
    followed by a certain error. The program may only be rejected if it really
@@ -4665,12 +4676,12 @@ let lemmas () =
   let as_g = String.map (function 'f' -> 'g' | c -> c) in
   let lemma_file own t vars laws =
     let laws = List.map (fun law -> p "proof(%s, fn(%s, %s))," t vars law) laws in
-    let oc = open_out_bin temp in
+    let oc = open_out_bin (Lazy.force temp) in
     output_string oc
       (p "let(\n%s,\nclaim(\n%s\n1))" (String.concat ",\n" (defs @ own)) (String.concat "\n" laws));
     close_out oc;
     let first = List.length defs + List.length own + 3 in
-    match Check.file ~args:[] temp with
+    match Check.file ~args:[] (Lazy.force temp) with
     | Rejected _ -> None
     | Passed -> Some []
     (* A false law, which stops the program: what comes after it is not looked at. *)
@@ -4818,6 +4829,7 @@ let steps () =
     | Warned _ -> ()
   done;
   check "generated laws with steps" (!proven > 60 && !refuted > 80) (fun () -> p "%d proven, %d refuted" !proven !refuted)
+
 (* Does Trial find a value for which a law is false, also in types that call
    themselves and in types of functions? *)
 let trials () =
@@ -4851,23 +4863,25 @@ let trials () =
       ("×(Number, Number → Number)", "fn((x, f), f(x + 1) = f(x))", "fn((x, f), Number(f(x)))");
       ("inter(×(Number, Number), fn((x, y), and((x + y) = 1000, (x - y) = 10)))", "fn((x, y), x ≠ 505)", "fn((x, y), x = 505)") ]
 
-(* With names of groups as arguments, only those run. *)
+(* With names of groups as arguments, only those run. The slow ones come first, so
+   that none of them is left alone at the end. *)
 let () =
+  let parts n name run = List.init n (fun k -> (name, run (k + 1, n))) in
   groups
-    [ ("fixtures", fixtures); ("infix", infix); ("ranges", ranges); ("proofs", proofs);
+    (parts 6 "random" (fun part -> random ~part 30_000)
+    @ parts 2 "random_library" (fun part -> random ~library:true ~part 6_000)
+    @ [ ("random_deferred", random ~own:true 1_500); ("recursive_types", recursive_types); ("induction", induction); ("lemmas", lemmas);
+      ("fixtures", fixtures); ("infix", infix); ("ranges", ranges); ("proofs", proofs);
       ("contradictions", contradictions); ("infinities", infinities); ("subtypes", subtypes);
       ("laws_of_types", laws_of_types); ("membership", membership); ("polynomials", polynomials);
       ("comparisons", comparisons); ("integers", integers); ("solutions", solutions); ("claims", claims);
       ("categories", categories); ("functions", functions); ("axm", axm); ("restrictions", restrictions);
-      ("inverses", inverses); ("quotients", quotients); ("products", products); ("between_sets", between_sets); ("characters", characters); ("all_structures", all_structures); ("all_rings", all_rings);
-      ("random_subtypes", random_subtypes); ("recursive_types", recursive_types); ("laws", laws);
+      ("inverses", inverses); ("quotients", quotients); ("between_sets", between_sets); ("characters", characters); ("all_structures", all_structures); ("all_rings", all_rings);
+      ("random_subtypes", random_subtypes); ("laws", laws);
       ("endings", endings); ("sessions", sessions); ("subgroups", subgroups); ("metrics", metrics);
-      ("alphabets", alphabets); ("unknown_lists", unknown_lists); ("induction", induction);
-      ("list_induction", list_induction); ("lemmas", lemmas); ("steps", steps); ("trials", trials);
+      ("alphabets", alphabets); ("unknown_lists", unknown_lists);
+      ("list_induction", list_induction); ("steps", steps); ("products", products); ("trials", trials);
       ("squares", squares); ("hypercomplex", hypercomplex); ("derivatives", derivatives);
       ("geometry", geometry); ("quantum", quantum); ("series", series); ("linear", linear); ("long_loops", long_loops);
-      ("random_loops", fun () -> random_loops 250); ("random", random 30_000);
-      ("random_library", random ~library:true 6_000); ("deferred", deferred);
-      ("random_deferred", random ~own:true 1_500) ];
-  Sys.remove temp;
+      ("random_loops", fun () -> random_loops 250); ("deferred", deferred) ]);
   finish "check"
