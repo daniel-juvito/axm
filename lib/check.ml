@@ -158,6 +158,7 @@ type state_ = {
   mutable fns : closure list;  (* created, to be checked for any argument *)
   mutable thunks : thunk list;  (* created, perhaps never forced *)
   suspended : (Ast.pos, int) Hashtbl.t;
+  mutable laws : (v * v) list;  (* proven by `proof`, see Subtype.with_law *)
   mutable members : (v * v) list;  (* structures that are proven, see restrict *)
   generic : (Ast.pos, unit) Hashtbl.t;  (* bodies checked for any argument *)
   effects_may_err : bool;  (* a failing effect is not a failing program *)
@@ -3224,7 +3225,7 @@ and predicates st : v Subtype.world =
       | _ -> assert false)
     | _ -> assert false
   in
-  { assumed = []; pending = [];
+  { assumed = []; pending = []; laws = [];
     same = same 4;
     name = (function
         | Op o -> Some o
@@ -3512,8 +3513,9 @@ and run_builtin st name args =
     in
     (match a, law with
      | Some a, Some law -> (
-       match aside st (fun () -> Subtype.decide (predicates st) a law) with
-       | `Proven -> unit
+       let w = { (predicates st) with laws = st.laws } in
+       match aside st (fun () -> Subtype.decide w a law) with
+       | `Proven -> aside st (fun () -> st.laws <- Subtype.with_law w (a, law) st.laws); unit
        | `Not v -> fail_at st pos "the law does not hold for %s" (hole (Structure.describe v))
        | `Undecided -> open_ ())
      | _ -> Subtype.progress := None; open_ ())
@@ -3602,7 +3604,7 @@ and is_elements st = function
   | _ -> false
 
 (* As in Builtins, but the parts have their names already: see [named]. *)
-and structure st name parts =
+and structure ?(laws = []) st name parts =
   let types =
     List.filter_map
       (fun (x, v) -> if Structure.is_set x then Some (x, as_type st name v) else None)
@@ -3651,7 +3653,7 @@ and structure st name parts =
               ~inside:(fun e v ->
                 Option.value (attempt st (fun () -> inside e v)) ~default:`Undecided)
         else if Structure.is_free law ~elements:(is_elements st) parts then `Proven
-        else aside st (fun () -> Subtype.decide (predicates st) t test)
+        else aside st (fun () -> Subtype.decide { (predicates st) with laws } t test)
       | _ -> assert false
   and inside e v =
     aside st (fun () ->
@@ -3819,7 +3821,7 @@ let check_claim st env pos name args =
   let cases = ref 0 in
   let judge parts =
     incr cases;
-    (match structure st name parts with
+    (match structure ~laws:st.laws st name parts with
      | `Broken why -> fail_at st pos "the claim %s is false: %s" name (hole why)
      | `Open laws ->
        unsure st;
@@ -4031,7 +4033,7 @@ let create ~effects_may_err =
     own = ""; site = Ast.no_pos;
     steps = 0; spare = max_spare; level = 0; lowest = max_int; stack = []; active = []; edges = []; finished = [];
     finished_size = 0; may_fail = false; may_escape = false; quiet = 0; asking = false; assumed = false;
-    warnings = []; folded = []; fns = []; thunks = []; members = []; generic = Hashtbl.create 64; suspended = Hashtbl.create 64;
+    warnings = []; folded = []; fns = []; thunks = []; laws = []; members = []; generic = Hashtbl.create 64; suspended = Hashtbl.create 64;
     effects_may_err }
 
 (* Start on new work with a clean slate, whatever interrupted the last. *)

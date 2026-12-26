@@ -122,6 +122,7 @@ and ctx = {
   mutable depth : int;  (* see Eval.max_depth *)
   mutable waiting : int;  (* see Eval.max_waiting *)
   mutable stack : thunk list;
+  mutable laws : (t * t) list;  (* proven by `proof`, see Subtype.with_law *)
 }
 
 (* The functions that Subtype tries: fn(x, m(x)), where the default of m is an

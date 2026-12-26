@@ -88,6 +88,14 @@ let clear i e (p : t) =
       p zero,
     n )
 
+let variables (p : t) = List.sort_uniq compare (List.concat_map (fun (m, _) -> List.map fst m) (terms p))
+
+(* p with these values for its variables, all at once: a value can have a
+   variable with the same number as one that is replaced. *)
+let at_once values (p : t) =
+  let factor (i, n) = power (Option.value (List.assoc_opt i values) ~default:(variable i)) n in
+  List.fold_left (fun sum (m, q) -> add sum (List.fold_left (fun p x -> mul p (factor x)) (constant q) m)) zero (terms p)
+
 let mentions i (p : t) = M.exists (fun m _ -> List.mem_assoc i m) p
 
 (* p = a * variable i + b, without i in a and b. None if p is not like that. *)

@@ -1081,6 +1081,9 @@ power  =>  on(Monoid, fn((S, op, e), fn((x, n), get(map(\n\
   holds ~defs "proof(×(Number, Natural, Natural), fn((x, a, b), pow(x, a + b) = (pow(x, a) * pow(x, b))))";
   rejects ~defs "proof(Natural, fn(n, (3 * sum_to(n)) = (n * (n + 1))))" "the law does not hold for Number 1";
   holds ~defs "proof(Natural, fn(n, cubes(n) = (sum_to(n) * sum_to(n))))";
+  let after = [ "proof(Natural, fn(n, (2 * sum_to(n)) = (n * (n + 1))))"; "proof(Natural, fn(n, cubes(n) = (sum_to(n) * sum_to(n))))" ] in
+  List.iter quoted after;
+  prints ~defs (Printf.sprintf "claim(%s, 1)" (String.concat ", " after)) "1";
   holds "proof(Number, fn(x, or(true, 1(/)(x) = 0)))";
   holds "proof(Group, fn((S, op, e), iso(S, S, inverse(S, op, e), inverse(S, op, e))))  =  ()";
   (* The definitions in the spec, and what is built in. *)
