@@ -73,6 +73,10 @@ let same_type : (ctx -> t -> t -> [ `Answer of bool | `Not_types | `Undecided ])
 (* Two quotients. This is filled in there too. *)
 let same_quotient : (ctx -> t -> t -> bool) ref = ref (fun _ _ _ -> assert false)
 
+(* A function with a parameter written defer(x) gives a value where another one
+   with the same results fails, so [equal] cannot compare them as types. *)
+let waits = function Closure c -> Ast.defers c.body | _ -> false
+
 (* Structural, except for functions that are types. Any other function is only
    comparable to itself. Equal values must give equal results everywhere, so a
    map is never compared as a type: `union` and map keys can tell a map from a
@@ -121,6 +125,8 @@ let rec equal ctx a b =
   (* A class is no other function, even if that has the same members. *)
   | c, f when is_class c && is_function f || is_class f && is_function c ->
     if is_open c || is_open f then fail ctx "cannot decide whether two functions are equal" else false
+  | _ when is_function a && is_function b && (waits a || waits b) ->
+    fail ctx "cannot decide whether two functions are equal"
   | _ when is_function a && is_function b -> (
     match !same_type ctx a b with
     | `Answer r -> r
@@ -168,6 +174,7 @@ let unpack ctx who want arg =
 
 let lookup env name =
   match List.assoc_opt name env.vars with
+  | Some (Waiting t) -> Some t
   | Some v -> Some (ready v)
   | None -> (
     match find_binding env.modul name with
@@ -194,15 +201,19 @@ let call_from ctx (pos : Ast.pos) =
    than the stack of the interpreter. Each entry has the site to go back to. *)
 type rest =
   | Done
+  | Keep of { site : Ast.pos; waiting : thunk; rest : rest }  (* the value of this argument *)
   | Callee of { site : Ast.pos; env : env; call : Ast.t; args : Ast.t list; rest : rest }
   | Args of
-      { site : Ast.pos; env : env; call : Ast.t; f : t; ready : t list; next : Ast.t list; rest : rest }
+      { site : Ast.pos; env : env; call : Ast.t; f : t; ready : t list; next : arg list; rest : rest }
   | Items of
       { site : Ast.pos; env : env; make : t list -> t; ready : t list; next : Ast.t list; rest : rest }
   | Decide of { site : Ast.pos; env : env; o : operator; next : Ast.t list; rest : rest }
   | Pick of
       { site : Ast.pos; env : env; at : Ast.pos; map : Ast.map; pairs : (t * Ast.t) list; key : Ast.t;
         rest : rest }
+
+(* An argument, or one for a parameter written defer(x). *)
+and arg = Now of Ast.t | Later of Ast.t
 
 let too_deep (e : Ast.t) limit =
   Ast.fail_at e.pos "recursion is too deep (over %d nested calls); is a base case missing?" limit
@@ -213,9 +224,10 @@ let back ctx site =
   ctx.waiting <- ctx.waiting - 1
 
 (* A value that needs no call inside it, so nothing has to wait for it. *)
-let is_atom (e : Ast.t) =
+let is_atom env (e : Ast.t) =
   match e.node with
-  | Num _ | Chr _ | Str _ | Bool _ | Wild | Op _ | Name _ | Infix _ | Fn _ | Defer _ -> true
+  | Name x -> (match List.assoc_opt x env.vars with Some (Waiting { state = Code _; _ }) -> false | _ -> true)
+  | Num _ | Chr _ | Str _ | Bool _ | Wild | Op _ | Infix _ | Fn _ | Defer _ -> true
   | _ -> false
 
 (* The names of a let, and what they stand for. Filled in by Interp. *)
@@ -266,9 +278,22 @@ and atom ctx env (e : Ast.t) =
 and run ctx env (e : Ast.t) rest =
   ctx.pos <- e.pos;
   match e.node with
+  | Name x when not (is_atom env e) -> (
+    match List.assoc x env.vars with
+    | Waiting ({ state = Code { site; env; code }; _ } as waiting) ->
+      let now = ctx.site in
+      ctx.site <- site;
+      (match rest with
+       (* What waits for a value that is only this one gets it from here, so a
+          loop through such arguments needs no space. *)
+       | Keep k ->
+         k.waiting.state <- Pending (fun () -> resume ctx waiting);
+         run ctx env code (Keep { k with waiting })
+       | _ -> inside ctx env code (Keep { site = now; waiting; rest }))
+    | _ -> assert false)
   | Num _ | Chr _ | Str _ | Bool _ | Wild | Op _ | Name _ | Infix _ | Fn _ | Defer _ ->
     finish ctx (atom ctx env e) rest
-  | Paren e -> run ctx env e rest
+  | Paren e | Defers (_, e) -> run ctx env e rest
   | Tuple es -> items_from ctx env (fun vs -> Value.Tuple vs) [] es rest
   | List es -> items_from ctx env of_list [] es rest
   | Map m -> finish ctx (build_map ctx env m) rest
@@ -296,7 +321,7 @@ and run ctx env (e : Ast.t) rest =
     match by_name with
     | Some (_, v) -> run ctx env v rest
     | None ->
-      if is_atom key then run ctx env (pick ctx env e.pos map pairs key (atom ctx env key)) rest
+      if is_atom env key then run ctx env (pick ctx env e.pos map pairs key (atom ctx env key)) rest
       else inside ctx env key (Pick { site = ctx.site; env; at = e.pos; map; pairs; key; rest }))
   | Get (m, k) -> (
     let m = strict ctx (eval ctx env m) in
@@ -307,7 +332,7 @@ and run ctx env (e : Ast.t) rest =
       call_from ctx e.pos;
       finish ctx (apply ctx m k) rest)
   | Call (f, args) ->
-    if is_atom f then called ctx env e (atom ctx env f) args rest
+    if is_atom env f then called ctx env e (atom ctx env f) args rest
     else inside ctx env f (Callee { site = ctx.site; env; call = e; args; rest })
 
 (* Evaluate e, for which something has to wait. *)
@@ -321,6 +346,11 @@ and inside ctx env e rest =
 and finish ctx v rest =
   match rest with
   | Done -> v
+  | Keep { site; waiting; rest } ->
+    back ctx site;
+    (* As in [resume] *)
+    if tag v <> Some "deferred" then waiting.state <- Done v;
+    finish ctx v rest
   | Callee { site; env; call; args; rest } -> back ctx site; called ctx env call v args rest
   | Args { site; env; call; f; ready; next; rest } ->
     back ctx site;
@@ -338,20 +368,23 @@ and finish ctx v rest =
 and items_from ctx env make ready next rest =
   match next with
   | [] -> finish ctx (make (List.rev ready)) rest
-  | e :: next when is_atom e -> items_from ctx env make (atom ctx env e :: ready) next rest
+  | e :: next when is_atom env e -> items_from ctx env make (atom ctx env e :: ready) next rest
   | e :: next -> inside ctx env e (Items { site = ctx.site; env; make; ready; next; rest })
 
 and args_from ctx env call f ready next rest =
   match next with
   | [] -> applied ctx call f (pack (List.rev ready)) rest
-  | e :: next when is_atom e -> args_from ctx env call f (atom ctx env e :: ready) next rest
-  | e :: next -> inside ctx env e (Args { site = ctx.site; env; call; f; ready; next; rest })
+  | Later code :: next ->
+    let waiting = { state = Code { site = ctx.site; env; code }; label = "" } in
+    args_from ctx env call f (Waiting waiting :: ready) next rest
+  | Now e :: next when is_atom env e -> args_from ctx env call f (atom ctx env e :: ready) next rest
+  | Now e :: next -> inside ctx env e (Args { site = ctx.site; env; call; f; ready; next; rest })
 
 (* and, or: look at the arguments from the left until one of them settles the result. *)
 and decide_from ctx env o next rest =
   match next with
   | [] -> finish ctx (Value.Bool (not (Option.get o.stop))) rest
-  | e :: next when is_atom e -> decided ctx env o (atom ctx env e) next rest
+  | e :: next when is_atom env e -> decided ctx env o (atom ctx env e) next rest
   | e :: next -> inside ctx env e (Decide { site = ctx.site; env; o; next; rest })
 
 and decided ctx env o v next rest =
@@ -362,7 +395,10 @@ and decided ctx env o v next rest =
 and called ctx env (e : Ast.t) f args rest =
   let es = match args with [ { node = Tuple es; _ } ] -> es | es -> es in
   let many = match es with _ :: _ :: _ -> true | _ -> false in
+  (* A single argument may ask for "deferred", see [is_deferred]. *)
+  let f = match f with Deferred _ when many -> pure ctx f | _ -> f in
   match f, args with
+  | Closure c, _ when folds_late c es -> run ctx env (Ast.nested { e with node = Call (callee e, es) }) rest
   (* and, or: an argument after the deciding one is never evaluated. A
      tuple written in place is the argument list itself. *)
   | Operator ({ stop = Some _; _ } as o), _ when many -> decide_from ctx env o es rest
@@ -373,7 +409,26 @@ and called ctx env (e : Ast.t) f args rest =
   | _ -> (
     match by_name ctx f args with
     | Some v -> finish ctx v rest
-    | None -> args_from ctx env e f [] args rest)
+    | None -> args_from ctx env e f [] (arguments f args es) rest)
+
+(* f(a, b, c), where f is claimed to be associative and its second argument may
+   not be needed. *)
+and folds_late c es =
+  List.length es > 2 && List.length c.params = 2 && Ast.defers c.body && c.folds <> []
+  && not (List.exists (fun (a : claim) -> a.relation) c.folds)
+
+and callee (e : Ast.t) = match e.node with Call (f, _) -> f | _ -> assert false
+
+(* Which arguments wait until they are used. One that computes all of them, as
+   p in f(p), does not. *)
+and arguments f args es =
+  let now = List.map (fun e -> Now e) args in
+  match f with
+  | Closure { params; body; _ } when Ast.defers body && List.compare_lengths params es = 0 ->
+    List.map2 (fun e later -> if later then Later e else Now e) es (Ast.deferred params body)
+  | Seed (_, Closure { params = [ _; _ ] as params; body; _ }) when Ast.defers body && es <> [] ->
+    if List.nth (Ast.deferred params body) 1 then List.map (fun e -> Later e) es else now
+  | _ -> now
 
 (* defer(x) stands for map("deferred" => x), so asking it for "deferred" gives
    the suspended computation without running it. *)
@@ -568,4 +623,4 @@ and fold_from ctx x op args =
   | Operator o, _ -> apply_operator ctx o (x :: args)
   | _ -> List.fold_left (fun acc a -> apply ctx op (Value.Tuple [ acc; a ])) x args
 
-let () = apply_hook := apply
+let () = apply_hook := apply; eval_hook := eval

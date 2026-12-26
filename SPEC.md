@@ -166,6 +166,24 @@ take(5, naturals)  =  [0,1,2,3,4]
 
 This works because `lmap` defers its own tail (section 12).
 
+**A parameter written `defer(x)` waits.** Its argument is computed when the function first uses `x`, at most once, and never if it does not use it. The caller writes the argument as usual:
+
+```
+unless   => fn((c, defer(a), defer(b)), if(c, b, a))
+implies  => fn((p, defer(q)), if(p, q, true))
+
+unless(true, 1(/)(0), 5)      =  5
+implies(false, 1(/)(0) = 1)   =  true
+unless(false, 1(/)(0), 5)     -- ERROR: division by zero
+```
+
+So a program can have its own functions that work like `if`, `and` and `or`. The checker follows such a function in the place of its call, so in `unless(x = 0, 1/x, 0)` it knows that `x` is not 0 in `1/x`. If the function calls itself, the checker follows it as any other function and knows less.
+
+- Only an argument that is written in the call can wait. In `p => (true, 1, 1(/)(0))` and `unless(p)`, the tuple `p` is computed first. `and` and `or` do the same.
+- A function that passes its argument on needs the mark too: `fn((c, a, b), unless(c, a, b))` computes `a` and `b` before it calls `unless`.
+- After a claim such as `Monoid(T, op, e)`, `op(a, b, c)` is `op(op(a, b), c)`, so `c` may be left out as well.
+- `=` cannot decide whether such a function is equal to another function. `fn(defer(a), true)(1(/)(0))` is `true`, and `fn(a, true)(1(/)(0))` is an error, so the two are not the same, although they agree on all values.
+
 ---
 
 ## 3. Operators

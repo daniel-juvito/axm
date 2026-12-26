@@ -39,11 +39,20 @@ let params form n =
       if List.mem x seen then fail_at pos "parameter `%s` appears twice" x;
       go (x :: seen) rest
     | { node = Wild; _ } :: rest -> go ("_" :: seen) rest
+    | { node = Defer ({ node = Name _; _ } as x); _ } :: rest when form = "fn" -> go seen (x :: rest)
     | { pos; _ } :: _ ->
       fail_at pos "`%s` expects a name, a tuple of names or () before its %s" form
         (if form = "fn" then "body" else "value")
   in
   match n.node with Tuple es -> go [] es | _ -> go [] [ n ]
+
+(* fn(p, body). A parameter written defer(x) is marked at the body. *)
+let fn_form p body =
+  let ps = params "fn" p in
+  let deferred = function { node = Defer { node = Name x; _ }; _ } -> Some x | _ -> None in
+  match List.filter_map deferred (match p.node with Tuple es -> es | _ -> [ p ]) with
+  | [] -> Fn (ps, body)
+  | xs -> Fn (ps, { body with node = Defers (xs, body) })
 
 let map_form args =
   let rec pairs acc default = function
@@ -136,7 +145,7 @@ let call fn args =
   in
   let node =
     match fn.node, args with
-    | Name "fn", [ p; body ] -> Fn (params "fn" p, body)
+    | Name "fn", [ p; body ] -> fn_form p body
     | Name "fn", _ -> wrong "fn" 2
     | Name "claim", _ -> claim_form pos args
     | Name "proof", [ given; claim ] -> (proof_form pos given claim { pos; node = Tuple [] }).node
