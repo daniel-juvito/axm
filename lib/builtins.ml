@@ -94,6 +94,14 @@ let rec settle ctx who = function
   | Map m | Theory m -> List.iter (fun (_, t) -> settle ctx who (force ctx t)) m.entries
   | _ -> ()
 
+(* The members of the class of x. *)
+let in_class set rel x =
+  match Structure.in_class.node with
+  | Fn (params, body) ->
+    let vars = [ ("S", set); ("r", rel); ("x", x) ] in
+    Closure { params; body; env = { modul = Subtype.no_module; vars }; folds = [] }
+  | _ -> assert false
+
 (* Type predicates as Subtype sees them. *)
 let predicates ctx : t Subtype.world =
   let builtin = Hashtbl.find Eval.builtins in
@@ -118,6 +126,11 @@ let predicates ctx : t Subtype.world =
            same (n - 1) r.domain s.domain && same (n - 1) r.inside s.inside
          | Inverse_of a, Inverse_of b ->
            same (n - 1) a.set b.set && same (n - 1) a.op b.op && same (n - 1) a.e b.e
+         | Quotient_of a, Quotient_of b -> same (n - 1) a.set b.set && same (n - 1) a.rel b.rel
+         | Class_maker a, Class_maker b -> same (n - 1) a b
+         | Class_of a, Class_of b ->
+           same (n - 1) a.quotient b.quotient && same (n - 1) a.member b.member
+         | Lifted a, Lifted b -> same (n - 1) a.domain b.domain && same (n - 1) a.inside b.inside
          | _ -> false)
     | Closure x, Closure y ->
       x == y
@@ -141,6 +154,13 @@ let predicates ctx : t Subtype.world =
     && List.for_all2 (fun (k, v) (l, w) -> k = l && (v == w || same n v w)) a.vars b.vars
   in
   let inside env e = Option.map opened (Subtype.quietly ctx (fun () -> eval ctx env e)) in
+  let members_of = function
+    | Builtin { made = Class_of { quotient = Builtin { made = Quotient_of q; _ }; member }; _ } -> (
+      match in_class q.set q.rel member with
+      | Closure { params; body; env; _ } -> (params, body, inside env)
+      | _ -> assert false)
+    | _ -> assert false
+  in
   { assumed = []; pending = []; laws = []; steps = Subtype.no_steps;
     same = same 4;
     name = (function
@@ -156,6 +176,10 @@ let predicates ctx : t Subtype.world =
         | Composite fs -> Some (`Chain fs)
         | Builtin { made = Restricted r; _ } -> Some (`On (r.domain, r.inside))
         | Builtin { made = Inverse_of { set; op; e; proven = true }; _ } -> Some (`Inverse (set, op, e))
+        | Builtin { made = Quotient_of { set; rel; proven }; _ } -> Some (`Quotient (set, rel, proven))
+        | Builtin { made = Class_maker q; _ } -> Some (`Class_of q)
+        | Builtin { made = Class_of { quotient; member }; _ } -> Some (`Class (quotient, member))
+        | Builtin { made = Lifted { domain; inside }; _ } -> Some (`Lift (domain, inside))
         | Nil -> Some `Empty
         | Cons _ as l ->
           let rec cells acc = function
@@ -172,6 +196,7 @@ let predicates ctx : t Subtype.world =
         | _ -> None);
     code = (function
         | Closure { params; body; env; _ } -> Some (params, body, inside env)
+        | Builtin { made = Class_of _; _ } as c -> Some (members_of c)
         | _ -> None);
     view = (function
         | Builtin { name = "String"; _ } -> Elem (builtin "Char")
@@ -181,6 +206,9 @@ let predicates ctx : t Subtype.world =
         | Builtin { name = ("Number" | "Integer" | "Char" | "Tagged" | "Theory") as n; _ } -> Prim n
         | Closure { params = [ x ]; body; env; _ } ->
           Rule (x, body, inside env)
+        | Builtin { made = Class_of _; _ } as c ->
+          let ys, body, inside = members_of c in
+          Rule (List.hd ys, body, inside)
         | Map { entries; default; _ } -> (
           let answer t =
             match Subtype.quietly ctx (fun () -> strict ctx (force ctx t)) with
@@ -504,11 +532,11 @@ let compare_fn ?types name nums sets =
       | _ ->
         no_operation ctx name a b)
 
+(* Filled in below. On types, `/` is `quotient`. *)
+let quotient_hook : (ctx -> t -> t -> t) ref = ref (fun _ _ _ -> assert false)
+
 let binary =
   let strictly ctx a b = subset ctx a b && not (subset ctx b a) in
-  let arith name f =
-    fn2 name (fun ctx a b -> Num (f ctx (num ctx name a) (num ctx name b)))
-  in
   [ fn2 "-" (fun ctx a b ->
         match a, b with
         | Char a, Char b -> int (a - b)
@@ -516,8 +544,14 @@ let binary =
         | _ ->
           let y = num ctx "-" b in
           Num (Q.sub (num ctx "-" a) y));
-    arith "/" (fun ctx x y ->
-        if Q.sign y = 0 then fail ctx "division by zero" else Q.div x y);
+    fn2 "/" (fun ctx a b ->
+        match a with
+        | Map _ -> !quotient_hook ctx a b
+        | _ when is_function a -> !quotient_hook ctx a b
+        | _ ->
+          let y = num ctx "/" b in
+          let x = num ctx "/" a in
+          if Q.sign y = 0 then fail ctx "division by zero" else Num (Q.div x y));
     compare_fn "<" ~types:strict_subtype (fun c -> c < 0) strictly;
     compare_fn ">" ~types:(fun ctx a b -> strict_subtype ctx b a) (fun c -> c > 0) (fun ctx a b -> strictly ctx b a);
     fn2 "≠" ~strict:false (fun ctx a b -> Bool (not (equal ctx a b))) ]
@@ -658,6 +692,23 @@ let structures =
           | `Open laws -> fail ctx "cannot decide whether %s: %s" (Structure.question name) laws))
     Structure.all
 
+(* `Unknown if this cannot be decided. *)
+let or_unknown ctx f =
+  let pos = ctx.pos and depth = ctx.depth and waiting = ctx.waiting in
+  let stack = ctx.stack and site = ctx.site in
+  let answer =
+    match f () with
+    | r -> r
+    | exception Ast.Error (_, text) when is_undecided text ->
+      ctx.depth <- depth;
+      ctx.waiting <- waiting;
+      ctx.stack <- stack;
+      `Unknown
+  in
+  ctx.pos <- pos;
+  ctx.site <- site;
+  answer
+
 (* A check that a value is in this domain. It fails for one that is not. What
    cannot be decided does not stop the program: the checker gives a warning. The
    answer is whether it is decided. *)
@@ -687,20 +738,7 @@ let must_be_in domain =
   fun ctx v ->
     List.exists (identical ctx v) !known
     || begin
-      let pos = ctx.pos and depth = ctx.depth and waiting = ctx.waiting in
-      let stack = ctx.stack and site = ctx.site in
-      let answer =
-        match is_in ctx v with
-        | r -> r
-        | exception Ast.Error (_, text) when is_undecided text ->
-          ctx.depth <- depth;
-          ctx.waiting <- waiting;
-          ctx.stack <- stack;
-          `Unknown
-      in
-      ctx.pos <- pos;
-      ctx.site <- site;
-      match answer with
+      match or_unknown ctx (fun () -> is_in ctx v) with
       | `Yes -> true
       | `No why -> fail ctx "%s is not in the domain %s%s" (describe v) (show domain) why
       | `Unknown ->
@@ -748,6 +786,130 @@ let inverse =
           | _ -> assert false) }
     in
     restrict ~name set (Lazy.force f')
+
+(* ---- quotients ---- *)
+
+(* Do this once for the same values. What is not decided inside a question may be
+   decided outside it, so that is not kept. *)
+let once f =
+  let known = ref [] in
+  fun ctx a b ->
+    let same = (predicates ctx).same in
+    match List.find_opt (fun (x, y, _) -> same x a && same y b) !known with
+    | Some (_, _, v) -> v
+    | None ->
+      let v = f ctx a b in
+      if not !asking then known := (a, b, v) :: List.filteri (fun i _ -> i < 7) !known;
+      v
+
+let show_call name args = name ^ "(" ^ String.concat ", " (List.map (show (fun _ -> None)) args) ^ ")"
+
+(* Two quotients are the same type if they have the same set, and the relations
+   say the same about its members. *)
+let same_quotient ctx a b =
+  match a, b with
+  | Builtin { made = Quotient_of p; _ }, Builtin { made = Quotient_of q; _ } -> (
+    (predicates ctx).same a b
+    ||
+    let undecided () = fail ctx "cannot decide whether two quotients are equal" in
+    match same_type ctx p.set q.set with
+    | `Answer false -> false
+    | `Not_types | `Undecided -> undecided ()
+    | `Answer true -> (
+      match Structure.same_relation.node with
+      | Fn (params, body) -> (
+        let env = { modul = Subtype.no_module; vars = [ ("r", p.rel); ("s", q.rel) ] } in
+        let law = Closure { params; body; env; folds = [] } in
+        match Subtype.decide (predicates ctx) (product [ p.set; p.set ]) law with
+        | `Proven -> true
+        | `Not _ -> false
+        | `Undecided -> undecided ())
+      | _ -> assert false))
+  | _ -> false
+
+let equivalence = lazy (must_be_in (Builtin (List.find (fun b -> b.name = "Equivalence") structures)))
+
+(* s / r, the type of the classes of r on s. *)
+let quotient =
+  once @@ fun ctx set rel ->
+  let set = as_type ctx "quotient" set in
+  if not (is_function rel) then fail ctx "`quotient` expects a relation, got %s" (describe rel);
+  let name = show_call "quotient" [ set; rel ] in
+  let proven = (Lazy.force equivalence) ctx (Tuple [ set; rel ]) in
+  let rec q = lazy (Builtin
+    { name; arity = 1; strict = false; made = Quotient_of { set; rel; proven };
+      run = (fun ctx -> function
+        | [ v ] -> (
+          match pure ctx v with
+          | Builtin { made = Class_of c; _ } -> Bool (same_quotient ctx (Lazy.force q) c.quotient)
+          | v when is_open v -> fail ctx "cannot decide whether a function is a class"
+          | _ -> Bool false)
+        | _ -> assert false) })
+  in
+  Lazy.force q
+
+(* class(q)(x) is the set of all y with r(x, y). *)
+let class_ ctx = function
+  | Builtin { made = Quotient_of { set; rel; _ }; _ } as q ->
+    let name = show_call "class" [ q ] in
+    let class_of _ = function
+      | [ x ] ->
+        let has = in_class set rel x in
+        Builtin
+          { name = name ^ "(" ^ show (fun _ -> None) x ^ ")"; arity = 1; strict = false;
+            made = Class_of { quotient = q; member = x };
+            run = (fun ctx -> function [ y ] -> apply ctx has y | _ -> assert false) }
+      | _ -> assert false
+    in
+    restrict ~name set (Builtin { name; arity = 1; strict = false; made = Class_maker q; run = class_of })
+  | v -> fail ctx "`class` expects a quotient, got %s" (describe v)
+
+let rec shape ctx t : t Structure.shape =
+  match (match t with Deferred _ -> pure ctx t | t -> t) with
+  | Builtin { made = Quotient_of { set; rel; _ }; _ } -> Quotient { set; rel }
+  | Builtin { made = Product_of ts; _ } -> Parts (List.map (shape ctx) ts)
+  | t -> Plain t
+
+let rec representative ctx (shape : t Structure.shape) v =
+  match shape with
+  | Plain _ -> v
+  | Quotient _ -> (match pure ctx v with Builtin { made = Class_of c; _ } -> c.member | _ -> assert false)
+  | Parts ps -> (
+    match pure ctx v with
+    | Tuple vs -> Tuple (List.map2 (representative ctx) ps vs)
+    | _ -> assert false)
+
+(* lift(a, f): f on the members of the classes in a. It must not matter which
+   members those are. *)
+let lift =
+  once @@ fun ctx a f ->
+  let a = as_type ctx "lift" a in
+  (match f with
+   | Map _ -> ()
+   | f when is_function f -> ()
+   | f -> fail ctx "`lift` expects a function, got %s" (describe f));
+  let shape = shape ctx a in
+  if not (Structure.has_quotient shape) then fail ctx "%s" (Structure.no_quotient ^ ", got " ^ describe a);
+  let types, law, rels = Structure.lift_law shape in
+  let law =
+    match law.node with
+    | Fn (params, body) ->
+      Closure { params; body; env = { modul = Subtype.no_module; vars = ("f", f) :: rels }; folds = [] }
+    | _ -> assert false
+  in
+  (match or_unknown ctx (fun () -> (Subtype.decide (predicates ctx) (product types) law
+                                    :> [ `Proven | `Not of t | `Undecided | `Unknown ])) with
+   | `Proven -> ()
+   | `Not v -> fail ctx "%s" (Structure.not_lifted shape v)
+   | `Undecided | `Unknown ->
+     if !asking then fail ctx "cannot decide whether equal classes give the same result");
+  let name = show_call "lift" [ a; f ] in
+  restrict ~name a
+    (Builtin
+       { name; arity = 1; strict = false; made = Lifted { domain = a; inside = f };
+         run = (fun ctx -> function
+           | [ v ] -> apply ctx f (representative ctx shape v)
+           | _ -> assert false) })
 
 let effectful = function Ok v -> ok v | Error msg -> err msg
 
@@ -805,6 +967,9 @@ let functions =
     fn "inverse" 3 (fun ctx -> function
       | [ set; op; e ] -> inverse ctx set op e
       | _ -> bad_arity ctx ());
+    fn2 "quotient" quotient;
+    fn1 "class" class_;
+    fn2 "lift" lift;
     fn1 "comp" (fun ctx a -> algebra ctx "comp" [ a ]);
     fn2 "diff" (fun ctx a b ->
         if is_type a || is_type b then algebra ctx "diff" [ a; b ]
@@ -857,6 +1022,8 @@ let functions =
 let register () =
   if Hashtbl.length builtins = 0 then begin
     Eval.same_type := same_type;
+    Eval.same_quotient := same_quotient;
+    quotient_hook := quotient;
     Symbolic.register ();
     List.iter (fun o -> Hashtbl.replace symbols o.op (Operator o)) operators;
     List.iter (fun b -> Hashtbl.replace symbols b.name (Builtin b)) binary;

@@ -140,6 +140,8 @@ let scaling =
 let gives = parse "fn(x, has(b, f(x)))"
 let defined = parse "fn(x, snd(f(x), true))"
 let inverts = parse "fn(y, =(op(x, y), e))"
+let in_class = parse "fn(y, and(S(y), r(x, y)))"
+let same_relation = parse "fn((x, y), =(r(x, y), s(x, y)))"
 let pointwise = parse "fn((f, g), sub(a, fn(x, same(f(x), g(x)))))"
 
 (* same(T) says when two morphisms of type T are the same, see
@@ -370,6 +372,64 @@ let describe v =
   match List.find_opt (fun (_, v', _) -> v == v') (Lazy.force examples) with
   | Some (_, _, written) -> "the structure " ^ written
   | None -> Value.describe v
+
+(* ---- functions on a quotient ---- *)
+
+(* The type a that lift(a, f) gets: a quotient, or a product with quotients in it. *)
+type 'f shape = Quotient of { set : 'f; rel : 'f } | Parts of 'f shape list | Plain of 'f
+
+let rec has_quotient = function
+  | Quotient _ -> true
+  | Parts ps -> List.exists has_quotient ps
+  | Plain _ -> false
+
+(* Equal classes must give the same result: if x and y are in the same class, then
+   f(x) = f(y). In a product all the members change at once, and what is in no class
+   stays the same. The answer is the types of the variables, the law, and what the
+   relations in it are. *)
+let lift_law shape =
+  let types = ref [] and rels = ref [] and names = ref [] in
+  let fresh letter t =
+    let x = Printf.sprintf "%s%d" letter (List.length !rels + List.length !names) in
+    types := t :: !types;
+    names := x :: !names;
+    x
+  in
+  let rec sides = function
+    | Plain t -> let x = fresh "z" t in (x, x)
+    | Quotient { set; rel } ->
+      let x = fresh "x" set in
+      let y = fresh "y" set in
+      rels := (Printf.sprintf "r%d" (List.length !rels), rel, x, y) :: !rels;
+      (x, y)
+    | Parts ps ->
+      let left, right = List.split (List.map sides ps) in
+      let tuple xs = "(" ^ String.concat ", " xs ^ ")" in
+      (tuple left, tuple right)
+  in
+  let left, right = sides shape in
+  let related = List.rev_map (fun (r, _, x, y) -> Printf.sprintf "not(%s(%s, %s))" r x y) !rels in
+  let law =
+    Printf.sprintf "fn((%s), or(%s, =(f(%s), f(%s))))" (String.concat ", " (List.rev !names))
+      (String.concat ", " related) left right
+  in
+  (List.rev !types, parse law, List.rev_map (fun (r, rel, _, _) -> (r, rel)) !rels)
+
+(* Why f is no function on the classes, for values of the variables of that law. *)
+let not_lifted shape v =
+  let left = ref (match v with Value.Tuple vs -> vs | v -> [ v ]) in
+  let next () = match !left with v :: vs -> left := vs; v | [] -> assert false in
+  let rec sides = function
+    | Plain _ -> let x = next () in (x, x)
+    | Quotient _ -> let x = next () in let y = next () in (x, y)
+    | Parts ps -> let l, r = List.split (List.map sides ps) in (Value.Tuple l, Value.Tuple r)
+  in
+  let write v = Value.show (fun t -> match t.state with Done v -> Some v | _ -> None) v in
+  let x, y = sides shape in
+  Printf.sprintf "`lift`: %s and %s stand for the same argument, but this function gives different results for them"
+    (write x) (write y)
+
+let no_quotient = "`lift` expects a quotient, or a product with a quotient in it"
 
 (* The question that a structure answers. *)
 let question = function

@@ -260,6 +260,35 @@ let () =
   quoted kernel;
   holds ~defs:kernel "Equivalence(List(Number), kernel(len))    =  true";
   holds ~defs:kernel "kernel(len)([1, 2], [5, 6])    =  true";
+  (* Quotients *)
+  let defs =
+    [ "congruent  =>  fn(n, fn((x, y), mod(x - y, n) = 0))"; "Z12  =>  Integer / congruent(12)";
+      "hour  =>  class(Z12)"; "plus  =>  lift(×(Z12, Z12), fn((a, b), hour(a + b)))" ]
+  in
+  List.iter quoted defs;
+  let defs = String.concat "\n" defs in
+  holds ~defs "(hour(17) = hour(5))    =  true";
+  holds ~defs "(hour(17) = hour(6))    =  false";
+  holds ~defs "Z12(hour(5))           =  true";
+  holds ~defs "Z12(5)                =  false";
+  holds ~defs "hour(5)(17)     =  true";
+  holds ~defs "hour(5)(6)      =  false";
+  holds ~defs "hour(5)(\"a\")    =  false";
+  holds ~defs "map(hour(5) => \"five\", hour(3) => \"three\")(hour(17))    =  \"five\"";
+  holds ~defs "((hour(9) plus hour(5)) = hour(2))    =  true";
+  holds ~defs "lift(Z12, fn(x, mod(x, 4)))(hour(23))    =  3";
+  quoted "lift(Z12, fn(x, mod(x, 5)))";
+  fails ~defs "lift(Z12, fn(x, mod(x, 5)))" "stand for the same argument";
+  fails ~defs "show(hour(5))" "`show` expects";
+  derived ~defs "(hour(5) = fn(x, and(Integer(x), mod(x - 5, 12) = 0))) = false";
+  fails ~defs "Group(Z12, plus, hour(0))" "cannot decide";
+  let ratio =
+    [ "Pairs  =>  ×(Integer, fn(n, and(Integer(n), n > 0)))";
+      "Ratio  =>  Pairs / fn((p, q), (fst(p) / snd(p)) = (fst(q) / snd(q)))"; "ratio  =>  class(Ratio)" ]
+  in
+  List.iter quoted ratio;
+  holds ~defs:(String.concat "\n" ratio) "(ratio(2, 4) = ratio(1, 2))    =  true";
+  holds ~defs:(String.concat "\n" ratio) "lift(Ratio, fn((a, b), a / b))(ratio(2, 4))    =  1/2";
   derived "=(=(false, true), false) = true";
   rejects "x  =>  1\nx  =>  2" "unification of 1 and 2 fails";
   holds "=(neg, neg)    =  true";

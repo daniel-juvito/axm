@@ -87,7 +87,8 @@ What is not proven is a warning (section 8 of the spec). Limits so far:
 - [x] `List` and `Maybe` as functors, `head` as a natural transformation
 - [x] `injective(A, B, f)`, `surjective(A, B, f, g)` and `iso(A, B, f, g)`, where `g` is given as a witness
 - [x] `Equivalence(S, r)`, that a relation is reflexive, symmetric and transitive
-- [ ] Quotient types `S / r`, with `class` and `lift` (issue 27)
+- [x] Quotient types `S / r`, with `class` and `lift` (issue 27)
+- [ ] Laws about the members of a quotient, so that `Z / n` is proven to be a ring
 - [x] `code` and `char` undo each other, so that `Char` is proven to be isomorphic to its code points
 - [x] Laws about lists with unknown elements or of unknown length, without induction
 - [x] A law that fails for some values is not proven, also where the failing part does not matter for the answer
@@ -110,7 +111,7 @@ What is not proven is a warning (section 8 of the spec). Limits so far:
 Pieces written in axm itself. They do not belong to one stage.
 
 - [x] A small library in axm, `examples/lib/prelude.axm`, with helpers for lists, `Maybe`, text and structures. The checker proves its laws, such as that `List` is a functor. `sort` comes later (Stage 5).
-- [x] A library for subgroups, cosets, actions and orbits, `examples/lib/group.axm`, that works over every group. Quotient groups need a quotient type, which axm does not have yet.
+- [x] A library for subgroups, cosets, actions and orbits, `examples/lib/group.axm`, that works over every group. Quotient groups wait for laws about the members of a quotient type.
 - [x] Graphs and combinatorics (issue 46): `examples/lib/graph.axm`, `matrix.axm` and `combinatorics.axm`. Formal power series are in `examples/lib/series.axm`, over any ring. Their laws are proven for polynomials with a few coefficients, not for infinite series, which `=` cannot decide.
 - [x] Distances, `examples/lib/metric.axm`: `Metric(S, d)`, and `nearest` and `ball` for every metric. The laws are proven for numbers, Chars, pairs of numbers and finite sets, but not yet for all texts of one length. The distance in a finite graph is one of them, with `Inf` where there is no way.
 - [x] Moving characters, `examples/lib/alphabet.axm`: `offset` along Unicode and `rotate` around in an alphabet. For the ten digits it is proven that the numbers modulo 10 act on them. For 24 or 26 letters it is proven that the whole numbers act on the places and that letters and places match one to one, but `Action` on the letters itself is not decided.

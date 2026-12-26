@@ -1,0 +1,38 @@
+-- Quotient types: S / r counts related members of S as one.
+import(
+  "lib/prelude" => M(congruent),
+
+let(
+  -- ---- a clock ----
+
+  -- The hours of a clock: whole numbers, where 12 more is the same hour.
+  Hours  => Integer / congruent(12),
+  hour   => class(Hours),
+
+  -- The checker proves that it does not matter which number stands for an hour.
+  later  => lift(×(Hours, Integer), fn((h, n), hour(h + n))),
+  name   => fn(h, map(hour(0) => "midnight or noon", hour(3) => "a quarter of the way", _ => "some hour")(h)),
+
+  -- 4 divides 12, so an hour has a remainder by 4. It has none by 5.
+  watch  => lift(Hours, fn(h, mod(h, 4))),
+
+  -- ---- fractions ----
+
+  -- A fraction is a pair (a, b), and (1, 2) and (2, 4) are the same one.
+  Pairs  => ×(Integer, fn(n, and(Integer(n), n > 0))),
+  Ratio  => Pairs / fn((p, q), (fst(p) / snd(p)) = (fst(q) / snd(q))),
+  ratio  => class(Ratio),
+  value  => lift(Ratio, fn((a, b), a / b)),
+
+claim(
+  hour(17) = hour(5),
+  hour(17) ≠ hour(6),
+  Hours(hour(5)),
+  hour(5)(17),
+  (hour(9) later 5) = hour(2),
+  watch(hour(23)) = 3,
+  proof(×(Integer, Integer), fn((h, n), (hour(h) later (12 * n)) = hour(h))),
+  ratio(2, 4) = ratio(1, 2),
+  value(ratio(2, 4)) = (1 / 2),
+  effect(log(name(hour(24))), log(name(hour(15))))
+)))
