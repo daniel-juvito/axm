@@ -4477,6 +4477,48 @@ let products () =
   done;
   check "laws about products are proven" (!proven > 10) (fun () -> string_of_int !proven)
 
+(* size(S) *)
+let sizes () =
+  let ok body n = passed body (string_of_int n) in
+  ok "size({})" 0;
+  ok "size({1, 2, 3})" 3;
+  ok "size(map(1 => true, 2 => false))" 1;
+  ok "size(union({1, 2}, {2, 3}))" 3;
+  ok "size(×({1, 2, 3}, {true, false}))" 6;
+  ok "size(fn(n, and(Integer(n), n > 0, n < 5)))" 4;
+  ok "size(functions({1, 2, 3}, {0, 1}))" 8;
+  ok "size(functions({}, {0, 1}))" 1;
+  ok "size({} / =)" 0;
+  (* The name can still be used for something else. *)
+  ok "let(size => fn(x, 7), size(3))" 7;
+  rejected "size(5)" "`size` expects a type or a set, got Number 5";
+  let maybe body =
+    let v, interp, _ = both (prelude ^ "\n" ^ body) in
+    check ("size: " ^ body)
+      (match v, interp with Warned _, Error text -> contains text "it is not seen to be finite" | _ -> false)
+      (fun () -> shown v)
+  in
+  maybe "size(Integer)";
+  maybe "size(Number / =)";
+  maybe "size(Integer / fn((x, y), abs(x) = abs(y)))";
+  (* Classes of finite sets, compared with the classes that are counted here *)
+  for _ = 1 to 40 do
+    let n = 1 + Random.int 8 and m = 1 + Random.int 6 and k = Random.int 5 in
+    let xs = List.init n Fun.id in
+    let set = "{" ^ String.concat ", " (List.map string_of_int xs) ^ "}" in
+    let expected = List.length (List.sort_uniq compare (List.map (fun x -> k * x mod m) xs)) in
+    ok (Printf.sprintf "size(%s / fn((x, y), mod(%d * (x - y), %d) = 0))" set k m) expected
+  done;
+  (* Of infinite sets *)
+  for n = 1 to 12 do
+    ok (Printf.sprintf "size(Integer / fn((x, y), mod(x - y, %d) = 0))" n) n
+  done;
+  ok "size(Number / fn((x, y), (x < 0) = (y < 0)))" 2;
+  let three = "Q => Integer / fn((x, y), mod(x - y, 3) = 0)\nc => class(Q)\n" in
+  ok (three ^ "size(×(Q, Q))") 9;
+  ok (three ^ "size(diff(Q, {c(0)}))") 2;
+  ok (three ^ "size({c(0), c(1)})") 2
+
 (* A proven law is known to the proofs after it. *)
 let lemmas () =
   let p = Printf.sprintf in
@@ -4733,7 +4775,7 @@ let () =
       ("laws_of_types", laws_of_types); ("membership", membership); ("polynomials", polynomials);
       ("comparisons", comparisons); ("integers", integers); ("solutions", solutions); ("claims", claims);
       ("categories", categories); ("functions", functions); ("axm", axm); ("restrictions", restrictions);
-      ("inverses", inverses); ("quotients", quotients); ("products", products); ("between_sets", between_sets); ("characters", characters); ("all_structures", all_structures); ("all_rings", all_rings);
+      ("inverses", inverses); ("quotients", quotients); ("products", products); ("sizes", sizes); ("between_sets", between_sets); ("characters", characters); ("all_structures", all_structures); ("all_rings", all_rings);
       ("random_subtypes", random_subtypes); ("recursive_types", recursive_types); ("laws", laws);
       ("endings", endings); ("sessions", sessions); ("subgroups", subgroups); ("metrics", metrics);
       ("alphabets", alphabets); ("unknown_lists", unknown_lists); ("induction", induction);

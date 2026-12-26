@@ -854,6 +854,8 @@ let proven w a b = limited (fun () -> proves w depth a b)
 
 (* All members of a type, if it can be seen to have finitely many. A condition
    next to a finite type takes members away, so it is asked about each. *)
+let each_once = ref false  (* every function once, to count them *)
+
 let rec members w fuel t =
   if fuel = 0 || not (spend ()) then None
   else
@@ -871,7 +873,8 @@ let rec members w fuel t =
         (* The open function is for the proof. A map can be used in more ways,
            so it can be a counterexample where nothing is known about the other. *)
         let map f = Value.Map (Value.make_map (List.map (fun (k, v) -> (k, Value.ready v)) f)) in
-        Option.map (List.concat_map (fun f -> [ table_function f; map f ])) (functions xs ys)
+        let both f = if !each_once then [ map f ] else [ table_function f; map f ] in
+        Option.map (List.concat_map both) (functions xs ys)
       | _ -> None)
     | Elem e -> (
       match members w (fuel - 1) e with Some [] -> Some [ Value.Nil ] | _ -> None)
@@ -2790,9 +2793,25 @@ let by_cases ?result ?(assume = true) ?induction w ?(letter_of = fun _ -> None) 
     let quotients = ref [] in
     let quotient p n =
       let same (p', n', _) = Q.equal n n' && Poly.is_zero (Poly.sub p p') in
-      match List.find_opt same !quotients with
-      | Some (_, _, q) -> Some q
-      | None ->
+      (* p is p' + k for a constant k *)
+      let near (p', n', q) =
+        if not (Q.equal n n') then None
+        else Option.map (fun k -> (p', q, k)) (Poly.to_constant (Poly.sub p p'))
+      in
+      match List.find_opt same !quotients, List.find_map near !quotients with
+      | Some (_, _, q), _ -> Some q
+      | None, Some (p', q, k) ->
+        (* The quotient of k is added, and 1 more if the two rests make n. *)
+        let whole = Range.floor (Q.div k n) in
+        let sum = Poly.add (Poly.sub p' (Poly.scale n q)) (Poly.constant (Q.sub k (Q.mul n whole))) in
+        let over = Poly.sub sum (Poly.constant n) in
+        let more =
+          choose Linear.[ ([ (Negative, over) ], Q.zero); ([ (Not_positive, Poly.neg over) ], Q.one) ]
+        in
+        let q = Poly.add q (Poly.constant (Q.add whole more)) in
+        quotients := (p, n, q) :: !quotients;
+        Some q
+      | None, None ->
         let q = Poly.variable (add true) in
         let rest = Poly.sub p (Poly.scale n q) in
         quotients := (p, n, q) :: !quotients;
@@ -3475,6 +3494,42 @@ let inverse_class w (s, op, e) f ~is x =
              by_cases ~result w (fun _ -> None) (fun _ -> false) [] (fun _ lo hi -> simplest lo hi) (fun _ -> true)
                s f (known x)));
       Option.map c.member !found)
+
+(* How many members a type has, if it can be seen to have finitely many. Equal
+   ones count once. For classes, [equal] says whether two are equal, or None if
+   it does not know, and [set_of] makes a type of a list of them. *)
+let size w ~equal ~set_of t =
+  let all t =
+    each_once := true;
+    Fun.protect ~finally:(fun () -> each_once := false) (fun () ->
+        altogether (fun () -> limited (fun () -> members w depth t)))
+  in
+  match w.cover t with
+  | None -> Option.map (fun vs -> List.length (distinct vs)) (all t)
+  | Some c -> (
+    let rec is_new k = function
+      | [] -> Some true
+      | k' :: more -> (
+        match equal k k' with Some false -> is_new k more | Some true -> Some false | None -> None)
+    in
+    let rec go seen = function
+      | [] -> Some (List.length seen)
+      | v :: vs ->
+        let k = c.member v in
+        Option.bind (is_new k seen) (fun yes -> go (if yes then k :: seen else seen) vs)
+    in
+    (* Of infinitely many members too: a class that is not in the list is added
+       to it, until it is proven that there is no other. *)
+    let rec add seen =
+      Option.bind (set_of seen) (fun listed ->
+          match decide_plain w c.base (c.onto listed) with
+          | `Proven -> Some (List.length seen)
+          | `Undecided -> None
+          | `Not v ->
+            let k = c.member v in
+            if is_new k seen = Some true then add (seen @ [ k ]) else None)
+    in
+    match all c.base with Some vs -> go [] (distinct vs) | None -> altogether (fun () -> add []))
 
 let sub w a b =
   match decide w a b with `Proven -> Some true | `Not _ -> Some false | `Undecided -> None

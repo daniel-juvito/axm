@@ -1053,6 +1053,15 @@ let functions =
     fn "inverse" 3 (fun ctx -> function
       | [ set; op; e ] -> inverse ctx set op e
       | _ -> bad_arity ctx ());
+    fn1 "size" (fun ctx s ->
+        let set = as_type ctx "size" s in
+        let pos = ctx.pos in
+        let set_of ks = Some (as_type ctx "size" (Map (make_map (List.map (fun k -> (k, ready (Bool true))) ks)))) in
+        let n = Subtype.size (predicates ctx) ~equal:(fun a b -> Some (equal ctx a b)) ~set_of set in
+        ctx.pos <- pos;
+        match n with
+        | Some n -> int n
+        | None -> fail ctx "cannot count the members of %s: it is not seen to be finite" (describe s));
     fn2 "quotient" quotient;
     fn1 "class" class_;
     fn2 "lift" lift;
