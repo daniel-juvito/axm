@@ -51,7 +51,9 @@ After `=>` more newlines may follow, in files too.
 ## Expressions
 
 ```ebnf
-expr    = primary { "(" [ args ] ")" } ;                          (* [D7] *)
+expr    = operand { infix operand } ;         (* the same infix each time *)  (* [D16] *)
+infix   = "+" | "*" | "." | ".." | name ;
+operand = primary { "(" [ args ] ")" } ;                          (* [D7] *)
 args    = item { "," item } ;                                     (* [D8] *)
 item    = expr [ ( "=>" | "↦" ) expr ] ;                          (* [D15] *)
 
@@ -66,7 +68,7 @@ primary = number | string | char
         | "(" item "," args ")" ;             (* tuple *)
 ```
 
-There is no infix notation and no precedence. `1(+)(2)(*)(3)` is a chain of calls, read left to right.
+`a op b op c` is `op(a, b, c)`. There is no precedence: a second operator in one `expr` is an error. `1(+)(2)(*)(3)` is a chain of calls, read left to right.
 
 ## Special forms
 
@@ -124,6 +126,7 @@ set      = "set" "(" [ args ] ")" ;           (* same as { ... } *)
 | D13 | **Decided.** `let((x, value), body)` is the only way to name a value inside an expression; `fn` never names one. In a session a line `x => value` does the same. The names of one `let` see each other, so functions can be recursive. `claim(c, body)` is the only way to make a claim inside one. Both take any number of entries and then a body. | A file is one expression, so a `let` has to hold everything that a file defines. Pairs show which value belongs to which name. | `x := value` inside `let`; it needs a new symbol. `let(x, value, body)`; commas have to be counted. Claims among the names; then it does not show where they hold. `assume`; it says that nothing is checked. |
 | D14 | **Decided.** `open(M, x, y)` and `open(M)` bind names of a module. They are only notation for `x => M(x)`, so a name that is bound twice has to have equal values. Without a list, `M` is an `import("literal")` or a name bound to one, and that file ends in `map(x => x, ...)`, because the names have to be known before the program runs. | Every imported name needed a line of its own, with the name written twice. | `(x, y) => (M(x), M(y))`, which still has each name twice. |
 | D15 | **Decided.** `a => b` is the pair `(a, b)`, and `↦` is another way to write `=>`. `a => b => c` is an error. | `let` and `map` take pairs, and this needs fewer brackets. | `:`; it is kept free for types. `->`; it is too close to `→`, the set of functions. |
+| D16 | **Decided.** An associative operator may stand between its arguments: `a op b op c` is `op(a, b, c)`. A name that stands there must have an associative operation as its value: a built-in operator, or a function with a claim such as `Semigroup(T, op)`. Different operators need brackets, and so does an operand `x(op)(y)` where `op` is one of `+ - * / . .. and or cat union inter effect`. | For an associative operator it does not matter where brackets would go, so neither a direction nor a precedence has to be chosen. | `a(op)(b)`, which is wrong for functions, types and sets (section 1 of `SPEC.md`). Left to right for all operators; then `1 + 2 * 3` is 9. A table of precedence. |
 
 ## Notation in the spec that is not accepted
 
@@ -131,5 +134,5 @@ These appear in `SPEC.md` as explanation or belong to later stages:
 
 - `{k -> v}`, `x : T` (write `T(x)`), `a -> b`, `T\{0}`, `...`
 - `∧ ∨ ¬ ⟹ ∀ ∃ ≡ ∞ ∘`
-- `xs[0..n-1]`, `|x|`, `x + 1`
+- `xs[0..n-1]`, `|x|`, `x - 1`
 - `a = b` on a line, which says that both sides are equal. In a program that is `claim(=(a, b), body)`

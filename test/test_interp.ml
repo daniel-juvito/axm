@@ -365,8 +365,66 @@ let grammar () =
   fails "map((_, 1), (_, 2))" "appears twice";
   fails "fn((x, x), x)" "parameter `x` appears twice";
   fails "claim(=(g(x), x))" "`g` is not bound";
-  fails "1 + 2" "expected end of line";
   fails "1 # 2" "unexpected character"
+
+(* a op b op c is op(a, b, c), for an associative op. *)
+let infix () =
+  prints "1+2" "3";
+  prints "5 + -1" "4";
+  prints "2 * (3 + 1)" "8";
+  prints "2 * (3(+)(1))" "8";
+  prints "double(1) + square(3) + fact(3)" "17";
+  prints "\"a\" cat \"b\" cat show(1)" "\"ab1\"";
+  prints "1(<)(2) and 2(<)(3) and =(1, 1)" "true";
+  prints "false and 1(/)(0)(>)(1)" "false";
+  prints "true or (=(1(/)(0), 1) and true)" "true";
+  prints "(double . inc)(5)" "12";
+  prints "(double .. inc)(5)" "11";
+  prints "(double..inc..inc)(5)" "12";
+  prints "ok(1) effect ok(2)" "map((ok, 2))";
+  prints "Number(5) and (Number . neg)(5)" "true";
+  fails "n * n" "`n` is not bound";
+  (* With pairs, keys, lets and lines *)
+  prints "map(1 + 1 => 2 * 3)(2)" "6";
+  prints "map((1 + 1 => 2 * 3))(2)" "6";
+  prints "{1 + 1, 3}(2)" "true";
+  prints "let(x => 1 + 2, y => x * x, x + y)" "12";
+  prints "let((x, y) => (1, 2), x + y)" "3";
+  prints "x => 1 + 2\nx * x" "9";
+  prints "x ↦ 1 + 2\nx * x" "9";
+  prints "(1 +\n 2\n + 3)" "6";
+  prints "fn((op, a), a op a op a)(+, 3)" "9";
+  prints "nat => [0] cat defer(lmap(inc, nat))\ntake(3, nat)" "[0, 1, 2]";
+  prints "f => fn(n, if(=(n, 0), 0, n + f(n + -1)))\nf(50000)" "1250025000";
+  (* A function of the program *)
+  let top = "claim(Semigroup(Number, max), " in
+  prints (top ^ "3 max 5)") "5";
+  prints (top ^ "3 max 5 max 4)") "5";
+  prints (top ^ "(3 max 5) + 1)") "6";
+  prints (top ^ "fn((op, a, b), a op b)(max, 1, 2))") "2";
+  prints "claim(Monoid(Number, f, 0), 1 f 2 f 3)\nf => fn((x, y), x + y + (x * y))" "23";
+  fails "3 max 5" "`max` is not known to be associative, so it cannot stand between its arguments; write max(a, b), or claim Semigroup(T, max)";
+  fails "claim(Semigroup(Number, f), 1 f 2)\nf => fn((x, y), x(-)(y))" "is not associative";
+  fails "7 mod 5" "write mod(a, b)";
+  fails "k => 5\n1 k 2" "`k` is not known to be associative";
+  fails "same => =\n1 same 2" "`same` is not known to be associative";
+  fails "fn((op, a), a op a)(-, 3)" "`op` is not known to be associative";
+  fails "let(cat => fn((a, b), a), 1 cat 2)" "`cat` is not known to be associative";
+  List.iter
+    (fun o -> fails (Printf.sprintf "1 %s 2" o) (Printf.sprintf "`%s` is not known to be associative" o))
+    [ "-"; "/"; "<"; ">"; "≠"; "×"; "→" ];
+  (* Two operators *)
+  fails "1 + 2 * 3" "`*` after `+` needs brackets, as in (a + b) * c";
+  fails "true and false or true" "`or` after `and` needs brackets";
+  fails "2 * 3(+)(1)" "needs brackets around it";
+  fails "2(+)(3) * 1" "needs brackets around it";
+  fails "5 -1" "-1 is a number here";
+  (* Commas that are missing *)
+  fails "[1 x 2]" "a comma may be missing";
+  fails "{double inc}" "expected `}`, found `inc`";
+  fails "[1 2]" "expected `]`, found `2`";
+  fails "1 if 2" "expected end of line";
+  fails "1 +" "expected an expression"
 
 let effects () =
   let case ?files src want trace =
@@ -1110,7 +1168,7 @@ let equality () =
       "map((1, _))"; "map((_, _))"; "map((1, 2))(_)"; "get(map((1, 2)), _)"; "if(true, 1, _)" ]
 
 let () =
-  values (); equality (); errors (); grammar (); effects (); effect_laws (); loop_memory (); long_loops (); deep_recursion (); laws (); modules ();
+  values (); equality (); errors (); grammar (); infix (); effects (); effect_laws (); loop_memory (); long_loops (); deep_recursion (); laws (); modules ();
   random_lets ();
   sessions (); examples (); bernoulli (); substitution (); random ();
   finish "interp"

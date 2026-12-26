@@ -1502,7 +1502,7 @@ let rec free (e : Ast.t) =
   match e.node with
   | Name x -> [ x ]
   | Num _ | Chr _ | Str _ | Bool _ | Wild | Op _ | Import _ | Fn _ | Let _ -> []
-  | Paren e | Defer e | Import_dyn e | From (e, _) -> free e
+  | Paren e | Infix e | Defer e | Import_dyn e | From (e, _) -> free e
   | Call (f, es) -> List.concat_map free (f :: es)
   | Tuple es | List es -> List.concat_map free es
   | Get (a, b) -> free a @ free b
@@ -1514,8 +1514,8 @@ let rec free (e : Ast.t) =
 let rec same_ast (a : Ast.t) (b : Ast.t) =
   let all = List.equal same_ast in
   match a.node, b.node with
-  | Paren a, _ -> same_ast a b
-  | _, Paren b -> same_ast a b
+  | (Paren a | Infix a), _ -> same_ast a b
+  | _, (Paren b | Infix b) -> same_ast a b
   | Num x, Num y -> Q.equal x y
   | Chr x, Chr y -> x = y
   | Str x, Str y | Op x, Op y | Name x, Name y -> x = y
@@ -1534,7 +1534,7 @@ let rec parts_of (e : Ast.t) =
   in
   match e.node with
   | Num q -> ([], [ q ])
-  | Paren e -> parts_of e
+  | Paren e | Infix e -> parts_of e
   | Call (f, es) -> let calls, qs = many (f :: es) in (e :: calls, qs)
   | Tuple es | List es -> many es
   | Get (a, b) -> many [ a; b ]
@@ -1561,7 +1561,7 @@ let rec calls_in (body : Ast.t) e =
   ||
   let any = List.exists (fun b -> calls_in b e) in
   match body.node with
-  | Paren b | Defer b | Import_dyn b -> calls_in b e
+  | Paren b | Infix b | Defer b | Import_dyn b -> calls_in b e
   | Call (f, es) -> any (f :: es)
   | Tuple es | List es -> any es
   | Get (a, b) -> any [ a; b ]
@@ -1682,6 +1682,16 @@ and eval_here st env (e : Ast.t) =
     | Some t -> force st t
     | None -> fail st "`%s` is not bound" x)
   | Paren e -> eval st env e
+  | Infix e ->
+    each st (eval st env e) (fun v ->
+        st.pos <- e.pos;
+        match pure st v with
+        | Op o when o <> "=" -> v
+        | Fn { folds = _ :: _; _ } -> v
+        | Any | Kind "function" -> unsure st; v
+        | w ->
+          let x = match e.node with Name x -> x | _ -> assert false in
+          fail st "%s" (Ast.not_infix x ~claim:(match w with Fn _ -> true | _ -> false)))
   | Tuple es -> Tuple (eval_all st env es)
   | List es -> List (eval_all st env es, End)
   | Fn (params, body) ->

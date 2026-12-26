@@ -303,6 +303,65 @@ match(map((ok, fn(v, log("ok"))), (err, fn(msg, log(msg))), (deferred, fn(f, for
 
 (* Whatever numbers two ranges stand for, the result of an operation on them
    is in the range computed for it. *)
+let infix () =
+  passed "1 + 2 + 3" "6";
+  passed "fn(x, x + x)(4)" "8";
+  passed "f => fn((op, a), a op a)\nf(+, 3)" "6";
+  passed "proof(Number, fn(x, =((x + 1) * (x + 1), (x * x) + (2 * x) + 1)))" "()";
+  passed "proof(Monoid, fn((S, op, e), sub(S, fn(x, =(x op e, x)))))" "()";
+  passed "proof(Ring, fn((S, add, z, mul, one), sub(×(S, S), fn((x, y), =(x mul (x add y), (x mul x) add (x mul y))))))" "()";
+  passed "f => fn((x, y), x + y + (x * y))\nclaim(Monoid(Number, f, 0), 1 f 2 f 3)" "23";
+  passed "on(Monoid, fn((S, op, e), fn((a, b), a op b op e)))(Number, +, 0)(4, 5)" "9";
+  passed "total => fn(n, if(=(n, 0), 0, n + total(n + -1)))\ntotal(10)" "55";
+  (* Not proven to be associative, so there is a warning, as for f(1, 2, 3). *)
+  warned "f => fn((x, y), cat(x, y))\nclaim(Semigroup(List(Number), f), [1] f [2] f [3])" "the claim Semigroup is not proven" "[1, 2, 3]";
+  rejected "1 + true" "`+` expects Number, got Boolean true";
+  rejected "7 mod 5" "`mod` is not known to be associative";
+  rejected "f => fn((x, y), x + y)\n1 f 2" "or claim Semigroup(T, f)";
+  rejected "f => fn((op, a), a op a)\nf(-, 3)" "`op` is not known to be associative";
+  (* The same program with a op b op c and with op(a, b, c) *)
+  let p = Printf.sprintf in
+  let pick a = a.(Random.int (Array.length a)) in
+  Random.init 23;
+  let fine = ref 0 and wrong = ref 0 in
+  let kinds =
+    [| ([| "+"; "*"; "max"; "g" |], [| "0"; "1"; "-2"; "n"; "neg(n)" |]);
+       ([| "and"; "or" |], [| "true"; "false"; "b"; "=(1(/)(n), 1)" |]);
+       ([| "cat" |], [| "[]"; "[n]"; "[b, 1]"; "\"x\"" |]);
+       ([| "union"; "inter" |], [| "{}"; "{n}"; "{1, 2}"; "Number"; "inter()" |]);
+       ([| "effect" |], [| "ok(1)"; "err(2)"; "log(\"a\")" |]) |]
+  in
+  let rec gen d ((ops, atoms) as kind) =
+    if d = 0 || Random.int 4 = 0 then
+      let a = pick (if Random.int 40 = 0 then snd (pick kinds) else atoms) in (a, a)
+    else
+      let op = pick (if Random.int 60 = 0 then [| "mod" |] else ops) in
+      let args = List.init (2 + Random.int 3) (fun _ -> gen (d - 1) kind) in
+      ( p "(%s)" (String.concat (p " %s " op) (List.map fst args)),
+        p "%s(%s)" op (String.concat ", " (List.map snd args)) )
+  in
+  for _ = 1 to 800 do
+    let a, b = gen 3 (pick kinds) in
+    let given = pick [| "0, true"; "2, false"; "-1, true" |] in
+    let program e =
+      p "max => fn((x, y), if(x(>)(y), x, y))\ng => fn((x, y), abs(x + y))\nclaim(Semigroup(Number, max), fn((n, b), %s)(%s))" e given
+    in
+    let one = program a in
+    let v, r, t = both one and v', r', t' = both (program b) in
+    agree one v r;
+    let kind : Check.verdict -> int = function Passed -> 0 | Warned _ -> 1 | Rejected _ -> 2 in
+    let result = function Ok s -> Ok s | Error _ -> Error () in
+    (* `mod` is in here to be refused, so there is nothing to compare with. *)
+    if contains a "mod" then incr wrong
+    else if kind v <> 2 then begin
+      incr fine;
+      check ("infix: " ^ one) (kind v = kind v' && result r = result r' && t = t') (fun () ->
+          p "%s and %s\n     %s and %s" (shown v) (shown v') (show r) (show r'))
+    end
+    else incr wrong
+  done;
+  check "infix programs" (!fine > 300 && !wrong > 60) (fun () -> p "%d fine, %d wrong" !fine !wrong)
+
 let ranges () =
   Random.init 11;
   (* Also around the edges of the codes of characters *)
@@ -3257,7 +3316,7 @@ let infinities () =
 (* With names of groups as arguments, only those run. *)
 let () =
   groups
-    [ ("fixtures", fixtures); ("ranges", ranges); ("proofs", proofs);
+    [ ("fixtures", fixtures); ("infix", infix); ("ranges", ranges); ("proofs", proofs);
       ("contradictions", contradictions); ("infinities", infinities); ("subtypes", subtypes);
       ("laws_of_types", laws_of_types); ("membership", membership); ("polynomials", polynomials);
       ("comparisons", comparisons); ("integers", integers); ("solutions", solutions); ("claims", claims);

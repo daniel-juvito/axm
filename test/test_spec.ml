@@ -203,6 +203,18 @@ let () =
   (* 5. Bindings *)
   holds "x  =>  1\ny  =>  x(+)(1)";
   derived "x => 1\ny => x(+)(1)\nz => y(*)(x)\n\n(x, y, z) = (1, 2, 2)";
+  (* 3. Infix *)
+  holds "1 + 2 + 3            =  6";
+  holds "[1] cat [2] cat [3]  =  [1, 2, 3]";
+  holds "(neg . abs)(3)       =  -3";
+  holds "(neg .. abs)(3)      =  3";
+  holds "{1} union {2}        =  {1, 2}";
+  holds "1 + (2 * 3)    =  7";
+  holds "(1 + 2) * 3    =  9";
+  rejects "1 + 2 * 3" "`*` after `+` needs brackets";
+  holds ~defs:max "claim(Semigroup(Number, max), 3 max 5 max 4)  =  5";
+  rejects "7 mod 5" "`mod` is not known to be associative";
+  rejects "5 - 3" "`-` is not known to be associative";
   rejects "x  =>  1\nx  =>  2" "unification of 1 and 2 fails";
   holds "=(neg, neg)    =  true";
   rejects "=(neg, abs)" "cannot decide whether two functions are equal";

@@ -194,7 +194,7 @@ let back ctx site =
 (* A value that needs no call inside it, so nothing has to wait for it. *)
 let is_atom (e : Ast.t) =
   match e.node with
-  | Num _ | Chr _ | Str _ | Bool _ | Wild | Op _ | Name _ | Fn _ | Defer _ -> true
+  | Num _ | Chr _ | Str _ | Bool _ | Wild | Op _ | Name _ | Infix _ | Fn _ | Defer _ -> true
   | _ -> false
 
 (* The names of a let, and what they stand for. Filled in by Interp. *)
@@ -225,6 +225,14 @@ and atom ctx env (e : Ast.t) =
     match lookup env x with
     | Some t -> force ctx t
     | None -> fail ctx "`%s` is not bound" x)
+  | Infix e -> (
+    let v = atom ctx env e in
+    ctx.pos <- e.pos;
+    match pure ctx v with
+    | Operator { monoid = true; _ } | Closure { folds = _ :: _; _ } -> v
+    | v ->
+      let x = match e.node with Name x -> x | _ -> assert false in
+      fail ctx "%s" (Ast.not_infix x ~claim:(match v with Closure _ -> true | _ -> false)))
   | Fn (params, body) -> Closure { params; body; env; folds = [] }
   | Defer e -> Deferred (suspend_expr ctx env e)
   | _ -> assert false
@@ -235,7 +243,7 @@ and atom ctx env (e : Ast.t) =
 and run ctx env (e : Ast.t) rest =
   ctx.pos <- e.pos;
   match e.node with
-  | Num _ | Chr _ | Str _ | Bool _ | Wild | Op _ | Name _ | Fn _ | Defer _ ->
+  | Num _ | Chr _ | Str _ | Bool _ | Wild | Op _ | Name _ | Infix _ | Fn _ | Defer _ ->
     finish ctx (atom ctx env e) rest
   | Paren e -> run ctx env e rest
   | Tuple es -> items_from ctx env (fun vs -> Value.Tuple vs) [] es rest
