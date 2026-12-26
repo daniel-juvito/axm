@@ -1159,6 +1159,12 @@ There are four ways to prove a law:
 - **It is about polynomials.** The next part explains this.
 - **It is linear arithmetic:** `+`, `-`, multiplication by a constant, comparisons, `div` and `mod` by a constant, and `and`, `or`, `not` and `if`.
 
+A character in a law stands for its code, a whole number that is not a surrogate. `code` gives that number, and `char(n)` is followed if it is proven that `n` is the code of a character. So this is proven too:
+
+```
+proof(Char, fn(c, =(char(code(c)), c)))    -- passed
+```
+
 If `T` has numbers and a few other values, such as `union(Number, {(Inf)})`, the law is proven for each of them.
 
 Trying some values and finding no counterexample is not a proof. It gives a warning, no matter how many were tried.
@@ -2346,7 +2352,13 @@ They are also types, so `on(iso, ...)` takes only functions that undo each other
 proof(Group, fn((S, op, e), iso(S, S, inverse(S, op, e), inverse(S, op, e))))  =  ()
 ```
 
-`code` and `char` undo each other between `Char` and its code points, but the checker does not prove that yet, so a claim about them is a warning.
+`Char` is isomorphic to the numbers that are the code of a character (section 8). The surrogates are not, so without the last condition the claim is not proven:
+
+```
+Code  => fn(n, and(Integer(n), not(n(<)(0)), n(<)(1114112), or(n(<)(55296), n(>)(57343))))
+
+iso(Char, Code, code, char)  =  true
+```
 
 ### Functors
 

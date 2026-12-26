@@ -26,7 +26,7 @@ type 'f shape =
    `Record is a map with bare names as keys, such as just(x). `On (a, f) is f for
    the members of a, and `Inverse gives the inverse in a group. *)
 type 'f constant =
-  [ `Num of Q.t | `Bool of bool | `Empty | `Tuple of 'f list | `Start of 'f * 'f | `Chain of 'f list
+  [ `Num of Q.t | `Char of int | `Bool of bool | `Empty | `Tuple of 'f list | `Start of 'f * 'f | `Chain of 'f list
   | `Record of (string * (unit -> 'f option)) list * (unit -> 'f option) option
   | `On of 'f * 'f | `Inverse of 'f * 'f * 'f ]
 
@@ -795,6 +795,7 @@ let ask_all w a b =
    only end it too early. *)
 type 'f term =
   | Poly of Poly.t
+  | Letter of Poly.t  (* the character with this code *)
   | Truth of bool option  (* None: it depends on the values, or may *)
   | Parts of 'f term list
   | Thing of 'f  (* some value of this type *)
@@ -815,7 +816,8 @@ let same_value = equal
 
 (* What running a law needs to know about the variables. *)
 type 'f questions = {
-  type_of : int -> 'f option;
+  type_of : int -> 'f option;  (* the type, if it stands for a number *)
+  letter_of : int -> 'f option;  (* the type, if it is the code of a character *)
   integer : int -> bool;
   ask : [ `Zero | `Negative ] -> Poly.t -> bool option;
       (* about a polynomial that is not a constant: is it zero, or is it
@@ -829,6 +831,7 @@ type 'f questions = {
 (* What the values of a type look like. *)
 type 'f form =
   | Number of 'f * 'f facts list  (* a number of this type, that fits one of these *)
+  | Character of 'f * 'f facts list  (* the same for a character *)
   | Exactly of Value.t
   | All of 'f form list  (* a tuple *)
   | Some_ of 'f  (* any value of this type *)
@@ -840,6 +843,7 @@ let product_in w f =
 let rec form w t =
   let found = cases w depth [ Type t ] in
   if List.for_all (fun f -> f.is_number) found then Number (t, found)
+  else if List.for_all (fun f -> f.is_char) found then Character (t, found)
   else
     match List.map (product_in w) found with
     | [ Some ts ] -> All (List.map (form w) ts)
@@ -864,7 +868,7 @@ let rec forms w t =
       in
       Option.map (List.map (fun fs -> All fs))
         (List.fold_right (fun t rest -> extend (forms w t) rest) ts (Some [ [] ]))
-    | None, None -> Some [ Some_ t ]
+    | None, None -> Some [ (if f.is_char then Character (t, [ f ]) else Some_ t) ]
   in
   let others = List.map of_case others in
   if List.mem None others then None
@@ -875,6 +879,7 @@ let rec forms w t =
 
 let rec term_of_value = function
   | Value.Num q -> Poly (Poly.constant q)
+  | Char c -> Letter (Poly.constant (Q.of_int c))
   | Bool b -> Truth (Some b)
   | Tuple vs -> Parts (List.map term_of_value vs)
   | Map { entries = [ (Sym s, { state = Done v; _ }) ]; default = None; _ } -> Tag (s, term_of_value v)
@@ -883,6 +888,8 @@ let rec term_of_value = function
 (* The value of a term, with these numbers for the variables. *)
 let rec value_of_term number = function
   | Poly p -> Value.Num (number p)
+  | Letter p -> (
+    match Value.scalar_value (Num (number p)) with Some c -> Char c | None -> raise No_answer)
   | Truth (Some b) -> Bool b
   | Parts ts -> Tuple (List.map (value_of_term number) ts)
   | Tag (s, t) -> Map (Value.make_map [ (Sym s, Value.ready (value_of_term number t)) ])
@@ -894,16 +901,22 @@ let closed t =
   let number p = match Poly.to_constant p with Some q -> q | None -> raise No_answer in
   match value_of_term number t with v -> Some v | exception No_answer -> None
 
-(* A form as a term. [number] makes a variable for a number. *)
+(* A form as a term. [number] makes a variable for a number of a type, or for
+   the code of a character of a type, in one of these ranges. *)
 let rec term_of_form number = function
-  | Number (t, found) -> Poly (number (t, found))
+  | Number (t, found) -> Poly (number (`Number t, List.map (fun f -> f.range) found))
+  | Character (t, found) ->
+    let codes f =
+      match f.value with Some (Value.Char c) -> [ Range.Is (Q.of_int c) ] | _ -> Range.scalar_values
+    in
+    Letter (number (`Character t, List.concat_map codes found))
   | Exactly v -> term_of_value v
   | All fs -> Parts (List.map (term_of_form number) fs)
   | Some_ t -> Thing t
 
 (* If [assume] is true, the argument is known to have type a. [result] gets what
    the law gives. *)
-let run_law ?(assume = false) ?(result = ignore) w { type_of; integer; ask; quotient; inverse; unknown } a law arg =
+let run_law ?(assume = false) ?(result = ignore) w { type_of; letter_of; integer; ask; quotient; inverse; unknown } a law arg =
   let assuming = ref assume in
   (* The variables to solve for, and what must be zero. See [solution]. *)
   let solving = ref None in
@@ -915,6 +928,7 @@ let run_law ?(assume = false) ?(result = ignore) w { type_of; integer; ask; quot
   let rec known f =
     match w.constant f with
     | Some (`Num q) -> Poly (Poly.constant q)
+    | Some (`Char c) -> Letter (Poly.constant (Q.of_int c))
     | Some (`Bool b) -> Truth (Some b)
     | Some (`Tuple fs) -> Parts (List.map known fs)
     | Some (`Start (x, op)) -> Start (known x, known op)
@@ -935,8 +949,7 @@ let run_law ?(assume = false) ?(result = ignore) w { type_of; integer; ask; quot
   in
   let rec equal a b =
     match a, b with
-    | Poly p, Poly q ->
-      zero (Poly.sub p q)
+    | Poly p, Poly q | Letter p, Letter q -> zero (Poly.sub p q)
     | Truth (Some a), Truth (Some b) -> Some (a = b)
     | Truth _, Truth _ -> None
     | Parts a, Parts b ->
@@ -945,7 +958,7 @@ let run_law ?(assume = false) ?(result = ignore) w { type_of; integer; ask; quot
     | Tag (s, a), Tag (t, b) -> if s = t then equal a b else Some false
     | Data a, Data b -> Some (same_value a b)
     (* Two kinds of values *)
-    | (Poly _ | Truth _ | Parts _ | Tag _ | Data _), (Poly _ | Truth _ | Parts _ | Tag _ | Data _) ->
+    | (Poly _ | Letter _ | Truth _ | Parts _ | Tag _ | Data _), (Poly _ | Letter _ | Truth _ | Parts _ | Tag _ | Data _) ->
       Some false
     | _ -> raise No_answer
   and zero p =
@@ -1030,7 +1043,7 @@ let run_law ?(assume = false) ?(result = ignore) w { type_of; integer; ask; quot
       | Known g when List.mem (w.name g) (List.map Option.some [ "+"; "*"; "="; "and"; "or" ]) ->
         apply op (pack (x :: items arg))
       | _ -> List.fold_left (fun acc a -> apply op (Parts [ acc; a ])) x (items arg))
-    | (Poly _ | Truth _ | Parts _) when is_function arg -> Start (f, arg)
+    | (Poly _ | Letter _ | Truth _ | Parts _) when is_function arg -> Start (f, arg)
     | Known f -> (
       let member a = match apply (Known a) arg with Truth (Some true) -> () | _ -> raise No_answer in
       match w.constant f with
@@ -1061,6 +1074,8 @@ let run_law ?(assume = false) ?(result = ignore) w { type_of; integer; ask; quot
     | Prim "Integer", Poly p -> is_whole p
     | Prim "Integer", (Parts _ | Truth _) -> Some false
     | Prim "Char", (Poly _ | Parts _ | Truth _) -> Some false
+    | Prim p, Letter _ -> Some (p = "Char")
+    | (Elem _ | Product _), Letter _ -> Some false
     | (Prim ("Number" | "Integer" | "Char") | Elem _ | Product _), Tag _ -> Some false
     | Prim "Tagged", Tag _ -> Some true
     | (Prim "Tagged" | Elem _ | Product _), Poly _ -> Some false
@@ -1090,17 +1105,20 @@ let run_law ?(assume = false) ?(result = ignore) w { type_of; integer; ask; quot
     | Parts args, Tuple vs when List.compare_lengths args vs = 0 ->
       all (List.map2 (fun a v () -> is_value a v) args vs)
     | (Poly _ | Truth _ | Parts _), _ -> Some false
-    | (Tag _ | Data _), _ -> equal arg (term_of_value v)
+    | (Letter _ | Tag _ | Data _), _ -> equal arg (term_of_value v)
     | _ -> raise No_answer
   and belongs_by_type t arg =
-    match arg with
-    | Poly p -> (
+    let by_variable type_of p =
       match Poly.to_variable p, Poly.to_constant p with
       | Some i, _
         when (not !assuming)
              && (match type_of i with Some u -> proves w depth u t | None -> false) -> Some true
-      | _, Some q when w.name t = None -> holds w t (Value.Num q)
-      | _ -> None)
+      | _, Some _ when w.name t = None -> Option.bind (closed arg) (holds w t)
+      | _ -> None
+    in
+    match arg with
+    | Poly p -> by_variable type_of p
+    | Letter p -> by_variable letter_of p
     | Thing u when proves w depth u t -> Some true
     | Tag _ | Data _ -> Option.bind (closed arg) (holds w t)
     | _ -> None
@@ -1122,6 +1140,7 @@ let run_law ?(assume = false) ?(result = ignore) w { type_of; integer; ask; quot
     in
     let rec put i e = function
       | Poly p -> Poly (Poly.substitute i e p)
+      | Letter p -> Letter (Poly.substitute i e p)
       | Parts ts -> Parts (List.map (put i e) ts)
       | Tag (s, t) -> Tag (s, put i e t)
       | t -> t
@@ -1157,6 +1176,13 @@ let run_law ?(assume = false) ?(result = ignore) w { type_of; integer; ask; quot
           solve y left rest)
     in
     let y = solve y !unknowns equations in
+    let rec characters = function
+      | Letter p -> is_code p
+      | Parts ts -> List.iter characters ts
+      | Tag (_, t) -> characters t
+      | _ -> ()
+    in
+    characters y;
     if not (List.for_all (fun holds -> is_true (holds y)) (List.map apply (Known t :: also) @ conditions)) then
       raise No_answer;
     y
@@ -1165,6 +1191,15 @@ let run_law ?(assume = false) ?(result = ignore) w { type_of; integer; ask; quot
     match Poly.to_constant b with
     | Some q -> Poly.scale (Q.inv q) a
     | None -> (match inverse b with Some v -> Poly.mul a v | None -> raise No_answer)
+  (* No answer if p may be the code of no character. *)
+  and is_code p =
+    let at_least n = negative (Poly.sub p (Poly.constant (Q.of_int n))) = Some false in
+    let at_most n = negative (Poly.sub (Poly.constant (Q.of_int n)) p) = Some false in
+    let inside = function
+      | Range.In { lo = Some (l, _); hi = Some (h, _); _ } -> at_least (Q.to_int l) && at_most (Q.to_int h)
+      | _ -> false
+    in
+    if not (is_whole p = Some true && List.exists inside Range.scalar_values) then raise No_answer
   and is_whole p = if whole p then Some true else zero (snd (divide p Q.one))
   and builtin name args =
     match name, args with
@@ -1195,6 +1230,8 @@ let run_law ?(assume = false) ?(result = ignore) w { type_of; integer; ask; quot
       match negative (poly a) with
       | Some b -> if b then Poly (Poly.neg (poly a)) else a
       | None -> raise No_answer)
+    | "code", [ Letter p ] -> Poly p
+    | "char", [ a ] -> is_code (poly a); Letter (poly a)
     | "succ", [ a ] -> Poly (Poly.add (poly a) (Poly.constant Q.one))
     | "pred", [ a ] -> Poly (Poly.sub (poly a) (Poly.constant Q.one))
     | "=", a :: (_ :: _ as rest) -> Truth (all (List.map (fun b () -> equal a b) rest))
@@ -1239,7 +1276,7 @@ let whole_numbers = 0 :: List.concat_map (fun n -> [ n; -n ]) (List.init Poly.ma
    all runs. *)
 let max_runs = 500
 
-let by_cases ?result w type_of integer start pick found a law arg =
+let by_cases ?result w ?(letter_of = fun _ -> None) type_of integer start pick found a law arg =
   let spend () = if not (spend ()) then raise Poly.Too_large in
   let count = List.length start in
   (* The answers to come back to: each is a list of choices, the last first. *)
@@ -1351,7 +1388,7 @@ let by_cases ?result w type_of integer start pick found a law arg =
     in
     match
       List.iter choose start;
-      run_law ~assume:true ?result w { type_of; integer; ask; quotient; inverse; unknown } a law arg
+      run_law ~assume:true ?result w { type_of; letter_of; integer; ask; quotient; inverse; unknown } a law arg
     with
     | Some true -> ()
     | None ->
@@ -1418,10 +1455,11 @@ let law_for w a b form =
     types := !types @ [ found ];
     Poly.variable (List.length !types - 1)
   in
-  let type_of i = Option.map fst (List.nth_opt !types i) in
+  let type_of i = match List.nth_opt !types i with Some (`Number t, _) -> Some t | _ -> None in
+  let letter_of i = match List.nth_opt !types i with Some (`Character t, _) -> Some t | _ -> None in
   let integer i =
     match List.nth_opt !types i with
-    | Some (_, found) -> List.for_all (fun f -> Range.whole f.range) found
+    | Some (_, ranges) -> List.for_all Range.whole ranges
     | None -> false
   in
   let differ question p =
@@ -1429,7 +1467,7 @@ let law_for w a b form =
     None
   in
   let questions =
-    { type_of; integer; ask = differ; quotient = (fun _ _ -> None); inverse = (fun _ -> None);
+    { type_of; letter_of; integer; ask = differ; quotient = (fun _ _ -> None); inverse = (fun _ -> None);
       unknown = (fun () -> None) }
   in
   let arg, answer =
@@ -1447,8 +1485,9 @@ let law_for w a b form =
     let count = List.length !types in
     let pools =
       List.map
-        (fun (t, _) ->
-          lazy (List.filter_map (function Value.Num q -> Some q | _ -> None) (members t)))
+        (fun ((`Number t | `Character t), _) ->
+          let number = function Value.Num q -> Some q | Char c -> Some (Q.of_int c) | _ -> None in
+          lazy (List.filter_map number (members t)))
         !types
     in
     let pool i = Lazy.force (List.nth pools i) in
@@ -1481,8 +1520,8 @@ let law_for w a b form =
         | None -> simplest lo hi
       in
       let start =
-        let ranges i (_, found) =
-          List.concat_map (fun f -> conditions i f.range) found
+        let ranges i (_, ranges) =
+          List.concat_map (conditions i) ranges
           |> List.map (fun cs -> (cs, ()))
         in
         List.mapi ranges !types
@@ -1490,7 +1529,7 @@ let law_for w a b form =
       let proven =
         limited ~more:(9 * max_work) (fun () ->
             let known = List.mapi (fun i _ -> integer i) !types in
-            by_cases w type_of (List.nth known) start pick found a b arg)
+            by_cases w ~letter_of type_of (List.nth known) start pick found a b arg)
       in
       if proven then `Proven
       else match !shown with Some v -> `Not v | None -> `Undecided
