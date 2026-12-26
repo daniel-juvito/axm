@@ -1,3 +1,11 @@
-double  =  fn(x, x(*)(2))
-square  =  fn(x, x(*)(x))
-inc     =  fn(x, x(+)(1))
+let(
+  double  => fn(x, x(*)(2)),
+  square  => fn(x, x(*)(x)),
+  inc     => fn(x, x(+)(1)),
+
+  map(
+    double => double,
+    square => square,
+    inc => inc
+  )
+)

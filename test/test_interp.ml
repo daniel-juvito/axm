@@ -2,12 +2,12 @@ open Axm
 open Support
 
 let defs = {|
-double = fn(x, x(*)(2))
-square = fn(x, x(*)(x))
-inc    = fn(x, x(+)(1))
-max    = fn((x,y), get(map((true, x), (false, y)), x(>)(y)))
-fact   = fn(n, get(map((0, 1), (_, n(*)(fact(n(-)(1))))), n))
-M      = map((double, double), (inc, inc))
+double => fn(x, x(*)(2))
+square => fn(x, x(*)(x))
+inc    => fn(x, x(+)(1))
+max    => fn((x,y), get(map((true, x), (false, y)), x(>)(y)))
+fact   => fn(n, get(map((0, 1), (_, n(*)(fact(n(-)(1))))), n))
+M      => map((double, double), (inc, inc))
 |}
 let prints = prints ~defs
 let fails = fails ~defs
@@ -71,24 +71,24 @@ let values () =
   prints ".(max, swap)(1, 2)" "2";
   prints ".(neg, .())(1)" "-1";
   prints ".(fn(p, p), swap)(1, 2)" "(2, 1)";
-  prints "{x}\nx = 1" "map((x, true))";
-  prints "set(x)\nx = 1" "map((x, true))";
+  prints "{x}\nx => 1" "map((x, true))";
+  prints "set(x)\nx => 1" "map((x, true))";
   prints "M(double)(4)" "8";
   prints "get(M, inc)(4)" "5";
   prints "if(true, 1, 1(/)(0))" "1";
   prints "map(((0,0), 5), ((0,1), 6))(0, 1)" "6";
-  prints "k = 3\nmap(((k), 1))(3)" "1";
+  prints "k => 3\nmap(((k), 1))(3)" "1";
   prints "domain(M)" "map((double, true), (inc, true))";
   prints {|"a\nb"|} {|"a\nb"|};
   prints {|cat("é", "∘")|} {|"é∘"|};
-  prints "η = 1\nη" "1";
+  prints "η => 1\nη" "1";
   prints "fact(20)" "2432902008176640000";
   prints "force(defer(fn((), 4)))" "4";
-  prints "nat = cat([0], defer(lmap(inc, nat)))\nlen(take(300, nat))" "300";
+  prints "nat => cat([0], defer(lmap(inc, nat)))\nlen(take(300, nat))" "300";
   prints "lmap(inc, [1,2,3])" "[2, 3, 4]";
-  prints "ones = cat([1], defer(ones))\ntake(3, ones)" "[1, 1, 1]";
+  prints "ones => cat([1], defer(ones))\ntake(3, ones)" "[1, 1, 1]";
   (* Printing an infinite list stops. *)
-  (let r, _ = run (defs ^ "nat = cat([0], defer(lmap(inc, nat)))\nnat") in
+  (let r, _ = run (defs ^ "nat => cat([0], defer(lmap(inc, nat)))\nnat") in
    check "infinite list" (match r with Ok s -> contains s "[0, 1, 2" && contains s ", ...]" | _ -> false)
      (fun () -> show r));
   (* and/or stop at the first deciding argument, however they are called. *)
@@ -98,11 +98,11 @@ let values () =
   prints "true(or)(1(/)(0), 1)" "true";
   prints "true(and)(false, 1(/)(0))" "false";
   prints "false(and)(1(/)(0))(or)(true)" "true";
-  prints "both = and\nboth(false, 1(/)(0))" "false";
+  prints "both => and\nboth(false, 1(/)(0))" "false";
   prints "fn(op, op(false, 1(/)(0)))(and)" "false";
   prints "and(false, defer(1(/)(0)))" "false";
   prints "and(true, defer(true))" "true";
-  prints "loop = fn(n, loop(n))\nand(false, loop(1))" "false";
+  prints "loop => fn(n, loop(n))\nand(false, loop(1))" "false";
   prints "fold(and, true, [true, false])" "false";
   prints "sum(or, [false, true])" "true";
   fails "and(true, 1(/)(0))" "division by zero";
@@ -119,19 +119,19 @@ let values () =
   fails "map((1, 5), (1(/)(0), 6))" "division by zero";
   fails "get(map((1, 5), (1(/)(0), 6)), 1)" "division by zero";
   fails "get(map((1, 5), (1, 6)), 1)" "key 1 is bound twice";
-  prints "nat = cat([0], defer(lmap(inc, nat)))\ntake(3, filter(fn(n, =(mod(n,2), 0)), nat))" "[0, 2, 4]";
-  prints "nat = cat([0], defer(lmap(inc, nat)))\nget(map(([], 0), (_, 1)), nat)" "1";
-  prints "count = fn(n, get(map((0, \"done\"), (_, count(pred(n)))), n))\ncount(200000)" {|"done"|};
-  prints "count = fn(n, if(=(n, 0), \"done\", count(pred(n))))\ncount(200000)" {|"done"|};
+  prints "nat => cat([0], defer(lmap(inc, nat)))\ntake(3, filter(fn(n, =(mod(n,2), 0)), nat))" "[0, 2, 4]";
+  prints "nat => cat([0], defer(lmap(inc, nat)))\nget(map(([], 0), (_, 1)), nat)" "1";
+  prints "count => fn(n, get(map((0, \"done\"), (_, count(pred(n)))), n))\ncount(200000)" {|"done"|};
+  prints "count => fn(n, if(=(n, 0), \"done\", count(pred(n))))\ncount(200000)" {|"done"|};
   prints "tag(nothing)" "nothing";
   prints "tag(defer(1))" "deferred";
   prints "get(map((just, 1), (nothing, 0)), tag(just(3)))" "1"
 
 let errors () =
-  fails "1(+)(1) = 3" "unification of 2 and 3 fails";
+  fails "claim(=(1(+)(1), 3))" "unification of 2 and 3 fails";
   fails "fix(fn(s, s(+)(1)))" "circular dependency";
-  fails "f = fn(n, f(n)(+)(1))\nf(0)" "recursion is too deep";
-  fails "f = fn(n, cat([n], f(n)))\nf(0)" "recursion is too deep";
+  fails "f => fn(n, f(n)(+)(1))\nf(0)" "recursion is too deep";
+  fails "f => fn(n, cat([n], f(n)))\nf(0)" "recursion is too deep";
   fails "if(true, 1, typo)" "`typo` is not bound";
   fails "M(triple)" "`triple` is not bound";
   fails "map((1, 2), (1, 3))" "key 1 is bound twice";
@@ -153,7 +153,7 @@ let errors () =
   prints "fn(x, 7)(+)" "7";
   prints "fn(f, fn(g, (f, g)))(.)(3)" "(., 3)";
   prints "map((1, true), (_, false))(<)" "false";
-  prints "f = fn(x, if(=(x, 1), 2, fn(y, 5)))\nf(1)(+)(3)" "5";
+  prints "f => fn(x, if(=(x, 1), 2, fn(y, 5)))\nf(1)(+)(3)" "5";
   fails "neg(.)(abs)" "`neg` expects Number, got operator .";
   fails "{1}(union)({2})" "Boolean false is a value";
   prints "{1}(<)" "false";
@@ -168,20 +168,20 @@ let errors () =
 
 (* The syntax decisions documented in GRAMMAR.md. *)
 let grammar () =
-  prints "z =\n\n 1\nz" "1";
+  prints "z =>\n\n 1\nz" "1";
   prints "[1, -- one\n 2]" "[1, 2]";
   prints "-1" "-1";
   prints "+(-1, 2)" "1";
   prints "1--1" "1";
   prints "map((ok, 1))" "map((ok, 1))";
-  prints "x = 9\nmap((x, 1))" "map((x, 1))";
-  prints "x = 9\nmap(((x), 1))" "map((9, 1))";
+  prints "x => 9\nmap((x, 1))" "map((x, 1))";
+  prints "x => 9\nmap(((x), 1))" "map((9, 1))";
   prints "map((f, fn(x, x)))(f)(3)" "3";
   prints "fn(_, 7)(1)" "7";
   prints "fn((x, y), y)" "fn((x, y), ...)";
   fails "fn(1, 2)" "expects a name";
   fails "fn(x)" "`fn` takes 2 argument(s)";
-  fails "fn = 1" "`fn` is reserved";
+  fails "fn => 1" "`fn` is reserved";
   fails "fn(map, 1)" "`map` is reserved";
   prints "fn((_, y), y)(1, 2)" "2";
   (* If its value uses nothing that comes later, let((p, value), body) is
@@ -194,30 +194,30 @@ let grammar () =
   prints "let(((), ()), 5)" "5";
   prints "let((x, 1), x)(+)(3)" "4";
   prints "let((f, inc), f)(1)" "2";
-  prints "x = 1\nlet((y, x(+)(1)), (x, 5), y)(+)(x)" "7";
-  prints "x = 1\nlet((x, 2), let((x, 3), x)(+)(x))(+)(x)" "6";
+  prints "x => 1\nlet((y, x(+)(1)), (x, 5), y)(+)(x)" "7";
+  prints "x => 1\nlet((x, 2), let((x, 3), x)(+)(x))(+)(x)" "6";
   prints "let((x, 1), fn(y, x(+)(y)))(2)" "3";
-  prints "k = 1\nlet((M, map((k, 5))), M(k))" "5";
+  prints "k => 1\nlet((M, map((k, 5))), M(k))" "5";
   prints "let((_, 1), 5)" "5";
   prints "let((x, defer(1(/)(0))), 5)" "5";
-  prints "let((x, 2), x(*)(3)) = 6" "";
-  prints "f = fn(n, let((m, n(-)(1)), if(=(n, 0), 0, f(m))))\nf(200000)" "0";
+  prints "claim(=(let((x, 2), x(*)(3)), 6))" "";
+  prints "f => fn(n, let((m, n(-)(1)), if(=(n, 0), 0, f(m))))\nf(200000)" "0";
   fails "let((_, 1(/)(0)), 5)" "division by zero";
   (* All names of one let see each other. *)
   prints "let((y, x(+)(1)), (x, 2), y)" "3";
   prints "let((a, q(+)(r)), ((q, r), divmod(27, 10)), a)" "9";
   prints "let((fact, fn(n, if(=(n, 0), 1, n(*)(fact(n(-)(1)))))), fact(5))" "120";
   prints "let((even, fn(n, if(=(n, 0), true, odd(n(-)(1))))), (odd, fn(n, if(=(n, 0), false, even(n(-)(1))))), even(100001))" "false";
-  prints "f = fn(n, let((go, fn((k, acc), if(=(k, 0), acc, go(k(-)(1), acc(+)(k))))), go(n, 0)))\n\n(f(10), f(100000))" "(55, 5000050000)";
-  prints "f = fn(n, let((b, a(-)(1)), (a, n), if(=(n, 0), 0, f(b))))\nf(200000)" "0";
+  prints "f => fn(n, let((go, fn((k, acc), if(=(k, 0), acc, go(k(-)(1), acc(+)(k))))), go(n, 0)))\n\n(f(10), f(100000))" "(55, 5000050000)";
+  prints "f => fn(n, let((b, a(-)(1)), (a, n), if(=(n, 0), 0, f(b))))\nf(200000)" "0";
   prints "fn(x, let((y, z(+)(x)), (z, let((w, v(+)(x)), (v, 1), w)), y))(5)" "11";
   prints "let((xs, cat([1], defer(lmap(inc, xs)))), take(3, xs))" "[1, 2, 3]";
   prints "let((double, inc), (M, map((double, 5))), M(double))" "5";
-  prints "k = fn(x, let((f, fn(y, g(y))), (g, fn(y, y(+)(x))), f))\n\n(k(1)(1), k(2)(1))" "(2, 3)";
-  prints "k = fn(x, let((T, fn(v, U(v))), (U, fn(v, =(v, x))), T))\n\n(=(k(1), k(1)), =(k(1), k(2)))" "(true, false)";
-  prints "k = fn(x, let((U, fn(v, =(v, x))), (a, b), (b, 1), let((x, 5), (c, d), (d, 1), fn(v, U(v)))))\n=(k(1), k(2))" "false";
+  prints "k => fn(x, let((f, fn(y, g(y))), (g, fn(y, y(+)(x))), f))\n\n(k(1)(1), k(2)(1))" "(2, 3)";
+  prints "k => fn(x, let((T, fn(v, U(v))), (U, fn(v, =(v, x))), T))\n\n(=(k(1), k(1)), =(k(1), k(2)))" "(true, false)";
+  prints "k => fn(x, let((U, fn(v, =(v, x))), (a, b), (b, 1), let((x, 5), (c, d), (d, 1), fn(v, U(v)))))\n=(k(1), k(2))" "false";
   fails "let((x, x(+)(1)), x)" "circular dependency without a base case: x -> x";
-  fails "x = 1\nlet((x, x(+)(1)), x)" "circular dependency without a base case: x -> x";
+  fails "x => 1\nlet((x, x(+)(1)), x)" "circular dependency without a base case: x -> x";
   fails "let((x, 1), (y, y), x)" "circular dependency without a base case: y -> y";
   fails "let((x, 1), (y, z), x)" "`z` is not bound";
   fails "let((y, x), (x, 1(/)(0)), 5)" "division by zero";
@@ -233,22 +233,22 @@ let grammar () =
   (* a => b is (a, b) *)
   prints "[1 => 2, 1 ↦ 2, (1 => 2), 1=>2]" "[(1, 2), (1, 2), (1, 2), (1, 2)]";
   prints "map(1 => \"a\", (1, 2) => \"b\", _ => \"c\")" "map((1, \"a\"), ((1, 2), \"b\"), (_, \"c\"))";
-  prints "k = 1\nmap(k => 2, (k) ↦ 3, ok => map(1 => 2))" "map((k, 2), (1, 3), (ok, map((1, 2))))";
+  prints "k => 1\nmap(k => 2, (k) ↦ 3, ok => map(1 => 2))" "map((k, 2), (1, 3), (ok, map((1, 2))))";
   prints "let(y => x(+)(1), x => 2, (a, b) => (y, x), [a, b])" "[3, 2]";
   prints "let((x => 1), x)" "1";
   prints "{1 => 2}(1, 2)" "true";
-  prints "p = 1 => 2\np" "(1, 2)";
+  prints "p => (1 => 2)\np" "(1, 2)";
   prints "1 => 2" "(1, 2)";
   prints "=(1 => 2, (1, 2))" "true";
   prints "[(1 => 2) => 3, 1 => (2 => 3)]" "[((1, 2), 3), (1, (2, 3))]";
   prints "[((1, 2))]" "[(1, 2)]";
   prints "[=(1, 2), =(>(2, 1), true)]" "[false, true]";
-  List.iter (fun s -> fails s "a => b => c could mean two things") [ "1 => 2 => 3"; "[1 ↦ 2 => 3]"; "map(1 => 2 => 3)" ];
+  List.iter (fun s -> fails s "a => b => c could mean two things") [ "1 => 2 => 3"; "p => 1 => 2"; "[1 ↦ 2 => 3]"; "map(1 => 2 => 3)" ];
   fails "map(1 =>)" "expected an expression, found `)`";
   fails "[=> 1]" "expected an expression, found `=>`";
   fails "fn(x => x)" "`fn` takes 2 argument(s), got 1";
   (* claim *)
-  let top = "top = fn((x, y), if(x(>)(y), x, y))\n" and arity = "takes 2 argument(s), got 3" in
+  let top = "top => fn((x, y), if(x(>)(y), x, y))\n" and arity = "takes 2 argument(s), got 3" in
   prints (top ^ "claim(=(top(1, 3), 3), top(2, 1))") "2";
   fails (top ^ "claim(=(top(1, 3), 1), top(2, 1))") "unification of 3 and 1 fails";
   prints "claim(1(<)(2), =(1, 1, 1), =(1), =(), 5)" "5";
@@ -259,9 +259,9 @@ let grammar () =
   fails "claim(proof(Number, fn(x, =(x(*)(x), x))), 4)" "the law does not hold for Number";
   prints "claim(=(1, 1), fn(x, x))(3)" "3";
   prints "claim(=(1, 1), claim(=(2, 2), =(1, 2)))" "false";
-  prints "f = fn(n, claim(n(>)(0), n))\nf(1)" "1";
-  fails "f = fn(n, claim(n(>)(0), n))\nf(0)" "unification of false and true fails";
-  prints "f = fn(n, claim(not(=(n, 0.5)), if(=(n, 0), 0, f(n(-)(1)))))\nf(100000)" "0";
+  prints "f => fn(n, claim(n(>)(0), n))\nf(1)" "1";
+  fails "f => fn(n, claim(n(>)(0), n))\nf(0)" "unification of false and true fails";
+  prints "f => fn(n, claim(not(=(n, 0.5)), if(=(n, 0), 0, f(n(-)(1)))))\nf(100000)" "0";
   (* In the body the function folds, and nowhere else. *)
   let top_folds = top ^ "claim(Semigroup(Number, top), " in
   prints (top_folds ^ "top(1, 3, 2))") "3";
@@ -270,54 +270,55 @@ let grammar () =
   prints (top_folds ^ "let((m, top), m(1, 3, 2)))") "3";
   prints (top_folds ^ "top)(1, 3, 2)") "3";
   fails (top_folds ^ "top(1, 3, 2))\nmax(1, 3, 2)") arity;
-  fails (top ^ "g = fn(x, top(x, 1, 2))\nclaim(Semigroup(Number, top), g(1))") arity;
+  fails (top ^ "g => fn(x, top(x, 1, 2))\nclaim(Semigroup(Number, top), g(1))") arity;
   fails (top_folds ^ "let((top, fn((x, y), x)), top(1, 3, 2)))") arity;
   fails (top_folds ^ "top())") "takes 2 argument(s), got 0";
-  prints (top ^ "k = top\nclaim(Semigroup(Number, top), [=(top, k), =(k, top)])") "[true, true]";
-  prints (top ^ "f = fn((T, op), claim(Semigroup(T, op), op(1, 3, 2)))\nf(Number, top)") "3";
-  prints "add = fn((x, y), x(+)(y))\nclaim(Monoid(Number, add, 0), (add(), add(1, 2, 3), sum((add, [1, 2]))))" "(0, 6, 3)";
+  prints (top ^ "k => top\nclaim(Semigroup(Number, top), [=(top, k), =(k, top)])") "[true, true]";
+  prints (top ^ "f => fn((T, op), claim(Semigroup(T, op), op(1, 3, 2)))\nf(Number, top)") "3";
+  prints "add => fn((x, y), x(+)(y))\nclaim(Monoid(Number, add, 0), (add(), add(1, 2, 3), sum((add, [1, 2]))))" "(0, 6, 3)";
   prints (top ^ "claim(Monoid({0, 1, 2}, top, 0), claim(Semigroup(Number, top), (top(), top(7, 8, 9))))") "(0, 9)";
   fails (top ^ "claim(Monoid({0, 1}, top, 0), Monoid({1, 2}, top, 1), top())") "has more than one identity";
-  fails "s = fn((x, y), x(-)(y))\nclaim(Semigroup(Number, s), 1)" "the claim Semigroup is false";
+  fails "s => fn((x, y), x(-)(y))\nclaim(Semigroup(Number, s), 1)" "the claim Semigroup is false";
   prints "claim(Semigroup(Number, +), +(1, 2, 3))" "6";
-  prints "f = fn((op, n), if(=(n, 0), op(1, 2, 3), claim(Semigroup(Integer, op), f(op, n(-)(1)))))\nf(fn((x, y), x(+)(y)), 50)" "6";
-  List.iter (fun s -> fails s "`claim` takes claims and then a body") [ "claim()"; "claim(1)" ];
-  fails "claim(open(P, x), x)" "`open` stands on a line of its own";
+  prints "f => fn((op, n), if(=(n, 0), op(1, 2, 3), claim(Semigroup(Integer, op), f(op, n(-)(1)))))\nf(fn((x, y), x(+)(y)), 50)" "6";
+  List.iter (fun s -> fails s "`claim` takes claims and then a body") [ "claim()"; "x => claim(1)"; "[claim(1)]" ];
+  fails "claim(1)" "unification of 1 and true fails";
+  fails "claim(open(P, x), x)" "`open` stands among the names of a `let`";
   fails "claim(x, _, 1)" "`x` is not bound";
-  fails "claim = 1" "`claim` is reserved";
-  fails "f = claim" "`claim` is syntax";
+  fails "claim => 1" "`claim` is reserved";
+  fails "f => claim" "`claim` is syntax";
   (* open *)
-  prints "Box = map((a, 1), (b, 2))\nlet(open(Box, a, b), (c, a(+)(b)), c)" "3";
+  prints "Box => map((a, 1), (b, 2))\nlet(open(Box, a, b), (c, a(+)(b)), c)" "3";
   prints "let((c, a(+)(b)), open(Box, a, b), (Box, map((a, 1), (b, 2))), c)" "3";
   prints "let((Box, map((a, 1))), open(Box, a), (a, 1), a)" "1";
   fails "let((Box, map((a, 1))), open(Box, a), (a, 2), a)" "`a` is bound twice: unification of 1 and 2 fails";
   fails "let((Box, map((a, 1))), open(Box), a)" "`open` can only take all names of an import";
   fails "let(open(P, x))" "`let` takes pairs of a name and its value, and then a body";
-  fails "let((x, open(P, x)), x)" "`open` stands on a line of its own";
+  fails "let((x, open(P, x)), x)" "`open` stands among the names of a `let`";
   fails "let(((a, b), (1, 2, 3)), a)" "takes 2 argument(s), got 3";
   fails "let(((x, x), (1, 2)), x)" "parameter `x` appears twice";
   fails "let((1, 2), 3)" "`let` expects a name here";
   fails "let((map, 2), 3)" "`map` is reserved";
   fails "let((x, 1), (let, 2), 3)" "`let` is reserved";
-  fails "let = 1" "`let` is reserved";
+  fails "let => 1" "`let` is reserved";
   fails "fn(let, 1)" "`let` is reserved";
-  fails "f = let" "`let` is syntax";
+  fails "f => let" "`let` is syntax";
   List.iter (fun s -> fails s "`let` takes pairs of a name and its value, and then a body")
     [ "let()"; "let(1)"; "let((x, 1))"; "let(x, 1)"; "let(x, 1, x)"; "let((x, 1), y, 2, x)"; "let((x, 1, 2), x)"; "let([x, 1], x)" ];
   (* open; with files in [modules] *)
-  prints "Box = map((a, 1), (b, 2))\nopen(Box, a, b)\na(+)(b)" "3";
-  prints "Box = map((a, 1))\nopen(Box, a)\nBox = map((a, 1))\na" "1";
+  prints "Box => map((a, 1), (b, 2))\nopen(Box, a, b)\na(+)(b)" "3";
+  prints "Box => map((a, 1))\nopen(Box, a)\nBox => map((a, 1))\na" "1";
   fails "open()" "`open` takes a module";
-  fails "Box = map((a, 1))\nopen(Box, a, a)" "`a` appears twice in one `open`";
-  fails "Box = map((a, 1))\nopen(Box, 1)" "after its module, `open` takes names";
-  fails "Box = map((a, 1))\nopen(Box, _)" "after its module, `open` takes names";
-  fails "Box = map((a, 1))\nopen(Box, map)" "`map` is reserved";
-  fails "Box = map((a, 1))\nopen(Box, a) = 1" "expected end of line";
-  fails "Box = map((a, 1))\nf = fn(x, open(Box, a))" "`open` stands on a line of its own, or among the names of a `let`";
-  fails "Box = map((a, 1))\nx = open(Box, a)" "`open` stands on a line of its own, or among the names of a `let`";
+  fails "Box => map((a, 1))\nopen(Box, a, a)" "`a` appears twice in one `open`";
+  fails "Box => map((a, 1))\nopen(Box, 1)" "after its module, `open` takes names";
+  fails "Box => map((a, 1))\nopen(Box, _)" "after its module, `open` takes names";
+  fails "Box => map((a, 1))\nopen(Box, map)" "`map` is reserved";
+  fails "Box => map((a, 1))\nclaim(=(open(Box, a), 1))" "`open` stands among the names of a `let`";
+  fails "Box => map((a, 1))\nf => fn(x, open(Box, a))" "`open` stands among the names of a `let`";
+  fails "Box => map((a, 1))\nx => open(Box, a)" "`open` stands among the names of a `let`";
   fails "open(Box, a)" "`Box` is not bound";
-  fails "open = 1" "`open` is reserved";
-  fails "f = open" "`open` is syntax";
+  fails "open => 1" "`open` is reserved";
+  fails "f => open" "`open` is syntax";
   prints "{}" "map()";
   prints "((1))" "1";
   (* D5: a line that starts with `(` is never taken for a call, or for a new
@@ -325,18 +326,18 @@ let grammar () =
   fails "inc\n(1)" "cannot start with `(`";
   fails "inc -- comment\n(1)" "cannot start with `(`";
   fails "inc\n-- comment\n(1)" "cannot start with `(`";
-  fails "f = inc\n   (1)" "cannot start with `(`";
+  fails "f => inc\n   (1)" "cannot start with `(`";
   prints "inc\n\n(1)" "1";
   prints "inc\n \n(1)" "1";
   prints "(1)" "1";
   prints "inc(\n1)" "2";
-  prints "f =\n(inc)\nf(1)" "2";
+  prints "f =>\n(inc)\nf(1)" "2";
   (* D3: `_` only inside a name. *)
-  prints "a_b_1 = 3\na_b_1" "3";
-  prints "a__b = 3\na__b" "3";
-  fails "_a = 1" "may only be used inside a name";
-  fails "a_ = 1" "may only be used inside a name";
-  fails "__ = 1" "may only be used inside a name";
+  prints "a_b_1 => 3\na_b_1" "3";
+  prints "a__b => 3\na__b" "3";
+  fails "_a => 1" "may only be used inside a name";
+  fails "a_ => 1" "may only be used inside a name";
+  fails "__ => 1" "may only be used inside a name";
   fails "fn(_a, 1)" "may only be used inside a name";
   (* D4 *)
   fails "1(!=)(2)" "unexpected character `!`";
@@ -345,16 +346,19 @@ let grammar () =
   fails "\"abc" "unterminated";
   fails "'ab'" "exactly one character";
   fails "1 2" "expected end of line";
-  fails "map = 1" "`map` is reserved";
-  fails "true = 1" "reserved";
-  fails "+ = 1" "cannot be redefined";
+  fails "map => 1" "`map` is reserved";
+  fails "let(true => 1, 2)" "`let` expects a name here";
+  fails "let(+ => 1, 2)" "`let` expects a name here";
+  fails "x = 1" "`=` only compares; a name gets its value in let(x => ..., body)";
+  fails "1(+)(1) = 2" "`=` only compares; write claim(=(a, b), body)";
+  fails "claim(=(+, 1))" "unification of + and 1 fails";
   List.iter (fun s -> fails s "`map` takes pairs of a key and its value")
-    [ "map(1, 2)"; "map((1, 2), 3)"; "map((1, 2, 3))"; "map([1, 2])"; "map(())"; "p = (1, 2)\nmap(p)" ];
+    [ "map(1, 2)"; "map((1, 2), 3)"; "map((1, 2, 3))"; "map([1, 2])"; "map(())"; "p => (1, 2)\nmap(p)" ];
   prints "map(((1, 2), 3), (_, map((1, 2))))" "map(((1, 2), 3), (_, map((1, 2))))";
-  prints "k = 1\n[map((k, 2)), map(((k), 2))]" "[map((k, 2)), map((1, 2))]";
+  prints "k => 1\n[map((k, 2)), map(((k), 2))]" "[map((k, 2)), map((1, 2))]";
   fails "map((_, 1), (_, 2))" "appears twice";
   fails "fn((x, x), x)" "parameter `x` appears twice";
-  fails "g(x) = x" "`g` is not bound";
+  fails "claim(=(g(x), x))" "`g` is not bound";
   fails "1 + 2" "expected end of line";
   fails "1 # 2" "unexpected character"
 
@@ -386,18 +390,18 @@ let effects () =
   case "log([['a', 'b'], ['c']])" unit {|log ["ab", "c"]|};
   case {|log((show(5), true))|} unit {|log ("5", true)|};
   case "log(())" unit "log ()";
-  case "nat = fn(n, cat([n], defer(nat(n(+)(1)))))\nlog(take(3, nat(-1)))" unit "log [-1, 0, 1]";
+  case "nat => fn(n, cat([n], defer(nat(n(+)(1)))))\nlog(take(3, nat(-1)))" unit "log [-1, 0, 1]";
   case "log([-1, defer(1(+)(1))])" unit "log [-1, 2]";
   (* Effects are never cached; pure values are. *)
-  case "a = log(\"a\")\neffect(a, a)" unit "log a;log a";
-  case "a = log(\"a\")\neffect(a, a, a)" unit "log a;log a;log a";
-  case "a = defer(log(\"a\"))\nasync(effect(a, a), ok)" unit "log a;log a";
-  case "a = effect(log(\"a\"), log(\"b\"))\neffect(a, a)" unit "log a;log b;log a;log b";
-  case "a = async(read(\"in\"), fn(s, log(s)))\neffect(a, a)" unit "read in;log data;read in;log data";
-  case "m = map((k, log(\"a\")))\neffect(m(k), m(k))" unit "log a;log a";
+  case "a => log(\"a\")\neffect(a, a)" unit "log a;log a";
+  case "a => log(\"a\")\neffect(a, a, a)" unit "log a;log a;log a";
+  case "a => defer(log(\"a\"))\nasync(effect(a, a), ok)" unit "log a;log a";
+  case "a => effect(log(\"a\"), log(\"b\"))\neffect(a, a)" unit "log a;log b;log a;log b";
+  case "a => async(read(\"in\"), fn(s, log(s)))\neffect(a, a)" unit "read in;log data;read in;log data";
+  case "m => map((k, log(\"a\")))\neffect(m(k), m(k))" unit "log a;log a";
   case ".(fn(e, effect(e, e)), log)(\"a\")" unit "log a;log a";
-  case "a = read(\"gone\")\neffect(a, a)" {|map((err, "no such file: gone"))|} "read gone";
-  case "loop = fn(n, if(=(n,0), ok(n), effect(log(n), defer(loop(pred(n))))))\neffect(loop(2), ok(()))"
+  case "a => read(\"gone\")\neffect(a, a)" {|map((err, "no such file: gone"))|} "read gone";
+  case "loop => fn(n, if(=(n,0), ok(n), effect(log(n), defer(loop(pred(n))))))\neffect(loop(2), ok(()))"
     "map((ok, 0))" "log 2;log 1"
 
 (* effect is a monoid over effects that are ok, err, deferred or I/O. Two
@@ -405,14 +409,14 @@ let effects () =
    trace. *)
 let effect_laws () =
   let outcome e =
-    let e = {|named = effect(log("n"), read("in"))|} ^ "\nwhole = " ^ e in
+    let e = {|named => effect(log("n"), read("in"))|} ^ "\nwhole => " ^ e in
     (* Error positions differ between groupings; the message must not. *)
     let message m =
       match String.rindex_opt m ':' with
       | Some i -> String.sub m i (String.length m - i)
       | None -> m
     in
-    let r, t = run (e ^ "\nmain = async(whole, fn(v, ok(force(v))))\nmain") in
+    let r, t = run (e ^ "\nmain => async(whole, fn(v, ok(force(v))))\nmain") in
     (Result.map_error message r, t)
   in
   let same a b =
@@ -464,8 +468,8 @@ let loop_memory () =
     let before = heap () and peak = ref 0 in
     let alarm = Gc.create_alarm (fun () -> peak := max !peak (heap ())) in
     let r, _ =
-      run ("loop = fn(n, if(=(n,0), ok(()), " ^ step
-           ^ "))\nhead = loop(1000000)\nasync(head, ok)")
+      run ("loop => fn(n, if(=(n,0), ok(()), " ^ step
+           ^ "))\nhead => loop(1000000)\nasync(head, ok)")
     in
     Gc.delete_alarm alarm;
     (* The alarm only rings after a major collection, and a run that needs
@@ -487,7 +491,7 @@ let loop_memory () =
    loop can take. *)
 let long_loops () =
   let gives name body want =
-    let src = "loop = fn(n, " ^ body ^ ")\nasync(loop(1000000), ok)" in
+    let src = "loop => fn(n, " ^ body ^ ")\nasync(loop(1000000), ok)" in
     let r, _ = run src in
     check ("a million steps, " ^ name) (r = Ok want) (fun () -> show r)
   in
@@ -500,12 +504,12 @@ let long_loops () =
   gives "without I/O" (until "ok(())" ("effect(ok(n), " ^ next ^ ")")) "map((ok, 1))";
   gives "nested on the left" (until "ok(7)" ("effect(" ^ next ^ ", " ^ step ^ ")")) "map((ok, 1000000))";
   (* Pure code can wait for a long pure sequence too. *)
-  let r, _ = run "loop = fn(n, if(=(n,0), ok(()), effect(ok(n), defer(loop(pred(n))))))\n\n=(loop(1000000), ok(1))" in
+  let r, _ = run "loop => fn(n, if(=(n,0), ok(()), effect(ok(n), defer(loop(pred(n))))))\n\n=(loop(1000000), ok(1))" in
   check "a million steps, compared with =" (r = Ok "true") (fun () -> show r)
 
 (* Calls that wait for another one are not on the stack of the interpreter. *)
 let deep_recursion () =
-  let down body = "f = fn(n, if(=(n, 0), " ^ body ^ "))\n" in
+  let down body = "f => fn(n, if(=(n, 0), " ^ body ^ "))\n" in
   prints (down "0, n(+)(f(pred(n)))" ^ "f(990000)") "490050495000";
   prints (down "[], cat([n], f(pred(n)))" ^ "len(f(100000))") "100000";
   prints (down "true, and(true, f(pred(n)))" ^ "f(100000)") "true";
@@ -513,13 +517,13 @@ let deep_recursion () =
   prints (down "false, or(false, false, f(pred(n)))" ^ "f(100000)") "false";
   prints (down "false, false(or)(f(pred(n)))" ^ "f(100000)") "false";
   prints (down "true, if(f(pred(n)), true, false)" ^ "f(100000)") "true";
-  prints (down "succ, f(pred(n))" ^ "g = fn(n, if(=(n, 0), 7, f(0)(g(pred(n)))))\ng(100000)") "100007";
+  prints (down "succ, f(pred(n))" ^ "g => fn(n, if(=(n, 0), 7, f(0)(g(pred(n)))))\ng(100000)") "100007";
   prints (down "fn(x, x), fn(x, succ(f(pred(n))(x)))" ^ "f(100000)(5)") "100005";
   prints (down "0, max(f(pred(n)), n)" ^ "f(100000)") "100000";
   prints "fix(fn(self, fn(n, if(=(n, 0), 0, succ(self(pred(n)))))))(100000)" "100000";
   (* Several calls that wait, one after another. *)
   prints (down "0, 1(+)(1(+)(f(pred(n))))(+)(f(0))" ^ "f(100000)") "200000";
-  prints "fib = fn(n, if(<(n, 2), n, fib(pred(n))(+)(fib(n(-)(2)))))\nfib(15)" "610";
+  prints "fib => fn(n, if(<(n, 2), n, fib(pred(n))(+)(fib(n(-)(2)))))\nfib(15)" "610";
   (* What is written can be nested as deep. *)
   prints (down "0, (1, f(pred(n)))" ^ "len(show(f(100000)))") "500001";
   prints (down "0, [f(pred(n))]" ^ "len(show(f(100000)))") "200001";
@@ -527,9 +531,9 @@ let deep_recursion () =
   check "a value nested 300,000 deep is written"
     (match r with Ok s -> String.length s = 1_500_001 | Error _ -> false)
     (fun () -> match r with Ok s -> string_of_int (String.length s) | Error m -> m);
-  fails "x = map((1, x))\nx" "recursion is too deep";
+  fails "x => map((1, x))\nx" "recursion is too deep";
   (* Questions about types are answered the same however deep the program is. *)
-  let small = "small = fn(x, <(succ(x), 5))\n" in
+  let small = "small => fn(x, <(succ(x), 5))\n" in
   prints (small ^ down "sub({1,2}, small), and(true, f(pred(n)))" ^ "f(100000)") "true";
   prints (small ^ down "sub({1,7}, small), or(false, f(pred(n)))" ^ "f(100000)") "false";
   (* A missing base case still ends, and says where. *)
@@ -540,19 +544,19 @@ let deep_recursion () =
       (match r with Error m -> contains m want | Ok _ -> false)
       (fun () -> show r)
   in
-  ends "an argument" "f = fn(n, n(+)(f(succ(n))))\nf(0)" "1:18" 1_000_000;
-  ends "a function" "f = fn(n, f(n)(0))\nf(0)" "1:11" 1_000_000;
-  ends "a condition" "f = fn(n, if(f(n), 1, 2))\nf(0)" "1:14" 1_000_000;
-  ends "a list" "f = fn(n, [n, f(n)])\nf(0)" "1:15" 1_000_000;
-  ends "and" "f = fn(n, and(true, f(n)))\nf(0)" "1:21" 1_000_000;
-  ends "with a question in every call" (small ^ "f = fn(n, and(sub({1,2}, small), f(succ(n))))\nf(0)") "2:19" 1_000_000;
+  ends "an argument" "f => fn(n, n(+)(f(succ(n))))\nf(0)" "1:19" 1_000_000;
+  ends "a function" "f => fn(n, f(n)(0))\nf(0)" "1:12" 1_000_000;
+  ends "a condition" "f => fn(n, if(f(n), 1, 2))\nf(0)" "1:15" 1_000_000;
+  ends "a list" "f => fn(n, [n, f(n)])\nf(0)" "1:16" 1_000_000;
+  ends "and" "f => fn(n, and(true, f(n)))\nf(0)" "1:22" 1_000_000;
+  ends "with a question in every call" (small ^ "f => fn(n, and(sub({1,2}, small), f(succ(n))))\nf(0)") "2:20" 1_000_000;
   (* Through the entries of a map, the interpreter itself is recursive. *)
-  ends "an entry" "f = fn(n, succ(map((1, f(n)))(1)))\nf(0)" "1:21" 10_000;
+  ends "an entry" "f => fn(n, succ(map((1, f(n)))(1)))\nf(0)" "1:22" 10_000;
   ends "fix" "fix(fn(self, fn(n, succ(self(n)))))(0)" "1:25" 1_000_000;
   (* An error leaves nothing behind that waits. *)
   let session = Interp.session (Interp.create (fst (recorder []))) in
   let enter src = Interp.eval_source session src in
-  ignore (enter "f = fn(n, succ(f(n)))\ng = fn(n, if(=(n, 0), 0, succ(g(pred(n)))))\n");
+  ignore (enter "f => fn(n, succ(f(n)))\ng => fn(n, if(=(n, 0), 0, succ(g(pred(n)))))\n");
   let first = enter "f(0)\n" in
   let after = enter "g(900000)\n" in
   check "deep calls after an error in the REPL" (Result.is_error first && after = Ok [ "900000" ])
@@ -568,11 +572,11 @@ let laws () =
     (fun (op, vs) ->
       List.iter
         (fun a ->
-          holds (p "%s(%s(), %s) = %s" op op a a);
-          holds (p "%s(%s, %s()) = %s" op a op a);
+          holds (p "claim(=(%s(%s(), %s), %s))" op op a a);
+          holds (p "claim(=(%s(%s, %s()), %s))" op a op a);
           List.iter (fun b ->
               List.iter (fun c ->
-                  holds (p "%s(%s(%s,%s),%s) = %s(%s,%s(%s,%s))" op op a b c op a op b c))
+                  holds (p "claim(=(%s(%s(%s,%s),%s), %s(%s,%s(%s,%s))))" op op a b c op a op b c))
                 vs)
             vs)
         vs)
@@ -583,7 +587,7 @@ let laws () =
       ("inter", [ "{1,2}"; "{2}"; "{}" ]) ]
 
 let modules () =
-  let project files =
+  let project ?(args = []) ?(convert = true) files =
     let dir = Filename.temp_file "axm" "" in
     Sys.remove dir;
     Sys.mkdir dir 0o755;
@@ -593,17 +597,17 @@ let modules () =
         let parent = Filename.dirname path in
         if not (Sys.file_exists parent) then Sys.mkdir parent 0o755;
         let oc = open_out path in
-        output_string oc src;
+        output_string oc (if convert then as_file name src else src);
         close_out oc)
       files;
     let rt, trace = recorder [] in
     let out = ref [] in
     let r =
-      Interp.run_file (Interp.create rt) ~print:(fun s -> out := s :: !out)
+      Interp.run_file ~args (Interp.create rt) ~print:(fun s -> out := s :: !out)
         (Filename.concat dir "main.axm")
     in
     agree (String.concat "\n" (List.map snd files))
-      (Check.file (Filename.concat dir "main.axm")) r;
+      (Check.file ~args (Filename.concat dir "main.axm")) r;
     (r, String.concat ";" (List.rev !out), trace ())
   in
   let shown r = match r with Ok () -> "ok" | Error e -> e in
@@ -617,108 +621,111 @@ let modules () =
       (fun () -> shown r ^ " / " ^ t)
   in
   good "relative imports"
-    [ ("main.axm", "L = import(\"lib/a\")\nL(f)(1)\nL(B)(g)(1)");
-      ("lib/a.axm", "B = import(\"../b\")\nf = fn(x, B(g)(x)(+)(1))");
-      ("b.axm", "g = fn(x, x(*)(10))") ]
-    "11;10";
+    [ ("main.axm", "L => import(\"lib/a\")\n[L(f)(1), L(B)(g)(1)]");
+      ("lib/a.axm", "B => import(\"../b\")\nf => fn(x, B(g)(x)(+)(1))");
+      ("b.axm", "g => fn(x, x(*)(10))") ]
+    "[11, 10]";
   good "circular imports"
-    [ ("main.axm", "A = import(\"a\")\nA(even)(10)");
-      ("a.axm", "B = import(\"b\")\nk = B(one)\neven = fn(n, if(=(n,0), true, B(odd)(pred(n))))");
-      ("b.axm", "A = import(\"a\")\none = 1\ntwo = A(k)(+)(1)\nodd = fn(n, if(=(n,0), false, A(even)(pred(n))))") ]
+    [ ("main.axm", "A => import(\"a\")\nA(even)(10)");
+      ("a.axm", "B => import(\"b\")\nk => B(one)\neven => fn(n, if(=(n,0), true, B(odd)(pred(n))))");
+      ("b.axm", "A => import(\"a\")\none => 1\ntwo => A(k)(+)(1)\nodd => fn(n, if(=(n,0), false, A(even)(pred(n))))") ]
     "true";
   bad "circular values"
-    [ ("main.axm", "A = import(\"a\")");
-      ("a.axm", "B = import(\"b\")\nx = B(y)");
-      ("b.axm", "A = import(\"a\")\ny = A(x)") ]
+    [ ("main.axm", "import(\"a\")(x)");
+      ("a.axm", "B => import(\"b\")\nx => B(y)");
+      ("b.axm", "A => import(\"a\")\ny => A(x)") ]
     "circular dependency" "";
   (* A proof in a module is checked on import, as a claim is. *)
   let wrong = "proof(Number, fn(x, =(x(*)(x), x)))" in
   bad "a false proof in a module"
-    [ ("main.axm", "L = import(\"lib\")\nmain = log(\"no\")"); ("lib.axm", "a = 1\n" ^ wrong) ]
-    "lib.axm:2:1: the law does not hold for Number" "";
+    [ ("main.axm", "L => import(\"lib\")\nlog(\"no\")"); ("lib.axm", "a => 1\n" ^ wrong) ]
+    "lib.axm:3:7: the law does not hold for Number" "";
   bad "a false proof behind another module"
-    [ ("main.axm", "open(import(\"a\"))\nmain = log(\"no\")"); ("a.axm", "B = import(\"b\")"); ("b.axm", "(" ^ wrong ^ ")") ]
-    "b.axm:1:2: the law does not hold for Number" "";
+    [ ("main.axm", "A => import(\"a\")\nlog(\"no\")"); ("a.axm", "B => import(\"b\")"); ("b.axm", wrong) ]
+    "b.axm:1:7: the law does not hold for Number" "";
   bad "a false proof about a function of the module"
-    [ ("main.axm", "L = import(\"lib\")"); ("lib.axm", "proof(Number, fn(x, =(f(x), x)))\nf = fn(x, x(+)(1))") ]
-    "lib.axm:1:1: the law does not hold for Number" "";
+    [ ("main.axm", "import(\"lib\")"); ("lib.axm", "proof(Number, fn(x, =(f(x), x)))\nf => fn(x, x(+)(1))") ]
+    "lib.axm:3:7: the law does not hold for Number" "";
   good "a proof that holds, and one that is not proven"
-    [ ("main.axm", "L = import(\"lib\")\nL(a)");
-      ("lib.axm", "a = 1\nproof(Number, fn(x, =(x(+)(a), a(+)(x))))\nproof(Integer, fn(x, x(*)(x)(*)(x)(≠)(x(+)(1))))") ]
+    [ ("main.axm", "L => import(\"lib\")\nL(a)");
+      ("lib.axm", "a => 1\nproof(Number, fn(x, =(x(+)(a), a(+)(x))))\nproof(Integer, fn(x, x(*)(x)(*)(x)(≠)(x(+)(1))))") ]
     "1";
-  good "other bare expressions of a module are not computed"
-    [ ("main.axm", "L = import(\"lib\")\nL(a)"); ("lib.axm", "a = 1\n5\n1(/)(0)") ] "1";
+  bad "a wrong value in a library, of a name that is not exported"
+    [ ("main.axm", "L => import(\"lib\")\nL(a)"); ("lib.axm", "let(a => 1, b => 1(/)(0), map(a => a))") ] "lib.axm:1:18: division by zero" "";
+  bad "a name of a library that is not exported"
+    [ ("main.axm", "open(import(\"lib\"))\nb"); ("lib.axm", "let(a => 1, b => 2, map(a => a))") ] "`b` is not bound" "";
   good "a function of the module that is called proof"
-    [ ("main.axm", "L = import(\"lib\")\nL(a)"); ("lib.axm", "a = 1\nproof = fn((x, y), 1(/)(0))\n" ^ wrong) ]
+    [ ("main.axm", "L => import(\"lib\")\nL(a)"); ("lib.axm", "a => 1\nproof => fn((x, y), ())\n" ^ wrong) ]
     "1";
   bad "a false proof in a module read at run time"
-    [ ("main.axm", "main = async(import(cat(\"li\", \"b\")), fn(m, log(\"no\")))"); ("lib.axm", wrong) ]
+    [ ("main.axm", "async(import(cat(\"li\", \"b\")), fn(m, log(\"no\")))"); ("lib.axm", wrong) ]
     "the law does not hold for Number" "";
   (* open in a let *)
-  let lib = [ ("lib.axm", "two = 2\ninc = fn(x, x(+)(1))\nhalf = fn(n, 1(/)(n))") ] in
+  let lib = [ ("lib.axm", "two => 2\ninc => fn(x, x(+)(1))\nhalf => fn(n, 1(/)(n))") ] in
   good "let: all names of an import"
-    (("main.axm", "let((x, inc(two)), open(L), (L, import(\"lib\")), x)\nL = import(\"lib\")\nfn(two, let(open(L), (a, two), (a, inc(a))))(7)") :: lib)
-    "3;(2, 3)";
+    (("main.axm", "[let((x, inc(two)), open(L), (L, import(\"lib\")), x), let(L => import(\"lib\"), fn(two, let(open(L), (a, two), (a, inc(a))))(7))]") :: lib)
+    "[3, (2, 3)]";
   bad "let: an L from around it that is no import"
-    (("main.axm", "L = import(\"lib\")\nfn(L, let(open(L), two))(1)") :: lib)
+    (("main.axm", "L => import(\"lib\")\nfn(L, let(open(L), two))(1)") :: lib)
     "`open` can only take all names of an import" "";
   bad "let: an error in a library"
-    (("main.axm", "open(import(\"lib\"), half)\n\nlet((b, half(a)), (a, 0), b)") :: lib)
+    (("main.axm", "open(import(\"lib\"), half)\nlet((b, half(a)), (a, 0), b)") :: lib)
     "main.axm:3:9: division by zero\n  inside " "";
   good "let: files that import each other"
-    [ ("main.axm", "A = import(\"a\")\nA(f)(1)");
-      ("a.axm", "f = fn(x, let((y, two), open(import(\"b\")), y(+)(x)))\ng = fn(x, let((z, w), (w, x), z))");
-      ("b.axm", "A = import(\"a\")\ntwo = A(g)(2)") ]
+    [ ("main.axm", "A => import(\"a\")\nA(f)(1)");
+      ("a.axm", "f => fn(x, let((y, two), open(import(\"b\")), y(+)(x)))\ng => fn(x, let((z, w), (w, x), z))");
+      ("b.axm", "A => import(\"a\")\ntwo => A(g)(2)") ]
     "3";
   bad "a missing static import is found in a branch that never runs"
     [ ("main.axm", "if(true, 1, import(\"gone\"))") ]
     "main.axm:1:13: cannot load module" "";
   (* open *)
-  let lib = [ ("lib.axm", "two = 2\ninc = fn(x, x(+)(1))\nlen = fn(_, 7)") ] in
+  let lib = [ ("lib.axm", "two => 2\ninc => fn(x, x(+)(1))\nlen => fn(_, 7)") ] in
   let opens name src want = good ("open: " ^ name) (("main.axm", src) :: lib) want in
   let closed name src want = bad ("open: " ^ name) (("main.axm", src) :: lib) want "" in
-  opens "listed names" "L = import(\"lib\")\nopen(L, two, inc)\ninc(two)\nlen([1])" "3;1";
-  opens "all names" "L = import(\"lib\")\nopen(L)\ninc(two)\nlen([1])" "3;7";
-  opens "before the import" "open(L)\ninc(two)\nL = import(\"lib\")" "3";
-  opens "an import in place" "open(import(\"lib\"), two)\ntwo\nlen([1])" "2;1";
+  opens "listed names" "L => import(\"lib\")\nopen(L, two, inc)\n[inc(two), len([1])]" "[3, 1]";
+  opens "all names" "L => import(\"lib\")\nopen(L)\n[inc(two), len([1])]" "[3, 7]";
+  opens "before the import" "open(L)\ninc(two)\nL => import(\"lib\")" "3";
+  opens "an import in place" "open(import(\"lib\"), two)\n[two, len([1])]" "[2, 1]";
   opens "all names of an import in place" "open(import(\"lib\"))\ninc(two)" "3";
-  opens "any map, if the names are listed" "m = map((a, 1), (b, 2))\nopen(m, b, a)\na(-)(b)" "-1";
+  opens "any map, if the names are listed" "m => map((a, 1), (b, 2))\nopen(m, b, a)\na(-)(b)" "-1";
   opens "a default" "open(map((a, 1), (_, 5)), a, b)\n[a, b]" "[1, 5]";
-  opens "the same name twice" "L = import(\"lib\")\nopen(L)\nopen(L, inc)\ninc = L(inc)\ntwo = 2\ninc(two)" "3";
-  closed "another value" "open(import(\"lib\"), two)\ntwo = 3" "main.axm:2:1: `two` is bound twice: unification of 2 and 3 fails";
-  closed "another function" "inc = fn(x, x)\nopen(import(\"lib\"))"
-    "main.axm:2:1: `inc` is bound twice: cannot decide whether two functions are equal";
-  closed "a name that is not there" "open(import(\"lib\"), tow)" "main.axm:1:21: key tow is not in the domain";
-  closed "a module that is not there" "open(import(\"gone\"))" "main.axm:1:6: cannot load module";
-  closed "a map without a list" "m = map((a, 1))\nopen(m)" "main.axm:2:6: `open` can only take all names of an import";
-  closed "the first binding counts" "L = 1\nL = import(\"lib\")\nopen(L)" "main.axm:3:6: `open` can only take all names";
-  closed "not a module" "open(3, a)" "main.axm:1:9: `open` expects a module, got Number 3";
+  opens "the same name twice" "L => import(\"lib\")\nopen(L)\nopen(L, inc)\ninc => L(inc)\ntwo => 2\ninc(two)" "3";
+  closed "another value" "open(import(\"lib\"), two)\ntwo => 3\n1" "main.axm:3:1: `two` is bound twice: unification of 2 and 3 fails";
+  closed "another function" "inc => fn(x, x)\nopen(import(\"lib\"))\n1"
+    "main.axm:3:1: `inc` is bound twice: cannot decide whether two functions are equal";
+  closed "a name that is not there" "open(import(\"lib\"), tow)\n1" "main.axm:2:21: key tow is not in the domain";
+  closed "a module that is not there" "open(import(\"gone\"))\n1" "main.axm:2:6: cannot load module";
+  closed "a map without a list" "m => map((a, 1))\nopen(m)\n1" "main.axm:3:6: `open` can only take all names of an import";
+  closed "the first binding counts" "L => 1\nL => import(\"lib\")\nopen(L)\n1" "main.axm:4:6: `open` can only take all names";
+  closed "not a module" "open(3, a)\n1" "main.axm:2:9: `open` expects a module, got Number 3";
   good "open: names go on through a module that opens another"
-    [ ("main.axm", "open(import(\"a\"))\nx(+)(y)"); ("a.axm", "open(import(\"b\"))\ny = 1"); ("b.axm", "x = 2") ]
+    [ ("main.axm", "open(import(\"a\"))\nx(+)(y)"); ("a.axm", "let(open(import(\"b\")), y => 1, map(x => x, y => y))"); ("b.axm", "x => 2") ]
     "3";
   good "open: files that open each other"
-    [ ("main.axm", "open(import(\"a\"))\nf(1)\ng(1)");
-      ("a.axm", "open(import(\"b\"))\nf = fn(x, x(+)(1))"); ("b.axm", "open(import(\"a\"))\ng = fn(x, f(f(x)))") ]
-    "2;3";
+    [ ("main.axm", "open(import(\"a\"))\n[f(1), g(1)]");
+      ("a.axm", "let(open(import(\"b\")), f => fn(x, x(+)(1)), map(f => f, g => g))");
+      ("b.axm", "let(open(import(\"a\")), g => fn(x, f(f(x))), map(f => f, g => g))") ]
+    "[2, 3]";
   good "open: the way to a value is the shortest one"
-    [ ("main.axm", "open(import(\"a\"))\ng(+)(h)"); ("a.axm", "open(import(\"b\"))\nopen(import(\"c\"))");
-      ("b.axm", "open(import(\"a\"))\nh = 6"); ("c.axm", "g = 5") ]
+    [ ("main.axm", "open(import(\"a\"))\ng(+)(h)"); ("a.axm", "let(open(import(\"b\")), open(import(\"c\")), map(g => g, h => h))");
+      ("b.axm", "open(import(\"a\"))\nh => 6"); ("c.axm", "g => 5") ]
     "11";
   (* An error in a library is reported at the call that led there. *)
   let lib =
     [ ("lib.axm",
-       "half = fn(n, 10(/)(n))\n\
-        outer = fn(n, half(n)(+)(1))\n\
-        each = fn((h, n), h(n))\n\
-        after = fn((h, n), let((x, h(1)), half(n)))\n\
-        later = fn((h, n), cat([n], defer(later(h, h(n)))))\n\
-        two = fn(x, fn(y, x(/)(y)))\n\
-        try = fn((h, n), if(sub({1}, fn(v, h(v)(>)(0))), half(n), 0))\n\
-        record = fn(n, map((a, half(n))))\n\
-        assumes = fn(m, let((x, proof(Number, fn(v, m(2)))), m(2)))\n\
-        limited = fn((h, n), on(fn(v, h(v)), half)(n))\n\
-        find = fn((m, k), m(k))\n\
-        pick = fn((h, n), h(n))") ]
+       "half => fn(n, 10(/)(n))\n\
+        outer => fn(n, half(n)(+)(1))\n\
+        each => fn((h, n), h(n))\n\
+        after => fn((h, n), let((x, h(1)), half(n)))\n\
+        later => fn((h, n), cat([n], defer(later(h, h(n)))))\n\
+        two => fn(x, fn(y, x(/)(y)))\n\
+        try => fn((h, n), if(sub({1}, fn(v, h(v)(>)(0))), half(n), 0))\n\
+        record => fn(n, map((a, half(n))))\n\
+        assumes => fn(m, let((x, proof(Number, fn(v, m(2)))), m(2)))\n\
+        limited => fn((h, n), on(fn(v, h(v)), half)(n))\n\
+        find => fn((m, k), m(k))\n\
+        pick => fn((h, n), h(n))") ]
   in
   let blames name src at place =
     let r, _, _ = project (("main.axm", "open(import(\"lib\"))\n" ^ src) :: lib) in
@@ -729,29 +736,29 @@ let modules () =
        | Ok () -> false)
       (fun () -> shown r)
   in
-  blames "a call" "half(0)" "2:1" "1:14";
-  blames "the last call in this file" "f = fn(n, half(n))\nf(0)" "2:11" "1:14";
-  blames "calls between functions of the library are left out" "outer(0)" "2:1" "1:14";
-  blames "a function that the library gets" "each(half, 0)" "2:1" "1:14";
-  blames "a call in a function that the library calls" "each(fn(n, half(n)), 0)" "2:12" "1:14";
-  blames "after a function from here has returned" "after(fn(v, succ(v)), 0)" "2:1" "1:14";
-  blames "a built-in that calls the library" "head(lmap(half, [1, 0]))\n\nhead(tail(lmap(half, [1, 0])))" "4:11" "1:14";
-  blames "after deep calls" "f = fn(n, if(=(n, 0), 0, succ(f(pred(n)))))\n\nhalf(mod(f(20000), 2))" "4:1" "1:14";
-  blames "inside deep calls" "f = fn(n, if(=(n, 0), half(0), succ(f(pred(n)))))\n\nf(20000)" "2:23" "1:14";
-  blames "after an argument" "f = fn(n, if(=(n, 0), 0, succ(f(pred(n)))))\nd = after(fn(v, half(f(v))), 0)\n\n1" "3:5" "1:14";
-  blames "a value that is computed later" "xs = later(half, 10)\n\nhead(tail(xs))\nn = head(tail(tail(xs)))\n\nk = 1\nhead(tail(later(half, 0)))" "8:11" "1:14";
-  blames "a deferred value" "x = defer(half(0))\nx(+)(1)" "2:11" "1:14";
-  blames "a value in a map" "r = record(0)\n\nr(a)" "2:5" "1:14";
-  blames "a second argument" "g = two(1)\ng(0)" "3:1" "6:19";
-  blames "after a question about a type" "try(fn(v, succ(v)), 0)" "2:1" "1:14";
-  blames "a continuation" "main = async(ok(0), half)" "2:8" "1:14";
-  blames "a claim" "half(0) = 1" "2:1" "1:14";
-  blames "after a domain that cannot be decided" "limited(fn(v, =(fn(x, 1), fn(x, 2))), 0)" "2:1" "1:14";
+  blames "a call" "half(0)" "3:1" "2:15";
+  blames "the last call in this file" "f => fn(n, half(n))\nf(0)" "3:12" "2:15";
+  blames "calls between functions of the library are left out" "outer(0)" "3:1" "2:15";
+  blames "a function that the library gets" "each(half, 0)" "3:1" "2:15";
+  blames "a call in a function that the library calls" "each(fn(n, half(n)), 0)" "3:12" "2:15";
+  blames "after a function from here has returned" "after(fn(v, succ(v)), 0)" "3:1" "2:15";
+  blames "a built-in that calls the library" "[head(lmap(half, [1, 0])),\nhead(tail(lmap(half, [1, 0])))]" "4:11" "2:15";
+  blames "after deep calls" "f => fn(n, if(=(n, 0), 0, succ(f(pred(n)))))\nhalf(mod(f(20000), 2))" "4:1" "2:15";
+  blames "inside deep calls" "f => fn(n, if(=(n, 0), half(0), succ(f(pred(n)))))\n\nf(20000)" "3:24" "2:15";
+  blames "after an argument" "f => fn(n, if(=(n, 0), 0, succ(f(pred(n)))))\nd => after(fn(v, half(f(v))), 0)\nd" "4:6" "2:15";
+  blames "a value that is computed later" "xs => later(half, 10)\nn => head(tail(tail(xs)))\n[head(tail(xs)), head(tail(later(half, 0)))]" "5:28" "2:15";
+  blames "a deferred value" "x => defer(half(0))\nx(+)(1)" "3:12" "2:15";
+  blames "a value in a map" "r => record(0)\nr(a)" "3:6" "2:15";
+  blames "a second argument" "g => two(1)\ng(0)" "4:1" "7:20";
+  blames "after a question about a type" "try(fn(v, succ(v)), 0)" "3:1" "2:15";
+  blames "a continuation" "async(ok(0), half)" "3:1" "2:15";
+  blames "a claim" "claim(=(half(0), 1), 1)" "3:9" "2:15";
+  blames "after a domain that cannot be decided" "limited(fn(v, =(fn(x, 1), fn(x, 2))), 0)" "3:1" "2:15";
   let r, _, _ = project (("main.axm", "open(import(\"lib\"))\nfind(map((1, fn(n, half(n))(0))), 5)") :: lib) in
   check "blame: after a value that is tried and fails"
-    (match r with Error e -> contains e "/main.axm:2:1: key 5 is not in the domain of the map\n  inside " | _ -> false)
+    (match r with Error e -> contains e "/main.axm:3:1: key 5 is not in the domain of the map\n  inside " | _ -> false)
     (fun () -> shown r);
-  blames "a value that failed before" "assumes(map((1, true), (2, half(0))))" "2:28" "1:14";
+  blames "a value that failed before" "assumes(map((1, true), (2, half(0))))" "3:28" "2:15";
   let stays name files want =
     let r, _, _ = project files in
     check ("blame: " ^ name)
@@ -759,16 +766,70 @@ let modules () =
       (fun () -> shown r)
   in
   stays "an error in this file" (("main.axm", "open(import(\"lib\"))\neach(fn(n, 1(/)(n)), 0)") :: lib)
-    "/main.axm:2:12: division by zero";
-  stays "a library that fails on its own" [ ("main.axm", "open(import(\"lib\"))"); ("lib.axm", "x = 1(/)(0)") ]
-    "/lib.axm:1:5: division by zero";
-  stays "a library that fails, after a call" [ ("main.axm", "f = fn(x, x)\nf(1)\nL = import(\"lib\")"); ("lib.axm", "x = 1(/)(0)") ]
-    "/lib.axm:1:5: division by zero";
+    "/main.axm:3:12: division by zero";
+  stays "a library that fails on its own" [ ("main.axm", "open(import(\"lib\"))\nx"); ("lib.axm", "x => 1(/)(0)") ]
+    "/lib.axm:2:6: division by zero";
+  stays "a library that fails, after a call" [ ("main.axm", "f => fn(x, x)\nL => import(\"lib\")\nf(L(x))"); ("lib.axm", "x => 1(/)(0)") ]
+    "/lib.axm:2:6: division by zero";
+  (* A file is one expression. *)
+  let one name src want =
+    let r, _, _ = project ~convert:false [ ("main.axm", src) ] in
+    check ("file: " ^ name) (match r with Error e -> contains e want | Ok () -> false) (fun () -> shown r)
+  in
+  one "empty" "-- nothing\n" "main.axm:2:1: a file is one expression, and this one is empty";
+  one "two expressions" "1\n2" "main.axm:2:1: a file is one expression, which ends above";
+  one "a binding" "x => 1\n-- a comment\n\nx" "main.axm:4:1: a file is one expression, which ends above";
+  one "an old binding" "x = 1\n\nx" "main.axm:1:3: `=` only compares; a name gets its value in let(x => ..., body)";
+  one "an old claim" "1(+)(1) = 2" "main.axm:1:9: `=` only compares; write claim(=(a, b), body)";
+  one "open alone" "open(import(\"lib\"))\n" "main.axm:1:1: `open` stands among the names of a `let`";
+  good "file: comments and empty lines around it" [ ("main.axm", "\n-- one\n\n1(+)(1) -- two\n\n-- three\n") ] "2";
+  good "file: names in claims in names"
+    [ ("main.axm", "let(x => 1, claim(=(x, 1), let(y => x(+)(1), claim(=(y, 2), [x, y]))))") ] "[1, 2]";
+  (* What a library exports *)
+  let user = ("main.axm", "let(open(import(\"lib\")), f(1))") in
+  good "file: a map under a key of another name" [ user; ("lib.axm", "let(g => succ, map(f => g))") ] "2";
+  bad "file: a library that ends in another value" [ user; ("lib.axm", "let(f => succ, union(map(f => f), map(g => 1)))") ]
+    "list the names" "";
+  good "file: any map, if the names are listed"
+    [ ("main.axm", "let(open(import(\"lib\"), f), f(1))"); ("lib.axm", "union(map(f => succ), map(g => 1))") ] "2";
+  good "file: with parameters"
+    [ ("main.axm", "let(A => import(\"lib\")(1), B => import(\"lib\")(2), [A(f)(1), B(f)(1)])");
+      ("lib.axm", "fn(n, let(f => fn(x, x(+)(n)), map(f => f)))") ]
+    "[2, 3]";
+  good "file: a function keeps the mark of its claim"
+    [ ("main.axm", "let(open(import(\"lib\")), top(1, 3, 2))");
+      ("lib.axm", "let(top => fn((x, y), if(x(>)(y), x, y)), claim(Semigroup(Number, top), map(top => top)))") ]
+    "3";
+  bad "circular imports without a map of names"
+    [ ("main.axm", "import(\"a\")"); ("a.axm", "import(\"b\")(1)"); ("b.axm", "fn(x, import(\"a\"))") ]
+    "circular import: the value of" "";
+  (* Running a file *)
+  let runs ?(args = []) src want log =
+    let r, out, t = project ~args [ ("main.axm", src) ] in
+    check ("run: " ^ src)
+      (match r with Ok () -> out = want && t = log | Error e -> contains e want && t = log)
+      (fun () -> shown r ^ " / " ^ out ^ " / " ^ t)
+  in
+  runs ~args:[ "a"; "b c" ] "fn(args, args)" "[\"a\", \"b c\"]" "";
+  runs "fn(args, args)" "[]" "";
+  runs ~args:[ "a" ] "fn(args, log(head(args)))" "" "log a";
+  runs ~args:[ "a" ] "on(List(String), len)" "1" "";
+  runs ~args:[ "a" ] "1" "1" "";
+  runs "fn(args, err(\"use: x\"))" "err: use: x" "";
+  runs "err(\"no\")" "err: no" "";
+  runs "ok(5)" "" "";
+  runs "log(\"x\")" "" "log x";
+  runs "[log(\"x\")](=)(1)" "false" "";
+  runs "fn((a, b), a)" "not of a list of texts" "";
+  runs "fn((), 1)" "not of a list of texts" "";
+  runs "Monoid" "not of a list of texts" "";
+  runs "div" "not of a list of texts" "";
+  runs "on(Monoid, fn(m, 1))" "not of a list of texts" "";
   bad "a dynamic import is an effect"
     [ ("main.axm",
-       "load = fn(n, import(cat(\"p/\", n)))\n\
-        main = effect(async(load(\"one\"), fn(m, log(m(v)))), async(load(\"bad\"), fn(m, log(m(v)))))");
-      ("p/one.axm", "v = 1"); ("p/bad.axm", "v = 1(/)(0)") ]
+       "load => fn(n, import(cat(\"p/\", n)))\n\
+        effect(async(load(\"one\"), fn(m, log(m(v)))), async(load(\"bad\"), fn(m, log(m(v)))))");
+      ("p/one.axm", "v => 1"); ("p/bad.axm", "v => 1(/)(0)") ]
     "division by zero" "log 1";
   (* A dynamic import is not cached either: the file is read each time. *)
   let dir = Filename.temp_file "axm" "" in
@@ -780,10 +841,10 @@ let modules () =
     output_string oc src;
     close_out oc
   in
-  save "p.axm" "v = 1";
+  save "p.axm" "map(v => 1)";
   save "main.axm"
-    "name = \"p\"\nshow = async(import(cat(name)), fn(m, log(m(v))))\n\
-     main = effect(show, write(\"p\", \"v = 2\"), show)";
+    "let(name => \"p\", show => async(import(cat(name)), fn(m, log(m(v)))),\n\
+     effect(show, write(\"p\", \"map(v => 2)\"), show))";
   let rt, trace = recorder [] in
   let rt = { rt with write = (fun _ s -> save "p.axm" s; Ok ()) } in
   let r = Interp.run_file (Interp.create rt) ~print:ignore (file "main.axm") in
@@ -828,7 +889,11 @@ let random_lets () =
     let names = List.map func (Array.to_list functions) @ own in
     let body = num 2 [||] in
     let file =
-      String.concat "\n" (List.map (fun (l, r) -> l ^ " = " ^ r) (shuffle (names @ claim))) ^ "\n" ^ body
+      String.concat "\n"
+        (shuffle
+           (List.map (fun (l, r) -> l ^ " => " ^ r) names
+           @ List.map (fun (l, r) -> p "claim(=(%s, %s))" l r) claim))
+      ^ "\n" ^ body
     in
     let pairs l = String.concat ", " (List.map (fun (x, e) -> p "(%s, %s)" x e) l) in
     let claimed = List.map (fun (l, r) -> p "=(%s, %s)" l r) claim in
@@ -856,12 +921,18 @@ let sessions () =
     check ("session: " ^ src) (got = want) (fun () ->
         match r with Ok l -> String.concat ";" l | Error e -> e)
   in
-  step "x = 1" (Some "");
-  step "x = 2" None;
+  step "x => 1" (Some "");
+  step "x => 2" None;
   step "x" (Some "1");
-  step "y = 1(/)(0)" None;
-  step "y = x(+)(1)" (Some "");
+  step "y => 1(/)(0)" None;
+  step "y => x(+)(1)" (Some "");
   step "y" (Some "2");
+  (* A claim without a body is for the lines after it. *)
+  step "top => fn((a, b), if(a(>)(b), a, b))" (Some "");
+  step "top(1, 3, 2)" None;
+  step "claim(Semigroup(Number, top))\ntop(1, 3, 2)" (Some "3");
+  step "top(4, 5, 6)" (Some "6");
+  step "claim(=(top(1, 2), 1))" None;
   List.iter
     (fun (src, want) ->
       check ("incomplete: " ^ src) (Lexer.incomplete src = want) (fun () -> "wrong"))
@@ -884,7 +955,7 @@ let examples () =
   check "graph.axm" (r = (Ok (), "log graph.axm: every claim holds")) (show r);
   let r = go "hello.axm" in
   check "hello.axm"
-    (r = (Error "main: no such file: no-such-file", "log hello, axm;read no-such-file"))
+    (r = (Error "err: no such file: no-such-file", "log hello, axm;read no-such-file"))
     (show r)
 
 (* examples/lib/bernoulli.axm against the usual recurrence, with B(1) = 1/2:
@@ -947,7 +1018,7 @@ let random () =
   in
   let fine = ref 0 in
   for _ = 1 to 30_000 do
-    let src = "x = 1\n" ^ gen 3 in
+    let src = "x => 1\n" ^ gen 3 in
     match run src with
     | Ok _, _ -> incr fine
     | Error _, _ -> ()
@@ -966,7 +1037,7 @@ let substitution () =
       "map((a, true))"; "Number"; "neg"; "fn(x, x(2))" ]
   in
   let result m src =
-    let r = Interp.eval_source (Interp.session (Interp.create (fst (recorder [])))) ("A = " ^ m ^ "\n" ^ src) in
+    let r = Interp.eval_source (Interp.session (Interp.create (fst (recorder [])))) ("A => " ^ m ^ "\n" ^ src) in
     match r with
     | Error _ -> "error"
     | Ok l ->
@@ -1029,7 +1100,7 @@ let equality () =
   (* `_` is a pattern, not a value. *)
   List.iter
     (fun src -> fails src "`_` is not a value")
-    [ "_"; "=(_, 10)"; "=(_, _)"; "x = _"; "[1, _]"; "(1, _)"; "{_}"; "neg(_)"; "_(1)"; "defer(_)"; "fn(x, _)";
+    [ "_"; "=(_, 10)"; "=(_, _)"; "x => _"; "[1, _]"; "(1, _)"; "{_}"; "neg(_)"; "_(1)"; "defer(_)"; "fn(x, _)";
       "map((1, _))"; "map((_, _))"; "map((1, 2))(_)"; "get(map((1, 2)), _)"; "if(true, 1, _)" ]
 
 let () =
