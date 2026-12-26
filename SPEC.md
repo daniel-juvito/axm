@@ -1392,22 +1392,19 @@ Where the law asks for the first element of an unknown list, or whether it is `[
 proof(List(Number), fn(xs, or(xs = [], ([head(xs)] ++ tail(xs)) = xs)))    -- passed
 ```
 
-`len`, `head`, `tail`, `cat`, `take` and `split` are known for unknown lists, and `lmap`, `filter` and `fold` for lists of a known length. A function that calls itself is followed as far as it goes. If the length is known, that is to the end:
+`len`, `head`, `tail`, `cat`, `take` and `split` are known for unknown lists. For `lmap`, `filter` and `fold`, and for functions that call themselves, a law about lists of any length is proven by induction (see below). If the length is known, they are followed to the end:
 
 ```
 rev  => fn(xs, if(xs = [], [], rev(tail(xs)) ++ [head(xs)]))
 
 proof(×(Number, Number, Number), fn((a, b, c), rev([a, b, c]) = [c, b, a]))    -- passed
-proof(List(Number), fn(xs, rev(rev(xs)) = xs))                                -- a warning
 ```
-
-The last law holds, but it needs a proof by induction on a list, which the checker does not do yet.
 
 `List(T)` has finite lists only, so a law about it says nothing about infinite ones.
 
 ### Proof by Induction
 
-A law about a function that calls itself is proven by induction, if one of its variables is a whole number with a lower bound. There is nothing to write for it:
+A law about a function that calls itself is proven by induction, if one of its variables is a whole number with a lower bound, or a list. There is nothing to write for it:
 
 ```
 Natural  => fn(n, and(Integer(n), not(n < 0)))
@@ -1421,7 +1418,19 @@ proof(Natural, fn(n, (3 * sum_to(n)) = (n * (n + 1))))                         -
 
 The law is proven for `n`, where it may be used for every smaller number of the type, and for all values of the other variables. For the lowest `n` there is nothing smaller, so there it has to hold by itself. This is strong induction, so it also works for a function that halves `n` with `div(n, 2)`.
 
-The functions in the law must have a result for all these numbers. The checker proves that too, in the same way. Otherwise `lost => fn(n, lost(n) + 1)` would prove `lost(n) = (lost(n) + 1)`.
+For a list `xs`, the induction is on its length: the law may be used for every shorter list. `lmap`, `filter` and `fold` go through a list, so laws about them are proven in the same way:
+
+```
+Numbers  => List(Number)
+
+proof(×(Numbers, Numbers), fn((xs, ys), rev(xs ++ ys) = (rev(ys) ++ rev(xs))))    -- passed
+proof(Numbers, fn(xs, len(rev(xs)) = len(xs)))                                     -- passed
+proof(×(Number, Numbers), fn((k, xs),
+  fold(+, 0, lmap(fn(x, k * x), xs)) = (k * fold(+, 0, xs))))                      -- passed
+proof(Numbers, fn(xs, rev(xs) = xs))                                               -- rejected: not for [1, 2]
+```
+
+The functions in the law must have a result for all these numbers and lists. The checker proves that too, in the same way. Otherwise `lost => fn(n, lost(n) + 1)` would prove `lost(n) = (lost(n) + 1)`.
 
 If the induction does not succeed, that says nothing about the law. It gives a warning, which says how far it came:
 
@@ -1432,7 +1441,12 @@ proof(Natural, fn(n, cubes(n) = (sum_to(n) * sum_to(n))))
 -- this law is not proven; induction on n: proven for n = 0, but not the step from n - 1 to n
 ```
 
-This law is true, but it needs the first law about `sum_to`, and a law cannot use another one yet.
+This law is true, but it needs the first law about `sum_to`, and a law cannot use another one yet. The same goes for this one, which needs the law about `rev(xs ++ ys)`:
+
+```
+proof(Numbers, fn(xs, rev(rev(xs)) = xs))
+-- this law is not proven; induction on xs: proven for xs = [], but not the step to one more element
+```
 
 `Integer` and `Number` have no lowest value, so there is no induction on them.
 
@@ -2639,6 +2653,14 @@ fmap_List   => fn(f, fn(xs, lmap(f, xs)))
 
 Functor(Axm, Axm, List, fmap_List)             =  true
 Functor(Axm, Axm, List, fn(f, fn(xs, [])))     =  true    -- rejected: fmap does not keep the identity
+```
+
+This also holds if `fmap` calls itself, which is proven by induction on the list. If `fmap(f)([])` is `[]`, and `fmap(f)` gives `f(x)` for the first element and then does the same with the rest, it is `lmap`:
+
+```
+fmap_rec  => fn(f, fn(xs, if(xs = [], [], [f(head(xs))] ++ fmap_rec(f)(tail(xs)))))
+
+Functor(Axm, Axm, List, fmap_rec)  =  true
 ```
 
 `Effect` has such a function as well. It is not called a functor here, because two effects cannot be compared, so its laws can be neither proven nor broken, and the claim gives a warning:

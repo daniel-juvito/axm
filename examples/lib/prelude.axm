@@ -120,6 +120,10 @@ let(
 
     Functor(Axm, Axm, List, list_map),
 
+    -- By induction on xss
+    proof(×(List(List(Number)), List(List(Number))), fn((xss, yss),
+      =(concat(cat(xss, yss)), cat(concat(xss), concat(yss))))),
+
     -- first(lmap(f, xs)) is maybe_map(f)(first(xs)), for every f and every list xs
     NatTrans(Axm, Axm, (List, list_map), (Maybe, maybe_map), fn(a, first)),
 
