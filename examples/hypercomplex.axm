@@ -41,6 +41,10 @@ let(
     =(reciprocal(complex)((3, 4)), just((3(/)(25), -4(/)(25)))),
     =(reciprocal(complex)((0, 0)), nothing),
 
+    -- The complex numbers are a field: only 0 has no inverse, because a² + b² is 0
+    -- only if a and b are
+    Field(ring(complex)),
+
     -- ε has no inverse, and neither has 1 + j, because (1 + j)(1 - j) = 0
     =(reciprocal(dual)((0, 1)), nothing),
     =(reciprocal(split_complex)((1, 1)), nothing),

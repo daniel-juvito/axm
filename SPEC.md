@@ -1328,12 +1328,24 @@ proof(Number, fn(x, or(Even(x), Odd(x))))     -- rejected: not for 1/2
 Semigroup(Integer, fn((x,y), mod(x(+)(y), 5)))    =  true
 ```
 
-A product is 0 if one of its factors is, and its sign follows from theirs. So it is proven that `x(*)(x)` is never negative. Apart from that, a product of two variables is taken as a number about which nothing is known: `x(*)(y)(<)(x(*)(y)(+)(1))` is proven, but that `x(*)(x)(+)(1)` is positive is not. A law with too many cases is not proven either. These give a warning.
+A product is 0 if one of its factors is, and its sign follows from theirs. So it is proven that `x(*)(x)` is never negative.
 
-A division by a variable is followed where the variable is known not to be 0:
+A sum of squares is never negative either, and it is 0 only if every square is. In a comparison of degree 2 the checker finds the squares itself, by completing them, as in `x² + x + 1 = (x + 1/2)² + 3/4`:
 
 ```
-proof(Number, fn(x, or(=(x, 0), =(x(/)(x), 1))))    -- passed
+proof(Number, fn(x, +(x(*)(x), x, 1)(>)(0)))                                     -- passed
+proof(×(Number, Number), fn((a,b), not(*(2, a, b)(>)(a(*)(a)(+)(b(*)(b))))))     -- passed: a² + b² - 2ab = (a - b)²
+proof(Number, fn(x, x(-)(1(/)(3))(*)(x(-)(1(/)(3)))(>)(0)))                      -- rejected: not for 1/3
+```
+
+Apart from that, a product of two variables is taken as a number about which nothing is known: `x(*)(y)(<)(x(*)(y)(+)(1))` is proven, but that `*(x, x, x, x)(+)(1)` is positive is not, because its degree is 4. That `x(*)(x)` is never 2 is not proven either: it is true because no fraction is the root of 2, and not because of squares. Each comparison is looked at on its own, and a law with too many cases is not proven. These give a warning.
+
+A division is followed where the divisor is known not to be 0. To compare, the fractions are cleared first, so `x + 1/x < 2` becomes `x² + 1 < 2x` for a positive `x`:
+
+```
+proof(Number, fn(x, or(=(x, 0), =(x(/)(x), 1))))                          -- passed
+proof(Number, fn(x, 1(/)(x(*)(x)(+)(1))(>)(0)))                           -- passed
+proof(Number, fn(x, or(not(x(>)(0)), not(x(+)(1(/)(x))(<)(2)))))          -- passed
 ```
 
 ### Laws about Types with Other Values
@@ -2138,6 +2150,16 @@ With `xor => fn((x, y), ≠(x, y))`:
 (Bool, xor, false, and, true)   : Field        -- so it is a Ring too
 (Integer, +, 0, *, 1)           : Ring         -- not a Field: 1/2 is not an Integer
 (Number, +, 0, *, 1)            : Field
+```
+
+The complex numbers are a Field too. `a + bi` is the pair `(a, b)`, and only `(0, 0)` has no inverse, because `a² + b²` is 0 only if `a` and `b` are (section 10). The parts are fractions, as every `Number` is:
+
+```
+C      => ×(Number, Number)
+cplus  => fn((x, y), let((a, b) => x, (c, d) => y, (a(+)(c), b(+)(d))))
+cmul   => fn((x, y), let((a, b) => x, (c, d) => y, (a(*)(c)(-)(b(*)(d)), a(*)(d)(+)(b(*)(c)))))
+
+Field(C, cplus, (0, 0), cmul, (1, 0))  =  true     -- passed
 ```
 
 Pairs of numbers, added and scaled part by part, are a vector space over the numbers:

@@ -793,7 +793,7 @@ OneOrTwo => map((1, true), (2, true), (_, false))|} in
   types "sub(List(List(List(List(Number)))), List(List(List(Number))))" "false";
   (* Neither provable nor refutable: an error, not a guess. *)
   types "P => fn(x, and(Number(x), =(mod(x, 4), 0)))\nQ => fn(x, and(Number(x), =(mod(x, 2), 0)))\n[sub(P, Q), sub(Q, P)]" "[true, false]";
-  let r, _ = run "P => fn(x, and(Number(x), not(<(x(*)(x), neg(1)))))\nsub(Number, P)" in
+  let r, _ = run "P => fn(x, and(Number(x), ≠(x(*)(x), 2)))\nsub(Number, P)" in
   check "undecided" (match r with Error m -> contains m "cannot decide whether" | _ -> false)
     (fun () -> show r)
 
@@ -981,7 +981,7 @@ let laws_of_types () =
   bool "proof(×(×(Number, Number), Number), fn((p, z), =(+(p)(+)(z), z(+)(+(p)))))" "()";
   fails "=(sq(x(+)(y)), sq(x)(+)(sq(y)))" "tuple (1, 2)";
   fails "=(x(id)(y, 1), x)" "tuple (1, 2)";
-  unknown "not(sq(x)(+)(1)(<)(0))";
+  unknown "≠(sq(x), 2)";
   holds "not(sq(x)(<)(0))";
   holds "or(not(x(<)(0)), not(y(<)(0)), x(*)(y)(>)(0))";
   holds "or(≠(x(*)(y), 0), =(x, 0), =(y, 0))";
@@ -1892,7 +1892,10 @@ let claims () =
       ("Module(G, R, half)", false); ("Module(G, R, twist)", false); ("Module(G, R, fn((r, p), p))", false);
       ("Module(G, R, fn((r, p), (0, 0)))", false); ("Module((Z, max, 0), F5, mul)", false);
       ("Module((V, fst, (0, 0)), R, scale)", false); ("Module(G, (Number, +, 0, -, 0), scale)", false) ];
-  open_ (complex ^ "plus => fn((p, q), (fst(p)(+)(fst(q)), snd(p)(+)(snd(q))))\nclaim(Field(C, plus, (0, 0), m, (1, 0)))")
+  let pairs = "plus => fn((p, q), (fst(p)(+)(fst(q)), snd(p)(+)(snd(q))))\nclaim(Field(C, plus, (0, 0), m, (1, 0)))" in
+  ok (complex ^ pairs) "";
+  (* a + b√2 is a field too, but only because no fraction is the root of 2. *)
+  open_ ("C => ×(Number, Number)\nm => fn((p, q), t(fst(p), snd(p), fst(q), snd(q)))\nt => fn((a, b, c, d), (a(*)(c)(+)(*(2, b, d)), a(*)(d)(+)(b(*)(c))))\n" ^ pairs)
     "the claim Field is not proven: inverses of the multiplication" "";
   (* Broken: the error says which law, and for what. *)
   let wrong src why =
@@ -1966,15 +1969,15 @@ let claims () =
   (* Open: the program runs, with a warning at the claim and at the fold. *)
   ok "claim(Semigroup(Number, max))\nmax(1, 3, 2)" "3";
   ok "P => fn(x, x(>)(0))\n[Magma(P, +), Monoid(P, +, 0), Magma(P, -)]" "[true, false, false]";
-  let g = "g => fn((x, y), if(x(*)(x)(<)(neg(1)), 0, if(x(>)(y), x, y)))\nclaim(Semigroup(Number, g))\n" in
-  open_ "g => fn((x, y), if(x(*)(x)(<)(neg(1)), 0, if(x(>)(y), x, y)))\nclaim(Monoid(fn(x, and(Number(x), not(<(x, 0)))), g, 0))\nsum(g, [1, 5])"
+  let g = "g => fn((x, y), if(=(x(*)(x), 2), 0, if(x(>)(y), x, y)))\nclaim(Semigroup(Number, g))\n" in
+  open_ "g => fn((x, y), if(=(x(*)(x), 2), 0, if(x(>)(y), x, y)))\nclaim(Monoid(fn(x, and(Number(x), not(<(x, 0)))), g, 0))\nsum(g, [1, 5])"
     "`sum` needs a monoid, but `g` is not proven to be one" "5";
   open_ (g ^ "g(1, 3, 2)") "the claim Semigroup is not proven: associativity" "3";
   open_ (g ^ "g(1, 3, 2)") "3 arguments are folded, but `g` is not proven to be associative" "3";
   open_ "claim(Semigroup(Z, max))\nmax(1, 9, 2)" "they are not proven to be in the type of the claim" "9";
   open_ "claim(Semigroup(Z, max))\nasync(read(\"in\"), fn(s, log(max(len(s), 1, 2))))" "they are not proven to be in the type" "";
   ok "claim(Semigroup(Z, max))\nasync(read(\"in\"), fn(s, log(max(mod(len(s), 2), 1, 2))))" "";
-  let r, _ = run (defs ^ "Semigroup(Number, fn((x, y), if(x(*)(x)(<)(neg(1)), y(*)(2), x)))") in
+  let r, _ = run (defs ^ "Semigroup(Number, fn((x, y), if(=(x(*)(x), 2), y(*)(2), x)))") in
   check "an undecided question is an error" (match r with Error m -> contains m "<repl>:6:1: cannot decide whether this is a Semigroup" | _ -> false) (fun () -> show r);
   (* Imported functions keep the mark, and a claim gives it in its body. *)
   let lib = Filename.temp_file "axm" ".axm" in
@@ -3212,6 +3215,112 @@ let metrics () =
   open_ "nearest(Word(Char, 3), hamming)(\"cat\", [\"dog\", \"cot\"])" "map((just, \"cot\"))";
   warned (defs ^ "proof({0}, fn(_, Metric(Word(Char, 3), hamming)))") "too long to follow" "()"
 
+(* Laws about sums of squares, and about inverses. *)
+let squares () =
+  let p = Printf.sprintf in
+  let law t body = p "proof(%s, %s)" t body in
+  let holds t body = passed (law t body) "()" in
+  let open_ t body = warned (law t body) "this law is not proven" "()" in
+  let wrong t body v = rejected (law t body) ("the law does not hold for " ^ v) in
+  let two = "×(Number, Number)" in
+  holds "Number" "fn(x, x(*)(x)(+)(1)(>)(0))";
+  holds "Number" "fn(x, +(x(*)(x), x, 1)(>)(0))";
+  holds "Number" "fn(x, not(x(-)(1)(*)(x(-)(1))(<)(0)))";
+  holds "Number" "fn(x, neg(x(*)(x))(<)(1))";
+  holds "Number" "fn(x, or(=(x, 3), ≠(+(x(*)(x), *(-6, x), 9), 0)))";
+  holds two "fn((a, b), or(and(=(a, 0), =(b, 0)), ≠(a(*)(a)(+)(b(*)(b)), 0)))";
+  holds two "fn((a, b), or(and(=(a, 0), =(b, 0)), ≠(+(a(*)(a), a(*)(b), b(*)(b)), 0)))";
+  holds two "fn((a, b), not(*(2, a, b)(>)(a(*)(a)(+)(b(*)(b)))))";
+  holds two "fn((a, b), or(=(a, b), *(2, a, b)(<)(a(*)(a)(+)(b(*)(b)))))";
+  wrong "Number" "fn(x, x(-)(1(/)(3))(*)(x(-)(1(/)(3)))(>)(0))" "Number 1/3";
+  holds "Integer" "fn(x, x(-)(1(/)(3))(*)(x(-)(1(/)(3)))(>)(0))";
+  wrong "Number" "fn(x, not(x(*)(x)(+)(x)(<)(0)))" "Number -1/2";
+  wrong two "fn((a, b), or(and(=(a, 0), =(b, 0)), ≠(a(*)(a)(-)(b(*)(b)), 0)))" "tuple";
+  open_ "Number" "fn(x, ≠(x(*)(x), 2))";
+  open_ "Number" "fn(x, *(x, x, x, x)(+)(1)(>)(0))";
+  (* Inverses *)
+  let nonzero = "diff(Number, {0})" and positive = "fn(x, and(Number(x), x(>)(0)))" in
+  holds "Number" "fn(x, 1(/)(x(*)(x)(+)(1))(>)(0))";
+  holds "Number" "fn(x, not(1(/)(x(*)(x)(+)(1))(>)(1)))";
+  holds nonzero "fn(x, or(not(1(/)(x)(<)(2)), 1(/)(x)(<)(3)))";
+  holds nonzero "fn(x, or(x(<)(0), 1(/)(x)(>)(0)))";
+  open_ nonzero "fn(x, not(x(*)(x)(+)(1(/)(x(*)(x)))(<)(0)))";
+  holds positive "fn(x, not(x(+)(1(/)(x))(<)(2)))";
+  wrong nonzero "fn(x, not(x(+)(1(/)(x))(<)(2)))" "Number -1";
+  wrong nonzero "fn(x, ≠(x(+)(1(/)(x)), 2))" "Number 1";
+  (* Random polynomials of degree 2. For p = ax² + bxy + cy² + dx + ey + f, the
+     minors of its matrix say whether it is never negative, and never 0. *)
+  Random.init 29;
+  let pick a = a.(Random.int (Array.length a)) in
+  let yes = ref 0 and no = ref 0 in
+  for _ = 1 to 1_000 do
+    let small () = Random.int 5 - 2 in
+    let coefficients =
+      if Random.bool () then Array.init 6 (fun _ -> small ())
+      else
+        (* m (rx + sy + t)² + n (uy + v)² + k *)
+        let r = small () and s = small () and t = small () and u = small () and v = small () in
+        let m = 1 + Random.int 2 and n = Random.int 3 and k = Random.int 3 - 1 in
+        [| m * r * r; 2 * m * r * s; (m * s * s) + (n * u * u); 2 * m * r * t;
+           (2 * m * s * t) + (2 * n * u * v); (m * t * t) + (n * v * v) + k |]
+    in
+    let a, b, c, d, e, f = Array.(get coefficients 0, get coefficients 1, get coefficients 2, get coefficients 3, get coefficients 4, get coefficients 5) in
+    (* Twice the matrix is ((2a, b, d), (b, 2c, e), (d, e, 2f)). *)
+    let xy = (4 * a * c) - (b * b) and xf = (4 * a * f) - (d * d) and yf = (4 * c * f) - (e * e) in
+    let det = (2 * a * yf) - (b * ((2 * b * f) - (e * d))) + (d * ((b * e) - (2 * c * d))) in
+    let never_negative = List.for_all (fun n -> n >= 0) [ a; c; f; xy; xf; yf; det ] in
+    let never_zero =
+      if xy > 0 then det > 0 else if a > 0 || c > 0 then xf > 0 || yf > 0 else f > 0
+    in
+    let poly = p "+(*(%d, x, x), *(%d, x, y), *(%d, y, y), *(%d, x), *(%d, y), %d)" a b c d e f in
+    let body, true_ =
+      pick [| (p "not(%s(<)(0))" poly, never_negative); (p "%s(>)(0)" poly, never_negative && never_zero) |]
+    in
+    let src = law two (p "fn((x, y), %s)" body) in
+    let v, r, _ = both src in
+    agree src v r;
+    check ("degree 2: " ^ src) ((v = Check.Passed) = true_) (fun () -> shown v);
+    if true_ then incr yes else incr no
+  done;
+  check "random squares of both kinds" (!yes > 200 && !no > 200) (fun () -> p "%d true, %d false" !yes !no);
+  (* Random laws with quotients: what is proven holds for every pair tried. *)
+  let numbers = List.map (fun (n, d) -> Q.of_ints n d) [ (-3, 1); (-1, 1); (-1, 2); (1, 3); (1, 1); (2, 1); (5, 2) ] in
+  let rec term d =
+    if d = 0 then
+      pick [| ("x", fst); ("y", snd); ("1", fun _ -> Q.one); ("2", fun _ -> Q.of_int 2);
+              ("1(/)(x)", fun (x, _) -> Q.inv x); ("1(/)(y)", fun (_, y) -> Q.inv y);
+              ("1(/)(x(*)(x)(+)(1))", fun (x, _) -> Q.inv (Q.add (Q.mul x x) Q.one)) |]
+    else
+      let a, f = term (Random.int d) and b, g = term (d - 1) in
+      let name, op = pick [| ("+", Q.add); ("-", Q.sub); ("*", Q.mul); ("*", Q.mul) |] in
+      (p "%s(%s, %s)" name a b, fun v -> op (f v) (g v))
+  in
+  let rec test d =
+    if d = 0 then
+      let a, f = term (Random.int 3) and b, g = term 1 in
+      pick [| (p "%s(<)(%s)" a b, fun v -> Q.lt (f v) (g v)); (p "not(%s(<)(%s))" a b, fun v -> Q.geq (f v) (g v));
+              (p "≠(%s, %s)" a b, fun v -> not (Q.equal (f v) (g v))) |]
+    else
+      let a, f = test 0 and b, g = test (d - 1) in
+      (p "or(%s, %s)" a b, fun v -> f v || g v)
+  in
+  let proven = ref 0 and refuted = ref 0 in
+  for _ = 1 to 1_000 do
+    let body, holds = test (Random.int 3) in
+    let src = law "×(diff(Number, {0}), diff(Number, {0}))" (p "fn((x, y), %s)" body) in
+    let v, r, _ = both src in
+    agree src v r;
+    match v with
+    | Passed ->
+      incr proven;
+      let all = List.for_all (fun x -> List.for_all (fun y -> holds (x, y)) numbers) numbers in
+      check ("proven: " ^ src) all (fun () -> "it is false for one of the pairs")
+    | Rejected _ -> incr refuted
+    | Warned _ -> ()
+  done;
+  check "random laws with quotients" (!proven > 50 && !refuted > 200) (fun () ->
+      p "%d proven, %d refuted" !proven !refuted)
+
 (* Every law of examples/lib/hypercomplex.axm. Each is a program of its own,
    because one program with all of them is too long to follow. *)
 let hypercomplex () =
@@ -3226,6 +3335,13 @@ let hypercomplex () =
   proven "composition" (associative @ [ "octonion" ]);
   proven "conjugates" (associative @ [ "octonion"; "sedenion" ]);
   passed (import ^ "[commutative(quaternion), commutative(octonion)]") "[false, false]";
+  (* Sums of squares are not 0. *)
+  proven "Field" [ "ring(complex)"; "ring(double(-2)(real))"; "ring(double(-1(/)(3))(real))" ];
+  rejected (import ^ "claim(Field(ring(double(4)(real))))") "there is no inverse of the multiplication for";
+  rejected (import ^ "claim(Field(ring(quaternion)))") "the multiplication is not commutative for";
+  List.iter
+    (fun a -> passed (import ^ p "proof(diff(members(%s), {(embed(%s)(0))}), fn(x, ≠(norm_of(%s)(x), 0)))" a a a) "()")
+    [ "complex"; "quaternion"; "octonion" ];
   passed (import ^ "[Field(ring(dual)), Field(ring(split_complex))]") "[false, false]";
   (* The named operations are folds, and the octonions have none. *)
   let units = "i => ((0, 1), (0, 0))\nj => ((0, 0), (1, 0))\nk => ((0, 0), (0, 1))\n" in
@@ -3355,7 +3471,7 @@ let () =
       ("random_subtypes", random_subtypes); ("recursive_types", recursive_types); ("laws", laws);
       ("endings", endings); ("sessions", sessions); ("subgroups", subgroups); ("metrics", metrics);
       ("alphabets", alphabets);
-      ("hypercomplex", hypercomplex); ("long_loops", long_loops);
+      ("squares", squares); ("hypercomplex", hypercomplex); ("long_loops", long_loops);
       ("random_loops", fun () -> random_loops 250); ("random", random 30_000);
       ("random_library", random ~library:true 6_000) ];
   Sys.remove temp;

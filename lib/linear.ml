@@ -5,7 +5,8 @@
 
    In a condition that is not linear, every product of variables counts as a
    number of its own. Then the conditions say less than they do, so the answer
-   "no" is still certain. *)
+   "no" is still certain. Before that, a condition of degree 2 is written as a
+   sum of squares, if it is one. *)
 
 type relation = Zero | Negative | Not_positive
 type condition = relation * Poly.t
@@ -30,6 +31,25 @@ let tighten (relation, p) =
   | Zero -> if Range.is_whole c then (Zero, p) else raise Impossible
   | Not_positive -> (Not_positive, round (Range.ceil c))
   | Negative -> (Not_positive, round (Q.add (Range.floor c) Q.one))
+
+(* A sum of squares is never negative, and it is 0 only if every square is. So
+   p = c * l^2 + ... + k with k > 0 meets no condition, and with k = 0 it only
+   meets those that allow 0, where every l is 0. *)
+let without_squares ((relation, p) as condition) =
+  let zeros p =
+    match Poly.squares p with
+    | Some (_, k) when Q.sign k > 0 -> raise Impossible
+    | Some (ls, k) when Q.sign k = 0 ->
+      if relation = Negative then raise Impossible else Some (List.map (fun l -> (Zero, l)) ls)
+    | _ -> None
+    | exception Poly.Too_large -> None
+  in
+  let found =
+    match zeros p with
+    | None when relation = Zero -> zeros (Poly.neg p)
+    | r -> r
+  in
+  Option.value found ~default:[ condition ]
 
 (* Conditions with only a constant left are true, or there is no solution. *)
 let simplify whole conditions =
@@ -101,7 +121,7 @@ let solve ~spend ~integer n pick conditions =
   let is_unit q = Q.equal (Q.abs q) Q.one in
   let rec go conditions =
     spend ();
-    let conditions = simplify whole conditions in
+    let conditions = simplify whole (List.concat_map without_squares conditions) in
     (* An equation that gives a variable says more than one that only gives a
        product, so it comes first. *)
     let gives_variable (r, p) = r = Zero && List.exists (fun (m, _) -> alone p m) (Poly.terms p) in
