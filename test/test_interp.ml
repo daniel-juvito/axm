@@ -878,6 +878,10 @@ let examples () =
   let show (r, t) () = (match r with Ok () -> "ok" | Error e -> e) ^ " / " ^ t in
   let r = go "tour.axm" in
   check "tour.axm" (r = (Ok (), "log tour.axm: every claim holds")) (show r);
+  let r = go "combinatorics.axm" in
+  check "combinatorics.axm" (r = (Ok (), "log 10 choose 3 is 120")) (show r);
+  let r = go "graph.axm" in
+  check "graph.axm" (r = (Ok (), "log graph.axm: every claim holds")) (show r);
   let r = go "hello.axm" in
   check "hello.axm"
     (r = (Error "main: no such file: no-such-file", "log hello, axm;read no-such-file"))
