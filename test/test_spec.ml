@@ -174,6 +174,10 @@ let () =
   accept "" "first  =  fn(xs, let((none, =(xs, [])), if(none, 0, head(xs))))\nfirst([7, 8]) = 7\nfirst([]) = 0";
   holds ~defs:"max = fn((x, y), if(x(>)(y), x, y))\n" "fold3  =  fn((T, op), claim(Semigroup(T, op), op(1, 3, 2)))";
   accept "max = fn((x, y), if(x(>)(y), x, y))\nfold3  =  fn((T, op), claim(Semigroup(T, op), op(1, 3, 2)))\n" "fold3(Number, max) = 3";
+  holds "=(1 => \"one\", (1, \"one\"))  =  true";
+  holds "let(x => 2, y => x(+)(1), x(*)(y))  =  6";
+  holds "map(1 => \"one\", _ => \"other\")(5)  =  \"other\"";
+  rejects "1 => 2 => 3" "a => b => c could mean two things";
   rejects "let((x, x(+)(1)), x)" "circular dependency without a base case";
   rejects "let((x, 1), (x, 2), x)" "unification of 1 and 2 fails";
   holds {|let(

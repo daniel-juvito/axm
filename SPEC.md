@@ -612,6 +612,21 @@ The rules are those of a module:
 - A name that is bound twice needs equal values, so `let((x, 1), (x, 2), x)` is an error. A name from a tuple can be bound only once.
 - The names exist only inside the `let`. There they hide the same names from outside.
 
+### `a => b` Is a Pair
+
+`a => b` is another way to write `(a, b)`, for places where the first part leads to the second. `↦` is the same as `=>`:
+
+```
+=(1 => "one", (1, "one"))  =  true
+let(x => 2, y => x(+)(1), x(*)(y))  =  6
+map(1 => "one", _ => "other")(5)  =  "other"
+1 => 2 => 3    -- ERROR: (1 => 2) => 3 and 1 => (2 => 3) are different pairs
+```
+
+It can stand wherever an argument, a part of a list, a set or a tuple, or the value of a binding can.
+
+It says nothing about functions. The set of functions from `A` to `B` is written `→(A, B)`.
+
 ### `claim` States What Must Hold
 
 `claim(a, b, body)` checks that `a` and `b` are true, and then is `body`. A claim that is false rejects the program, as a line `a = b` in a module does:
