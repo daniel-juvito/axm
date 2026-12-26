@@ -113,8 +113,7 @@ let import_usage pos =
   fail_at pos "`import` takes files and then a body, as in import(\"m\" => M, M(\"f\")(1)); a path that is computed goes in open(...)"
 
 (* The bindings of an import: "m" => M is one name for the value of the file, and
-   "m" => M(f, g) also takes f and g from its Theory. A path may have arguments,
-   as in "p"(Number, *, 1) => P. *)
+   "m" => M(f, g) also takes f and g from its Theory. *)
 let imported files =
   let name seen { node; pos } =
     match node with
@@ -129,7 +128,8 @@ let imported files =
     let file =
       match l.node with
       | Str path -> { l with node = Import path }
-      | Call (({ node = Str path; _ } as p), args) -> { l with node = Call ({ p with node = Import path }, args) }
+      | Call ({ node = Str path; _ }, _) ->
+        fail_at l.pos "`import` gives what is in the file; call it in a let, as in import(\"%s\" => K, let(M => K(...), ...))" path
       | _ -> fail_at l.pos "`import` expects the path of a file as a text; a path that is computed goes in open(...)"
     in
     match r.node with

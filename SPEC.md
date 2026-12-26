@@ -1974,10 +1974,15 @@ on(Monoid, fn((S, op, e), let(
 import("lib/power" => P, P(Number, *, 1)("four")(3))     -- 81
 ```
 
-The arguments may also stand next to the path. The name then stands for the result:
+An `import` gives what is in the file, so here `P` is that function. A `let` gives a name to what it returns:
 
 ```
-import("lib/power"(Number, *, 1) => P(four), four(3))    -- 81
+import("lib/power" => K, let(
+  P     =>  K(Number, *, 1),
+  four  =>  P("four"),
+
+  four(3)
+))    -- 81
 ```
 
 **A program** is any file that is run. What happens depends on its value:
@@ -2081,6 +2086,7 @@ There are two forms:
 
 So `import` is a `let` whose first values are those of files. The rest follows from that:
 
+- `M` is what is in the file, unchanged. If `one.axm` is `1`, then `import("one" => one, one)` is 1, and if a file is a function, `M` is that function.
 - `"m" => M` is the pair `("m", M)`, so a file can also be written as `("m", M)` or `("m", M(f, g))`. What comes last is the body, also if it is a pair.
 - The names in brackets are found by name, so `M(f, g)` and `M(g, f)` are the same.
 - They need a Theory. A file with another value, such as a map, a set or a function, only gets a name.

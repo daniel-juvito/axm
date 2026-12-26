@@ -115,9 +115,11 @@ let files () =
   let import = {|import("lib/power" => P, P(Number, *, 1)("four")(3))|} in
   quoted import;
   go import "81" "";
-  let import = {|import("lib/power"(Number, *, 1) => P(four), four(3))|} in
+  go (block "import(\"lib/power\" => K") "81" "";
+  write "one.axm" "1";
+  let import = {|import("one" => one, one)|} in
   quoted import;
-  go import "81" "";
+  go import "1" "";
   write "lib/math.axm" ("let(" ^ math ^ ", Math)");
   go (block "import(\n  \"lib/numbers\"") "6" "";
   write "a.axm" "let(max => fn((x, y), x), export(max))";

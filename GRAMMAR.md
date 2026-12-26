@@ -99,9 +99,8 @@ key      = "_"                                (* default, at most once *)
          | expr ;                             (* evaluated *)  (* [D10] *)
 export   = "export" "(" [ name { "," name } ] ")" ;
 import   = "import" "(" file { "," file } "," expr ")" ;          (* [D14] *)
-file     = path "=>" taken | "(" path "," taken ")" ;
+file     = string "=>" taken | "(" string "," taken ")" ;
 taken    = name [ "(" name { "," name } ")" ] ;
-path     = string [ "(" [ args ] ")" ] ;      (* arguments of the file *)
 set      = "set" "(" [ args ] ")" ;           (* same as { ... } *)
 ```
 

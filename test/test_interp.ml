@@ -794,7 +794,7 @@ let modules () =
     [ ("main.axm", "if(true, 1, import(\"gone\" => G, 2))") ]
     "main.axm:1:20: cannot load module" "";
   (* import *)
-  let lib = [ ("lib.axm", "two => 2\ninc => fn(x, x(+)(1))\nlen => fn(_, 7)"); ("plain.axm", "map(\"a\" => 1)");
+  let lib = [ ("lib.axm", "two => 2\ninc => fn(x, x(+)(1))\nlen => fn(_, 7)"); ("plain.axm", "map(\"a\" => 1)"); ("one.axm", "1");
               ("adds.axm", "fn(n, let(f => fn(x, x(+)(n)), export(f)))") ] in
   let takes name src want = good ("import: " ^ name) (("main.axm", src) :: lib) want in
   let closed name src want = bad ("import: " ^ name) (("main.axm", src) :: lib) want "" in
@@ -808,15 +808,15 @@ let modules () =
   takes "another name in a let" "import(\"lib\" => L(two), let(two2 => L(\"two\"), two => 5, (two, two2)))" "(5, 2)";
   takes "the inner one counts" "import(\"lib\" => L(two), import(\"plain\" => L, L(\"a\") + two))" "3";
   takes "a file twice" "import(\"lib\" => A(two), \"lib\" => B, (two, B(\"two\"), A = B))" "(2, 2, true)";
-  takes "arguments" "import(\"adds\"(1) => A(f), \"adds\"(2) => B, [f(1), B(\"f\")(1)])" "[2, 3]";
-  takes "arguments from another file" "import(\"adds\"(two) => A(f), \"lib\" => L(two), f(1))" "3";
+  takes "a file that is a number" "import(\"one\" => one, one)" "1";
+  takes "a file that is a function" "import(\"adds\" => K, let(A => K(1), B => K(2), [A(\"f\")(1), B(\"f\")(1)]))" "[2, 3]";
   takes "a line of a session" "import(\"lib\" => L(two, inc))\ninc(two)" "3";
   closed "a name that is not there" "import(\"lib\" => L(tow), 1)" "main.axm:1:19: the Theory does not export \"tow\"";
   closed "a name that is not there, through the file" "import(\"lib\" => L, L(\"tow\"))" "main.axm:1:20: the Theory does not export \"tow\"";
   closed "a file that is not there" "import(\"gone\" => G, 1)" "main.axm:1:8: cannot load module";
   closed "names from a map" "import(\"plain\" => P(a), a)" "main.axm:1:21: names in brackets need a Theory, the value of export(...), got Map";
   closed "names from a file with parameters" "import(\"adds\" => A(f), f(1))" "names in brackets need a Theory";
-  closed "an unbound argument" "import(\"adds\"(n) => A(f), f(1))" "`n` is not bound";
+  closed "arguments next to the path" "import(\"adds\"(1) => A(f), f(1))" "main.axm:1:8: `import` gives what is in the file; call it in a let";
   good "import: names go on through a file"
     [ ("main.axm", "import(\"a\" => A(x, y), x(+)(y))"); ("a.axm", "import(\"b\" => B(x), let(y => 1, export(x, y)))"); ("b.axm", "x => 2") ]
     "3";
