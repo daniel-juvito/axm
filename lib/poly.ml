@@ -69,14 +69,24 @@ let coefficient m (p : t) = Option.value (M.find_opt m p) ~default:Q.zero
 (* A term with variables. There must be one. *)
 let leading (p : t) = M.max_binding p
 
+let rec power e n = if n = 0 then constant Q.one else mul e (power e (n - 1))
+
+let exponent i m = Option.value (List.assoc_opt i m) ~default:0
+
 (* The polynomial with e in place of variable i. *)
 let substitute i e (p : t) =
-  let rec power n = if n = 0 then constant Q.one else mul e (power (n - 1)) in
   M.fold
-    (fun m x acc ->
-      let n = Option.value (List.assoc_opt i m) ~default:0 in
-      add acc (mul (term (List.remove_assoc i m) x) (power n)))
+    (fun m x acc -> add acc (mul (term (List.remove_assoc i m) x) (power e (exponent i m))))
     p zero
+
+(* The polynomial with 1/e in place of variable i, times e^n, and n, which is
+   the degree in that variable. *)
+let clear i e (p : t) =
+  let n = M.fold (fun m _ n -> max n (exponent i m)) p 0 in
+  ( M.fold
+      (fun m x acc -> add acc (mul (term (List.remove_assoc i m) x) (power e (n - exponent i m))))
+      p zero,
+    n )
 
 let mentions i (p : t) = M.exists (fun m _ -> List.mem_assoc i m) p
 
@@ -85,6 +95,32 @@ let linear_in i (p : t) =
   let a, b = M.partition (fun m _ -> List.mem_assoc i m) p in
   if M.exists (fun m _ -> List.assoc i m <> 1) a then None
   else Some (M.fold (fun m q acc -> add acc (term (List.remove_assoc i m) q)) a zero, b)
+
+(* p as a sum of squares c * l^2 with each c > 0, and a constant k. The result
+   has each l, which is linear, and k. This completes the square for one
+   variable after the other. If p has degree 2 and is never below some number,
+   this finds the squares, and k is the least value of p. Otherwise the result
+   is None. *)
+let squares (p : t) =
+  let rec go ls p =
+    match to_constant p with
+    | Some k -> Some (List.rev ls, k)
+    | None ->
+      let i = fst (List.hd (fst (leading p))) in
+      let c = coefficient [ (i, 2) ] p in
+      if Q.sign c <= 0 then None
+      else
+        let half m x acc =
+          match List.assoc_opt i m with
+          | Some 1 -> add acc (term (List.remove_assoc i m) (Q.div x (Q.mul (Q.of_int 2) c)))
+          | _ -> acc
+        in
+        let l = M.fold half p (variable i) in
+        go (l :: ls) (sub p (scale c (mul l l)))
+  in
+  let degree m = List.fold_left (fun d (_, n) -> d + n) 0 m in
+  let degrees = M.fold (fun m _ d -> max d (degree m)) p 0 in
+  if degrees <> 2 then None else go [] p
 
 (* The variables that every term has, with their exponents, and the polynomial
    without them. *)
