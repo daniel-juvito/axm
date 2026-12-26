@@ -2544,7 +2544,30 @@ Equal values can replace each other, and that sets limits:
 - A class is equal to no other function, also if both have the same members. `hour(5) = fn(x, and(Integer(x), mod(x - 5, 12) = 0))` is `false`.
 - Two quotients are equal if their sets are, and if the relations say the same about all members of the set. Classes of quotients that are not equal are not equal.
 
-Not there yet: laws about all members of a quotient, so `Group(Z12, plus, hour(0))` cannot be decided, and a set of classes as a type.
+**Laws about classes.** Every class has a member, so a law about all classes of `S / r` is a law about all members of `S`. `proof` and the structures use this, also for products with quotients in them:
+
+```
+times  =>  lift(×(Z12, Z12), fn((a, b), hour(a * b)))
+
+Ring(Z12, plus, hour(0), times, hour(1))    =  true
+Field(Z12, plus, hour(0), times, hour(1))    =  false    -- hour(2) has no inverse
+
+proof(Z12, fn(h, (h plus h) = (hour(2) times h)))    =  ()
+proof(Z12, fn(h, (h plus h) = h))    -- ERROR: the law does not hold for the class of 1
+
+(inverse(Z12, plus, hour(0))(hour(3)) = hour(9))    =  true
+```
+
+A finite set of classes is a type like any other set, and `=` finds its members:
+
+```
+Group({hour(0), hour(6)}, plus, hour(0))    =  true
+has({hour(0), hour(6)}, hour(18))    =  true
+```
+
+`examples/lib/quotient.axm` has `modulo(n)`, the ring of the whole numbers modulo `n`, and `quotient_group(S, op, e)(N)`, the group of the cosets of `N`. `N` must be a normal subgroup. If it is not, the product of two cosets depends on the members, and `lift` is an error.
+
+Not there yet: laws about lists of classes, and about all `n` at once. An inverse of the multiplication modulo a prime is only found if `S` is finite, as in `{0, 1, 2, 3, 4} / congruent(5)`.
 
 ### Laws about All Structures
 
