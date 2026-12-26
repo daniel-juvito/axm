@@ -14,7 +14,7 @@ let(
 )
 ```
 
-This repository holds the spec, an interpreter and a type checker in OCaml. Stages 1 to 3 are done. Stage 4, the proof checker, has started: `proof(T, law)` proves laws about finite types, polynomials, linear arithmetic and lists.
+This repository holds the spec, an interpreter and a type checker in OCaml. Stages 1 to 3 are done. Stage 4, the proof checker, has started: `proof(T, law)` proves laws about finite types, polynomials, linear arithmetic and lists, and finds proofs by induction on whole numbers.
 
 ## Build and run
 

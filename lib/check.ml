@@ -3323,7 +3323,8 @@ and run_builtin st name args =
     let law = as_type st "proof" law in
     let open_ () =
       unsure st;
-      if not st.assumed then warn st (issue st pos "this law is not proven");
+      let how_far = match !Subtype.progress with Some s -> "; " ^ s | None -> "" in
+      if not st.assumed then warn st (issue st pos ("this law is not proven" ^ how_far));
       unit
     in
     (match a, law with
@@ -3332,7 +3333,7 @@ and run_builtin st name args =
        | `Proven -> unit
        | `Not v -> fail_at st pos "the law does not hold for %s" (hole (Structure.describe v))
        | `Undecided -> open_ ())
-     | _ -> open_ ())
+     | _ -> Subtype.progress := None; open_ ())
   | _ when List.mem_assoc name Structure.all -> (
     named st name args @@ fun parts ->
     match structure st name parts with

@@ -883,6 +883,35 @@ type 'f questions = {
       (* which of these is the case? One of them has to be *)
 }
 
+(* ---- induction ----
+
+   A law about a whole number n with a lower bound is proven for n, from the law
+   for all smaller numbers of the same type. There is no base case of its own:
+   for the lowest n there is nothing smaller, so nothing can be used.
+
+   A function that calls itself is not followed for an argument below n. Its
+   result is a number about which only the smaller cases of the law say
+   something. That it has a result at all, and of which kind, is a [lemma],
+   proven by induction too: for every whole m >= low, f gives this kind of value
+   if it does for the arguments below m. This also shows that the recursion
+   ends. *)
+
+type kind = Whole | Fraction | Boolean
+
+(* Of an argument: a number of this kind, or always this value. *)
+type 'f given = Any_of of kind | Always of 'f term
+
+type 'f induction = {
+  below : int;  (* the variable n *)
+  proving : ('f * int * 'f given list * Q.t * kind) option;
+      (* a lemma: f, the position of m, the arguments, low, and the result *)
+  lemma : 'f -> int -> 'f given list -> (Q.t * kind) option;
+}
+
+(* How often a run follows a recursive function without getting below n. *)
+let max_unfolds = 12
+let max_instances = 12
+
 let last_rest = ref 0
 
 let new_rest ?whole elements =
@@ -1003,13 +1032,88 @@ let rec term_of_form number = function
    list would never stop asking. *)
 let max_splits = 12
 
+(* The code of a function, also if it is restricted to a type. *)
+let rec inner w f = match w.constant f with Some (`On (_, f)) -> inner w f | _ -> f
+
+let names_in (e : Ast.t) =
+  let found = ref [] in
+  let rec go (e : Ast.t) =
+    match e.node with
+    | Name x -> if not (List.mem x !found) then found := x :: !found
+    | Num _ | Chr _ | Str _ | Bool _ | Wild | Op _ | Import _ | Let _ -> ()
+    | Paren e | Infix (_, e) | Defer e | Import_dyn e | From (e, _) | Fn (_, e) -> go e
+    | Call (f, es) -> List.iter go (f :: es)
+    | Tuple es | List es -> List.iter go es
+    | Get (a, b) -> go a; go b
+    | Map { pairs; default } ->
+      List.iter (fun (k, v) -> go k; go v) pairs;
+      Option.iter go default
+  in
+  go e;
+  !found
+
+(* The functions with code that are named in the code of f. *)
+let called w f =
+  match w.code f with
+  | None -> []
+  | Some (ps, body, outside) ->
+    List.filter (fun x -> not (List.mem x ps)) (names_in body)
+    |> List.filter_map (fun x -> outside { Ast.pos = body.pos; node = Name x })
+    |> List.map (inner w)
+    |> List.filter (fun g -> w.code g <> None)
+
+(* All functions that a call of f can lead to. *)
+let reached w f =
+  let rec go fuel seen = function
+    | g :: rest when fuel > 0 ->
+      if List.exists (w.same g) seen then go fuel seen rest else go (fuel - 1) (g :: seen) (called w g @ rest)
+    | _ -> seen
+  in
+  go 32 [] (called w f)
+
+(* Can a call of f lead to another one? *)
+let recursive w f = List.exists (w.same f) (reached w f)
+
+(* Does this law need a function that calls itself? *)
+let is_recursive w law = List.exists (recursive w) (reached w law)
+
 (* If [assume] is true, the argument is known to have type a. [result] gets what
    the law gives. *)
-let run_law ?(assume = false) ?(result = ignore) w { type_of; letter_of; integer; ask; quotient; inverse; unknown; member; either } a law arg =
+let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_of; integer; ask; quotient; inverse; unknown; member; either } a law arg =
   let assuming = ref assume in
   (* What is known by now about unknown lists: what they are, and how long. *)
   let shapes = Hashtbl.create 8 and lengths = Hashtbl.create 8 in
   let splits = ref 0 in
+  (* For induction: the results that are not computed, with their variables,
+     the calls that were followed, and what equations say about variables. *)
+  let results = ref [] and followed = ref [] and unfolds = ref 0 in
+  (* What the calls that were followed gave, and those that have not ended. *)
+  let given = ref [] and active = ref [] in
+  let rewrites = ref [] and learning = ref false in
+  let is_recursive = ref [] in
+  let rewritten p = List.fold_left (fun p (i, e) -> Poly.substitute i e p) p (List.rev !rewrites) in
+  (* p = 0 can give the value of a variable. From a smaller case of the law, that
+     is one of the results that are not computed. *)
+  let learn p =
+    let solved i =
+      match Poly.linear_in i p with
+      | Some (a, b) -> (
+        match Poly.to_constant a with
+        | Some q when Q.sign q <> 0 -> Some (i, Poly.scale (Q.neg (Q.inv q)) b)
+        | _ -> None)
+      | None -> None
+    in
+    let result (_, _, t) = match t with Poly v -> Poly.to_variable v | _ -> None in
+    let found =
+      if !learning then List.find_map solved (List.filter_map result !results)
+      else
+        match Poly.terms p with
+        | [ (_, _); ([ (i, 1) ], _) ] | [ ([ (i, 1) ], _) ] -> (
+          match solved i with Some (_, b) as r when Poly.to_constant b <> None -> r | _ -> None)
+        | _ -> None
+    in
+    if induction <> None then Option.iter (fun r -> rewrites := r :: !rewrites) found
+  in
   (* The variables to solve for, and what must be zero. See [solution]. *)
   let solving = ref None in
   let solves p =
@@ -1160,13 +1264,18 @@ let run_law ?(assume = false) ?(result = ignore) w { type_of; letter_of; integer
     | Rest r :: rest -> (
       match split r with Some (x, more) -> Some (x, more @ rest) | None -> uncons rest)
   and zero p =
+    let p = rewritten p in
     match Poly.to_constant p, !solving with
     | Some q, _ -> Some (Q.sign q = 0)
     | None, Some (unknowns, equations) when solves p ->
       solving := Some (unknowns, p :: equations);
       Some true
-    | None, _ -> ask `Zero p
+    | None, _ ->
+      let answer = ask `Zero p in
+      if answer = Some true then learn p;
+      answer
   and negative p =
+    let p = rewritten p in
     match Poly.to_constant p with
     | Some q -> Some (Q.sign q < 0)
     | None -> if solves p then raise No_answer else ask `Negative p
@@ -1278,10 +1387,104 @@ let run_law ?(assume = false) ?(result = ignore) w { type_of; letter_of; integer
       | Some b -> Truth (Some b)
       | None -> (
         match w.code f with
-        | Some (ps, body, outside) -> enter ps body { vars = []; outside } arg
+        | Some (ps, body, outside) -> (
+          let follow () = enter ps body { vars = []; outside } arg in
+          let remember args =
+            let before = !active in
+            active := f :: before;
+            let t = Fun.protect ~finally:(fun () -> active := before) follow in
+            given := (f, args, t) :: !given;
+            t
+          in
+          match induction with
+          | Some i when calls_itself f -> (
+            let args = match ps with [ _ ] -> [ arg ] | _ -> items arg in
+            if List.compare_lengths ps args <> 0 then raise No_answer;
+            match without_following i f args with Some result -> result | None -> remember args)
+          | _ -> follow ())
         | None -> (
           match w.name f with Some name -> builtin name (items arg) | None -> raise No_answer)))
     | _ -> raise No_answer
+  and calls_itself f =
+    match List.find_opt (fun (g, _) -> w.same f g) !is_recursive with
+    | Some (_, yes) -> yes
+    | None ->
+      let yes = recursive w f in
+      is_recursive := (f, yes) :: !is_recursive;
+      yes
+  (* What a recursive function gives, if its result is known already or need not
+     be: for arguments below n, and inside a call of the same function. *)
+  and without_following i f args =
+    let same_arg a b =
+      match a, b with
+      | Poly p, Poly q -> Poly.is_zero (rewritten (Poly.sub p q))
+      | Known f, Known g -> w.same f g
+      | _ -> (match closed a, closed b with Some a, Some b -> same_value a b | _ -> false)
+    in
+    let known (g, given, _) =
+      w.same f g && List.compare_lengths args given = 0 && List.for_all2 same_arg args given
+    in
+    let kind_of = function
+      | Poly p when Poly.to_constant p = None -> Any_of (if whole p then Whole else Fraction)
+      | t -> (match t with Known _ -> () | _ -> if closed t = None then raise No_answer); Always t
+    in
+    let fits arg = function
+      | Any_of Whole -> (match arg with Poly p -> whole p | _ -> false)
+      | Any_of _ -> (match arg with Poly _ -> true | _ -> false)
+      | Always t -> same_arg arg t
+    in
+    let lemma j givens =
+      match i.proving with
+      | Some (g, k, expected, low, kind) when w.same f g ->
+        if j = k && List.for_all2 fits args expected && is_below i (List.nth args j) then Some (low, kind)
+        else None
+      | _ -> i.lemma f j givens
+    in
+    (* Even that calls odd, which calls even, is followed until it calls even. *)
+    let alone = i.proving <> None || List.exists (w.same f) (called w f) || List.exists (w.same f) (called w law) in
+    let within = i.proving <> None || List.exists (w.same f) !active in
+    let at givens j = function
+      | Poly p as arg when Poly.to_constant p = None && whole p && (within || is_below i arg) -> (
+        match lemma j givens with
+        | Some (low, kind) when negative (Poly.sub p (Poly.constant low)) = Some false -> Some kind
+        | _ -> None)
+      | _ -> None
+    in
+    match List.find_opt known (!results @ !given) with
+    | Some (_, _, t) -> Some t
+    | None -> (
+      let found =
+        if (not alone) || List.for_all (fun a -> closed a <> None) args then None
+        else
+          match List.map kind_of args with
+          | givens ->
+            let rec look j = function
+              | [] -> None
+              | a :: rest -> (match at givens j a with Some k -> Some k | None -> look (j + 1) rest)
+            in
+            look 0 args
+          | exception No_answer -> None
+      in
+      match found with
+      | Some kind ->
+        let t =
+          match kind with
+          | Boolean -> Truth (Some (some (either [ []; [] ]) = 0))
+          | Fraction -> Poly (Poly.variable (some (unknown ())))
+          | Whole ->
+            let all = Range.between ~whole:true None None in
+            Poly (Poly.variable (some (member `Count [ all ])))
+        in
+        results := (f, args, t) :: !results;
+        Some t
+      | None ->
+        incr unfolds;
+        if !unfolds > max_unfolds then raise No_answer;
+        if not !learning then followed := (f, args) :: !followed;
+        None)
+  and is_below i = function
+    | Poly p -> negative (Poly.sub p (Poly.variable i.below)) = Some true
+    | _ -> false
   and enter ps body scope arg =
     let args = match ps with [ _ ] -> [ arg ] | _ -> items arg in
     if List.compare_lengths ps args <> 0 then raise No_answer;
@@ -1525,10 +1728,89 @@ let run_law ?(assume = false) ?(result = ignore) w { type_of; letter_of; integer
   in
   if assume then know a arg;
   assuming := false;
-  match apply (Known law) arg with
-  | Truth b as t -> result t; b
-  | t -> result t; None
-  | exception (No_answer | Poly.Too_large) -> None
+  let answer () =
+    unfolds := 0;
+    match apply (Known law) arg with
+    | Truth b as t -> result t; b
+    | t -> result t; None
+    | exception (No_answer | Poly.Too_large) -> None
+  in
+  (* The law for something smaller: a call that was followed has variables of
+     the law as arguments, and a smaller call has these values in their place. *)
+  let smaller i =
+    let rec replace values t =
+      match t with
+      | Poly p -> (
+        match Poly.to_variable p with
+        | Some v -> (match List.assoc_opt v values with Some q -> Poly q | None -> t)
+        | None -> t)
+      | Parts ts -> Parts (List.map (replace values) ts)
+      | t -> t
+    in
+    let instance args given =
+      let put values a b =
+        match values, a, b with
+        | Some values, Poly a, Poly b -> (
+          match Poly.to_variable a with
+          | Some v when not (List.mem_assoc v values) -> Some ((v, b) :: values)
+          | Some v when Poly.is_zero (Poly.sub (List.assoc v values) b) -> Some values
+          | Some _ -> None
+          | None -> Some values)
+        | _ -> values
+      in
+      Option.map (fun values -> (values, replace values arg)) (List.fold_left2 put (Some []) args given)
+    in
+    List.concat_map
+      (fun (f, given, _) ->
+        List.filter_map (fun (g, args) -> if w.same f g then instance args given else None) !followed)
+      (List.rev !results)
+    |> List.cons (
+         let values = [ (i.below, Poly.sub (Poly.variable i.below) (Poly.constant Q.one)) ] in
+         (values, replace values arg))
+    |> List.filter (fun (values, _) -> List.mem_assoc i.below values)
+  in
+  let same_values a b =
+    List.compare_lengths a b = 0
+    && List.for_all
+         (fun (v, p) ->
+           match List.assoc_opt v b with Some q -> Poly.is_zero (Poly.sub p q) | None -> false) a
+  in
+  let use i =
+    let rec go used =
+      let is_new (values, _) = not (List.exists (same_values values) used) in
+      match List.find_opt is_new (smaller i) with
+      | Some (values, smaller_arg) when List.length used < max_instances ->
+        let n = List.assoc i.below values in
+        let holds () =
+          (match apply (Known a) smaller_arg with Truth (Some true) -> true | _ -> false)
+          && whole n && is_below i (Poly n)
+        in
+        (match holds () with
+         | true -> (
+           learning := true;
+           unfolds := 0;
+           match apply (Known law) smaller_arg with
+           | Truth (Some false) -> raise Ruled_out
+           | _ | (exception (No_answer | Poly.Too_large)) -> ())
+         | false | (exception (No_answer | Poly.Too_large)) -> ());
+        learning := false;
+        go (values :: used)
+      | _ -> ()
+    in
+    go []
+  in
+  match induction with
+  | None -> answer ()
+  | Some { proving = Some (f, _, _, _, kind); _ } -> (
+    match apply (Known f) arg, kind with
+    | Poly p, Whole when whole p -> Some true
+    | Poly _, Fraction | Truth _, Boolean -> Some true
+    | _ -> None
+    | exception (No_answer | Poly.Too_large) -> None)
+  | Some i -> (
+    match answer () with
+    | Some true -> Some true
+    | r -> if !results = [] then r else begin use i; answer () end)
 
 (* What a range says about variable i: all conditions of one of these. *)
 let conditions i r =
@@ -1561,7 +1843,7 @@ let whole_numbers = 0 :: List.concat_map (fun n -> [ n; -n ]) (List.init Poly.ma
    all runs. *)
 let max_runs = 500
 
-let by_cases ?result w ?(letter_of = fun _ -> None) type_of integer start pick found a law arg =
+let by_cases ?result ?(assume = true) ?induction w ?(letter_of = fun _ -> None) type_of integer start pick found a law arg =
   let spend () = if not (spend ()) then raise Poly.Too_large in
   let count = List.length start in
   (* The answers to come back to: each is a list of choices, the last first. *)
@@ -1703,7 +1985,7 @@ let by_cases ?result w ?(letter_of = fun _ -> None) type_of integer start pick f
     in
     match
       List.iter choose start;
-      run_law ~assume:true ?result w
+      run_law ~assume ?result ?induction w
         { type_of; letter_of; integer; ask; quotient; inverse; unknown; member; either } a law arg
     with
     | Some true -> ()
@@ -1741,6 +2023,85 @@ let simplest lo hi =
     match lo, hi with
     | Some (l, _), Some (h, _) -> Q.div (Q.add l h) (Q.of_int 2)
     | _ -> Q.zero)
+
+(* The lowest number in these ranges, if all of them have whole numbers only. *)
+let lowest ranges =
+  let low r =
+    match (Range.range r).lo with
+    | Some (q, strict) when Range.whole r ->
+      Some (if strict then Q.add (Range.floor q) Q.one else Range.ceil q)
+    | _ -> None
+  in
+  match List.map low ranges with
+  | [] -> None
+  | lows when List.mem None lows -> None
+  | lows -> Some (List.fold_left (fun a b -> Q.min a (Option.get b)) (Option.get (List.hd lows)) lows)
+
+(* See [induction]. The arguments of f that are not always the same are the
+   variables. [low] is where the law starts; a function may start later. *)
+let lemma w low =
+  let found = ref [] in
+  let rec prove busy f j givens low kind =
+    let count = ref 0 in
+    let variables = ref [] in
+    let arg = function
+      | Always t -> t
+      | Any_of k ->
+        incr count;
+        variables := !variables @ [ k = Whole ];
+        Poly (Poly.variable (!count - 1))
+    in
+    let args = List.map arg givens in
+    match List.nth args j with
+    | Poly m ->
+      let below = Option.get (Poly.to_variable m) in
+      let start =
+        List.init !count (fun i ->
+            [ ((if i = below then [ (Linear.Not_positive, Poly.sub (Poly.constant low) m) ] else []), ()) ])
+      in
+      let induction = { below; proving = Some (f, j, givens, low, kind); lemma = look (f :: busy) } in
+      let arg = match args with [ a ] -> a | _ -> Parts args in
+      by_cases w ~assume:false ~induction (fun _ -> None) (List.nth !variables) start
+        (fun _ lo hi -> simplest lo hi) (fun _ -> true) f f arg
+    | _ -> false
+  and look busy f j givens =
+    let same_given a b =
+      match a, b with
+      | Any_of a, Any_of b -> a = b
+      | Always (Known f), Always (Known g) -> w.same f g
+      | Always a, Always b -> (
+        match closed a, closed b with Some a, Some b -> same_value a b | _ -> false)
+      | _ -> false
+    in
+    let is (g, k, others, _) =
+      j = k && w.same f g && List.compare_lengths givens others = 0 && List.for_all2 same_given givens others
+    in
+    if List.exists (w.same f) busy then None
+    else
+      match List.find_opt is !found with
+      | Some (_, _, _, r) -> r
+      | None ->
+        let wider =
+          List.mapi (fun k g -> match g with Any_of Whole when k <> j -> Any_of Fraction | g -> g) givens
+        in
+        let choices =
+          List.concat_map
+            (fun givens ->
+              List.concat_map
+                (fun low -> List.map (fun kind -> (givens, low, kind)) [ Whole; Fraction; Boolean ])
+                (if Q.equal low Q.one then [ low ] else [ low; Q.one ]))
+            (if List.for_all2 same_given wider givens then [ givens ] else [ givens; wider ])
+        in
+        let r =
+          List.find_map
+            (fun (givens, low, kind) -> if prove busy f j givens low kind then Some (low, kind) else None)
+            choices
+        in
+        (* What is not proven inside another lemma may be proven later. *)
+        if r <> None || busy = [] then found := (f, j, givens, r) :: !found;
+        r
+  in
+  look []
 
 (* Is b true for every a of this form, seen as a law about numbers? First with polynomials
    only. If two of them are not the same, there are numbers for which they
@@ -1831,10 +2192,64 @@ let law_for w a b form =
       if proven then `Proven
       else match !shown with Some v -> `Not v | None -> `Undecided
 
+(* What the last law that was not decided got as far as, if it is known. *)
+let progress = ref None
+
+(* The same by induction on one of the numbers. *)
+let induction_for w a b form =
+  let types = ref [] in
+  let number (kind, ranges) =
+    types := !types @ [ (kind, ranges) ];
+    Poly.variable (List.length !types - 1)
+  in
+  match limited (fun () -> term_of_form number form) with
+  | exception No_answer -> `Undecided
+  | arg ->
+    let kind i = Option.map fst (List.nth_opt !types i) in
+    let type_of i = match kind i with Some (`Number t) -> Some t | _ -> None in
+    let letter_of i = match kind i with Some (`Character t) -> Some t | _ -> None in
+    let whole = List.map (fun (_, ranges) -> List.for_all Range.whole ranges) !types in
+    let start =
+      List.mapi (fun i (_, ranges) -> List.map (fun cs -> (cs, ())) (List.concat_map (conditions i) ranges)) !types
+    in
+    let cases ?induction start =
+      limited ~more:(9 * max_work) (fun () ->
+          by_cases w ?induction ~letter_of type_of (List.nth whole) start
+            (fun _ lo hi -> simplest lo hi) (fun _ -> true) a b arg)
+    in
+    let starts =
+      List.mapi (fun i t -> match t with `Number _, ranges -> (i, lowest ranges) | _ -> (i, None)) !types
+      |> List.filter_map (fun (i, low) -> Option.map (fun low -> (i, low)) low)
+    in
+    let on (i, low) = cases ~induction:{ below = i; proving = None; lemma = lemma w low } start in
+    if List.exists on starts then `Proven
+    else begin
+      (* Say how far it came. *)
+      let name i =
+        let is = function Poly p -> Poly.to_variable p = Some i | _ -> false in
+        match w.code b, arg with
+        | Some ([ x ], _, _), t when is t -> Some x
+        | Some (ps, _, _), Parts ts when List.compare_lengths ps ts = 0 ->
+          List.find_map (fun (x, t) -> if is t then Some x else None) (List.combine ps ts)
+        | _ -> None
+      in
+      let first (i, low) =
+        let at_low = (Linear.Zero, Poly.sub (Poly.variable i) (Poly.constant low)) in
+        let start = List.mapi (fun j options -> if i = j then [ ([ at_low ], ()) ] else options) start in
+        match name i with
+        | Some x when cases start ->
+          let low = Q.to_string low in
+          Some (Printf.sprintf "induction on %s: proven for %s = %s, but not the step from %s - 1 to %s" x x low x x)
+        | _ -> None
+      in
+      progress := List.find_map first starts;
+      `Undecided
+    end
+
 (* Is b true for every a? If that takes more than one form of its values, the
    law is looked at for each of them, as in min(x, Inf) = x for a number x and
    for Inf. *)
-let numeric_law w a b =
+let numeric_law ?(law_for = law_for) w a b =
   let one, more =
     limited (fun () -> (form w a, Option.value (forms w a) ~default:[]))
   in
@@ -1865,15 +2280,23 @@ type structures = {
 let structures = ref { decide = (fun _ _ _ -> `Undecided) }
 
 let decide_alone w a b =
+  progress := None;
   match ask_all w a b with
   | (`Proven | `Not _) as r -> r
   | `Undecided -> (
     if proven w a b then `Proven
+    else if is_recursive w b && numeric_law ~law_for:induction_for w a b = `Proven then `Proven
     else
-      match witness w a b with
-      | Some v -> `Not v
-      | None -> (
-        match numeric_law w a b with `Undecided -> !structures.decide w a b | r -> r))
+      let got_to = !progress in
+      let r =
+        match witness w a b with
+        | Some v -> `Not v
+        | None -> (
+          match numeric_law w a b with `Undecided -> !structures.decide w a b | r -> r)
+      in
+      (* The questions in between may have asked others. *)
+      progress := if r = `Undecided then got_to else None;
+      r)
 
 (* The values that the claims next to the one that is being checked are about.
    One of them may show that this one is false. [search] runs the search with
