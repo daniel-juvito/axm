@@ -46,6 +46,8 @@ type 'f world = {
   assumed : ('f * 'f) list;  (* see [proves] *)
   pending : ('f * 'f) list;
   laws : ('f * 'f) list;  (* proven before this question: types, and what holds for all their values *)
+  apart : (Ast.pos -> unit) -> unit;
+      (* for [trying]: run this without a trace and with limits of its own. It gets the place in the program *)
 }
 
 (* A question can ask others, which have their own limits. This is the limit for
@@ -376,6 +378,11 @@ let spend () =
   incr work;
   incr total;
   !work <= max_work && !total <= max_total
+
+(* A proof by cases runs a law again for each case, up to the choice that is
+   different. Near the limit a run can see fewer cases than the one before it.
+   Then a case may be left out, so nothing is proven. *)
+let in_time () = !work <= max_work && !total <= max_total
 
 let depth = 12  (* how deep to look into definitions *)
 
@@ -2512,7 +2519,9 @@ let by_cases ?result ?(assume = true) ?induction w ?(letter_of = fun _ -> None) 
     let choose options =
       let take n =
         made := n :: !made;
-        let conditions, answer = List.nth options n in
+        let conditions, answer =
+          match List.nth_opt options n with Some o -> o | None -> raise Poly.Too_large
+        in
         known := conditions @ !known;
         answer
       in
@@ -2639,10 +2648,11 @@ let by_cases ?result ?(assume = true) ?induction w ?(letter_of = fun _ -> None) 
       proven := false
     | Some false -> proven := false; try_ ()
     | exception Ruled_out -> ()
+    | exception Poly.Too_large -> proven := false
   in
   let rec go () =
     match !left with
-    | [] -> !proven
+    | [] -> !proven && in_time ()
     | choices :: rest ->
       incr runs;
       if !stop || !runs > max_runs || !work > max_work then false
@@ -3071,11 +3081,41 @@ let mentioning m f =
   mentioned := m;
   Fun.protect f ~finally:(fun () -> mentioned := before)
 
+(* The tests look for mistakes in the proofs: they try values for every law that
+   counts as proven, see test/trial.ml. Nothing else sets this. *)
+type trial = {
+  at : Ast.pos -> unit;  (* where the program is; it is called before the others *)
+  law : 'f. 'f world -> 'f -> 'f -> unit;  (* every a is a b *)
+  answers : 'f. 'f world -> 'f -> unit;  (* it answers every value, see [is_type] *)
+  about_types : 'f. 'f world -> string -> 'f list -> (unit -> bool) -> unit;
+      (* a law about all types, what it is about, and whether there is a type for which it is false *)
+}
+
+let trial : trial option ref = ref None
+
+(* Run this next to the program: afterwards everything is as it was. *)
+let trying w f =
+  match !trial with
+  | None -> ()
+  | Some t ->
+    let before = (!total, !work, !nested, !progress, !preferred, !mentioned) in
+    trial := None;
+    total := 0;
+    nested := true;  (* it sets [total] itself *)
+    mentioned := none;
+    Fun.protect
+      (fun () -> w.apart (fun pos -> t.at pos; f t))
+      ~finally:(fun () ->
+        let a, b, c, d, e, g = before in
+        total := a; work := b; nested := c; progress := d; preferred := e; mentioned := g;
+        trial := Some t)
+
 let decide w a b =
   let { values; search } = !mentioned in
   altogether @@ fun () ->
   mentioning none @@ fun () ->
   match decide_alone w a b with
+  | `Proven -> trying w (fun t -> t.law w a b); `Proven
   | `Undecided -> (
     let values = Lazy.force values in
     let tried v = List.exists (equal v) candidates in
@@ -3136,7 +3176,10 @@ let is_type w f =
   let answers = List.map (w.answer f) candidates in
   if List.exists (function `Other | `Fails -> true | _ -> false) answers then `No
   else if List.mem `Unknown answers then `Unknown
-  else if limited (fun () -> asked w ~sure:true depth nothing f) then `Yes
+  else if limited (fun () -> asked w ~sure:true depth nothing f) then begin
+    trying w (fun t -> t.answers w f);
+    `Yes
+  end
   else `Unproven
 
 (* `=` on functions that are types: a is a subtype of b, and b of a. A value

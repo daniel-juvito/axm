@@ -162,6 +162,7 @@ let predicates ctx : t Subtype.world =
     | _ -> assert false
   in
   { assumed = []; pending = []; laws = [];
+    apart = (fun f -> ignore (Subtype.quietly ctx (fun () -> f ctx.pos)));
     same = same 4;
     name = (function
         | Operator o -> Some o.op
@@ -671,12 +672,23 @@ let structure ctx name args =
         let sets = List.map (fun x -> List.assoc x parts) law.sets in
         let test = eval ctx env law.test in
         if List.exists is_objects sets then
-          if Symbolic.proven (predicates ctx) sets test then `Proven
-          else
+          let w = predicates ctx in
+          let try_types () =
             Structure.try_types law ~inside:(fun e v ->
                 Option.value (Subtype.quietly ctx (fun () -> inside e v)) ~default:`Undecided)
               ~fails:(fun v -> Subtype.quietly ctx (fun () -> apply ctx test v) = Some (Bool false))
-        else if Structure.is_free law ~elements:(is_elements ctx) parts then `Proven
+          in
+          if Symbolic.proven w sets test then begin
+            Subtype.trying w (fun t ->
+                t.about_types w (name ^ law.about) (List.map snd parts) (fun () -> try_types () <> `Undecided));
+            `Proven
+          end
+          else try_types ()
+        else if Structure.is_free law ~elements:(is_elements ctx) parts then begin
+          let w = predicates ctx in
+          Subtype.trying w (fun t -> t.law w (product sets) test);
+          `Proven
+        end
         else Subtype.decide (predicates ctx) (product sets) test)
   in
   ctx.pos <- pos;
