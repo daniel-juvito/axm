@@ -1505,6 +1505,49 @@ The order matters. In the other order, both laws about `rev` still hold, but the
 
 A claim about a structure, such as `claim(iso(Numbers, Numbers, rev, rev))`, uses the laws before it too. As a value, `iso(Numbers, Numbers, rev, rev)` does not, because what a program gives should not depend on the proofs in it.
 
+### Steps in a Proof
+
+`assume(p, body)` is a law that only has to hold where `p` does. It means `if(p, body, true)`, so it is `true` where `p` is false. It takes any number of conditions before the body:
+
+```
+Pairs  => ×(Integer, Integer)
+
+proof(Pairs, fn((n, k), assume(n = ((2 * k) + 1), not(mod(n * n, 2) = 0))))    -- passed
+proof(Integer, fn(n, assume(n > 3, n > 4)))                                    -- rejected: not for 4
+```
+
+In the body `p` is known. An equation such as `n = ((2 * k) + 1)` gives `n` a value there.
+
+A proof by contradiction ends in `false`. If it is proven, the conditions are never true together:
+
+```
+proof(×(Number, Number), fn((x, y), assume(x < y, y < x, false)))    -- passed
+```
+
+So conditions that cannot be true prove any body. The checker does not warn about that.
+
+A `claim` in a law is a step. If the checker does not find a proof, a step can show the way:
+
+```
+proof(Integer, fn(n, assume(mod(n * n, 2) = 0, mod(n, 2) = 0)))
+-- this law is not proven
+
+proof(Integer, fn(n, assume(mod(n * n, 2) = 0,
+  claim(or(mod(n, 2) = 0, mod(n, 2) = 1),
+    mod(n, 2) = 0))))                                                          -- passed
+```
+
+Each step is proven first, from the conditions around it and the steps before it, and by induction if it needs that. After that it is known in what follows. A step can take the place of a law of its own:
+
+```
+proof(Natural, fn(n, claim((2 * sum_to(n)) = (n * (n + 1)),
+  cubes(n) = (sum_to(n) * sum_to(n)))))                                        -- passed
+```
+
+- A step that is not proven is not used. The law gets a warning, which says where the step is.
+- A step that is false for some value rejects the law, because a false claim is an error there. The message has the value and the place of the step.
+- A `claim` inside a function in the law, such as `f` in `lmap(f, xs)`, is no step. It must hold wherever the function is called, and gives a warning if that is not proven.
+
 ### Laws with Several Variables
 
 A law about several values is a law about tuples. `product(A, B, ...)` is the type of the tuples with a first part in `A`, a second in `B`, and so on. `×` is another name for it:

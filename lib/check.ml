@@ -3225,7 +3225,7 @@ and predicates st : v Subtype.world =
       | _ -> assert false)
     | _ -> assert false
   in
-  { assumed = []; pending = []; laws = [];
+  { assumed = []; pending = []; laws = []; steps = Subtype.no_steps;
     same = same 4;
     name = (function
         | Op o -> Some o
@@ -3289,7 +3289,7 @@ and predicates st : v Subtype.world =
           | Bool (Some b) -> `Bool b
           | Bool None | Any | Union _ | Kind _ -> `Unknown
           | _ -> `Other
-          | exception Fail i -> Subtype.failure i.text
+          | exception Fail i -> Subtype.failure i.pos i.text
         in
         Subtype.about v (fun () -> Option.value (quietly run) ~default:`Unknown)) }
 
@@ -3514,9 +3514,9 @@ and run_builtin st name args =
     (match a, law with
      | Some a, Some law -> (
        let w = { (predicates st) with laws = st.laws } in
-       match aside st (fun () -> Subtype.decide w a law) with
+       match aside st (fun () -> Subtype.prove w a law) with
        | `Proven -> aside st (fun () -> st.laws <- Subtype.with_law w (a, law) st.laws); unit
-       | `Not v -> fail_at st pos "the law does not hold for %s" (hole (Structure.describe v))
+       | `Not (v, claim) -> fail_at st pos "%s" (Subtype.false_law (hole (Structure.describe v)) claim)
        | `Undecided -> open_ ())
      | _ -> Subtype.progress := None; open_ ())
   | _ when List.mem_assoc name Structure.all -> (
