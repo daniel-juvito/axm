@@ -260,6 +260,35 @@ let () =
   quoted kernel;
   holds ~defs:kernel "Equivalence(List(Number), kernel(len))    =  true";
   holds ~defs:kernel "kernel(len)([1, 2], [5, 6])    =  true";
+  (* Quotients *)
+  let defs =
+    [ "congruent  =>  fn(n, fn((x, y), mod(x - y, n) = 0))"; "Z12  =>  Integer / congruent(12)";
+      "jam  =>  class(Z12)"; "tambah  =>  lift(×(Z12, Z12), fn((a, b), jam(a + b)))" ]
+  in
+  List.iter quoted defs;
+  let defs = String.concat "\n" defs in
+  holds ~defs "(jam(17) = jam(5))    =  true";
+  holds ~defs "(jam(17) = jam(6))    =  false";
+  holds ~defs "Z12(jam(5))           =  true";
+  holds ~defs "Z12(5)                =  false";
+  holds ~defs "jam(5)(17)     =  true";
+  holds ~defs "jam(5)(6)      =  false";
+  holds ~defs "jam(5)(\"a\")    =  false";
+  holds ~defs "map(jam(5) => \"lima\", jam(3) => \"tiga\")(jam(17))    =  \"lima\"";
+  holds ~defs "((jam(9) tambah jam(5)) = jam(2))    =  true";
+  holds ~defs "lift(Z12, fn(x, mod(x, 4)))(jam(23))    =  3";
+  quoted "lift(Z12, fn(x, mod(x, 5)))";
+  fails ~defs "lift(Z12, fn(x, mod(x, 5)))" "stand for the same argument";
+  fails ~defs "show(jam(5))" "`show` expects";
+  derived ~defs "(jam(5) = fn(x, and(Integer(x), mod(x - 5, 12) = 0))) = false";
+  fails ~defs "Group(Z12, tambah, jam(0))" "cannot decide";
+  let ratio =
+    [ "Pairs  =>  ×(Integer, fn(n, and(Integer(n), n > 0)))";
+      "Ratio  =>  Pairs / fn((p, q), (fst(p) / snd(p)) = (fst(q) / snd(q)))"; "ratio  =>  class(Ratio)" ]
+  in
+  List.iter quoted ratio;
+  holds ~defs:(String.concat "\n" ratio) "(ratio(2, 4) = ratio(1, 2))    =  true";
+  holds ~defs:(String.concat "\n" ratio) "lift(Ratio, fn((a, b), a / b))(ratio(2, 4))    =  1/2";
   derived "=(=(false, true), false) = true";
   rejects "x  =>  1\nx  =>  2" "unification of 1 and 2 fails";
   holds "=(neg, neg)    =  true";

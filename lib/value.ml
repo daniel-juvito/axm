@@ -67,6 +67,10 @@ and made =
   | Restricted of { domain : t; inside : t; check : ctx -> t -> unit }
       (* [check] fails for an argument that is not in the domain *)
   | Inverse_of of { set : t; op : t; e : t; proven : bool }  (* that it is a group *)
+  | Quotient_of of { set : t; rel : t; proven : bool }  (* that it is an equivalence relation *)
+  | Class_maker of t  (* class(q) without the check of its domain *)
+  | Class_of of { quotient : t; member : t }
+  | Lifted of { domain : t; inside : t }  (* lift(a, f), also without the check *)
 
 (* An operator is a monoid: it folds over any number of arguments. `=` also
    takes any number but is a relation, not a monoid. The symbols - / < > ≠ are ordinary builtins of two arguments. *)
@@ -149,6 +153,8 @@ let kind = function
 let is_function = function
   | Closure _ | Builtin _ | Operator _ | Composite _ | Seed _ -> true
   | _ -> false
+
+let is_class = function Builtin { made = Class_of _; _ } -> true | _ -> false
 
 let new_module ?inside dir =
   { inside; dir; binds = Hashtbl.create 16; names = []; operations = []; claims = [] }
@@ -362,4 +368,4 @@ let describe v =
       String.concat "" (List.map Lexer.encode (List.filteri (fun i _ -> i < 57) cs)) ^ "..."
     | _ -> s
   in
-  kind v ^ " " ^ s
+  match v with Builtin { made = Class_of _; _ } -> s | _ -> kind v ^ " " ^ s

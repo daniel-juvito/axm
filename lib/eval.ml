@@ -70,6 +70,9 @@ let text ctx v =
 let same_type : (ctx -> t -> t -> [ `Answer of bool | `Not_types | `Undecided ]) ref =
   ref (fun _ _ _ -> assert false)
 
+(* Two quotients. This is filled in there too. *)
+let same_quotient : (ctx -> t -> t -> bool) ref = ref (fun _ _ _ -> assert false)
+
 (* Structural, except for functions that are types. Any other function is only
    comparable to itself. Equal values must give equal results everywhere, so a
    map is never compared as a type: `union` and map keys can tell a map from a
@@ -103,6 +106,21 @@ let rec equal ctx a b =
   | Builtin x, Builtin y when x == y -> true
   | Operator x, Operator y when x == y -> true
   | Composite x, Composite y when x == y -> true
+  | Builtin { made = Class_of a; _ }, Builtin { made = Class_of b; _ } ->
+    !same_quotient ctx a.quotient b.quotient
+    && (match a.quotient with
+        | Builtin { made = Quotient_of q; _ } -> (
+          let pos = ctx.pos in
+          let r = strict ctx (!apply_hook ctx q.rel (Tuple [ a.member; b.member ])) in
+          ctx.pos <- pos;
+          match r with
+          | Bool r -> r
+          | v -> fail ctx "`=` expects Boolean, got %s" (describe v))
+        | _ -> assert false)
+  | Builtin { made = Quotient_of _; _ }, Builtin { made = Quotient_of _; _ } -> !same_quotient ctx a b
+  (* A class is no other function, even if that has the same members. *)
+  | c, f when is_class c && is_function f || is_class f && is_function c ->
+    if is_open c || is_open f then fail ctx "cannot decide whether two functions are equal" else false
   | _ when is_function a && is_function b -> (
     match !same_type ctx a b with
     | `Answer r -> r
@@ -118,7 +136,7 @@ and find ctx m k =
   | Some s -> SMap.find_opt s m.index
   | None when is_open k && List.exists (fun (k', _) -> kind k' = "Map") m.entries ->
     fail ctx "cannot decide whether two maps are equal"
-  | None when is_function k -> None
+  | None when is_function k && not (is_class k) -> None
   | None ->
     List.find_opt (fun (k', _) -> kind k' = kind k && equal ctx k' k) m.entries
     |> Option.map snd
@@ -387,6 +405,7 @@ and by_name ctx f args =
 and key ctx env (e : Ast.t) =
   let rec spine n = function Cons c when n < max_key -> spine (n + 1) (strict ctx c.rest) | _ -> () in
   match strict ctx (eval ctx env e) with
+  | k when is_class k -> k
   | (Wild | Closure _ | Builtin _ | Operator _ | Composite _ | Seed _) as k ->
     Ast.fail_at e.pos "%s cannot be a map key" (describe k)
   | Cons { head = Char _; _ } as k -> spine 0 k; key_of k

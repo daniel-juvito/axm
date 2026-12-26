@@ -25,11 +25,14 @@ type 'f shape =
 
 (* `Empty is [], `Cells is a finite list with nothing left to evaluate, `Start is x(op), and `Chain applies the functions in order.
    `Record is a map with texts as keys, such as just(x). `On (a, f) is f for
-   the members of a, and `Inverse gives the inverse in a group. *)
+   the members of a, and `Inverse gives the inverse in a group. `Quotient (s, r,
+   proven) is s / r, `Class_of q gives the class in q, `Class (q, x) is one, and
+   `Lift (a, f) is f on the members of the classes in a. *)
 type 'f constant =
   [ `Num of Q.t | `Char of int | `Bool of bool | `Empty | `Cells of 'f list | `Tuple of 'f list | `Start of 'f * 'f | `Chain of 'f list
   | `Record of (string * (unit -> 'f option)) list * (unit -> 'f option) option
-  | `On of 'f * 'f | `Inverse of 'f * 'f * 'f ]
+  | `On of 'f * 'f | `Inverse of 'f * 'f * 'f
+  | `Quotient of 'f * 'f * bool | `Class_of of 'f | `Class of 'f * 'f | `Lift of 'f * 'f ]
 
 type 'f world = {
   view : 'f -> 'f shape;
@@ -862,6 +865,7 @@ type 'f term =
   | Chain of 'f term list
   | Tag of string * 'f term  (* just(x), ... *)
   | Items of 'f item list  (* a finite list *)
+  | Class of 'f * 'f term  (* the class of this value in this quotient *)
   | Data of Value.t  (* any other value without variables *)
 
 (* A list is a word: elements, with unknown lists between them. So [cat] joins
@@ -1225,6 +1229,7 @@ let rec same_term w ~poly ~word a b =
     List.compare_lengths a b = 0 && List.for_all2 item a b
   | Data a, Data b -> same_value a b
   | Known f, Known g -> same_function w f g
+  | Class (p, a), Class (q, b) -> w.same p q && same a b
   | Lambda (ps, body, s), Lambda (qs, body', s') ->
     (* Every name in it has the same value. *)
     let value s x =
@@ -1328,6 +1333,7 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
     | Some (`Cells fs) -> Items (List.map (fun f -> One (known f)) fs)
     | Some (`Record ([ (s, get) ], None)) -> (
       match get () with Some g -> Tag (s, known g) | None -> Known f)
+    | Some (`Class (q, x)) -> Class (q, known x)
     | _ -> Known f
   in
   let items = function Parts ts -> ts | t -> [ t ] in
@@ -1375,6 +1381,12 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
       else all (List.map2 (fun a b () -> equal a b) a b)
     | Tag (s, a), Tag (t, b) -> if s = t then equal a b else Some false
     | Data a, Data b -> Some (same_value a b)
+    | Class (p, a), Class (q, b) when w.same p q -> (
+      match w.constant p with
+      | Some (`Quotient (_, r, true)) -> truth (apply (Known r) (Parts [ a; b ]))
+      | _ -> raise No_answer)
+    | Class _, (Poly _ | Letter _ | Truth _ | Parts _ | Tag _ | Items _ | Data _)
+    | (Poly _ | Letter _ | Truth _ | Parts _ | Tag _ | Items _ | Data _), Class _ -> Some false
     (* Two kinds of values *)
     | ( (Poly _ | Letter _ | Truth _ | Parts _ | Tag _ | Items _ | Data _),
         (Poly _ | Letter _ | Truth _ | Parts _ | Tag _ | Items _ | Data _) ) ->
@@ -1619,6 +1631,13 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
         member s;
         let is y = Truth (equal (apply (Known op) (Parts [ arg; y ])) (known e)) in
         solution s [ is ]
+      | Some (`Quotient _) -> (
+        match arg with
+        | Class (q, _) when w.same f q -> Truth (Some true)
+        | Poly _ | Letter _ | Truth _ | Parts _ | Tag _ | Items _ | Data _ -> Truth (Some false)
+        | _ -> raise No_answer)
+      | Some (`Class_of q) -> Class (q, arg)
+      | Some (`Lift (a, f)) -> apply (Known f) (representative a arg)
       | _ ->
       match belongs f arg with
       | Some b -> Truth (Some b)
@@ -1679,7 +1698,21 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
             List.fold_left step first (list l)
           | Some name, _, args -> builtin name args
           | None, _, _ -> raise No_answer)))
+    | Class (q, x) -> (
+      match w.constant q with
+      | Some (`Quotient (s, r, _)) ->
+        logic true [ (fun () -> apply (Known s) arg); (fun () -> apply (Known r) (Parts [ x; arg ])) ]
+      | _ -> raise No_answer)
     | _ -> raise No_answer
+  (* What the function in lift(a, f) gets. *)
+  and representative a arg =
+    match w.constant a, w.view a, arg with
+    | Some (`Quotient _), _, Class (_, x) -> x
+    | Some (`Quotient _), _, _ -> raise No_answer
+    | _, Product ts, Parts args when List.compare_lengths ts args = 0 ->
+      Parts (List.map2 representative ts args)
+    | _, Product _, _ -> raise No_answer
+    | _ -> arg
   and follows f args = if not !learning then followed := (f, args) :: !followed
   (* What this function gives, if that was asked before. If not, it is [result]. *)
   and remembered f args result =
@@ -1941,6 +1974,7 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
       | Letter p -> Letter (Poly.substitute i e p)
       | Parts ts -> Parts (List.map (put i e) ts)
       | Tag (s, t) -> Tag (s, put i e t)
+      | Class (q, t) -> Class (q, put i e t)
       | Items items ->
         Items (List.map (function One t -> One (put i e t) | rest -> rest) (word items))
       | t -> t
@@ -1979,7 +2013,7 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
     let rec characters = function
       | Letter p -> is_code p
       | Parts ts -> List.iter characters ts
-      | Tag (_, t) -> characters t
+      | Tag (_, t) | Class (_, t) -> characters t
       | Items items -> List.iter (function One t -> characters t | Rest _ -> ()) items
       | _ -> ()
     in
