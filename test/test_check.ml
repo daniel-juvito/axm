@@ -356,7 +356,9 @@ let infix () =
   rejected "claim(Equivalence({1, 2}, fn((x, y), and(x = 1, y = 1))), 1)" "it is not reflexive for Number 2";
   passed (kernel ^ "claim(Equivalence(List(Number), kernel(len)), Equivalence(Number, kernel(abs)), Equivalence(Number, kernel(fn(x, x * x))), \
      Equivalence(×(Integer, diff(Integer, {0})), kernel(fn((a, b), a / b))), kernel(len)([1, 2], [5, 6]))") "true";
-  warned (kernel ^ "claim(Equivalence(List(Number), kernel(fn(xs, fold(+, 0, xs)))), 1)")
+  passed (kernel ^ "claim(Equivalence(List(Number), kernel(fn(xs, fold(+, 0, xs)))), 1)") "1";
+  (* Without an answer for a list with 0 *)
+  warned (kernel ^ "claim(Equivalence(List(Number), kernel(fn(xs, fold(fn((a, x), a / x), 1, xs)))), 1)")
     "the claim Equivalence is not proven: reflexivity, symmetry, transitivity" "1";
   (* 1/x has no answer for 0, so this is not reflexive there. *)
   warned (kernel ^ "claim(Equivalence(Number, kernel(fn(x, 1 / x))), 1)") "the claim Equivalence is not proven" "1";
