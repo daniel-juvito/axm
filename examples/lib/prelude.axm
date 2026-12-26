@@ -24,6 +24,27 @@ proof(×(Number, Number), fn((x, y), =(max(x, y)(+)(min(x, y)), x(+)(y))))
 -- The greatest common divisor, by Euclid
 gcd  =  fn((a, b), if(=(b, 0), abs(a), gcd(b, mod(a, b))))
 
+-- a ≡ b (mod n): the difference of a and b is a multiple of n
+congruent  =  fn(n, fn((a, b), =(mod(a(-)(b), n), 0)))
+
+-- For a fixed modulus this is an equivalence relation,
+proof(Integer, fn(a, congruent(5)(a, a)))
+proof(×(Integer, Integer), fn((a, b), if(congruent(5)(a, b), congruent(5)(b, a), true)))
+proof(×(Integer, Integer, Integer), fn((a, b, c),
+  if(and(congruent(5)(a, b), congruent(5)(b, c)), congruent(5)(a, c), true)))
+
+-- it says that the remainders are equal,
+proof(×(Integer, Integer), fn((a, b), =(congruent(5)(a, b), =(mod(a, 5), mod(b, 5)))))
+
+-- and it preserves + and *.
+proof(×(Integer, Integer, Integer, Integer), fn((a, b, c, d),
+  if(and(congruent(5)(a, b), congruent(5)(c, d)), congruent(5)(a(+)(c), b(+)(d)), true)))
+proof(×(Integer, Integer, Integer, Integer), fn((a, b, c, d),
+  if(and(congruent(5)(a, b), congruent(5)(c, d)), congruent(5)(a(*)(c), b(*)(d)), true)))
+
+-- Congruent modulo 6 is also congruent modulo 3. The converse is false.
+proof(×(Integer, Integer), fn((a, b), if(congruent(6)(a, b), congruent(3)(a, b), true)))
+
 -- ---- Maybe ----
 
 Maybe  =  fn(a, fn(m, and(Tagged(m), match(map(

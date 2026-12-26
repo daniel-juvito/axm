@@ -1154,6 +1154,16 @@ let integers () =
   bool ("sub(×(Number, Number), " ^ omega ^ ")") "false";
   rejected "proof(Number, fn(x, or(not(Integer(x)), ≠(mod(x, 1000), 567), <(x, 5000))))" "the law does not hold for Number 5567";
   rejected "proof(Integer, fn(x, ≠(mod(x, 77), 60)))" "the law does not hold for Number";
+  (* Congruence, as in examples/lib/prelude.axm. Its laws are proven there. *)
+  let congruent = "congruent = fn(n, fn((a, b), =(mod(a(-)(b), n), 0)))\n" in
+  bool (congruent ^ "[congruent(5)(12, 2), congruent(12)(-7, 5), congruent(-5)(12, 2), congruent(12)(5, 6)]")
+    "[true, true, true, false]";
+  let implies n m =
+    Printf.sprintf "%sproof(×(Integer, Integer), fn((a, b), if(congruent(%d)(a, b), congruent(%d)(a, b), true)))" congruent n m
+  in
+  bool (implies 6 3) "()";
+  rejected (implies 3 6) "the law does not hold for tuple (0, 3)";
+  rejected (congruent ^ "congruent(0)(3, 3)") "division by zero";
   (* Linear.solve says yes and no exactly where there are and are not whole
      numbers. In a box they can all be tried. *)
   Random.init 16;
