@@ -3013,6 +3013,61 @@ S3      => union(Turns, {(1, 0, 2), (0, 2, 1), (2, 1, 0)})
 
 (* examples/lib/metric.axm. Again mostly the ways to fail, and what the checker
    leaves open. *)
+let alphabets () =
+  let library name = Filename.concat (Sys.getcwd ()) ("../examples/lib/" ^ name) in
+  let defs =
+    Printf.sprintf "open(import(\"%s\"))\nopen(import(\"%s\"), Action)\n"
+      (library "alphabet") (library "group")
+    ^ {|act   => fn(move, fn((n, c), move(c, n)))
+abc   => rotate("abc")
+Upto  => fn(n, fn(k, and(Integer(k), not(k(<)(0)), k(<)(n))))
+|}
+  in
+  let is src want = passed (defs ^ src) want in
+  let no src want = rejected (defs ^ src) want in
+  let open_ src out = warned (defs ^ src) "not proven" out in
+  (* Along Unicode there is an end, and a gap for the surrogates. *)
+  is "[offset('a', 2), offset('c', -2), offset('z', 1)]" "\"ca{\"";
+  is "code(offset(char(0), 1114111))" "1114111";
+  no "offset('a', -98)" "no character has the code -1";
+  no "offset(char(1114111), 1)" "no character has the code 1114112";
+  no "offset(char(55295), 1)" "no character has the code 55296";
+  is "code(offset(char(55295), 2049))" "57344";
+  no "offset('a', 1(/)(2))" "no character has the code";
+  (* An alphabet has a letter, and none of them twice. *)
+  is "lmap(Alphabet, [\"abc\", \"a\", \"\", \"aba\", \"abb\", [1, 2]])"
+    "[true, true, false, false, false, false]";
+  is "lmap(Alphabet, [lowercase, uppercase, digits, greek])" "[true, true, true, true]";
+  is "lmap(len, [lowercase, uppercase, digits, greek])" "[26, 26, 10, 24]";
+  no "rotate(\"aba\")" "is not in the domain";
+  no "rotate(\"\")" "is not in the domain";
+  no "Letters(\"aa\")" "is not in the domain";
+  (* Around: in both directions, and any number of times. *)
+  is "lmap(fn(n, abc('a', n)), [0, 1, 2, 3, 4, -1, -3, 3000001])" "\"abcabcab\"";
+  is "rotate(\"a\")('a', 7)" "'a'";
+  is "[rotate(greek)('ω', 1), rotate(greek)('ρ', 1), rotate(greek)('α', -1)]" "\"ασω\"";
+  is "rotate(\"cab\")('c', 1)" "'a'";
+  no "abc('d', 1)" "is not in the domain";
+  no "rotate(greek)('ς', 1)" "is not in the domain";
+  no "abc('a', 1(/)(2))" "is not in the domain";
+  is "lmap(fn(c, if(Letters(lowercase)(c), rotate(lowercase)(c, 3), c)), \"hello, xyz\")"
+    "\"khoor, abc\"";
+  (* Letters and places *)
+  is "[place(digits)('7'), place(greek)('ω')]" "[7, 23]";
+  is "[letter(digits)(7), letter(greek)(23)]" "\"7ω\"";
+  no "letter(digits)(10)" "is not in the domain";
+  no "place(digits)('a')" "is not in the domain";
+  (* What is proven about them as actions *)
+  is "Action(Places(\"abc\"), turn(3), 0)(Letters(\"abc\"), act(abc))" "true";
+  is "Action(Places(\"abc\"), turn(3), 0)(Letters(\"abc\"), fn((n, c), abc(c, n(+)(1))))" "false";
+  is "Action(Places(\"abc\"), turn(3), 0)(Letters(\"abc\"), fn((n, c), abc(c, n(*)(n))))" "false";
+  is "Action(Integer, +, 0)(Upto(26), turn(26))" "true";
+  is "Action(Integer, +, 0)(Upto(26), turn(25))" "false";
+  is "and(sub(Places(digits), Upto(10)), sub(Upto(10), Places(digits)))" "true";
+  is "sub(Places(lowercase), Upto(26))" "true";
+  (* Not decided: every whole number on the letters themselves *)
+  open_ "proof(×(Letters(\"abc\"), Integer), fn((c, n), =(abc(c, n), abc(c, n(+)(3)))))" "()"
+
 let metrics () =
   let library = Filename.concat (Sys.getcwd ()) "../examples/lib/metric" in
   let defs = Printf.sprintf "open(import(\"%s\"))\n" library in
@@ -3210,6 +3265,7 @@ let () =
       ("inverses", inverses); ("between_sets", between_sets); ("characters", characters); ("all_structures", all_structures); ("all_rings", all_rings);
       ("random_subtypes", random_subtypes); ("recursive_types", recursive_types); ("laws", laws);
       ("endings", endings); ("sessions", sessions); ("subgroups", subgroups); ("metrics", metrics);
+      ("alphabets", alphabets);
       ("hypercomplex", hypercomplex); ("long_loops", long_loops);
       ("random_loops", fun () -> random_loops 250); ("random", random 30_000);
       ("random_library", random ~library:true 6_000) ];

@@ -42,6 +42,8 @@ CI runs the build, the tests and the examples on every pull request and on every
 
 `examples/lib/metric.axm` has distances between numbers, characters, texts of one length, points and the vertices of a graph, with `Metric(S, d)` for the laws of a distance, and a search for the nearest that works for all of them. `examples/metric.axm` shows it.
 
+`examples/lib/alphabet.axm` moves characters: `offset(c, n)` along all of Unicode, and `rotate(alphabet)(c, n)` around in an alphabet, which is any text without a repeated character. The small and capital Latin letters, the digits and the Greek letters are ready to use. `examples/alphabet.axm` shows it.
+
 ## Documents
 
 | File | Contents |
