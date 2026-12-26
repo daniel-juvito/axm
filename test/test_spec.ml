@@ -232,6 +232,17 @@ let () =
   holds ~defs:le "claim(Transitive(Number, le), 1 le 2 le 2)    =  true";
   holds ~defs:le "claim(Transitive(Number, le), le(1, 2, 2))    =  true";
   holds ~defs:le "claim(Transitive(Number, le), 1 le 3 le 2)    =  false";
+  let cong = "cong  =>  fn((x, y), mod(x - y, 12) = 0)" in
+  quoted cong;
+  holds ~defs:cong "Equivalence(Integer, cong)    =  true";
+  holds ~defs:cong "claim(Equivalence(Integer, cong), 1 cong 13 cong 25)    =  true";
+  holds "Equivalence(Number, <)    =  false";
+  holds "Equivalence(Number, fn((x, y), not(x > y)))        =  false";
+  holds "Equivalence(Number, fn((x, y), abs(x - y) < 1))    =  false";
+  let kernel = "kernel  =>  fn(f, fn((x, y), f(x) = f(y)))" in
+  quoted kernel;
+  holds ~defs:kernel "Equivalence(List(Number), kernel(len))    =  true";
+  holds ~defs:kernel "kernel(len)([1, 2], [5, 6])    =  true";
   derived "=(=(false, true), false) = true";
   rejects "x  =>  1\nx  =>  2" "unification of 1 and 2 fails";
   holds "=(neg, neg)    =  true";
