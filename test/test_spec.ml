@@ -1041,6 +1041,8 @@ power  =>  on(Monoid, fn((S, op, e), fn((x, n), get(map(\n\
   rejects ~defs "proof(Numbers, fn(xs, rev(xs) = xs))" "the law does not hold for List [1, 2]";
   holds ~defs "proof(Numbers, fn(xs, rev(rev(xs)) = xs))";
   holds "proof(Number, fn(x, or(1(/)(x) = 0, true)))";
+  quoted "P => fn(x, 1(/)(x) = 0)";
+  holds ~defs:"P => fn(x, 1(/)(x) = 0)" "proof(Number, fn(x, or(P(x), true)))";
   let natural = "Natural  => fn(n, and(Integer(n), not(n < 0)))" and sum_to = "sum_to   => fn(n, if(n = 0, 0, n + sum_to(n - 1)))" in
   let pow = "pow      => fn((x, n), if(n = 0, 1, x * pow(x, n - 1)))" in
   let cubes = "cubes  => fn(n, if(n = 0, 0, (n * n * n) + cubes(n - 1)))" in
