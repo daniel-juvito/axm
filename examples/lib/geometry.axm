@@ -1,0 +1,235 @@
+-- Plane geometry without rounding. A point is a pair of Numbers, so geometry
+-- becomes algebra, and a theorem becomes an equation that the checker can prove.
+--
+-- Lengths need roots, which Number does not have. So this file uses the square of
+-- a distance, and has no angles in degrees. Both wait for the real numbers.
+--
+-- Lines and circles are data, and `on_line` and `on_circle` turn them into the
+-- type of their points:
+--
+--   on_line(line((0, 0), (2, 1)))((4, 2))      true
+--   on_circle(circle((0, 0), (5, 0)))((3, 4))  true
+let(
+  -- ---- points ----
+
+  -- A pair is a point, and also the step from one point to another.
+  Point   => ×(Number, Number),
+  origin  => (0, 0),
+
+  plus   => fn((p, q), let((a, b) => p, (c, d) => q, (a + c, b + d))),
+  minus  => fn((p, q), let((a, b) => p, (c, d) => q, (a - c, b - d))),
+  scale  => fn((r, p), let((a, b) => p, (r * a, r * b))),
+
+  -- dot is 0 for steps at a right angle, and cross is 0 for steps along one line
+  dot    => fn((p, q), let((a, b) => p, (c, d) => q, (a * c) + (b * d))),
+  cross  => fn((p, q), let((a, b) => p, (c, d) => q, (a * d) - (b * c))),
+
+  -- The square of a length, and the square of the distance between two points
+  norm       => fn(p, dot(p, p)),
+  distance2  => fn((p, q), norm(minus(p, q))),
+
+  -- The way from p to q: p at t = 0, q at t = 1, and beyond q for a larger t
+  along     => fn((p, q, t), plus(p, scale(t, minus(q, p)))),
+  midpoint  => fn((p, q), along(p, q, 1 / 2)),
+
+  -- Two points that are not the same
+  Apart  => fn(x, and(×(Point, Point)(x), ≠(fst(x), snd(x)))),
+
+  -- ---- lines ----
+
+  -- (a, b, c) is the line ax + by = c. Its first number that is not 0 has to be
+  -- 1, so that a line can be written in one way only and `=` compares lines.
+  Three     => ×(Number, Number, Number),
+  Line      => fn(l, and(Three(l), let((a, b, c) => l, or(a = 1, and(a = 0, b = 1))))),
+  Equation  => fn(e, and(Three(e), let((a, b, c) => e, ≠((a, b), origin)))),
+
+  -- The line ax + by = c, for any a and b that are not both 0
+  equation  => on(Equation, fn((a, b, c), if(a = 0, (0, 1, c / b), (1, b / a, c / a)))),
+
+  -- The step (a, b) at a right angle to the line, and c
+  normal  => fn((a, b, c), (a, b)),
+  offset  => fn((a, b, c), c),
+
+  on_line  => fn(l, fn(p, and(Point(p), dot(normal(l), p) = offset(l)))),
+
+  -- The line through p at a right angle to the step n
+  across   => fn((n, p), let((a, b) => n, equation(a, b, dot(n, p)))),
+  quarter  => fn((a, b), (neg(b), a)),    -- a quarter turn
+
+  line      => on(Apart, fn((p, q), across(quarter(minus(q, p)), p))),
+  bisector  => on(Apart, fn((p, q), across(minus(q, p), midpoint(p, q)))),
+
+  parallel               => fn((l, m), normal(l) = normal(m)),
+  perpendicular          => fn((l, m), dot(normal(l), normal(m)) = 0),
+  parallel_through       => fn((l, p), across(normal(l), p)),
+  perpendicular_through  => fn((l, p), across(quarter(normal(l)), p)),
+
+  -- Where two lines meet: just(p), or nothing if they are parallel. The point is
+  -- (x/n, y/n), and n is 0 for parallel lines.
+  crossing  => fn((l, m), let((a, b, c) => l, (d, e, f) => m,
+                 ((c * e) - (b * f), (a * f) - (c * d), (a * e) - (b * d)))),
+  meet      => on(×(Line, Line), fn((l, m), let((x, y, n) => crossing(l, m),
+                 if(n = 0, nothing, just((x / n, y / n)))))),
+
+  -- The point of the line that is nearest to p, and p seen in the mirror l
+  gap     => fn((l, p), (dot(normal(l), p) - offset(l)) / norm(normal(l))),
+  foot    => fn((l, p), minus(p, scale(gap(l, p), normal(l)))),
+  mirror  => fn(l, fn(p, minus(p, scale(2 * gap(l, p), normal(l))))),
+
+  -- ---- circles ----
+
+  -- (m, r2) is the circle around m, where r2 is the square of the radius.
+  Circle  => fn(c, and(×(Point, Number)(c), snd(c) > 0)),
+
+  circle     => on(Apart, fn((m, p), (m, distance2(m, p)))),       -- around m, through p
+  circle_on  => on(Apart, fn((p, q), circle(midpoint(p, q), p))),  -- with diameter pq
+
+  on_circle  => fn((m, r2), fn(p, and(Point(p), distance2(m, p) = r2))),
+  in_circle  => fn((m, r2), fn(p, and(Point(p), distance2(m, p) < r2))),
+
+  -- The line that touches the circle in p. It is an error if p is not on it.
+  tangent  => fn((m, r2), on(on_circle(m, r2), fn(p, across(minus(p, m), p)))),
+
+  -- In how many points a circle and a line meet: 0, 1 or 2. The points themselves
+  -- need a root.
+  common_points  => fn((c, l), let((m, r2) => c, d => distance2(m, foot(l, m)),
+                      if(d < r2, 2, if(d = r2, 1, 0)))),
+
+  -- ---- triangles ----
+
+  collinear  => fn((p, q, r), cross(minus(q, p), minus(r, p)) = 0),
+  Triangle   => fn(t, and(×(Point, Point, Point)(t), not(collinear(t)))),
+
+  -- Positive if p, q and r go around to the left, and negative to the right
+  area  => fn((p, q, r), cross(minus(q, p), minus(r, p)) / 2),
+
+  -- The square of each side. Triangles are congruent if these agree.
+  sides      => fn((p, q, r), (distance2(p, q), distance2(q, r), distance2(r, p))),
+  congruent  => fn((s, t), sides(s) = sides(t)),    -- corners in the same order
+
+  -- Where the medians, the bisectors of the sides, and the altitudes meet
+  centroid      => fn((p, q, r), scale(1 / 3, plus(p, plus(q, r)))),
+  circumcentre  => on(Triangle, fn((p, q, r), let(
+                     u => minus(q, p),
+                     v => minus(r, p),
+                     w => minus(scale(norm(v), u), scale(norm(u), v)),
+                     plus(p, scale(1 / (2 * cross(u, v)), quarter(w)))
+                   ))),
+  orthocentre   => on(Triangle, fn((p, q, r),
+                     minus(plus(p, plus(q, r)), scale(2, circumcentre(p, q, r))))),
+
+  -- The circle through three points
+  circle_through  => on(Triangle, fn((p, q, r), let(
+                       m => circumcentre(p, q, r),
+                       (m, distance2(m, p))
+                     ))),
+
+  -- ---- moves ----
+
+  -- Moves keep every distance, as `mirror` does too. turn(w) turns around the
+  -- origin, by twice the angle from (1, 0) to w. That way the point (1, 0) goes to
+  -- a point without a root, for every w: turn((2, 1)) moves it to (3/5, 4/5).
+  Direction  => fn(w, and(Point(w), ≠(w, origin))),
+  shift      => fn(v, fn(p, plus(v, p))),
+  turn       => on(Direction, fn((u, v), fn((x, y), let(
+                  n => (u * u) + (v * v),
+                  c => ((u * u) - (v * v)) / n,
+                  s => (2 * (u * v)) / n,
+                  ((c * x) - (s * y), (s * x) + (c * y))
+                )))),
+
+  -- The move f keeps the distance between p and q
+  keeps  => fn((f, p, q), distance2(f(p), f(q)) = distance2(p, q)),
+
+  Pair    => ×(Point, Point),
+  Triple  => ×(Point, Point, Point),
+
+  claim(
+    VectorSpace((Point, plus, origin), (Number, +, 0, *, 1), scale),
+
+    -- A line through two points is a Line, has both, and has no direction
+    proof(Pair, fn((p, q), or(p = q, let(l => line(p, q), and(
+      Line(l), on_line(l)(p), on_line(l)(q), l = line(q, p)))))),
+
+    -- Its points are the ones that are collinear with p and q
+    proof(Triple, fn((p, q, x), or(p = q, on_line(line(p, q))(x) = collinear(p, q, x)))),
+
+    -- The bisector has the points that are as far from p as from q
+    proof(Triple, fn((p, q, x), or(p = q,
+      on_line(bisector(p, q))(x) = (distance2(p, x) = distance2(q, x))))),
+
+    -- x/n and y/n solve both equations: ax + by = cn. For parallel lines n is 0.
+    proof(×(Line, Line), fn((l, m), let((x, y, n) => crossing(l, m), and(
+      dot(normal(l), (x, y)) = (offset(l) * n),
+      dot(normal(m), (x, y)) = (offset(m) * n),
+      (n = 0) = parallel(l, m))))),
+
+    -- The foot is on the line, and the way there is at a right angle to it
+    proof(×(Line, Point), fn((l, p), and(
+      on_line(l)(foot(l, p)),
+      or(on_line(l)(p), line(p, foot(l, p)) = perpendicular_through(l, p))))),
+
+    -- The circumcentre is as far from each corner
+    proof(Triple, fn((p, q, r), or(collinear(p, q, r), let(c => circle_through(p, q, r), and(
+      on_circle(c)(p), on_circle(c)(q), on_circle(c)(r)))))),
+
+    -- The orthocentre h is on each altitude: ph is at a right angle to qr
+    proof(Triple, fn((p, q, r), or(collinear(p, q, r), let(h => orthocentre(p, q, r), and(
+      dot(minus(h, p), minus(q, r)) = 0,
+      dot(minus(h, q), minus(r, p)) = 0,
+      dot(minus(h, r), minus(p, q)) = 0))))),
+
+    -- Mirrors, turns and shifts keep every distance
+    proof(×(Line, Point, Point), fn((l, p, q), keeps(mirror(l), p, q))),
+    proof(×(Direction, Point, Point), fn((w, p, q), keeps(turn(w), p, q))),
+    proof(Triple, fn((v, p, q), keeps(shift(v), p, q))),
+
+    map(
+      Point => Point,
+      origin => origin,
+      plus => plus,
+      minus => minus,
+      scale => scale,
+      dot => dot,
+      cross => cross,
+      norm => norm,
+      distance2 => distance2,
+      along => along,
+      midpoint => midpoint,
+      Apart => Apart,
+      Line => Line,
+      equation => equation,
+      normal => normal,
+      offset => offset,
+      on_line => on_line,
+      line => line,
+      bisector => bisector,
+      parallel => parallel,
+      perpendicular => perpendicular,
+      parallel_through => parallel_through,
+      perpendicular_through => perpendicular_through,
+      meet => meet,
+      foot => foot,
+      mirror => mirror,
+      Circle => Circle,
+      circle => circle,
+      circle_on => circle_on,
+      circle_through => circle_through,
+      on_circle => on_circle,
+      in_circle => in_circle,
+      tangent => tangent,
+      common_points => common_points,
+      collinear => collinear,
+      Triangle => Triangle,
+      area => area,
+      congruent => congruent,
+      centroid => centroid,
+      circumcentre => circumcentre,
+      orthocentre => orthocentre,
+      Direction => Direction,
+      shift => shift,
+      turn => turn,
+      keeps => keeps
+    )
+  )
+)
