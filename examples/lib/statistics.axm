@@ -3,9 +3,10 @@
 --
 -- A distribution is a list of pairs (outcome, probability). An outcome may
 -- stand in it more than once; `collect` adds those up.
-let(
-  open(import("prelude"), all, concat, drop),
+import(
+  "prelude" => Prelude(all, concat, drop),
 
+let(
   -- ---- distributions ----
 
   Probability        => fn(p, and(Number(p), not(p(<)(0)), not(p(>)(1)))),
@@ -193,4 +194,4 @@ let(
       permutation_test
     )
   )
-)
+))

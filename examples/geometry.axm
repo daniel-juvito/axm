@@ -1,10 +1,15 @@
 -- What lib/geometry.axm gives: points, lines, circles, triangles and moves of
 -- the plane, and theorems about all of them. If a claim is false, the program is
 -- rejected.
-let(
-  open(import("lib/geometry")),
-  open(import("lib/group"), Action),
+import(
+  "lib/geometry" => Geometry(
+    Point, origin, plus, minus, dot, norm, distance2, along, midpoint, Line, equation, line,
+    bisector, parallel_through, meet, foot, mirror, circle, circle_on, circle_through, on_circle,
+    in_circle, tangent, common_points, collinear, area, congruent, centroid, circumcentre,
+    orthocentre, Direction, shift, turn),
+  "lib/group" => Groups(Action),
 
+let(
   Pair    => ×(Point, Point),
   Triple  => ×(Point, Point, Point),
   Four    => ×(Point, Point, Point, Point),
@@ -119,4 +124,4 @@ let(
 
     log("geometry.axm: every claim holds")
   )
-)
+))

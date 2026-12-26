@@ -12,11 +12,13 @@
 --
 -- What follows from them is computed or proven. Energies are in the unit in which
 -- the harmonic n adds n.
-let(
-  open(import("lib/bernoulli"), bernoulli),
-  open(import("lib/series")),
-  open(import("lib/prelude"), all, iterate, range),
+import(
+  "lib/bernoulli" => Bernoulli(bernoulli),
+  "lib/series" => Series(
+    plus, minus, times, scale, reciprocal, to_power, monomial, product_all, coefficient, terms),
+  "lib/prelude" => Prelude(all, iterate, range),
 
+let(
   -- ---- dimensions ----
 
   -- zeta(-1) = -bernoulli(2)/2
@@ -120,4 +122,4 @@ let(
 
     log("string_theory.axm: every claim holds")
   )
-)
+))

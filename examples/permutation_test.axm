@@ -1,9 +1,10 @@
 -- Do two groups really differ, or is it chance? `permutation_test` in
 -- lib/statistics.axm answers by trying every way to mix the groups.
 -- If a claim is false, the program is rejected.
-let(
-  open(import("lib/statistics")),
+import(
+  "lib/statistics" => Statistics(splits, lead, gap, permutation_test),
 
+let(
   -- The marks of two groups. Did group A do better?
   a  => [8, 9, 10],
   b  => [5, 6, 7],
@@ -33,4 +34,4 @@ let(
 
     log(cat("A this far ahead by chance alone: ", show(chance)))
   )
-)
+))

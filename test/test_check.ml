@@ -118,7 +118,7 @@ let fixtures () =
   rejected "match(map((\"ok\", neg)), 1)" "expected a tagged value";
   rejected "claim(sub(set(\"double\", \"triple\"), domain(M)))" "unification of false and true fails";
   rejected "claim(=(1(+)(1), 3))" "unification of 2 and 3 fails";
-  rejected "import(\"no such module\")" "cannot load module";
+  rejected "import(\"no such module\" => M, 1)" "cannot load module";
   passed "match(map((\"ok\", neg)), ok(1))" "-1";
 
   (* A bare name is a variable, and a key that is a text has quotes. *)
@@ -605,7 +605,7 @@ let contradictions () =
   (* In a library: its claims are its own. *)
   let lib = Filename.temp_file "axm" ".axm" in
   let write src = Out_channel.with_open_bin lib (fun oc -> output_string oc (library_of (law ^ src))) in
-  let import = Printf.sprintf "L => import(\"%s\")\n" lib in
+  let import = Printf.sprintf "import(\"%s\" => L)\n" lib in
   write "proof(Number, P)\nproof({1000003}, fn(x, not(P(x))))";
   rejected (import ^ "1") why;
   write "proof(Number, P)";
@@ -2069,7 +2069,7 @@ let claims () =
   (* Imported functions keep the mark, and a claim gives it in its body. *)
   let lib = Filename.temp_file "axm" ".axm" in
   let write src = let oc = open_out_bin lib in output_string oc (library_of src); close_out oc in
-  let import = Printf.sprintf "L => import(\"%s\")\nZ => {0, 1, 2}\n" lib in
+  let import = Printf.sprintf "import(\"%s\" => L)\nZ => {0, 1, 2}\n" lib in
   let max = "max => fn((x, y), if(x(>)(y), x, y))\n" in
   write "let(max => fn((x, y), if(x(>)(y), x, y)), claim(Semigroup({0, 1, 2}, max), export(max)))";
   passed (import ^ "get(L, \"max\")(1, 2, 0)") "2";
@@ -2841,8 +2841,8 @@ let random ?(library = false) times () =
              prelude (num 2 [| "n" |]) (num 1 [| "h(n)"; "n"; "h(f(n))" |])));
         close_out oc;
         let own = [| "n"; "f(n)"; "f(0)"; p "g(fn(v, %s), n)" (num 1 [| "v"; "f(v)" |]); "g(f, n)"; "head(tail(later(f, n)))" |] in
-        p "open(import(\"%s\"))\nm => %s\nasync(read(\"in\"), fn(s, async(ok(%s), fn(m, effect(log(%s), log(%s))))))"
-          lib
+        p "%s\nm => %s\nasync(read(\"in\"), fn(s, async(ok(%s), fn(m, effect(log(%s), log(%s))))))"
+          (taking lib)
           (if Random.int 3 = 0 then num 1 own else "3")
           (num 1 (Array.append own [| "m"; "f(m)"; "f(len(s))" |]))
           (num 2 [| "m"; "f(m)"; "g(f, m)"; "f(len(s))" |])
@@ -2970,26 +2970,22 @@ let sessions () =
   let oc = open_out_bin lib in
   output_string oc (library_of "two => 2\nlen => fn(_, 7)\nhalf => fn(n, 1(/)(n))");
   close_out oc;
-  (* An `open` without a list says when it hides something built in. *)
-  let import = Printf.sprintf "import(\"%s\")" lib in
-  let hides = "this `open` replaces the built-in `len`" in
-  warned (Printf.sprintf "open(%s)\nlen([])" import) hides "7";
-  passed (Printf.sprintf "open(%s, len)\nlen([])" import) "7";
-  passed (Printf.sprintf "open(%s)\nopen(%s, len)\nlen([])" import import) "7";
-  passed (Printf.sprintf "L => %s\nopen(L)\nlen => L(\"len\")\nlen([])" import) "7";
-  rejected (Printf.sprintf "open(%s, half)\nhalf(0)" import) "division by zero";
-  warned (Printf.sprintf "open(%s, half)\nasync(read(\"in\"), fn(s, log(half(len(s)))))" import)
-    "division by zero is possible" "";
+  let import names = Printf.sprintf "import(\"%s\" => L(%s))\n" lib names in
+  passed (import "len" ^ "len([])") "7";
+  passed (import "two" ^ "len([])") "0";
+  passed (import "two" ^ "len => L(\"len\")\nlen([])") "7";
+  rejected (import "half" ^ "half(0)") "division by zero";
+  warned (import "half" ^ "async(read(\"in\"), fn(s, log(half(len(s)))))") "division by zero is possible" "";
   (* A warning about a library comes once for each call. *)
   let v, _, _ =
-    both (Printf.sprintf "open(%s, half)\nasync(read(\"in\"), fn(s, effect(log(half(len(s))), log(half(len(s))))))" import)
+    both (import "half" ^ "async(read(\"in\"), fn(s, effect(log(half(len(s))), log(half(len(s))))))")
   in
   (* One of three functions, two of which fail: each at its own call. *)
   let picked, _, _ =
     let oc = open_out_bin lib in
     output_string oc (library_of "two => 2\nlen => fn(_, 7)\nhalf => fn(n, 1(/)(n))\npick => fn((h, n), h(n))");
     close_out oc;
-    both (Printf.sprintf "open(%s, half, pick)\nasync(read(\"in\"), fn(s, log(show(pick(if(len(s)(<)(3), fn(v, succ(true)), if(len(s)(<)(5), half, id)), 0)))))" import)
+    both (import "half, pick" ^ "async(read(\"in\"), fn(s, log(show(pick(if(len(s)(<)(3), fn(v, succ(true)), if(len(s)(<)(5), half, id)), 0)))))")
   in
   let place = Some { Ast.file = Interp.shown lib; line = 4; col = 15 } in
   check "a warning for each call to a library"
@@ -3009,15 +3005,13 @@ let sessions () =
     let got = match Check.source s src with Rejected _ -> "rejected" | Warned _ -> "warned" | Passed -> "passed" in
     check ("session: " ^ src) (got = want) (fun () -> got)
   in
-  step "open(L)" "rejected";
-  step ("L => " ^ import ^ "\ntwo => 3\nopen(L)") "rejected";
-  (* The binding of L is gone, and with it what is known about its names. *)
-  let v = Check.source s "open(L)" in
-  check "session: open after a rejected import" (contains (shown v) "can only take all names") (fun () -> shown v);
-  step ("L => " ^ import) "passed";
-  step "open(L)" "warned";
+  step "L" "rejected";
+  step (import "two" ^ "two => 3") "rejected";
+  (* The bindings of that input are gone. *)
+  step "L" "rejected";
+  step (import "two, len") "passed";
   step "claim(=(two(+)(len([])), 9))" "passed";
-  step "open(L)" "passed";
+  step (import "two, len") "passed";
   Sys.remove lib
 
 (* Loops of more steps than the checker follows one by one. *)
@@ -3147,7 +3141,7 @@ let random_loops n =
 let subgroups () =
   let library = Filename.concat (Sys.getcwd ()) "../examples/lib/group" in
   let defs =
-    Printf.sprintf "open(import(\"%s\"))\n" library
+    taking library ^ "\n"
     ^ {|Z6      => {0, 1, 2, 3, 4, 5}
 plus6   => fn((x, y), mod(x(+)(y), 6))
 at      => fn((p, i), let(((a, b, c), p), get(map((0, a), (1, b), (2, c)), i)))
@@ -3195,8 +3189,7 @@ S3      => union(Turns, {(1, 0, 2), (0, 2, 1), (2, 1, 0)})
 let alphabets () =
   let library name = Filename.concat (Sys.getcwd ()) ("../examples/lib/" ^ name) in
   let defs =
-    Printf.sprintf "open(import(\"%s\"))\nopen(import(\"%s\"), Action)\n"
-      (library "alphabet") (library "group")
+    Printf.sprintf "%s\nimport(\"%s\" => Groups(Action))\n" (taking (library "alphabet")) (library "group")
     ^ {|act   => fn(move, fn((n, c), move(c, n)))
 abc   => rotate("abc")
 Upto  => fn(n, fn(k, and(Integer(k), not(k(<)(0)), k(<)(n))))
@@ -3249,7 +3242,7 @@ Upto  => fn(n, fn(k, and(Integer(k), not(k(<)(0)), k(<)(n))))
 
 let metrics () =
   let library = Filename.concat (Sys.getcwd ()) "../examples/lib/metric" in
-  let defs = Printf.sprintf "open(import(\"%s\"))\n" library in
+  let defs = taking library ^ "\n" in
   let is src want = passed (defs ^ src) want in
   let no src want = rejected (defs ^ src) want in
   let open_ src out = warned (defs ^ src) "not proven" out in
@@ -3414,7 +3407,7 @@ let squares () =
    because one program with all of them is too long to follow. *)
 let hypercomplex () =
   let lib = Filename.concat (Sys.getcwd ()) "../examples/lib/hypercomplex" in
-  let import = Printf.sprintf "open(import(\"%s\"))\n" lib in
+  let import = taking lib ^ "\n" in
   let p = Printf.sprintf in
   let proven law = List.iter (fun a -> passed (import ^ p "claim(%s(%s))" law a) "") in
   let associative = [ "dual"; "complex"; "split_complex"; "quaternion" ] in
@@ -3446,7 +3439,7 @@ let hypercomplex () =
 (* examples/lib/derivative.axm *)
 let derivatives () =
   let lib name = Filename.concat (Sys.getcwd ()) ("../examples/lib/" ^ name) in
-  let import = Printf.sprintf "open(import(\"%s\"))\n" (lib "derivative") in
+  let import = taking (lib "derivative") ^ "\n" in
   let defs =
     import
     ^ "cube => fn((S, add, zero, mul, one), fn(x, mul(x, mul(x, x))))\n\
@@ -3479,14 +3472,14 @@ let derivatives () =
   rejected (defs ^ "newton(cube)(0)") "division by zero";
   (* The same ring as the dual numbers of hypercomplex.axm. *)
   holds
-    (Printf.sprintf "H => import(\"%s\")\n" (lib "hypercomplex")
+    (Printf.sprintf "import(\"%s\" => H)\n" (lib "hypercomplex")
     ^ "(T, p, z, m, e) => dual(numbers)\n\
        proof(×(T, T), fn((x, y), and(=(H(\"plus\")(H(\"dual\"))(x, y), p(x, y)), =(H(\"times\")(H(\"dual\"))(x, y), m(x, y)))))")
 
 (* examples/lib/geometry.axm *)
 let geometry () =
   let library = Filename.concat (Sys.getcwd ()) "../examples/lib/geometry" in
-  let defs = Printf.sprintf "open(import(\"%s\"))\n" library in
+  let defs = taking library ^ "\n" in
   let is src want = passed (defs ^ src) want in
   let no src want = rejected (defs ^ src) want in
   let law t body = Printf.sprintf "%sproof(%s, %s)" defs t body in
@@ -3557,7 +3550,7 @@ let geometry () =
 let quantum () =
   let lib name = Filename.concat (Sys.getcwd ()) ("../examples/lib/" ^ name) in
   let defs =
-    Printf.sprintf "open(import(\"%s\"))\nTwo => ×(State, State)\nPairs => states(two_qubits)\n" (lib "quantum")
+    taking (lib "quantum") ^ "\nTwo => ×(State, State)\nPairs => states(two_qubits)\n"
   in
   let is src want = passed (defs ^ src) want and no src want = rejected (defs ^ src) want in
   let law t body = Printf.sprintf "%sproof(%s, %s)" defs t body in
@@ -3566,7 +3559,7 @@ let quantum () =
   is "claim(VectorSpace(vectors(qubit)), 1)" "1";
   (* The same numbers as the complex numbers of hypercomplex.axm. *)
   passed
-    (defs ^ Printf.sprintf "H => import(\"%s\")\n" (lib "hypercomplex")
+    (defs ^ Printf.sprintf "import(\"%s\" => H)\n" (lib "hypercomplex")
     ^ "proof(×(Amplitude, Amplitude), fn((x, y), and(mul(x, y) = H(\"complex_mul\")(x, y), \
        add(x, y) = H(\"complex_add\")(x, y), conj(x) = H(\"conjugate\")(H(\"complex\"))(x), \
        size2(x) = H(\"norm_of\")(H(\"complex\"))(x))))")
@@ -3605,10 +3598,10 @@ let linear () =
   let lib name = Filename.concat (Sys.getcwd ()) ("../examples/lib/" ^ name) in
   let defs =
     Printf.sprintf
-      "open(import(\"%s\"))\nQ => (Number, +, 0, *, 1)\n\
+      "%s\nQ => (Number, +, 0, *, 1)\n\
        F => ({0, 1, 2, 3, 4}, fn((x, y), mod(x + y, 5)), 0, fn((x, y), mod(x * y, 5)), 1)\n\
        B => ({0, 1}, fn((x, y), mod(x + y, 2)), 0, *, 1)\n"
-      (lib "linear")
+      (taking (lib "linear"))
   in
   let is src want = passed (defs ^ src) want and no src want = rejected (defs ^ src) want in
   let law t body = Printf.sprintf "%sproof(%s, %s)" defs t body in
@@ -3703,7 +3696,7 @@ let linear () =
    the claims of examples/string_theory.axm with something wrong in them. *)
 let series () =
   let lib name = Filename.concat (Sys.getcwd ()) ("../examples/lib/" ^ name) in
-  let defs = Printf.sprintf "open(import(\"%s\"))\n" (lib "series") in
+  let defs = taking (lib "series") ^ "\n" in
   let is src want = passed (defs ^ src) want and no src want = rejected (defs ^ src) want in
   let law n body =
     let t = String.concat ", " (List.init n (fun _ -> "Number")) in
@@ -3730,7 +3723,7 @@ let series () =
   (* Over other rings: the numbers modulo 2, and a function for every ring. *)
   is "(T, p, z, m, e) => series({0, 1}, fn((x, y), mod(x + y, 2)), 0, *, 1)\nm(m([1, 1], [1, 1]), [1, 1])" "[1, 1, 1, 1]";
   is
-    (Printf.sprintf "D => import(\"%s\")\nf => fn((S, add, zero, mul, one), fn(x, mul(x, mul(x, x))))\n\
+    (Printf.sprintf "import(\"%s\" => D)\nf => fn((S, add, zero, mul, one), fn(x, mul(x, mul(x, x))))\n\
                      D(\"derivative\")(f)(series(Number, +, 0, *, 1))([1, 1])" (lib "derivative"))
     "[3, 6, 3]";
   (* The dimensions of a string, and its algebra. *)

@@ -43,120 +43,18 @@ let read_file path =
   | exception Sys_error msg -> Error msg
   | exception End_of_file -> Error (path ^ ": unexpected end of file")
 
-(* ---- open ---- *)
-
-(* The names in this file that are bound to import("path"). If one is bound
-   twice, the first binding counts, as everywhere. *)
-let static_imports ~imports ~bound stmts =
-  let add (imports, seen) (s : Ast.stmt) =
-    match s with
-    | Bind (_, x, _) when bound x || List.mem x seen -> (imports, seen)
-    | Bind (_, x, { node = Import path; _ }) -> ((x, path) :: imports, x :: seen)
-    | Bind (_, x, _) -> (imports, x :: seen)
-    | _ -> (imports, seen)
-  in
-  fst (List.fold_left add (imports, []) stmts)
-
-(* The file whose names `open(m)` takes. *)
-let opened_file dir imports (m : Ast.t) =
-  let file path = normalize (module_path dir path) in
-  match (Subtype.strip m).node with
-  | Import path -> file path
-  | Name x when List.mem_assoc x imports -> file (List.assoc x imports)
-  | _ ->
-    Ast.fail_at m.pos
-      "`open` can only take all names of an import(\"...\"), or of a name bound to one; \
-       list the names, as in open(P, x, y)"
+(* ---- the shape of a file ---- *)
 
 (* The lets around the value of a file, and that value. *)
 let rec around (e : Ast.t) =
   match e.node with Let b -> let blocks, v = around b.body in (b :: blocks, v) | _ -> ([], e)
 
-(* The names in the `export` that ends a file. *)
-let exports (e : Ast.t) =
-  match e.node with
-  | Export names -> Some (List.map (fun (e : Ast.t) -> match e.node with Name x -> x | _ -> assert false) names)
-  | _ -> None
-
-(* All names that a file gives, each with how many files lie between it and a
-   file that binds the name itself. They are read from the code, because they
-   have to be known before anything runs. Files may open each other, so the
-   way to a name goes through every file that is reached, the nearest first. *)
-let names_of pos file =
-  let read pos file =
-    match read_file file with
-    | Error msg -> Ast.fail_at pos "cannot load module: %s" msg
-    | Ok src ->
-      let blocks, value = around (Parser.file (shown file) src) in
-      let opened (names, files, imports) (b : Ast.block) =
-        let imports = static_imports ~imports ~bound:(fun _ -> false) b.items in
-        let file (s : Ast.stmt) =
-          match s with
-          | Open (_, m, []) -> Some (m.pos, opened_file (Filename.dirname file) imports m)
-          | _ -> None
-        in
-        (Ast.names_of_let b.items @ names, List.filter_map file b.items @ files, imports)
-      in
-      let names, files, _ = List.fold_left opened ([], [], []) blocks in
-      (exports value, names, List.rev files)
-  in
-  let seen = Hashtbl.create 8 in
-  let rec visit far found files =
-    let bound (pos, file) =
-      if Hashtbl.mem seen file then ([], [])
-      else begin
-        Hashtbl.replace seen file ();
-        let _, names, files = read pos file in
-        (names, files)
-      end
-    in
-    let names, next = List.split (List.map bound files) in
-    let add found x = if List.mem_assoc x found then found else (x, far) :: found in
-    let found = List.fold_left add found (List.concat names) in
-    match List.concat next with [] -> found | next -> visit (far + 1) found next
-  in
-  match read pos file with
-  | None, _, _ ->
-    Ast.fail_at pos "%s does not end in export(x, y); list the names, as in open(P, x, y)"
-      (shown file)
-  | Some names, _, _ ->
-    let found = visit 0 [] [ (pos, file) ] in
-    List.map (fun x -> (x, Option.value (List.assoc_opt x found) ~default:0)) names
-
-(* open(m, x, y) is x = m(x) and y = m(y), and open(m) is that for all names of
-   m. The latter come last, so that the first binding of a name is the one that
-   is nearest to its value. This keeps files that open each other from going
-   round in circles. Also gives the names that came from an open without a
-   list. *)
-let expand ~dir ~imports ~bound stmts =
-  let imports = static_imports ~imports ~bound stmts in
-  let take m (pos, x) = Ast.Bind (pos, x, { pos; node = From (m, x) }) in
-  let written (s : Ast.stmt) =
-    match s with
-    | Open (_, m, names) -> List.map (take m) names
-    | s -> [ s ]
-  in
-  let whole (s : Ast.stmt) =
-    match s with
-    | Open (pos, m, []) -> Some (pos, m, names_of m.pos (opened_file dir imports m))
-    | _ -> None
-  in
-  let whole = List.filter_map whole stmts in
-  let taken = List.concat_map (fun (pos, m, xs) -> List.map (fun (x, far) -> (far, take m (pos, x))) xs) whole in
-  let taken = List.stable_sort (fun (a, _) (b, _) -> compare a b) taken in
-  ( List.concat_map written stmts @ List.map snd taken,
-    List.map (fun (pos, _, xs) -> (pos, List.map fst xs)) whole,
-    imports )
-
 (* ---- static pass ---- *)
 
 (* Reject unbound names and load static imports before anything runs, so a
    mistake in a branch that is never taken is still reported. *)
-let rec resolve ~dir ~imports ~opened ~bound ~import scope (e : Ast.t) =
-  let within names =
-    let imports = List.filter (fun (x, _) -> not (List.mem x names)) imports in
-    resolve ~dir ~imports ~opened ~bound ~import (names @ scope)
-  in
+let rec resolve ~bound ~import scope (e : Ast.t) =
+  let within names = resolve ~bound ~import (names @ scope) in
   let go = within [] in
   let is_known x = List.mem x scope || bound x || Hashtbl.mem builtins x in
   let key (e : Ast.t) =
@@ -178,7 +76,7 @@ let rec resolve ~dir ~imports ~opened ~bound ~import scope (e : Ast.t) =
     Ast.fail_at pos "`%s` is not bound; `=` only compares, and a name gets its value in let(%s => ..., body)" x x
   | Infix (_, { node = Name x; _ }) when not (is_known x || List.mem x Parser.reserved) ->
     Ast.fail_at e.pos "`%s` is not bound; it stands where an operator would, so a comma may be missing before it" x
-  | Paren e | Infix (_, e) | Defer e | Import_dyn e | From (e, _) -> go e
+  | Paren e | Infix (_, e) | Defer e | Open e | From (e, _) -> go e
   | Tuple es | List es | Export es -> List.iter go es
   | Map { pairs; default } ->
     List.iter (fun (k, v) -> key k; go v) pairs;
@@ -188,28 +86,22 @@ let rec resolve ~dir ~imports ~opened ~bound ~import scope (e : Ast.t) =
   | Call (f, args) -> go f; List.iter go args
   | Import path -> import e.pos path
   | Let b ->
-    let own = Ast.names_of_let b.items in
-    let imports = List.filter (fun (x, _) -> not (List.mem x own)) imports in
-    let items, whole, imports = expand ~dir ~imports ~bound:(fun _ -> false) b.items in
-    opened ~bound:(fun x -> List.mem x scope || bound x) b.items whole;
-    b.items <- items;
-    let go = resolve ~dir ~imports ~opened ~bound ~import (Ast.names_of_let items @ scope) in
-    List.iter (resolve_stmt go) items;
+    let go = within (Ast.names_of_let b.items) in
+    List.iter (resolve_stmt go) b.items;
     go b.body
 
 and resolve_stmt go (s : Ast.stmt) =
   match s with
   | Expr e | Bind (_, _, e) | Unpack (_, _, e) -> go e
   | Claim (_, l, r) -> go l; go r
-  | Open (_, m, _) -> go m
 
 (* The files are loaded last. One that imports this file in turn can then use
    it. [each] gets the way to resolve one expression, and gives what loads the
    files. *)
-let resolving ~dir ~imports ~opened ~bound ~import each =
+let resolving ~bound ~import each =
   let files = ref [] in
   let later pos path = files := (pos, path) :: !files in
-  each (resolve ~dir ~imports ~opened ~bound ~import:later []);
+  each (resolve ~bound ~import:later []);
   fun () -> List.iter (fun (pos, path) -> import pos path) (List.rev !files)
 
 (* The function bound to x takes more than two arguments if it is claimed to be
@@ -272,7 +164,6 @@ let bind_names ctx env ~site stmts =
   m.claims <- claims @ m.claims;
   let add acc (s : Ast.stmt) =
     match s with
-    | Open _ -> acc
     | Expr e -> { acc with exprs = e :: acc.exprs }
     | Claim (p, l, r) -> { acc with claims = (p, l, r, "") :: acc.claims }
     | Bind (p, x, r) when Hashtbl.mem m.binds x ->
@@ -317,11 +208,8 @@ let load_import ctx m pos path =
 
 (* Declare the entries of a session. *)
 let declare ctx m stmts =
-  let stmts, _, imports = expand ~dir:m.dir ~imports:m.imports ~bound:(Hashtbl.mem m.binds) stmts in
-  m.imports <- imports;
   let checks = bind_names ctx (env_of m) ~site:Ast.no_pos stmts in
-  resolving ~dir:m.dir ~imports ~opened:(fun ~bound:_ _ _ -> ()) ~bound:(Hashtbl.mem m.binds)
-    ~import:(load_import ctx m)
+  resolving ~bound:(Hashtbl.mem m.binds) ~import:(load_import ctx m)
     (fun resolve -> List.iter (resolve_stmt resolve) stmts) ();
   checks
 
@@ -377,12 +265,12 @@ let values_in ~value claims =
       let scope = Ast.names_of_let items @ scope in
       let item (s : Ast.stmt) =
         match s with
-        | Bind (_, _, e) | Unpack (_, _, e) | Open (_, e, _) | Expr e -> [ e ]
+        | Bind (_, _, e) | Unpack (_, _, e) | Expr e -> [ e ]
         | Claim (_, l, r) -> [ l; r ]
       in
       List.iter (fun e -> ignore (go scope e)) (List.concat_map item items @ [ body ]);
       None
-    | Wild | Export _ | Op _ | Defer _ | Import _ | Import_dyn _ | From _ -> None
+    | Wild | Export _ | Op _ | Defer _ | Import _ | Open _ | From _ -> None
   in
   List.iter (fun e -> ignore (go [] e)) claims;
   Subtype.distinct (List.rev !found)
@@ -474,12 +362,12 @@ let () =
 
 (* ---- loading ---- *)
 
-(* A map that ends a file is there before the file has been evaluated, because
+(* A Theory that ends a file is there before the file has been evaluated, because
    its values are not needed yet. This is what makes circular imports work. *)
-let is_early (e : Ast.t) = exports e <> None
+let is_early (e : Ast.t) = match e.node with Export _ -> true | _ -> false
 
 let circular path =
-  Printf.sprintf "circular import: the value of %s is needed before it is there; let the file end in map(x => x)"
+  Printf.sprintf "circular import: the value of %s is needed before it is there; let the file end in export(x)"
     (shown path)
 
 let load ctx path =
@@ -497,8 +385,7 @@ let load ctx path =
       let run () =
         let e = Parser.file (shown path) src in
         let load_files =
-          resolving ~dir:m.dir ~imports:[] ~opened:(fun ~bound:_ _ _ -> ()) ~bound:(fun _ -> false)
-            ~import:(load_import ctx m) (fun resolve -> resolve e)
+          resolving ~bound:(fun _ -> false) ~import:(load_import ctx m) (fun resolve -> resolve e)
         in
         let blocks, value = around e in
         let enter (env, todo) b =
@@ -524,10 +411,10 @@ let overflow = "recursion is too deep: out of stack"
 
 let () =
   static_import := (fun ctx m name -> load ctx (module_path m.dir name));
-  (* import(expr) is an effect that yields the module or err. Like any effect
+  (* open(expr) is an effect that yields the module or err. Like any effect
      it is not cached: the file is read again each time it runs. *)
   dynamic_import := fun ctx m name ->
-    let path = module_path m.dir (Builtins.string ctx "import" name) in
+    let path = module_path m.dir (Builtins.string ctx "open" name) in
     Effects.io (fun () ->
         let depth = ctx.depth and waiting = ctx.waiting and stack = ctx.stack in
         let modules = ctx.modules and site = ctx.site in
@@ -622,7 +509,6 @@ let session ctx =
 let eval_source { ctx; m } src =
   ctx.own <- repl;
   let before = m.names and operations = m.operations and claims = m.claims in
-  let imports = m.imports in
   let r =
     guard ctx (fun () ->
         let checks = declare ctx m (Parser.session repl src) in
@@ -641,7 +527,6 @@ let eval_source { ctx; m } src =
     m.names <- before;
     m.operations <- operations;
     m.claims <- claims;
-    m.imports <- imports;
     List.iter (mark m) operations
   end;
   r

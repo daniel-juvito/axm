@@ -289,18 +289,11 @@ let grammar () =
   prints "f => fn((op, n), if(=(n, 0), op(1, 2, 3), claim(Semigroup(Integer, op), f(op, n(-)(1)))))\nf(fn((x, y), x(+)(y)), 50)" "6";
   List.iter (fun s -> fails s "`claim` takes claims and then a body") [ "claim()"; "x => claim(1)"; "[claim(1)]" ];
   fails "claim(1)" "unification of 1 and true fails";
-  fails "claim(open(P, x), x)" "`open` stands among the names of a `let`";
   fails "claim(x, _, 1)" "`x` is not bound";
   fails "claim => 1" "`claim` is reserved";
   fails "f => claim" "`claim` is syntax";
-  (* open *)
-  prints "Box => map((\"a\", 1), (\"b\", 2))\nlet(open(Box, a, b), (c, a(+)(b)), c)" "3";
-  prints "let((c, a(+)(b)), open(Box, a, b), (Box, map((\"a\", 1), (\"b\", 2))), c)" "3";
-  prints "let((Box, map((\"a\", 1))), open(Box, a), (a, 1), a)" "1";
-  fails "let((Box, map((\"a\", 1))), open(Box, a), (a, 2), a)" "`a` is bound twice: unification of 1 and 2 fails";
-  fails "let((Box, map((\"a\", 1))), open(Box), a)" "`open` can only take all names of an import";
-  fails "let(open(P, x))" "`let` takes pairs of a name and its value, and then a body";
-  fails "let((x, open(P, x)), x)" "`open` stands among the names of a `let`";
+  fails "P => 1\nlet(open(P, x), x)" "`open` takes the path of a file";
+  fails "let(open(\"p\"), 1)" "`open` is an effect and binds no names";
   fails "let(((a, b), (1, 2, 3)), a)" "takes 2 argument(s), got 3";
   fails "let(((x, x), (1, 2)), x)" "parameter `x` appears twice";
   fails "let((1, 2), 3)" "`let` expects a name here";
@@ -311,18 +304,28 @@ let grammar () =
   fails "f => let" "`let` is syntax";
   List.iter (fun s -> fails s "`let` takes pairs of a name and its value, and then a body")
     [ "let()"; "let(1)"; "let((x, 1))"; "let(x, 1)"; "let(x, 1, x)"; "let((x, 1), y, 2, x)"; "let((x, 1, 2), x)"; "let([x, 1], x)" ];
-  (* open; with files in [modules] *)
-  prints "Box => map((\"a\", 1), (\"b\", 2))\nopen(Box, a, b)\na(+)(b)" "3";
-  prints "Box => map((\"a\", 1))\nopen(Box, a)\nBox => map((\"a\", 1))\na" "1";
-  fails "open()" "`open` takes a module";
-  fails "Box => map((\"a\", 1))\nopen(Box, a, a)" "`a` appears twice in one `open`";
-  fails "Box => map((\"a\", 1))\nopen(Box, 1)" "after its module, `open` takes names";
-  fails "Box => map((\"a\", 1))\nopen(Box, _)" "after its module, `open` takes names";
-  fails "Box => map((\"a\", 1))\nopen(Box, map)" "`map` is reserved";
-  fails "Box => map((\"a\", 1))\nclaim(=(open(Box, a), 1))" "`open` stands among the names of a `let`";
-  fails "Box => map((\"a\", 1))\nf => fn(x, open(Box, a))" "`open` stands among the names of a `let`";
-  fails "Box => map((\"a\", 1))\nx => open(Box, a)" "`open` stands among the names of a `let`";
-  fails "open(Box, a)" "`Box` is not bound";
+  (* open and import; with files in [modules] *)
+  List.iter (fun s -> fails s "`open` takes the path of a file") [ "open()"; "open(\"p\", x)"; "x => open(1, 2)" ];
+  fails "async(open(5), log)" "`open` expects a String";
+  List.iter
+    (fun s -> fails s "`import` takes files and then a body")
+    [ "import()"; "import(\"m\")"; "x => import(\"m\")"; "import(cat(\"m\", \"n\"))"; "import(1, 2)"; "1 + import(\"m\" => M)";
+      "import(\"m\" => M, 1, 2)"; "1 + import((\"m\", M))"; "import((\"m\", M, N), 1)" ];
+  fails "x => \"m\"\nimport(x => M, 1)" "`import` expects the path of a file as a text";
+  List.iter
+    (fun s -> fails s "`import` gives a file a name, and then takes names from it")
+    [ "import(\"m\" => (f, g), 1)"; "import(\"m\" => (f), 1)"; "import(\"m\" => 1, 1)"; "import(\"m\" => M(), 1)"; "import(\"m\" => M(f)(g), 1)" ];
+  fails "import(\"m\" => M(_), 1)" "`import` has no form for all names";
+  fails "import(\"m\" => _, 1)" "`import` gives a file a name";
+  fails "import(\"m\" => M(1), 1)" "`import` takes only names from a file";
+  fails "import(\"m\" => M(*), 1)" "`import` takes only names from a file";
+  fails "import(\"m\" => map, 1)" "`map` is reserved";
+  fails "import(\"m\" => M(let), 1)" "`let` is reserved";
+  List.iter
+    (fun s -> fails s "`f` is bound twice in one `import`; take one of them through its file, as in let(other => M(\"f\"), ...)")
+    [ "import(\"m\" => M(f, f), 1)"; "import(\"m\" => M(f), \"n\" => N(f), 1)"; "import(\"m\" => f(f), 1)"; "import(\"m\" => f, \"n\" => f, 1)" ];
+  fails "import => 1" "`import` is reserved";
+  fails "f => import" "`import` is syntax";
   fails "open => 1" "`open` is reserved";
   fails "f => open" "`open` is syntax";
   prints "{}" "map()";
@@ -729,96 +732,99 @@ let modules () =
       (fun () -> shown r ^ " / " ^ t)
   in
   good "relative imports"
-    [ ("main.axm", "L => import(\"lib/a\")\n[L(\"f\")(1), L(\"B\")(\"g\")(1)]");
-      ("lib/a.axm", "B => import(\"../b\")\nf => fn(x, B(\"g\")(x)(+)(1))");
+    [ ("main.axm", "import(\"lib/a\" => L)\n[L(\"f\")(1), L(\"B\")(\"g\")(1)]");
+      ("lib/a.axm", "import(\"../b\" => B)\nf => fn(x, B(\"g\")(x)(+)(1))");
       ("b.axm", "g => fn(x, x(*)(10))") ]
     "[11, 10]";
   good "circular imports"
-    [ ("main.axm", "A => import(\"a\")\nA(\"even\")(10)");
-      ("a.axm", "B => import(\"b\")\nk => B(\"one\")\neven => fn(n, if(=(n,0), true, B(\"odd\")(pred(n))))");
-      ("b.axm", "A => import(\"a\")\none => 1\ntwo => A(\"k\")(+)(1)\nodd => fn(n, if(=(n,0), false, A(\"even\")(pred(n))))") ]
+    [ ("main.axm", "import(\"a\" => A)\nA(\"even\")(10)");
+      ("a.axm", "import(\"b\" => B)\nk => B(\"one\")\neven => fn(n, if(=(n,0), true, B(\"odd\")(pred(n))))");
+      ("b.axm", "import(\"a\" => A)\none => 1\ntwo => A(\"k\")(+)(1)\nodd => fn(n, if(=(n,0), false, A(\"even\")(pred(n))))") ]
     "true";
   bad "circular values"
-    [ ("main.axm", "import(\"a\")(\"x\")");
-      ("a.axm", "B => import(\"b\")\nx => B(\"y\")");
-      ("b.axm", "A => import(\"a\")\ny => A(\"x\")") ]
+    [ ("main.axm", "import(\"a\" => A, A(\"x\"))");
+      ("a.axm", "import(\"b\" => B)\nx => B(\"y\")");
+      ("b.axm", "import(\"a\" => A)\ny => A(\"x\")") ]
     "circular dependency" "";
   (* A proof in a module is checked on import, as a claim is. *)
   let wrong = "proof(Number, fn(x, =(x(*)(x), x)))" in
   bad "a false proof in a module"
-    [ ("main.axm", "L => import(\"lib\")\nlog(\"no\")"); ("lib.axm", "a => 1\n" ^ wrong) ]
+    [ ("main.axm", "import(\"lib\" => L)\nlog(\"no\")"); ("lib.axm", "a => 1\n" ^ wrong) ]
     "lib.axm:3:7: the law does not hold for Number" "";
   bad "a false proof behind another module"
-    [ ("main.axm", "A => import(\"a\")\nlog(\"no\")"); ("a.axm", "B => import(\"b\")"); ("b.axm", wrong) ]
+    [ ("main.axm", "import(\"a\" => A)\nlog(\"no\")"); ("a.axm", "import(\"b\" => B)"); ("b.axm", wrong) ]
     "b.axm:1:7: the law does not hold for Number" "";
   bad "a false proof about a function of the module"
-    [ ("main.axm", "import(\"lib\")"); ("lib.axm", "proof(Number, fn(x, =(f(x), x)))\nf => fn(x, x(+)(1))") ]
+    [ ("main.axm", "import(\"lib\" => L, L)"); ("lib.axm", "proof(Number, fn(x, =(f(x), x)))\nf => fn(x, x(+)(1))") ]
     "lib.axm:3:7: the law does not hold for Number" "";
   good "a proof that holds, and one that is not proven"
-    [ ("main.axm", "L => import(\"lib\")\nL(\"a\")");
+    [ ("main.axm", "import(\"lib\" => L)\nL(\"a\")");
       ("lib.axm", "a => 1\nproof(Number, fn(x, =(x(+)(a), a(+)(x))))\nproof(Integer, fn(x, x(*)(x)(*)(x)(≠)(x(+)(1))))") ]
     "1";
   bad "a wrong value in a library, of a name that is not exported"
-    [ ("main.axm", "L => import(\"lib\")\nL(\"a\")"); ("lib.axm", "let(a => 1, b => 1(/)(0), export(a))") ] "lib.axm:1:18: division by zero" "";
+    [ ("main.axm", "import(\"lib\" => L)\nL(\"a\")"); ("lib.axm", "let(a => 1, b => 1(/)(0), export(a))") ] "lib.axm:1:18: division by zero" "";
   bad "a name of a library that is not exported"
-    [ ("main.axm", "open(import(\"lib\"))\nb"); ("lib.axm", "let(a => 1, b => 2, export(a))") ] "`b` is not bound" "";
+    [ ("main.axm", "import(\"lib\" => L(b))\nb"); ("lib.axm", "let(a => 1, b => 2, export(a))") ] "the Theory does not export \"b\"" "";
   good "a function of the module that is called proof"
-    [ ("main.axm", "L => import(\"lib\")\nL(\"a\")"); ("lib.axm", "a => 1\nproof => fn((x, y), ())\n" ^ wrong) ]
+    [ ("main.axm", "import(\"lib\" => L)\nL(\"a\")"); ("lib.axm", "a => 1\nproof => fn((x, y), ())\n" ^ wrong) ]
     "1";
   bad "a false proof in a module read at run time"
-    [ ("main.axm", "async(import(cat(\"li\", \"b\")), fn(m, log(\"no\")))"); ("lib.axm", wrong) ]
+    [ ("main.axm", "async(open(cat(\"li\", \"b\")), fn(m, log(\"no\")))"); ("lib.axm", wrong) ]
     "the law does not hold for Number" "";
   (* open in a let *)
   let lib = [ ("lib.axm", "two => 2\ninc => fn(x, x(+)(1))\nhalf => fn(n, 1(/)(n))") ] in
-  good "let: all names of an import"
-    (("main.axm", "[let((x, inc(two)), open(L), (L, import(\"lib\")), x), let(L => import(\"lib\"), fn(two, let(open(L), (a, two), (a, inc(a))))(7))]") :: lib)
-    "[3, (2, 3)]";
-  bad "let: an L from around it that is no import"
-    (("main.axm", "L => import(\"lib\")\nfn(L, let(open(L), two))(1)") :: lib)
-    "`open` can only take all names of an import" "";
+  good "import: inside a function and a let"
+    (("main.axm", "[let(x => import(\"lib\" => L(inc, two), inc(two)), x), fn(two, import(\"lib\" => L(inc), let(a => inc(two), (two, a))))(7)]") :: lib)
+    "[3, (7, 8)]";
+  (* a => b is the pair (a, b) *)
+  good "import: pairs" (("main.axm", "import((\"lib\", L), (\"lib\", M(inc, two)), [inc(two), L(\"two\")])") :: lib) "[3, 2]";
+  good "import: a pair as the body" (("main.axm", "[import(\"lib\" => L(two), two => 1), import((\"lib\", L(inc)), (\"a\", inc(1)))]") :: lib)
+    "[(2, 1), (\"a\", 2)]";
+  good "import: pairs on a line" (("main.axm", "import((\"lib\", L), (\"lib\", M(inc)))\ninc(L(\"two\"))") :: lib) "3";
+  good "import: a pair as the body on a line" (("main.axm", "import(\"lib\" => L(inc), ((\"a\", inc(1))))") :: lib) "(\"a\", 2)";
   bad "let: an error in a library"
-    (("main.axm", "open(import(\"lib\"), half)\nlet((b, half(a)), (a, 0), b)") :: lib)
+    (("main.axm", "import(\"lib\" => L(half))\nlet((b, half(a)), (a, 0), b)") :: lib)
     "main.axm:3:9: division by zero\n  inside " "";
   good "let: files that import each other"
-    [ ("main.axm", "A => import(\"a\")\nA(\"f\")(1)");
-      ("a.axm", "f => fn(x, let((y, two), open(import(\"b\")), y(+)(x)))\ng => fn(x, let((z, w), (w, x), z))");
-      ("b.axm", "A => import(\"a\")\ntwo => A(\"g\")(2)") ]
+    [ ("main.axm", "import(\"a\" => A)\nA(\"f\")(1)");
+      ("a.axm", "f => fn(x, import(\"b\" => B(two), let((y, two), y(+)(x))))\ng => fn(x, let((z, w), (w, x), z))");
+      ("b.axm", "import(\"a\" => A)\ntwo => A(\"g\")(2)") ]
     "3";
   bad "a missing static import is found in a branch that never runs"
-    [ ("main.axm", "if(true, 1, import(\"gone\"))") ]
-    "main.axm:1:13: cannot load module" "";
-  (* open *)
-  let lib = [ ("lib.axm", "two => 2\ninc => fn(x, x(+)(1))\nlen => fn(_, 7)") ] in
-  let opens name src want = good ("open: " ^ name) (("main.axm", src) :: lib) want in
-  let closed name src want = bad ("open: " ^ name) (("main.axm", src) :: lib) want "" in
-  opens "listed names" "L => import(\"lib\")\nopen(L, two, inc)\n[inc(two), len([1])]" "[3, 1]";
-  opens "all names" "L => import(\"lib\")\nopen(L)\n[inc(two), len([1])]" "[3, 7]";
-  opens "before the import" "open(L)\ninc(two)\nL => import(\"lib\")" "3";
-  opens "an import in place" "open(import(\"lib\"), two)\n[two, len([1])]" "[2, 1]";
-  opens "all names of an import in place" "open(import(\"lib\"))\ninc(two)" "3";
-  opens "any map, if the names are listed" "m => map((\"a\", 1), (\"b\", 2))\nopen(m, b, a)\na(-)(b)" "-1";
-  opens "a default" "open(map((\"a\", 1), (_, 5)), a, b)\n[a, b]" "[1, 5]";
-  opens "the same name twice" "L => import(\"lib\")\nopen(L)\nopen(L, inc)\ninc => L(\"inc\")\ntwo => 2\ninc(two)" "3";
-  closed "another value" "open(import(\"lib\"), two)\ntwo => 3\n1" "main.axm:3:1: `two` is bound twice: unification of 2 and 3 fails";
-  closed "another function" "inc => fn(x, x)\nopen(import(\"lib\"))\n1"
-    "main.axm:3:1: `inc` is bound twice: cannot decide whether two functions are equal";
-  closed "a name that is not there" "open(import(\"lib\"), tow)\n1" "main.axm:2:21: the Theory does not export \"tow\"";
-  closed "a module that is not there" "open(import(\"gone\"))\n1" "main.axm:2:6: cannot load module";
-  closed "a map without a list" "m => map((\"a\", 1))\nopen(m)\n1" "main.axm:3:6: `open` can only take all names of an import";
-  closed "the first binding counts" "L => 1\nL => import(\"lib\")\nopen(L)\n1" "main.axm:4:6: `open` can only take all names";
-  closed "not a module" "open(3, a)\n1" "main.axm:2:9: `open` expects a Theory or a map, got Number 3";
-  good "open: names go on through a module that opens another"
-    [ ("main.axm", "open(import(\"a\"))\nx(+)(y)"); ("a.axm", "let(open(import(\"b\")), y => 1, export(x, y))"); ("b.axm", "x => 2") ]
+    [ ("main.axm", "if(true, 1, import(\"gone\" => G, 2))") ]
+    "main.axm:1:20: cannot load module" "";
+  (* import *)
+  let lib = [ ("lib.axm", "two => 2\ninc => fn(x, x(+)(1))\nlen => fn(_, 7)"); ("plain.axm", "map(\"a\" => 1)"); ("one.axm", "1");
+              ("adds.axm", "fn(n, let(f => fn(x, x(+)(n)), export(f)))") ] in
+  let takes name src want = good ("import: " ^ name) (("main.axm", src) :: lib) want in
+  let closed name src want = bad ("import: " ^ name) (("main.axm", src) :: lib) want "" in
+  takes "the file under a name" "import(\"lib\" => L, [L(\"inc\")(L(\"two\")), len([1])])" "[3, 1]";
+  takes "names from it" "import(\"lib\" => L(two, inc), [inc(two), len([1]), L(\"two\")])" "[3, 1, 2]";
+  takes "in any order" "import(\"lib\" => L(inc, two), [inc(two), len([1])])" "[3, 1]";
+  takes "a name that is built in" "import(\"lib\" => L(len), len([1]))" "7";
+  takes "the value of the body" "1 + import(\"lib\" => L(two), two)" "3";
+  takes "a pair as the body" "import(\"lib\" => L(two), (two => 1))" "(2, 1)";
+  takes "a file that is no Theory" "import(\"plain\" => P, P(\"a\"))" "1";
+  takes "another name in a let" "import(\"lib\" => L(two), let(two2 => L(\"two\"), two => 5, (two, two2)))" "(5, 2)";
+  takes "the inner one counts" "import(\"lib\" => L(two), import(\"plain\" => L, L(\"a\") + two))" "3";
+  takes "a file twice" "import(\"lib\" => A(two), \"lib\" => B, (two, B(\"two\"), A = B))" "(2, 2, true)";
+  takes "a file that is a number" "import(\"one\" => one, one)" "1";
+  takes "a file that is a function" "import(\"adds\" => K, let(A => K(1), B => K(2), [A(\"f\")(1), B(\"f\")(1)]))" "[2, 3]";
+  takes "a line of a session" "import(\"lib\" => L(two, inc))\ninc(two)" "3";
+  closed "a name that is not there" "import(\"lib\" => L(tow), 1)" "main.axm:1:19: the Theory does not export \"tow\"";
+  closed "a name that is not there, through the file" "import(\"lib\" => L, L(\"tow\"))" "main.axm:1:20: the Theory does not export \"tow\"";
+  closed "a file that is not there" "import(\"gone\" => G, 1)" "main.axm:1:8: cannot load module";
+  closed "names from a map" "import(\"plain\" => P(a), a)" "main.axm:1:21: names in brackets need a Theory, the value of export(...), got Map";
+  closed "names from a file with parameters" "import(\"adds\" => A(f), f(1))" "names in brackets need a Theory";
+  closed "arguments next to the path" "import(\"adds\"(1) => A(f), f(1))" "main.axm:1:8: `import` gives what is in the file; call it in a let";
+  good "import: names go on through a file"
+    [ ("main.axm", "import(\"a\" => A(x, y), x(+)(y))"); ("a.axm", "import(\"b\" => B(x), let(y => 1, export(x, y)))"); ("b.axm", "x => 2") ]
     "3";
-  good "open: files that open each other"
-    [ ("main.axm", "open(import(\"a\"))\n[f(1), g(1)]");
-      ("a.axm", "let(open(import(\"b\")), f => fn(x, x(+)(1)), export(f, g))");
-      ("b.axm", "let(open(import(\"a\")), g => fn(x, f(f(x))), export(f, g))") ]
+  good "import: files that take names from each other"
+    [ ("main.axm", "import(\"a\" => A(f, g), [f(1), g(1)])");
+      ("a.axm", "import(\"b\" => B(g), let(f => fn(x, x(+)(1)), export(f, g)))");
+      ("b.axm", "import(\"a\" => A(f), let(g => fn(x, f(f(x))), export(f, g)))") ]
     "[2, 3]";
-  good "open: the way to a value is the shortest one"
-    [ ("main.axm", "open(import(\"a\"))\ng(+)(h)"); ("a.axm", "let(open(import(\"b\")), open(import(\"c\")), export(g, h))");
-      ("b.axm", "open(import(\"a\"))\nh => 6"); ("c.axm", "g => 5") ]
-    "11";
   (* An error in a library is reported at the call that led there. *)
   let lib =
     [ ("lib.axm",
@@ -835,8 +841,9 @@ let modules () =
         find => fn((m, k), m(k))\n\
         pick => fn((h, n), h(n))") ]
   in
+  let user = "import(\"lib\" => L(half, outer, each, after, later, two, try, record, assumes, limited, find, pick))\n" in
   let blames name src at place =
-    let r, _, _ = project (("main.axm", "open(import(\"lib\"))\n" ^ src) :: lib) in
+    let r, _, _ = project (("main.axm", user ^ src) :: lib) in
     let want = Printf.sprintf "/main.axm:%s: division by zero\n  inside " at in
     check ("blame: " ^ name)
       (match r with
@@ -862,7 +869,7 @@ let modules () =
   blames "a continuation" "async(ok(0), half)" "3:1" "2:15";
   blames "a claim" "claim(=(half(0), 1), 1)" "3:9" "2:15";
   blames "after a domain that cannot be decided" "limited(fn(v, =(fn(x, 1), fn(x, 2))), 0)" "3:1" "2:15";
-  let r, _, _ = project (("main.axm", "open(import(\"lib\"))\nfind(map((1, fn(n, half(n))(0))), 5)") :: lib) in
+  let r, _, _ = project (("main.axm", user ^ "find(map((1, fn(n, half(n))(0))), 5)") :: lib) in
   check "blame: after a value that is tried and fails"
     (match r with Error e -> contains e "/main.axm:3:1: key 5 is not in the domain of the map\n  inside " | _ -> false)
     (fun () -> shown r);
@@ -873,11 +880,11 @@ let modules () =
       (match r with Error e -> contains e want && not (contains e "inside") | Ok () -> false)
       (fun () -> shown r)
   in
-  stays "an error in this file" (("main.axm", "open(import(\"lib\"))\neach(fn(n, 1(/)(n)), 0)") :: lib)
+  stays "an error in this file" (("main.axm", user ^ "each(fn(n, 1(/)(n)), 0)") :: lib)
     "/main.axm:3:12: division by zero";
-  stays "a library that fails on its own" [ ("main.axm", "open(import(\"lib\"))\nx"); ("lib.axm", "x => 1(/)(0)") ]
+  stays "a library that fails on its own" [ ("main.axm", "import(\"lib\" => L(x))\nx"); ("lib.axm", "x => 1(/)(0)") ]
     "/lib.axm:2:6: division by zero";
-  stays "a library that fails, after a call" [ ("main.axm", "f => fn(x, x)\nL => import(\"lib\")\nf(L(\"x\"))"); ("lib.axm", "x => 1(/)(0)") ]
+  stays "a library that fails, after a call" [ ("main.axm", "f => fn(x, x)\nimport(\"lib\" => L)\nf(L(\"x\"))"); ("lib.axm", "x => 1(/)(0)") ]
     "/lib.axm:2:6: division by zero";
   (* A file is one expression. *)
   let one name src want =
@@ -889,32 +896,25 @@ let modules () =
   one "a binding" "x => 1\n-- a comment\n\nx" "main.axm:4:1: a file is one expression, which ends above";
   one "an old binding" "x = 1\n\nx" "main.axm:3:1: a file is one expression, which ends above; put names in let(x => ..., body)";
   one "an old binding on its own" "x = 1" "main.axm:1:1: `x` is not bound; `=` only compares, and a name gets its value in let(x => ..., body)";
-  one "open alone" "open(import(\"lib\"))\n" "main.axm:1:1: `open` stands among the names of a `let`";
+  one "import alone" "import(\"lib\" => L)\n" "main.axm:1:1: `import` takes files and then a body";
   good "file: comments and empty lines around it" [ ("main.axm", "\n-- one\n\n1(+)(1) -- two\n\n-- three\n") ] "2";
   good "file: names in claims in names"
     [ ("main.axm", "let(x => 1, claim(=(x, 1), let(y => x(+)(1), claim(=(y, 2), [x, y]))))") ] "[1, 2]";
   (* What a library exports *)
-  let user = ("main.axm", "let(open(import(\"lib\")), f(1))") in
-  bad "file: a map is not a Theory" [ user; ("lib.axm", "let(g => succ, map(\"f\" => g))") ] "list the names" "";
-  good "file: a map, if the names are listed" [ ("main.axm", "let(open(import(\"lib\"), f), f(1))"); ("lib.axm", "map(\"f\" => succ)") ] "2";
-  good "file: the names of an empty Theory" [ ("main.axm", "let(open(import(\"lib\")), import(\"lib\"))"); ("lib.axm", "export()") ] "export()";
+  good "file: the empty Theory" [ ("main.axm", "import(\"lib\" => L, L)"); ("lib.axm", "export()") ] "export()";
   good "file: only `export` gives a Theory"
-    [ ("main.axm", "(Theory(import(\"a\")), Theory(import(\"b\")), import(\"a\") = import(\"b\"))");
+    [ ("main.axm", "import(\"a\" => A, \"b\" => B, (Theory(A), Theory(B), A = B))");
       ("a.axm", "let(x => 1, export(x))"); ("b.axm", "map(\"x\" => 1)") ] "(true, false, false)";
-  bad "file: a library that ends in another value" [ user; ("lib.axm", "let(f => succ, union(map(\"f\" => f), map(\"g\" => 1)))") ]
-    "list the names" "";
-  good "file: any map, if the names are listed"
-    [ ("main.axm", "let(open(import(\"lib\"), f), f(1))"); ("lib.axm", "union(map(\"f\" => succ), map(\"g\" => 1))") ] "2";
   good "file: with parameters"
-    [ ("main.axm", "let(A => import(\"lib\")(1), B => import(\"lib\")(2), [A(\"f\")(1), B(\"f\")(1)])");
+    [ ("main.axm", "import(\"lib\" => L, let(A => L(1), B => L(2), [A(\"f\")(1), B(\"f\")(1)]))");
       ("lib.axm", "fn(n, let(f => fn(x, x(+)(n)), export(f)))") ]
     "[2, 3]";
   good "file: a function keeps the mark of its claim"
-    [ ("main.axm", "let(open(import(\"lib\")), top(1, 3, 2))");
+    [ ("main.axm", "import(\"lib\" => L(top), top(1, 3, 2))");
       ("lib.axm", "let(top => fn((x, y), if(x(>)(y), x, y)), claim(Semigroup(Number, top), export(top)))") ]
     "3";
   bad "circular imports without a map of names"
-    [ ("main.axm", "import(\"a\")"); ("a.axm", "import(\"b\")(1)"); ("b.axm", "fn(x, import(\"a\"))") ]
+    [ ("main.axm", "import(\"a\" => A, A)"); ("a.axm", "import(\"b\" => B, B(1))"); ("b.axm", "fn(x, import(\"a\" => A, A))") ]
     "circular import: the value of" "";
   (* Running a file *)
   let runs ?(args = []) src want log =
@@ -938,13 +938,13 @@ let modules () =
   runs "Monoid" "not of a list of texts" "";
   runs "div" "not of a list of texts" "";
   runs "on(Monoid, fn(m, 1))" "not of a list of texts" "";
-  bad "a dynamic import is an effect"
+  bad "open is an effect"
     [ ("main.axm",
-       "load => fn(n, import(cat(\"p/\", n)))\n\
+       "load => fn(n, open(cat(\"p/\", n)))\n\
         effect(async(load(\"one\"), fn(m, log(m(\"v\")))), async(load(\"bad\"), fn(m, log(m(\"v\")))))");
       ("p/one.axm", "v => 1"); ("p/bad.axm", "v => 1(/)(0)") ]
     "division by zero" "log 1";
-  (* A dynamic import is not cached either: the file is read each time. *)
+  (* `open` is not cached either: the file is read each time. *)
   let dir = Filename.temp_file "axm" "" in
   Sys.remove dir;
   Sys.mkdir dir 0o755;
@@ -956,12 +956,12 @@ let modules () =
   in
   save "p.axm" "map(\"v\" => 1)";
   save "main.axm"
-    "let(name => \"p\", show => async(import(cat(name)), fn(m, log(m(\"v\")))),\n\
+    "let(name => \"p\", show => async(open(cat(name)), fn(m, log(m(\"v\")))),\n\
      effect(show, write(\"p\", \"map(\\\"v\\\" => 2)\"), show))";
   let rt, trace = recorder [] in
   let rt = { rt with write = (fun _ s -> save "p.axm" s; Ok ()) } in
   let r = Interp.run_file (Interp.create rt) ~print:ignore (file "main.axm") in
-  check "import is read again" (r = Ok () && trace () = "log 1;log 2") (fun () ->
+  check "open reads the file again" (r = Ok () && trace () = "log 1;log 2") (fun () ->
       shown r ^ " / " ^ trace ())
 
 (* The names of a let mean the same as those of a file, in any order. *)
@@ -1098,7 +1098,7 @@ let bernoulli () =
   let rt, _ = recorder [] in
   let s = Interp.session (Interp.create rt) in
   let eval = Interp.eval_source s in
-  check "bernoulli: import" (Result.is_ok (eval {|open(import("../examples/lib/bernoulli"))|}))
+  check "bernoulli: import" (Result.is_ok (eval (taking "../examples/lib/bernoulli")))
     (fun () -> "it fails");
   Array.iteri
     (fun n want ->
@@ -1135,7 +1135,7 @@ let derivatives () =
     let r = eval src in
     check src (r = Ok [ want ]) (fun () -> match r with Ok l -> String.concat ";" l | Error e -> e)
   in
-  check "derivative: import" (Result.is_ok (eval {|open(import("../examples/lib/derivative"))|}))
+  check "derivative: import" (Result.is_ok (eval (taking "../examples/lib/derivative")))
     (fun () -> "it fails");
   let number q = p "(%s(/)(%s))" (Z.to_string (Q.num q)) (Z.to_string (Q.den q)) in
   let at coefficients x = List.fold_right (fun c acc -> Q.add (Q.of_int c) (Q.mul acc x)) coefficients Q.zero in
@@ -1189,7 +1189,7 @@ let series () =
   in
   List.iter
     (fun lib ->
-      check ("series: import " ^ lib) (Result.is_ok (eval (p {|open(import("../examples/lib/%s"))|} lib))) (fun () -> "it fails"))
+      check ("series: import " ^ lib) (Result.is_ok (eval (taking ~name:(String.capitalize_ascii lib) ("../examples/lib/" ^ lib)))) (fun () -> "it fails"))
     [ "series"; "prelude" ];
   let size = 12 in
   let at f n = if n < Array.length f then f.(n) else Q.zero in

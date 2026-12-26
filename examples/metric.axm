@@ -1,8 +1,10 @@
 -- What lib/metric.axm gives: distances, and one search for the nearest that
 -- works for each of them. If a claim is false, the program is rejected.
-let(
-  open(import("lib/metric")),
+import(
+  "lib/metric" => Metrics(
+    Metric, number_distance, char_distance, taxicab, hamming, graph_distance, nearest, ball),
 
+let(
   -- ---- numbers ----
 
   squared  => fn((x, y), let(n => x(-)(y), n(*)(n))),
@@ -54,4 +56,4 @@ let(
 
     log("metric.axm: every claim holds")
   )
-)
+))

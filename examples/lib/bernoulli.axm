@@ -3,9 +3,10 @@
 -- There are two conventions, which differ only in bernoulli(1). This is the one
 -- with 1/2, so that zeta(-n) = -bernoulli(n + 1) / (n + 1) for every n from 0.
 
-let(
-  open(import("prelude"), range, zip),
+import(
+  "prelude" => Prelude(range, zip),
 
+let(
   -- The method of Akiyama and Tanigawa. The first row is 1, 1/2, 1/3, ... and
   -- each next row holds the differences of neighbours, times 1, 2, 3, ...
   --
@@ -39,4 +40,4 @@ let(
   export(
     bernoulli
   )
-)
+))

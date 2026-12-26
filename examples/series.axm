@@ -1,10 +1,13 @@
 -- What lib/series.axm gives. If a claim is false, the program is rejected.
-let(
-  open(import("lib/series")),
-  open(import("lib/combinatorics"), choose, factorial, ways),
-  open(import("lib/derivative"), numbers_with_inverse),
-  open(import("lib/prelude"), iterate, range),
+import(
+  "lib/series" => Series(
+    series_with_inverse, plus, minus, times, reciprocal, to_power, monomial, product_all,
+    coefficient, terms, slope, exp, sin, cos),
+  "lib/combinatorics" => Combinatorics(choose, factorial, ways),
+  "lib/derivative" => Derivatives(numbers_with_inverse),
+  "lib/prelude" => Prelude(iterate, range),
 
+let(
   geometric  => reciprocal([1, -1]),                   -- 1/(1 - x)
   factors    => fn(f, lmap(f, iterate(succ, 1))),      -- f(1), f(2), f(3), ...
   less       => fn(n, [1] minus monomial(1, n)),       -- 1 - x^n
@@ -68,4 +71,4 @@ let(
 
     log("series.axm: every claim holds")
   )
-)
+))

@@ -1,8 +1,12 @@
 -- What lib/quantum.axm gives: states of one and two qubits, exact probabilities,
 -- and theorems about all states. If a claim is false, the program is rejected.
-let(
-  open(import("lib/quantum")),
+import(
+  "lib/quantum" => Quantum(
+    Amplitude, mul, size2, real, i, two_qubits, states, sum_in, braket_in, State, Nonzero, up, down,
+    plus, minus, scale, braket, ket, bra, norm, X, Y, Z, spin, hadamard, commutator, probability,
+    expectation, tensor, entangled, both, cnot),
 
+let(
   Two         => ×(State, State),
   Four        => ×(State, State, State, State),
   Two_qubits  => states(two_qubits),
@@ -131,4 +135,4 @@ let(
 
     log("quantum.axm: every claim holds")
   )
-)
+))

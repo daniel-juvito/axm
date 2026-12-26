@@ -1,5 +1,8 @@
 -- A tour of axm. The numbers are sections of SPEC.md. `claim` lists what must
 -- hold: if one of its parts is not true, the program is rejected.
+import(
+  "lib/math" => Math(double, square, inc),    -- 14. Import
+
 let(
   -- 2. Evaluation strategy
   x  => y(+)(1),
@@ -22,9 +25,7 @@ let(
              _ => n(*)(self(n(-)(1)))
            ), n)))),
 
-  -- 14. Modules
-  Math  => import("lib/math"),
-  open(Math, double, square, inc),
+  -- 14. The interface of a library
   MathInterface  => set("double", "square", "inc"),
 
   claim(
@@ -103,4 +104,4 @@ let(
 
     log("tour.axm: every claim holds")
   )
-)
+))

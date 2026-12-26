@@ -1,8 +1,11 @@
 -- What lib/statistics.axm gives: probability and statistics without rounding.
 -- If a claim is false, the program is rejected.
-let(
-  open(import("lib/statistics")),
+import(
+  "lib/statistics" => Statistics(
+    distribution, pure, uniform, dist_map, bind, independent, probability, given, collect,
+    same_distribution, expectation, distribution_variance, mean, variance, sample_variance, median),
 
+let(
   -- ---- two dice ----
 
   die  => uniform([1, 2, 3, 4, 5, 6]),
@@ -61,4 +64,4 @@ let(
 
     log(cat("Ill, given a positive test: ", show(ill_if_positive)))
   )
-)
+))

@@ -1,7 +1,7 @@
 -- What lib/combinatorics.axm gives. If a claim is false, the program
 -- is rejected.
-let(
-  open(import("lib/combinatorics")),
+import(
+  "lib/combinatorics" => Combinatorics(factorial, choose, ways, combinations, subsets, permutations),
 
   claim(
     =(factorial(5), 120),

@@ -709,7 +709,7 @@ If no value uses a name that comes later, or its own name, `let` is the same as 
 let((x, value), body)  =  fn(x, body)(value)
 ```
 
-`open(M, x, y)` and `open(M)` may stand among the pairs too (section 14).
+Names from a file are bound with `import` (section 14).
 
 Four rules hold for the names:
 
@@ -1109,7 +1109,7 @@ What is not proven is a warning, not a rejection, because the program may work. 
 
 Inside `f`, the checker uses that the argument of `on(A, f)` is in `A`. So `on(Positive, fn(x, 1(/)(x)))` never divides by zero, and a call that may pass 0 gets one warning, at the call.
 
-If a program passes, none of these operations fails when it runs. This does not cover modules read by a dynamic `import` and values that depend on them, because the checker cannot see those files. It is not a proof that the program is free of other errors. Where the checker knows nothing about a value, it stays silent about wrong types. A long loop is followed step by step at first, and then with approximate values that cover all the rounds that are left. An error in one of those rounds is a warning, and so is an error after them:
+If a program passes, none of these operations fails when it runs. This does not cover modules read by `open` and values that depend on them, because the checker cannot see those files. It is not a proof that the program is free of other errors. Where the checker knows nothing about a value, it stays silent about wrong types. A long loop is followed step by step at first, and then with approximate values that cover all the rounds that are left. An error in one of those rounds is a warning, and so is an error after them:
 
 ```
 fold(+, 0, range(1, 5000))                          -- passes
@@ -1939,7 +1939,7 @@ Where the divisor cannot be zero, use `/`. The proof is asked for there (section
 
 ### A File is One Expression
 
-A file has one expression and nothing else. Its value is the value of the file, and `import` gives that value. There is no special form for definitions, exports or a main function, because `let`, `claim`, `map` and `fn` are enough.
+A file has one expression and nothing else. Its value is the value of the file, and `import` gives it a name. There is no special form for definitions, exports or a main function, because `let`, `claim`, `map` and `fn` are enough.
 
 **A library** ends in `export(...)` with the names that others may use. The value of such a file is a Theory: names with their values. The other names stay inside:
 
@@ -1965,12 +1965,24 @@ let(
 -- lib/power.axm
 on(Monoid, fn((S, op, e), let(
   twice  =>  fn(x, op(x, x)),
-  map("four" => fn(x, twice(twice(x))))
+  four   =>  fn(x, twice(twice(x))),
+  export(four)
 )))
 ```
 
 ```
-import("lib/power")(Number, *, 1)("four")(3)     -- 81
+import("lib/power" => P, P(Number, *, 1)("four")(3))     -- 81
+```
+
+An `import` gives what is in the file, so here `P` is that function. A `let` gives a name to what it returns:
+
+```
+import("lib/power" => K, let(
+  P     =>  K(Number, *, 1),
+  four  =>  P("four"),
+
+  four(3)
+))    -- 81
 ```
 
 **A program** is any file that is run. What happens depends on its value:
@@ -2052,60 +2064,68 @@ Taking a name from a Theory is function application. A Theory can export another
 Stdlib("Math")("double")(3)  =  6
 ```
 
-### Import is `get` on the Filesystem
+### `import` Names Files
+
+`import` takes files and then a body. Each file gets a name, and the value of the `import` is the value of its body:
 
 ```
-fs    => map(("std/math.axm", Math), ("std/list.axm", List), ...)
-Math  => get(fs, "std/math.axm")
+import(
+  "lib/numbers" => N(max),       -- N is the Theory of the file, and max is taken from it
+  "lib/math"    => Math,         -- only the file itself
+
+  max(1, Math("double")(3), 4)
+)
 ```
 
-A path is a `String` — which is `List(Char)`. No new type needed.
-
-### `open` Names What is in a Module
-
-`open` binds names of a module, so that they can be used without it:
+There are two forms:
 
 ```
-open(Math, double, square)
-
-double(3)          =  6
-square(double(1))  =  4
+"m" => M          M is the value of the file, whatever that is
+"m" => M(f, g)    the same, and also    f  =>  M("f")    and    g  =>  M("g")
 ```
 
-It is only notation for one binding for each name:
+So `import` is a `let` whose first values are those of files. The rest follows from that:
+
+- `M` is what is in the file, unchanged. If `one.axm` is `1`, then `import("one" => one, one)` is 1, and if a file is a function, `M` is that function.
+- `"m" => M` is the pair `("m", M)`, so a file can also be written as `("m", M)` or `("m", M(f, g))`. What comes last is the body, also if it is a pair.
+- The names in brackets are found by name, so `M(f, g)` and `M(g, f)` are the same.
+- They need a Theory. A file with another value, such as a map, a set or a function, only gets a name.
+- A name that the Theory does not export is an error, also if it is not used.
+- An `import` can stand wherever an expression can, also inside a function. The names count in its body, and an inner name goes before an outer one, or before something built in.
+- There is no form for all names of a file. What a file takes from another one can then be read in the file itself, and a new version of a library cannot replace a name without being asked.
+
+A name can be bound only once in one `import`, also if the values are the same. If two files export the same name, one of them is taken through its Theory:
 
 ```
-open(M, x, y)    means    x  =>  M("x")    and    y  =>  M("y")
-open(M)          means    x  =>  M("x")    for every name x in domain(M)
+import(
+  "a" => A(max),
+  "b" => B,
+  let(max2 => B("max"), max(1, max2(2, 3)))
+)
 ```
 
-The module may also be written in place, if it needs no name of its own:
+In a session, an `import` without a body binds its names for the lines after it.
+
+A path is a text that is written out, so the files are known before the program runs. They are found from the folder of the file that imports them, and `.axm` may be left out.
+
+### `open` Reads a File as an Effect
+
+A path that is computed is known only when the program runs. `open(path)` is an effect that gives `ok(value)` with the value of the file, or `err` if that fails (section 13):
 
 ```
-open(import("std/math"), double, square)
-open(import("std/math"))
+load  => fn(name, open(cat("plugins/", name)))
+async(load("hello"), fn(M, log(M("title"))))
 ```
 
-`import` still gives an ordinary value here, a Theory. Only `open` binds names.
-
-Everything else follows from the rules for bindings:
-
-- `open` stands among the names of a `let`, or on a line of a session. It is not an expression, so it has no value.
-- Two bindings of one name have to be equal. So a name may be opened twice, also through two modules, if it is the same value. A name that is opened and also defined as something else is an error.
-- A name that `M` does not have is an error.
-- An opened name is a name of this `let` like any other, as with `x => M("x")`. A library exports it only if its `export` lists it.
-
-The names have to be known before the program runs. So `open(M)` without a list takes an `import("...")` with a fixed path, or a name bound to one, and the file has to end in `export(x, y)`. With a list, `M` can be any Theory or map with those names. Files may open each other.
-
-A definition replaces something built in with the same name, and so does an opened name. With `open(M)` that name is not written in the file, and a new version of `M` could add one. The checker therefore gives a warning if `open(M)` replaces something built in, unless the `let` also binds that name itself, as in `open(M, len)`.
+`open` is an effect for a path that is written out too. The checker does not know what such a file contains. The file is read again each time that the effect runs.
 
 ### An Error in a Module
 
 If something fails inside an imported file, the message starts with the call in the program that led there. The place in the module follows on a second line:
 
 ```
-let(
-  open(import("lib/prelude")),
+import(
+  "lib/prelude" => Prelude(max),
   max(1, "a")
 )
 
@@ -2120,27 +2140,16 @@ a.axm:3:3: `>` is not defined for Number 1 and List "a"
 
 Warnings of the checker are written in the same way, once for each call. This is only about messages, and changes no value.
 
-### Two Kinds of Import
-
-```
--- compile-time: static path, no Effect
-Math  => import("std/math")
-
--- runtime: dynamic path, returns Effect(Module)
-load   => fn(name, import(cat("plugins/", name)))
-result => load("myplugin")    -- might fail
-```
-
 ### Circular Imports
 
 Bindings are simultaneous truth — circular imports are not a problem as long as there is no infinite recursion without a base case, and both files end in `export(...)`. The Theory of a file is then there before its values are:
 
 ```
 -- a.axm
-let(B => import("b"), f => fn(x, B("g")(x)), export(f))
+import("b" => B(g), let(f => fn(x, g(x)), export(f)))
 
 -- b.axm
-let(A => import("a"), g => fn(x, A("f")(x)), export(g))
+import("a" => A(f), let(g => fn(x, f(x)), export(g)))
 ```
 
 ---
@@ -2814,8 +2823,8 @@ read/write/log   ≡  named deferred effects
 runtime          ≡  map from operations to implementations
 Theory           ≡  names with their values, from `export`
 interface        ≡  set of names
-import           ≡  get on filesystem map
-open             ≡  one binding for each name of a module
+import           ≡  let, with the values of files
+open             ≡  reading a file as an effect
 file             ≡  one expression
 algebraic struct ≡  tuple of a type, its operations and identities
 Category         ≡  tuple of objects, morphisms, composition and identities
@@ -2873,8 +2882,8 @@ id      =  .()               -- fn(x, x), and nothing else
 | `write(p,x)` | `defer(fn((), runtime_write(p,x)))` |
 | `runtime` | `map((read,...), (write,...), (scheduler,...))` |
 | `Theory` | names with their values, the value of `export(...)` |
-| `import(path)` | `get(fs, path)` |
-| `open(M, x)` | `x => M(x)` |
+| `import("m" => M(f), body)` | `let((M, value of the file), (f, M("f")), body)` |
+| `open(path)` | the effect that gives `ok(value of the file)` or `err(msg)` |
 | monoid | `(S, op, e) : Monoid` |
 | ring | `(S, add, zero, mul, one) : Ring` |
 | vector space | `(G, R, scale) : VectorSpace`, where `R : Field` |
@@ -2903,7 +2912,7 @@ id      =  .()               -- fn(x, x), and nothing else
 - Recursion via `fix` and `defer`
 - Effect monoid — `ok`, `err`, `deferred`
 - Basic I/O via named deferred effects
-- Module system — `export`, Theory, `import`, filesystem
+- Module system — `export`, Theory, `import`, `open`
 - REPL and file execution
 
 **Not included:** type checking, proof verification

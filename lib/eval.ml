@@ -259,13 +259,13 @@ and run ctx env (e : Ast.t) rest =
     finish ctx (Theory (make_map (List.map entry names))) rest
   | Import path -> finish ctx (!static_import ctx env.modul path) rest
   | Let b -> run ctx (!enter_let ctx env b) b.body rest
-  | Import_dyn e -> finish ctx (!dynamic_import ctx env.modul (eval ctx env e)) rest
+  | Open e -> finish ctx (!dynamic_import ctx env.modul (eval ctx env e)) rest
   | From (m, x) -> (
     let v = strict ctx (eval ctx env m) in
     ctx.pos <- e.pos;
     match v with
-    | Map _ | Theory _ -> finish ctx (apply ctx v (Sym x)) rest
-    | v -> fail ctx "`open` expects a Theory or a map, got %s" (describe v))
+    | Theory _ -> finish ctx (apply ctx v (Sym x)) rest
+    | v -> fail ctx "names in brackets need a Theory, the value of export(...), got %s" (describe v))
   (* Matching on a map written in place picks a branch without building the
      map, which keeps the branch in tail position. *)
   | Get ({ node = Map map; _ }, key) -> (

@@ -14,9 +14,10 @@
 -- A series may use itself, if it gives its first coefficient before it does so:
 --
 --   fibonacci => cat([1], defer(times([1, 1], fibonacci)))    f = 1 + x(1 + x)f
-let(
-  open(import("prelude"), range, zip),
+import(
+  "prelude" => Prelude(range, zip),
 
+let(
   Natural  => fn(n, and(Integer(n), not(n < 0))),
 
   -- ---- over any ring ----
@@ -141,4 +142,4 @@ let(
     sin,
     cos
   )
-)
+))

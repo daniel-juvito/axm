@@ -40,11 +40,14 @@ What is typed in the REPL is read line by line, as if the rest of the session we
 ```ebnf
 session   = { newline | blank } [ line { separator line } ] { newline | blank } ;
 separator = ( newline | blank ) { newline | blank } ;             (* [D5] *)
-line      = binding | open | "claim" "(" item ")" | item ;
+line      = binding | files | "claim" "(" item ")" | item ;
 binding   = pattern "=>" expr ;                                   (* [D7] *)
+files     = "import" "(" file { "," file } ")" ;                  (* [D14] *)
 ```
 
 A line that starts with `(` must be the first one or have a `blank` in the `separator` before it.
+
+An `import` on a line of its own is a `files` if its last part looks like a `file`. A pair such as `("a", x)` as its body needs a second pair of brackets there.
 
 After `=>` more newlines may follow, in files too.
 
@@ -75,10 +78,11 @@ primary = number | string | char
 These look like calls but do not evaluate all their arguments first, so the parser recognises them by name:
 
 ```ebnf
-form     = function | let | claims | map | set | export | "defer" "(" expr ")"
+form     = function | let | claims | map | set | export | import
+         | "defer" "(" expr ")"
+         | "open" "(" expr ")"                 (* [D14] *)
          | "if" "(" expr "," expr "," expr ")"
-         | "get" "(" expr "," expr ")"
-         | "import" "(" expr ")" ;
+         | "get" "(" expr "," expr ")" ;
 
 function = "fn" "(" pattern "," expr ")" ;
 pattern  = param | "(" ")" | "(" param "," param { "," param } ")" ;
@@ -86,8 +90,7 @@ param    = name | "_" ;                                           (* [D9] *)
 
 let      = "let" "(" local { "," local } "," expr ")" ;           (* [D13] *)
 local    = "(" pattern "," expr ")"           (* names and their value *)
-         | pattern "=>" expr
-         | open ;
+         | pattern "=>" expr ;
 claims   = "claim" "(" args "," expr ")" ;    (* what must hold, and the body *)
 
 map      = "map" "(" [ entry { "," entry } ] ")" ;
@@ -95,6 +98,9 @@ entry    = "(" key "," expr ")" | key "=>" expr ;
 key      = "_"                                (* default, at most once *)
          | expr ;                             (* evaluated *)  (* [D10] *)
 export   = "export" "(" [ name { "," name } ] ")" ;
+import   = "import" "(" file { "," file } "," expr ")" ;          (* [D14] *)
+file     = string "=>" taken | "(" string "," taken ")" ;
+taken    = name [ "(" name { "," name } ")" ] ;
 set      = "set" "(" [ args ] ")" ;           (* same as { ... } *)
 ```
 
@@ -104,8 +110,8 @@ set      = "set" "(" [ args ] ")" ;           (* same as { ... } *)
 - `{a, b}` and `set(a, b)` are the same form.
 - `and` and `or` are not forms. They are ordinary values whose evaluation stops early (section 2 of `SPEC.md`), so the parser does not know about them.
 - `export(x, y)` gives a Theory, with the names `x` and `y` as texts. It takes only names, each once. **[D17]**
-- `open(M, x, y)` is read as the bindings `x => M("x")` and `y => M("y")`, and `open(M)` as one for every name of `M`. It is an entry of a `let` or a line of a session, not an expression. **[D14]**
-- `import("literal")` is resolved before the program runs. `import(expr)` with anything else is an effect.
+- `import("m" => M(f, g), body)` is a `let` with the value of the file as `M`, and `f => M("f")` and `g => M("g")`. A file is always written with `=>`, so a pair as the body needs brackets: `import("m" => M, (a => b))`. **[D14]**
+- The files of an `import` are read before the program runs. `open(expr)` is an effect, whatever the path is. **[D14]**
 - `fn let claim map set defer if get import export open true false _` are reserved and cannot be bound. **[D12]**
 
 ## Decisions
@@ -125,7 +131,7 @@ set      = "set" "(" [ args ] ")" ;           (* same as { ... } *)
 | D11 | **Decided.** Functions are written `fn(x, e)`; `map(...)` is data only. No arrow syntax. | `map(x, e)` used to mean both. | - |
 | D12 | **Decided.** The reserved words listed above, `fn` included. `if` and `get` stay special forms, because as ordinary functions they break tests: `if` would evaluate both branches, and `get` would lose tail calls in its branches. | They do not evaluate all their arguments first. | - |
 | D13 | **Decided.** `let((x, value), body)` is the only way to name a value inside an expression; `fn` never names one. In a session a line `x => value` does the same. The names of one `let` see each other, so functions can be recursive. `claim(c, body)` is the only way to make a claim inside one. Both take any number of entries and then a body. | A file is one expression, so a `let` has to hold everything that a file defines. Pairs show which value belongs to which name. | `x := value` inside `let`; it needs a new symbol. `let(x, value, body)`; commas have to be counted. Claims among the names; then it does not show where they hold. `assume`; it says that nothing is checked. |
-| D14 | **Decided.** `open(M, x, y)` and `open(M)` bind names of a module. They are only notation for `x => M("x")`, so a name that is bound twice has to have equal values. Without a list, `M` is an `import("literal")` or a name bound to one, and that file ends in `export(x, y)`, because the names have to be known before the program runs. | Every imported name needed a line of its own, with the name written twice. | `(x, y) => (M("x"), M("y"))`, which still has each name twice. |
+| D14 | **Decided.** `import("m" => M, "n" => N(f, g), body)` names files and takes names from them, and its value is that of the body. Every file gets a name, every name that is taken is written, and none is bound twice. A path that is computed goes in `open(path)`, which is an effect. | It shows where each name comes from. A new name in a library cannot replace one in a program. Files are known before the program runs, and what can fail while it runs is an effect. | `open(M, x, y)` and `open(M)` among the names of a `let`, as it was; `import` was then both a value and an effect. `"n" => (f, g)` without a name for the file. `"n" => N(_)` for all names. |
 | D15 | **Decided.** `a => b` is the pair `(a, b)`, and `↦` is another way to write `=>`. `a => b => c` is an error. | `let` and `map` take pairs, and this needs fewer brackets. | `:`; it is kept free for types. `->`; it is too close to `→`, the set of functions. |
 | D16 | **Decided.** Any operator or function may stand between two values: `a op b` is `op(a, b)`. With more, `a op b op c` is `op(a, b, c)`, and `op` must be associative (`+ * . .. and or cat ++ union inter effect`, or a claim such as `Semigroup(T, op)`) or a transitive relation (`= < > sub`, or a claim `Transitive(T, op)`). Different operators need brackets, and so does an operand `x(op)(y)` where both operators compute. | For an associative operator it does not matter where brackets would go, and a transitive relation holds for all neighbours. So neither a direction nor a precedence has to be chosen. | `a(op)(b)`, which is wrong for functions, types and sets (section 1 of `SPEC.md`). Left to right for all operators; then `1 + 2 * 3` is 9. A table of precedence. |
 | D17 | **Decided.** `export(x, y)` takes names and gives a Theory, a kind of value of its own. | It says what a library is for, and writes each name once. A name that is not there is always an error. | `map("x" => x, "y" => y)`, which has each name twice, and is a set if all values are `true`. `module(x, y)`; `Module` is already a structure of algebra. |

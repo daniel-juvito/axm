@@ -1,8 +1,10 @@
 -- Graphs, and three questions that one matrix power answers.
-let(
-  open(import("lib/graph")),
-  open(import("lib/matrix")),
+import(
+  "lib/graph" => Graphs(
+    undirected, coloring, neighbors, layers, reachable, distance, connected, Inf, lengths),
+  "lib/matrix" => Matrices(matrix, mat_power),
 
+let(
   Bool  => {true, false},
 
   -- ---- a graph with a direction: 1 -> 2 -> 3, and 4 on its own ----
@@ -52,4 +54,4 @@ let(
 
     log("graph.axm: every claim holds")
   )
-)
+))

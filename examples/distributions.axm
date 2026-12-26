@@ -1,10 +1,12 @@
 -- What lib/distributions.axm gives. A distribution is the list of what can
 -- happen, each with its chance. If a claim is false, the program is rejected.
-let(
-  open(import("lib/statistics")),
-  open(import("lib/distributions")),
-  open(import("lib/combinatorics"), combinations),
+import(
+  "lib/statistics" => Statistics(uniform, dist_map, bind, probability, same_distribution, expectation),
+  "lib/distributions" => Distributions(
+    binomial, hypergeometric, geometric, endless_geometric, expected_tries),
+  "lib/combinatorics" => Combinatorics(combinations),
 
+let(
   half   => 1(/)(2),
   sixth  => 1(/)(6),
 
@@ -51,4 +53,4 @@ let(
 
     log(cat("At least one ace in 5 cards: ", show(probability(aces, fn(k, k(>)(0))))))
   )
-)
+))
