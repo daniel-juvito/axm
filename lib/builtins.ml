@@ -644,7 +644,7 @@ let structures =
           match structure ctx name args with
           | `Proven -> Bool true
           | `Broken _ -> Bool false
-          | `Open laws -> fail ctx "cannot decide whether this is a %s: %s" name laws))
+          | `Open laws -> fail ctx "cannot decide whether %s: %s" (Structure.question name) laws))
     Structure.all
 
 (* A check that a value is in this domain. It fails for one that is not. What

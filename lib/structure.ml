@@ -187,6 +187,26 @@ let natural =
     arrows "naturality" [ "a"; "b" ] "Hom(a, b)"
       "fn(f, same(Hom2(F(a), G(b)))(comp2(η(b), fmap(f)), comp2(gmap(f), η(a))))" (( ^ ) "η is not natural for ") ]
 
+(* ---- functions between two sets (section 16) ---- *)
+
+(* [f] goes from [a] to [b]. *)
+let into f a b =
+  law (f ^ " gives members of " ^ b) [ a ] (Printf.sprintf "fn(x, has(%s, %s(x)))" b f)
+    (( ^ ) (Printf.sprintf "%s does not give a member of %s for " f b))
+
+(* [g] after [f] changes nothing in [a]. *)
+let undoes g f a =
+  law (Printf.sprintf "%s undoes %s" g f) [ a ] (Printf.sprintf "fn(x, same(%s)(%s(%s(x)), x))" a g f)
+    (( ^ ) (Printf.sprintf "%s does not undo %s for " g f))
+
+let one_to_one =
+  law "different members give different results" [ "A"; "A" ]
+    "fn((x, y), or(not(same(B)(f(x), f(y))), same(A)(x, y)))" (( ^ ) "f gives the same for both parts of ")
+
+let injective = [ into "f" "A" "B"; one_to_one ]
+let surjective = [ into "f" "A" "B"; into "g" "B" "A"; undoes "f" "g" "B" ]
+let iso = [ into "f" "A" "B"; into "g" "B" "A"; undoes "g" "f" "A"; undoes "f" "g" "B" ]
+
 (* ---- the category Axm ---- *)
 
 (* Its morphisms, their composition, and the identities. The objects are all
@@ -248,7 +268,10 @@ let all =
       ( between
         @ [ Several ("first functor", [ "F"; "fmap" ]); Several ("second functor", [ "G"; "gmap" ]);
             One "η" ],
-        categories @ functor_ "F" "fmap" @ functor_ "G" "gmap" @ natural ) ) ]
+        categories @ functor_ "F" "fmap" @ functor_ "G" "gmap" @ natural ) );
+    ("injective", (ones [ "A"; "B"; "f" ], injective));
+    ("surjective", (ones [ "A"; "B"; "f"; "g" ], surjective));
+    ("iso", (ones [ "A"; "B"; "f"; "g" ], iso)) ]
 
 (* ---- structures of one type ---- *)
 
@@ -335,9 +358,15 @@ let describe v =
   | Some (_, _, written) -> "the structure " ^ written
   | None -> Value.describe v
 
+(* The question that a structure answers. *)
+let question = function
+  | "iso" -> "these are inverse functions"
+  | ("injective" | "surjective") as name -> "this is " ^ name
+  | name -> "this is a " ^ name
+
 let parts name = fst (List.assoc name all)
 let arity name = List.length (parts name)
-let is_set x = List.mem x [ "S"; "R"; "Obj"; "Obj2" ]
+let is_set x = List.mem x [ "S"; "R"; "Obj"; "Obj2"; "A"; "B" ]
 let is_function_part x = not (is_set x || List.mem x [ "e"; "zero"; "one" ])
 
 (* Give every part its name. [split what n v] takes v apart into n values. *)

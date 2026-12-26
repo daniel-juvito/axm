@@ -83,6 +83,8 @@ What is not proven is a warning (section 8 of the spec). Limits so far:
 - [x] `functions(A, B)`, the type of the functions from `A` to `B`, also written `→`, whose members are equal as morphisms if they give equal results
 - [x] `Axm`, axm itself as a category, with laws about all types and functions proven with symbols
 - [x] `List` and `Maybe` as functors, `head` as a natural transformation
+- [x] `injective(A, B, f)`, `surjective(A, B, f, g)` and `iso(A, B, f, g)`, where `g` is given as a witness
+- [ ] `code` and `char` undo each other, so that `Char` is proven to be isomorphic to its code points
 - [ ] Proof by induction, for functors with a recursive `fmap`
 
 ## Stage 5 — Production Runtime
