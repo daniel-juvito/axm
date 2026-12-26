@@ -14,7 +14,7 @@ let(
 )
 ```
 
-This repository holds the spec, an interpreter and a type checker in OCaml. Stages 1 to 3 are done. Stage 4, the proof checker, has started: `proof(T, law)` proves laws about finite types, polynomials, linear arithmetic and lists, and finds proofs by induction on whole numbers and lists. A proven law can be used by the laws after it, and a law can have steps of its own.
+This repository holds the spec, an interpreter and a type checker in OCaml. Stages 1 to 3 are done. Stage 4, the proof checker, has started: `proof(T, law)` proves laws about finite types, polynomials, linear arithmetic and lists, and finds proofs by induction on whole numbers and lists. A proven law can be used by the laws after it, and a law can have steps of its own. `proof(assumption, claim, steps)` gives a `Theorem`, a value that other proofs and files can use.
 
 ## Build and run
 
@@ -32,13 +32,17 @@ dune exec bin/main.exe file.axm a b          # with the arguments a and b
 dune exec bin/main.exe check examples/tour.axm    # only check it
 ```
 
+`dune test` runs the groups of `test/test_check.ml` at the same time, one for each processor. To run only some of them, name them: `cd test && ../_build/default/test/test_check.exe laws steps`. CI runs the slow groups in a job of their own; they are listed in `.github/workflows/ci.yml`.
+
 A file is checked before it runs. A program that certainly fails is rejected; code that may fail gives a warning and the program still runs. A division, `head` or `get` that is not proven safe is such a warning.
 
 A file is one expression. Running it checks its claims and then looks at its value: an effect is run, a function is called with the arguments as a list of texts, and anything else is printed. A library ends in `export(x, y)`, which gives a Theory with those names. `examples/hello.axm` ends in an error on purpose, to show `err` stopping a sequence.
 
-While the tests run, every law that the prover calls proven is tried with random members of its type, and one that is false for some value fails the tests. The last lines of the output say how many laws were tried, and how many had no value to try.
+While the tests run, every law that the prover calls proven is tried with random members of its type, and one that is false for some value fails the tests. The output says, for each group, how many laws were tried, and how many had no value to try.
 
 CI runs the build, the tests and the examples on every pull request and on every push to `main`. A new example that fails on purpose must be listed in `test/examples.sh`. `examples/lib/prelude.axm` is a small library, and `examples/prelude.axm` shows what it gives. In the same way `examples/lib/group.axm` has subgroups, cosets, actions and orbits, shown in `examples/group.axm`. `examples/lib/quotient.axm` has the numbers modulo `n` and quotient groups. `examples/clock.axm` shows them, and quotient types in general: the hours of a clock. `examples/fractions.axm` makes the field of the fractions from pairs of whole numbers. `examples/counting.axm` counts classes, cosets and orbits. `examples/lib/hypercomplex.axm` has the complex, dual and split-complex numbers, the quaternions, the octonions and the sedenions, and `examples/hypercomplex.axm` shows them.
+
+`examples/theorem.axm` proves that an operation of its own makes a group, with a theorem as a step.
 
 `examples/lib/combinatorics.axm` counts and lists choices, `examples/lib/graph.axm` searches finite graphs, and `examples/lib/matrix.axm` multiplies matrices over any semiring. `examples/combinatorics.axm` and `examples/graph.axm` show them.
 
@@ -90,3 +94,7 @@ CI runs the build, the tests and the examples on every pull request and on every
 | `examples/lib/statistics.axm` | Exact probability and statistics, with dice and Bayes in `examples/statistics.axm` |
 | `examples/lib/distributions.axm` | The binomial, hypergeometric and geometric distributions, with coins, cards and dice in `examples/distributions.axm` |
 | `examples/permutation_test.axm` | Whether two groups differ or it is chance, with `permutation_test` of `examples/lib/statistics.axm` |
+
+## License
+
+[MIT](LICENSE)

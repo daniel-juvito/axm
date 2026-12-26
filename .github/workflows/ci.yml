@@ -12,16 +12,21 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  # The slow groups of test_check, which the second job runs. The first job runs
+  # all other tests, so a new group runs there unless it is named here.
+  SLOW_GROUPS: random random_library recursive_types induction lemmas infix random_loops
+
 jobs:
   test:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Install OCaml, dune and zarith
-        run: |
+        run: &install |
           sudo apt-get update
           sudo apt-get install -y ocaml-nox ocaml-dune libzarith-ocaml-dev
       - name: Build
@@ -29,4 +34,19 @@ jobs:
       - name: Run the examples
         run: sh test/examples.sh
       - name: Test
-        run: dune test
+        run: AXM_SKIP="$SLOW_GROUPS" dune test
+
+  slow-groups:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install OCaml, dune and zarith
+        run: *install
+      - name: Build
+        run: dune build
+      - name: Test
+        working-directory: test
+        run: ../_build/default/test/test_check.exe $SLOW_GROUPS

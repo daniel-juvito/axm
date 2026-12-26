@@ -335,6 +335,7 @@ let plain s =
   |> String.split_on_char '\001' |> String.concat ""
 
 let builtin_name name show = function
+  | Some _ when name = "theorem" -> "Theorem"
   | None -> name
   | Some (Tuple _ as ts) when List.mem name [ "product"; "functions"; "on" ] -> name ^ show ts
   | Some (Tuple _ as ts) when name = "inverse" || name = "lift" -> name ^ show ts
@@ -415,6 +416,8 @@ let cut s =
   | _ -> s
 
 (* A class is class(q)(x), and class(q) gives one. *)
+let is_theorem = function Builtin { name = "theorem"; arg = Some _ } -> true | _ -> false
+
 let is_class = function Builtin { name = "class"; arg = Some (Tuple _) } -> true | _ -> false
 
 let describe v =
@@ -2712,6 +2715,11 @@ and apply_builtin st name partial arg =
         | Some None -> Bool None
         | None -> Bool (Some false))
   | "functions", Some (Tuple [ a; b ]) -> is_function_of st a b arg
+  | "theorem", Some (Tuple [ set; statement ]) ->
+    (match strict st (apply st set arg) with
+     | Bool (Some false) -> fail st "this theorem is not about %s" (describe arg)
+     | _ -> ());
+    apply st statement arg
   | "on", Some (Tuple [ a; f ]) -> apply st f (restrict st a arg)
   | "inverse", Some (Tuple [ set; op; e ]) -> inverse st set op e (strict st arg)
   | "quotient", (Some (Tuple [ _; _; _ ]) as q) ->
@@ -3345,7 +3353,12 @@ and predicates st : v Subtype.world =
       in
       Some { Subtype.base; onto; member; written = (fun v -> text (member v)) }
   in
-  { cover; assumed = []; pending = []; laws = []; steps = Subtype.no_steps;
+  let given p q =
+    match Structure.given.node with
+    | Fn (params, body) -> Fn { params; body; env = { modul = no_module; vars = [ ("p", p); ("q", q) ]; known = [] }; folds = [] }
+    | _ -> assert false
+  in
+  { cover; given; assumed = []; pending = []; laws = []; steps = Subtype.no_steps;
     apart = apart st;
     same = same 4;
     name = (function
@@ -3364,6 +3377,7 @@ and predicates st : v Subtype.world =
         | Builtin { name = "quotient"; arg = Some (Tuple [ s; r; Bool (Some proven) ]) } ->
           Some (`Quotient (s, r, proven))
         | Builtin { name = "class"; arg = Some (Tuple [ q; x ]) } -> Some (`Class (q, x))
+        | Builtin { name = "theorem"; arg = Some (Tuple [ set; statement ]) } -> Some (`Theorem (set, statement))
         | Builtin { name = "class"; arg = Some q } -> Some (`Class_of q)
         | Builtin { name = "lift"; arg = Some (Tuple [ a; f ]) } -> Some (`Lift (a, f))
         | List ([], End) -> Some `Empty
@@ -3622,6 +3636,8 @@ and run_builtin st name args =
     ignore (text_of st "log" v);
     Io (Perform (ok unit))
   | "async", [ f; k ] -> Io (Bind (f, { fn = k; from = st.site }))
+  | "theorem", [ set; law; statement; about; facts ] -> prove st set law statement about facts
+  | "Theorem", [ v ] -> has_kind st is_theorem v
   | "proof", [ a; law ] ->
     let pos = st.pos in
     let a = as_type st "proof" a in
@@ -3738,7 +3754,7 @@ and is_elements st = function
   | _ -> false
 
 (* As in Builtins, but the parts have their names already: see [named]. *)
-and structure ?(laws = []) st name parts =
+and structure ?(laws = []) ?(theorems = []) st name parts =
   let types =
     List.filter_map
       (fun (x, v) -> if Structure.is_set x then Some (x, as_type st name v) else None)
@@ -3798,7 +3814,10 @@ and structure ?(laws = []) st name parts =
           Subtype.trying w (fun trial -> trial.law w t test);
           `Proven
         end
-        else aside st (fun () -> Subtype.decide { (predicates st) with laws } t test)
+        else
+          aside st (fun () ->
+              let w = { (predicates st) with laws } in
+              Subtype.by_theorems w theorems t test (fun w -> Subtype.decide w t test))
       | _ -> assert false
   and inside e v =
     aside st (fun () ->
@@ -3819,6 +3838,77 @@ and named st name args f =
     spread st (List.map snd parts) (fun vs -> f (List.map2 (fun (x, _) v -> (x, v)) parts vs))
   in
   spread st args case
+
+(* Follow Builtins.prove. A gap in the proof is an error, but only a warning if
+   something in it is not known before the program runs. *)
+and prove st set law statement about facts =
+  let pos = st.pos in
+  let known = ref true in
+  let set = as_type st "proof" set in
+  let facts = match strict st facts with List (cells, End) -> cells | _ -> known := false; [] in
+  let theorems =
+    List.filter_map
+      (fun v ->
+        match strict st v with
+        | Builtin { name = "theorem"; arg = Some (Tuple [ set; statement ]) } -> Some (set, statement)
+        | Bool (Some true) -> None
+        | Bool (Some false) -> fail_at st pos "%s" Structure.false_step
+        | Bool None | Any | Union _ | Kind "function" -> known := false; None
+        | v -> fail_at st pos "%s" (Structure.no_step (describe v)))
+      facts
+  in
+  st.pos <- pos;
+  let w = { (predicates st) with laws = st.laws } in
+  let rec is_known = function
+    | Fn _ | Op _ | Builtin _ | Composite _ | Seed _ | Deferred _ -> true
+    | Tuple vs | List (vs, End) -> List.for_all is_known vs
+    | Map m | Theory m ->
+      List.for_all
+        (function (k, { state = Done v; _ }) -> is_known k && is_known v | k, _ -> is_known k)
+        (m.entries @ match m.default with Some t -> [ (unit, t) ] | None -> [])
+    | v -> exact st v <> None
+  in
+  let gap fs what =
+    let text = Structure.not_proven what in
+    unsure st;
+    if not st.assumed then
+      if !known && aside st (fun () -> Subtype.all_known w ~is_known fs) then fail_at st pos "%s" text
+      else warn st (issue st pos text)
+  in
+  match set with
+  | None -> Subtype.progress := None; known := false; gap [] ""; Kind "function"
+  | Some set ->
+    let plain () =
+      match
+        aside st (fun () ->
+            Subtype.by_theorems w theorems set statement (fun w -> Subtype.prove w set law))
+      with
+      | `Proven -> true
+      | `Not (Value.Tuple [], None) -> fail_at st pos "the claim is false"
+      | `Not (v, claim) -> fail_at st pos "%s" (Subtype.false_law (hole (Structure.describe v)) claim)
+      | `Undecided -> gap [ set; statement ] ""; false
+    in
+    let proven =
+      match about with
+      | Tuple [ f; parts ] -> (
+        match pure st f with
+        | Builtin { name; arg = None } when List.mem_assoc name Structure.all ->
+          let args = unpack st (fun () -> "`" ^ name ^ "`") (Structure.arity name) (apply st parts unit) in
+          let proven = ref true in
+          ignore
+            (named st name (List.map (strict st) args) @@ fun values ->
+             (match structure ~laws:st.laws ~theorems st name values with
+              | `Proven -> ()
+              | `Broken why -> fail_at st pos "the claim %s is false: %s" name (hole why)
+              | `Open laws -> proven := false; gap (List.map snd values) laws);
+             unit);
+          !proven
+        | _ -> plain ())
+      | _ -> plain ()
+    in
+    st.pos <- pos;
+    if proven then aside st (fun () -> st.laws <- Subtype.with_law w (set, statement) st.laws);
+    Builtin { name = "theorem"; arg = Some (Tuple [ set; statement ]) }
 
 and has_kind st test v =
   each st (pure st v) (function Any -> Bool None | v -> Bool (Some (test v)))
@@ -3853,7 +3943,13 @@ and force_all st v =
 let () = apply_hook := apply
 
 let () =
-  same_type := (fun st a b -> aside st (fun () -> Subtype.same_type (predicates st) a b));
+  same_type := (fun st a b ->
+      match a, b with
+      | ( Builtin { name = "theorem"; arg = Some (Tuple [ s; p ]) },
+          Builtin { name = "theorem"; arg = Some (Tuple [ t; q ]) } ) ->
+        `Answer (aside st (fun () -> Subtype.same_theorem (predicates st) (s, p) (t, q)))
+      | _ when is_theorem a || is_theorem b -> `Answer false
+      | _ -> aside st (fun () -> Subtype.same_type (predicates st) a b));
   (* As in Builtins. *)
   same_quotient := fun st a b ->
     if (predicates st).same a b then Some true
@@ -4306,7 +4402,7 @@ let file ?args path =
       let given args = List (List.map of_string args, End) in
       let v =
         match v, args with
-        | v, Some args when is_function v && not (is_class v) ->
+        | v, Some args when is_function v && not (is_class v || is_theorem v) ->
           let fits = takes st v (given args) in
           st.pos <- Ast.no_pos;
           if fits then apply st v (given args) else fail st "%s" Interp.not_a_program

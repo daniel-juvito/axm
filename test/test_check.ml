@@ -18,13 +18,18 @@ count  => fn(n, if(=(n, 0), "done", count(pred(n))))
 nat    => cat([0], defer(lmap(succ, nat)))
 |}
 
-let temp = Filename.temp_file "axm" ".axm"
+(* Each group runs in its own process, and needs its own file. *)
+let temp =
+  lazy
+    (let file = Filename.temp_file "axm" ".axm" in
+     at_exit (fun () -> Sys.remove file);
+     file)
 
 let verdict_of src =
-  let oc = open_out_bin temp in
+  let oc = open_out_bin (Lazy.force temp) in
   output_string oc (as_file "main.axm" src);
   close_out oc;
-  Check.file ~args:[] temp
+  Check.file ~args:[] (Lazy.force temp)
 
 (* Check and run a program, written as a session. With one expression it is
    also a file. The checker never sees what the files contain. *)
@@ -35,7 +40,7 @@ let both ?(files = [ ("in", "data") ]) src =
   | Some file ->
     let verdict = verdict_of file in
     let out = ref [] in
-    let r = Interp.run_file (Interp.create rt) ~print:(fun s -> out := s :: !out) temp in
+    let r = Interp.run_file (Interp.create rt) ~print:(fun s -> out := s :: !out) (Lazy.force temp) in
     (verdict, Result.map (fun () -> String.concat ";" (List.rev !out)) r, trace ())
   | None ->
     let verdict = Check.source (Check.session ()) src in
@@ -2764,7 +2769,9 @@ let laws () =
 (* Mostly well-typed random programs, with functions, recursion and a file
    whose content the checker does not know. *)
 (* With [library], a part of each program is in a file that it imports. *)
-let random ?(library = false) times () =
+(* Part k of n checks every n-th program, from the k-th on. All parts generate all
+   programs, so together they check the same ones as a single part. *)
+let random ?(library = false) ?(part = (1, 1)) times () =
   Random.init 7;
   let pick a = a.(Random.int (Array.length a)) in
   let p = Printf.sprintf in
@@ -2863,18 +2870,19 @@ let random ?(library = false) times () =
   in
   let counts = Array.make 3 0 and fine = ref 0 and inside = ref 0 in
   let lib = Filename.temp_file "axm" ".axm" in
-  for _ = 1 to times do
+  for i = 1 to times do
+    let mine = i mod snd part = fst part mod snd part in
     let vars = [| "n"; "m" |] in
     let src =
       if library then begin
-        let oc = open_out_bin lib in
-        output_string oc
-          (library_of (p "%s\nn => 2\ns => \"xyz\"\nf => fn(n, %s)\ng => fn((h, n), %s)\nlater => fn((h, n), cat([n], defer(later(h, h(n)))))"
-             prelude (num 2 [| "n" |]) (num 1 [| "h(n)"; "n"; "h(f(n))" |])));
-        close_out oc;
+        let text =
+          p "%s\nn => 2\ns => \"xyz\"\nf => fn(n, %s)\ng => fn((h, n), %s)\nlater => fn((h, n), cat([n], defer(later(h, h(n)))))"
+            prelude (num 2 [| "n" |]) (num 1 [| "h(n)"; "n"; "h(f(n))" |])
+        in
+        if mine then Out_channel.with_open_bin lib (fun oc -> output_string oc (library_of text));
         let own = [| "n"; "f(n)"; "f(0)"; p "g(fn(v, %s), n)" (num 1 [| "v"; "f(v)" |]); "g(f, n)"; "head(tail(later(f, n)))" |] in
         p "%s\nm => %s\nasync(read(\"in\"), fn(s, async(ok(%s), fn(m, effect(log(%s), log(%s))))))"
-          (taking lib)
+          (if mine then taking lib else "")
           (if Random.int 3 = 0 then num 1 own else "3")
           (num 1 (Array.append own [| "m"; "f(m)"; "f(len(s))" |]))
           (num 2 [| "m"; "f(m)"; "g(f, m)"; "f(len(s))" |])
@@ -2887,6 +2895,7 @@ let random ?(library = false) times () =
         (num 2 [| "n" |]) (num 2 vars) (num 3 vars) (any 2 vars)
     in
     let files = [ ("in", pick [| ""; "a"; "data" |]) ] in
+    if mine then
     match both ~files src with
     | v, r, _ ->
       if Result.is_ok r then incr fine;
@@ -2907,13 +2916,14 @@ let random ?(library = false) times () =
 (* A call that takes too long to run. *)
 exception Endless
 
+(* Seconds of processor time, so that other processes make no difference. *)
 let within seconds f =
-  let old = Sys.signal Sys.sigalrm (Signal_handle (fun _ -> raise Endless)) in
-  let timer value = ignore (Unix.setitimer ITIMER_REAL { it_interval = 0.; it_value = value }) in
+  let old = Sys.signal Sys.sigvtalrm (Signal_handle (fun _ -> raise Endless)) in
+  let timer value = ignore (Unix.setitimer ITIMER_VIRTUAL { it_interval = 0.; it_value = value }) in
   timer seconds;
   match f () with
-  | v -> timer 0.; Sys.set_signal Sys.sigalrm old; Some v
-  | exception Endless -> Sys.set_signal Sys.sigalrm old; None
+  | v -> timer 0.; Sys.set_signal Sys.sigvtalrm old; Some v
+  | exception Endless -> Sys.set_signal Sys.sigvtalrm old; None
 
 (* Random recursion on numbers and lists that the checker does not know,
    followed by a certain error. The program may only be rejected if it really
@@ -4616,12 +4626,12 @@ let lemmas () =
   let as_g = String.map (function 'f' -> 'g' | c -> c) in
   let lemma_file own t vars laws =
     let laws = List.map (fun law -> p "proof(%s, fn(%s, %s))," t vars law) laws in
-    let oc = open_out_bin temp in
+    let oc = open_out_bin (Lazy.force temp) in
     output_string oc
       (p "let(\n%s,\nclaim(\n%s\n1))" (String.concat ",\n" (defs @ own)) (String.concat "\n" laws));
     close_out oc;
     let first = List.length defs + List.length own + 3 in
-    match Check.file ~args:[] temp with
+    match Check.file ~args:[] (Lazy.force temp) with
     | Rejected _ -> None
     | Passed -> Some []
     (* A false law, which stops the program: what comes after it is not looked at. *)
@@ -4657,6 +4667,92 @@ let lemmas () =
       p "%d proven, %d of them only after others" !proven !only_after)
 
 (* Laws with what is given, and with steps that are proven first. *)
+(* proof((x => T, p), claim, steps), and the Theorem that it gives *)
+let theorems () =
+  let defs =
+    "S => diff(Number, {-1})\nNZ => diff(Number, {0})\nop => fn((x, y), x + y + (x * y))\n\
+     Nat => fn(n, and(Integer(n), not(n < 0)))\nadd => fn((a, b), if(a = 0, b, 1 + add(a - 1, b)))\n\
+     sum_to => fn(n, if(n = 0, 0, n + sum_to(n - 1)))\ncubes => fn(n, if(n = 0, 0, (n * n * n) + cubes(n - 1)))\n\
+     product => proof((a => NZ, b => NZ), (a * b) ≠ 0)\n\
+     closed => proof((x => S, y => S), op(x, y) ≠ -1, product(x + 1, y + 1))\n\
+     is_plus => proof((a => Nat, b => Nat), add(a, b) = (a + b))\n"
+  in
+  let ok s = passed (defs ^ s) "Theorem" and gives s v = passed (defs ^ s) v in
+  let wrong s why = rejected (defs ^ s) why in
+  let gap s = wrong s "this proof has a gap" in
+  (* The three parts *)
+  ok "proof(n => Integer, (n + n) = (2 * n))";
+  ok "proof((n => Integer), (n + n) = (2 * n), ())";
+  ok "proof((x => Number, y => Number, x < y, y < x), false)";
+  ok "proof((x, y) => ×(Number, Number), (x * y) = (y * x))";
+  ok "proof(((x, y) => ×(Number, Number), x > y), (x - y) > 0)";
+  ok "proof((n => Integer, k => Integer, n = ((2 * k) + 1)), mod(n * n, 2) = 1)";
+  ok "proof((S, op, e) => Group, op(e, e) = e)";
+  ok "proof((), 1 = 1)";
+  ok "proof((1 = 1, 2 = 2), 3 = 3)";
+  ok "proof((), Nat = fn(n, and(Integer(n), n > -1)))";
+  ok "let(n => 5, proof(n => Integer, (n + n) = (2 * n)))";
+  wrong "proof(n => Integer, n > 3)" "the law does not hold for Number";
+  wrong "proof((), 1 = 2)" "the claim is false";
+  wrong "proof((n => Integer, m => fn(x, x = n)), m = n)" "the type of a variable cannot use another one, and this uses `n`";
+  wrong "proof((n => Integer, n => Number), n = n)" "parameter `n` appears twice";
+  wrong "proof(((x, y) => ×(Number, Number), z => Number), x = z)" "stand alone in a proof";
+  (* Steps *)
+  let even = "proof((n => Integer, mod(n * n, 2) = 0), mod(n, 2) = 0" in
+  gap (even ^ ")");
+  ok (even ^ ", or(mod(n, 2) = 0, mod(n, 2) = 1))");
+  wrong (even ^ ", mod(n, 2) = 1)") "the law does not hold for Number 0: the claim at 21:";
+  gap "proof(n => Nat, cubes(n) = (sum_to(n) * sum_to(n)))";
+  ok "proof(n => Nat, cubes(n) = (sum_to(n) * sum_to(n)), (2 * sum_to(n)) = (n * (n + 1)))";
+  ok "proof(n => Nat, cubes(n) = (sum_to(n) * sum_to(n)), proof(k => Nat, (2 * sum_to(k)) = (k * (k + 1))))";
+  wrong "proof((), 1 = 1, 1 = 2)" "a step of this proof is false";
+  wrong "proof((), 1 = 1, 7)" "a step of a proof is a claim or a Theorem, got Number 7";
+  (* A theorem as a step *)
+  gap "proof((x => S, y => S), op(x, y) ≠ -1)";
+  ok "closed";
+  ok "proof((a => Nat, b => Nat), add(a, b) = add(b, a), is_plus)";
+  gap "proof((x => Number, y => Number), op(x, y) ≠ -1, product(x + 1, y + 1))";
+  gap "let(t => proof(n => Integer, (n + n) = (2 * n)), proof(x => Number, (x + x) = (2 * x), t(x)))";
+  wrong "let(t => proof((n => Integer, n < n), 1 = 2), proof(n => Integer, n > 3, or(n > 3, t(n))))" "the law does not hold for";
+  gap "let(t => proof((n => Integer, n < n), 1 = 2), proof((n => Integer, mod(n * n, 2) = 0), mod(n, 2) = 0, t(n)))";
+  gap "let(t => proof((n => Integer, mod(n * n, 2) = 0), mod(n, 2) = 0, t(n)), t)";
+  wrong
+    "let(t => proof((n => Integer, mod(n * n, 2) = 0), mod(n, 2) = 0, u), \
+     u => proof((n => Integer, mod(n * n, 2) = 0), mod(n, 2) = 0, t), t)"
+    "circular dependency";
+  (* A property that the program proves *)
+  wrong "proof((), Group(S, op, 0))" "this proof has a gap: the operation stays in the set";
+  ok "proof((), Group(S, op, 0), closed)";
+  gap "proof((), Group(S, op, 0), product)";
+  wrong "proof((), Group(Number, *, 1))" "the claim Group is false: there is no inverse for Number 0";
+  ok "proof((), Group(Number, +, 0))";
+  let assoc =
+    "proof((a => Nat, b => Nat, c => Nat), add(add(a, b), c) = add(a, add(b, c)), \
+     (is_plus(a, b), is_plus(b, c), is_plus(a + b, c), is_plus(a, b + c)))"
+  in
+  ok ("proof((), Monoid(Nat, add, 0), " ^ assoc ^ ")");
+  (* What is proven above it is known without a step, as before. *)
+  ok "proof((), Monoid(Nat, add, 0))";
+  rejected
+    "Nat => fn(n, and(Integer(n), not(n < 0)))\nadd => fn((a, b), if(a = 0, b, 1 + add(a - 1, b)))\n\
+     proof((), Monoid(Nat, add, 0))"
+    "this proof has a gap: associativity";
+  (* The value *)
+  gives "Theorem(product)" "true";
+  gives "[Theorem(fn(x, true)), Theorem(()), Theorem(true)]" "[false, false, false]";
+  gives "product(2, 3)" "true";
+  wrong "product(0, 3)" "this theorem is not about tuple (0, 3)";
+  let t = "proof(n => Integer, (n + n) = (2 * n))" in
+  gives (t ^ " = proof(m => Integer, (m + m) = (2 * m))") "true";
+  gives (t ^ " = proof(m => Integer, (2 * m) = (m + m))") "false";
+  gives (t ^ " = proof(m => Number, (m + m) = (2 * m))") "false";
+  gives (t ^ " = fn(n, true)") "false";
+  gives (even ^ ", or(mod(n, 2) = 0, mod(n, 2) = 1)) = " ^ even ^ ", or(mod(n, 2) = 1, mod(n, 2) = 0))") "true";
+  gives ("claim(" ^ t ^ ", 5)") "5";
+  gives "export(product)(\"product\")(2, 3)" "true";
+  (* Something that is only known when the program runs *)
+  warned {|async(read("in"), fn(s, log(Theorem(proof(x => {(s)}, len(x) = 4)))))|} "this proof has a gap" ""
+
 let steps () =
   let p = Printf.sprintf in
   let defs =
@@ -4769,6 +4865,7 @@ let steps () =
     | Warned _ -> ()
   done;
   check "generated laws with steps" (!proven > 60 && !refuted > 80) (fun () -> p "%d proven, %d refuted" !proven !refuted)
+
 (* Does Trial find a value for which a law is false, also in types that call
    themselves and in types of functions? *)
 let trials () =
@@ -4802,22 +4899,25 @@ let trials () =
       ("×(Number, Number → Number)", "fn((x, f), f(x + 1) = f(x))", "fn((x, f), Number(f(x)))");
       ("inter(×(Number, Number), fn((x, y), and((x + y) = 1000, (x - y) = 10)))", "fn((x, y), x ≠ 505)", "fn((x, y), x = 505)") ]
 
-(* With names of groups as arguments, only those run. *)
+(* With names of groups as arguments, only those run. The slow ones come first, so
+   that none of them is left alone at the end. *)
 let () =
+  let parts n name run = List.init n (fun k -> (name, run (k + 1, n))) in
   groups
-    [ ("fixtures", fixtures); ("infix", infix); ("ranges", ranges); ("proofs", proofs);
+    (parts 6 "random" (fun part -> random ~part 30_000)
+    @ parts 2 "random_library" (fun part -> random ~library:true ~part 6_000)
+    @ [ ("recursive_types", recursive_types); ("induction", induction); ("lemmas", lemmas);
+      ("fixtures", fixtures); ("infix", infix); ("ranges", ranges); ("proofs", proofs);
       ("contradictions", contradictions); ("infinities", infinities); ("subtypes", subtypes);
       ("laws_of_types", laws_of_types); ("membership", membership); ("polynomials", polynomials);
       ("comparisons", comparisons); ("integers", integers); ("solutions", solutions); ("claims", claims);
       ("categories", categories); ("functions", functions); ("axm", axm); ("restrictions", restrictions);
-      ("inverses", inverses); ("quotients", quotients); ("products", products); ("sizes", sizes); ("between_sets", between_sets); ("characters", characters); ("all_structures", all_structures); ("all_rings", all_rings);
-      ("random_subtypes", random_subtypes); ("recursive_types", recursive_types); ("laws", laws);
+      ("inverses", inverses); ("quotients", quotients); ("sizes", sizes); ("between_sets", between_sets); ("characters", characters); ("all_structures", all_structures); ("all_rings", all_rings);
+      ("random_subtypes", random_subtypes); ("laws", laws);
       ("endings", endings); ("sessions", sessions); ("subgroups", subgroups); ("metrics", metrics);
-      ("alphabets", alphabets); ("unknown_lists", unknown_lists); ("induction", induction);
-      ("list_induction", list_induction); ("lemmas", lemmas); ("steps", steps); ("trials", trials);
+      ("alphabets", alphabets); ("unknown_lists", unknown_lists);
+      ("list_induction", list_induction); ("steps", steps); ("theorems", theorems); ("products", products); ("trials", trials);
       ("squares", squares); ("hypercomplex", hypercomplex); ("derivatives", derivatives);
       ("geometry", geometry); ("quantum", quantum); ("series", series); ("linear", linear); ("long_loops", long_loops);
-      ("random_loops", fun () -> random_loops 250); ("random", random 30_000);
-      ("random_library", random ~library:true 6_000) ];
-  Sys.remove temp;
+      ("random_loops", fun () -> random_loops 250) ]);
   finish "check"
