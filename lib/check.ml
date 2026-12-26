@@ -3253,6 +3253,11 @@ and predicates st : v Subtype.world =
           let entry = function Sym s, t -> (s, get t) | _ -> assert false in
           Some (`Record (List.map entry entries, Option.map get m.default))
         | _ -> None);
+    derive = (fun f params body binds ->
+        match f with
+        | Fn { env; _ } -> Some (Fn { params; body; env = { env with vars = binds @ env.vars }; folds = [] })
+        | _ -> None);
+    product = (function [ t ] -> t | ts -> Builtin { name = "product"; arg = Some (Tuple ts) });
     code = (function
         | Fn { params; body; env; _ } -> Some (params, body, inside env)
         | c when is_class c -> Some (members_of c)
