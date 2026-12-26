@@ -155,7 +155,14 @@ let is_function = function
   | Closure _ | Builtin _ | Operator _ | Composite _ | Seed _ -> true
   | _ -> false
 
+let unit = Tuple []
 let is_class = function Builtin { made = Class_of _; _ } -> true | _ -> false
+
+(* A class for a message, where only its text is needed. *)
+let class_text name =
+  Builtin
+    { name; arity = 1; strict = false; made = Class_of { quotient = unit; member = unit };
+      run = (fun _ _ -> assert false) }
 
 let new_module ?inside dir =
   { inside; dir; binds = Hashtbl.create 16; names = []; operations = []; claims = [] }
@@ -166,7 +173,6 @@ let rec find_binding m x =
   | t, _ -> t
 
 let int n = Num (Q.of_int n)
-let unit = Tuple []
 let ready v = { state = Done v; label = "" }
 
 (* Code that runs later still belongs to the call that made it. If it fails,
