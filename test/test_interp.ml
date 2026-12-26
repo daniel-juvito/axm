@@ -878,10 +878,54 @@ let examples () =
   let show (r, t) () = (match r with Ok () -> "ok" | Error e -> e) ^ " / " ^ t in
   let r = go "tour.axm" in
   check "tour.axm" (r = (Ok (), "log tour.axm: every claim holds")) (show r);
+  let r = go "combinatorics.axm" in
+  check "combinatorics.axm" (r = (Ok (), "log 10 choose 3 is 120")) (show r);
+  let r = go "graph.axm" in
+  check "graph.axm" (r = (Ok (), "log graph.axm: every claim holds")) (show r);
   let r = go "hello.axm" in
   check "hello.axm"
     (r = (Error "main: no such file: no-such-file", "log hello, axm;read no-such-file"))
     (show r)
+
+(* examples/lib/bernoulli.axm against the usual recurrence, with B(1) = 1/2:
+   the sum of C(n+1, k) B(k) for k from 0 to n is n + 1. *)
+let bernoulli () =
+  let last = 60 in
+  let b = Array.make (last + 1) Q.zero in
+  for n = 0 to last do
+    let sum = ref Q.zero in
+    for k = 0 to n - 1 do
+      sum := Q.add !sum (Q.mul (Q.of_bigint (Z.bin (Z.of_int (n + 1)) k)) b.(k))
+    done;
+    b.(n) <- Q.sub Q.one (Q.div !sum (Q.of_int (n + 1)))
+  done;
+  let rt, _ = recorder [] in
+  let s = Interp.session (Interp.create rt) in
+  let eval = Interp.eval_source s in
+  check "bernoulli: import" (Result.is_ok (eval {|open(import("../examples/lib/bernoulli"))|}))
+    (fun () -> "it fails");
+  Array.iteri
+    (fun n want ->
+      let r = eval (Printf.sprintf "bernoulli(%d)" n) in
+      check (Printf.sprintf "bernoulli(%d)" n) (r = Ok [ Q.to_string want ]) (fun () ->
+          match r with Ok l -> String.concat ";" l | Error e -> e))
+    b;
+  (* von Staudt and Clausen *)
+  let is_prime p = p > 1 && not (List.exists (fun d -> p mod d = 0) (List.init (p - 2) (( + ) 2))) in
+  for k = 1 to last / 2 do
+    let n = 2 * k in
+    let sum = ref b.(n) in
+    for d = 1 to n do
+      if n mod d = 0 && is_prime (d + 1) then sum := Q.add !sum (Q.of_ints 1 (d + 1))
+    done;
+    check (Printf.sprintf "von Staudt-Clausen for %d" n) (Z.equal (Q.den !sum) Z.one)
+      (fun () -> Q.to_string !sum)
+  done;
+  List.iter
+    (fun x ->
+      check ("bernoulli(" ^ x ^ ") is an error") (Result.is_error (eval ("bernoulli(" ^ x ^ ")")))
+        (fun () -> "it has a value"))
+    [ "-1"; "1(/)(2)"; "'a'"; "[]" ]
 
 (* Random programs: whatever happens must be a value or an axm error, never
    an OCaml exception. Recursion is left out so that every program ends. *)
@@ -991,5 +1035,5 @@ let equality () =
 let () =
   values (); equality (); errors (); grammar (); effects (); effect_laws (); loop_memory (); long_loops (); deep_recursion (); laws (); modules ();
   random_lets ();
-  sessions (); examples (); substitution (); random ();
+  sessions (); examples (); bernoulli (); substitution (); random ();
   finish "interp"

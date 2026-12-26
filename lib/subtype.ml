@@ -552,6 +552,9 @@ let distinct vs =
   List.rev
     (List.fold_left (fun seen v -> if List.exists (equal v) seen then seen else v :: seen) [] vs)
 
+(* Values to try before all others, see [refuted]. *)
+let preferred : Value.t list ref = ref []
+
 let rec first n = function x :: xs when n > 0 -> x :: first (n - 1) xs | _ -> []
 
 (* Numbers on both sides of every bound. *)
@@ -606,7 +609,7 @@ let rec samples w fuel t =
      List.concat_map (fun (v, _) -> v :: next v) entries
    | Arrow (_, b) when fuel > 0 ->
      let has_type v = holds w b v = Some true in
-     let results = distinct (List.filter has_type (samples w (fuel - 1) b @ candidates)) in
+     let results = distinct (List.filter has_type (!preferred @ samples w (fuel - 1) b @ candidates)) in
      List.map constant (first 4 results)
    | _ -> [])
   @ List.concat_map (samples_of w fuel t) (first 4 (cases w depth [ Type t ]))
@@ -627,7 +630,7 @@ and samples_of w fuel t f =
       | None -> None
       | Some e ->
         let has_type v = holds w e v = Some true in
-        Some (first 6 (distinct (List.filter has_type (samples w (fuel - 1) e @ candidates))))
+        Some (first 6 (distinct (List.filter has_type (!preferred @ samples w (fuel - 1) e @ candidates))))
   in
   let elements = Option.value element ~default:Value.[ int 1; Bool true; Nil ] in
   let lists =
@@ -649,7 +652,7 @@ and samples_of w fuel t f =
       let few = Option.value (List.find_opt (fun b -> power b count <= 1_000) [ 8; 5; 3; 2 ]) ~default:1 in
       let part t =
         let has_type v = holds w t v = Some true in
-        first few (distinct (List.filter has_type (samples w (fuel - 1) t @ candidates)))
+        first few (distinct (List.filter has_type (!preferred @ samples w (fuel - 1) t @ candidates)))
       in
       Option.value (tuples (List.map part ts)) ~default:[]
     | _ -> []
@@ -688,6 +691,16 @@ let rec witness ?(fuel = nesting) w a b =
       List.find_map first_of
         [ (fun () -> candidates); (fun () -> samples w nesting a); (fun () -> samples w nesting b);
           results ])
+
+(* The same, with these values and what can be made of them. *)
+let refuted w a b values =
+  let tells v = holds w a v = Some true && holds w b v = Some false in
+  let made () =
+    preferred := values;
+    Fun.protect (fun () -> samples w nesting a) ~finally:(fun () -> preferred := [])
+  in
+  limited (fun () ->
+      match List.find_opt tells values with Some v -> Some v | None -> List.find_opt tells (made ()))
 
 let proven w a b = limited (fun () -> proves w depth a b)
 
@@ -1404,8 +1417,7 @@ type structures = {
 
 let structures = ref { decide = (fun _ _ _ -> `Undecided) }
 
-let decide w a b =
-  altogether @@ fun () ->
+let decide_alone w a b =
   match ask_all w a b with
   | (`Proven | `Not _) as r -> r
   | `Undecided -> (
@@ -1415,6 +1427,34 @@ let decide w a b =
       | Some v -> `Not v
       | None -> (
         match numeric_law w a b with `Undecided -> !structures.decide w a b | r -> r))
+
+(* The values that the claims next to the one that is being checked are about.
+   One of them may show that this one is false. [search] runs the search with
+   them, and can end it. *)
+type mentioned = {
+  values : Value.t list Lazy.t;
+  search : (unit -> Value.t option) -> Value.t option;
+}
+
+let none = { values = lazy []; search = (fun f -> f ()) }
+let mentioned = ref none
+
+let mentioning m f =
+  let before = !mentioned in
+  mentioned := m;
+  Fun.protect f ~finally:(fun () -> mentioned := before)
+
+let decide w a b =
+  let { values; search } = !mentioned in
+  altogether @@ fun () ->
+  mentioning none @@ fun () ->
+  match decide_alone w a b with
+  | `Undecided -> (
+    let values = Lazy.force values in
+    let tried v = List.exists (equal v) candidates in
+    if List.for_all tried values then `Undecided
+    else match search (fun () -> refuted w a b values) with Some v -> `Not v | None -> `Undecided)
+  | r -> r
 
 (* Does f give a member of b for every member of a? [gives] asks this about one
    member, and [defined] is true if f gives anything. *)

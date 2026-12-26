@@ -1,0 +1,57 @@
+-- Finite graphs. A graph is a pair (V, edge): edge(u, v) says whether there is
+-- an edge from u to v, and V has the vertices.
+open(import("prelude"), all, any, concat, maybe_map, min)
+
+-- ---- laws ----
+
+-- Here V is a type, such as the set {1, 2, 3}. The answer is a proof for all
+-- vertices, so these can be claimed: undirected(V, edge) = true.
+
+undirected  =  fn((V, edge), sub(×(V, V), fn((u, v), =(edge(u, v), edge(v, u)))))
+
+-- f takes every edge of the first graph to an edge of the second
+homomorphism  =  fn((V, edge), fn((W, edge2), fn(f, and(
+                   sub(V, fn(v, has(W, f(v)))),
+                   sub(×(V, V), fn((u, v), or(not(edge(u, v)), edge2(f(u), f(v)))))
+                 ))))
+
+-- Neighbours never have the same colour. So a colouring is a homomorphism to
+-- the graph of the colours, with an edge between any two different ones.
+coloring  =  fn((V, edge), fn((Colors, color), homomorphism(V, edge)(Colors, ≠)(color)))
+
+-- ---- search ----
+
+-- A set cannot be walked through, so here V is a list, with every vertex once.
+
+neighbors  =  fn((V, edge), fn(u, filter(fn(v, edge(u, v)), V)))
+
+-- The vertices by the number of steps that they are away from u: first [u],
+-- then its neighbours, and so on. What cannot be reached is in none of them.
+layers       =  fn((V, edge), fn(u, layers_from(edge)([u], filter(fn(v, ≠(v, u)), V))))
+layers_from  =  fn(edge, fn((layer, others), if(=(layer, []), [], let(
+                  (next,  fn(v, any(fn(u, edge(u, v)), layer))),
+                  cat([layer], layers_from(edge)(filter(next, others), filter(.(not, next), others)))
+                ))))
+
+reachable  =  fn((V, edge), fn(u, concat(layers(V, edge)(u))))
+
+-- The least number of steps from u to v: just(n), or nothing if there is no way
+distance     =  fn((V, edge), fn((u, v), index_where(fn(layer, any(fn(w, =(w, v)), layer)), layers(V, edge)(u))))
+index_where  =  fn((p, xs), if(=(xs, []), nothing,
+                  if(p(head(xs)), just(0), maybe_map(succ)(index_where(p, tail(xs))))))
+
+-- Whether every vertex can be reached from every other
+connected  =  fn((V, edge), all(fn(u, =(len(reachable(V, edge)(u)), len(V))), V))
+
+-- ---- lengths ----
+
+-- The semiring of path lengths from 0 to far, for lib/matrix. It adds with min,
+-- and multiplies with + that stops at far, which means "no way". So far must be
+-- more than the length of any path that counts.
+lengths  =  fn(far, (
+              fn(x, and(Number(x), not(x(<)(0)), not(x(>)(far)))),
+              min, far,
+              fn((x, y), min(x(+)(y), far)), 0
+            ))
+
+Semiring(lengths(1000))  =  true

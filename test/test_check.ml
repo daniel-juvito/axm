@@ -364,6 +364,83 @@ let ranges () =
   done;
   check "ranges" true (fun () -> "")
 
+(* A law that is not proven is rejected if a claim next to it is about a value
+   for which it is false. *)
+let contradictions () =
+  let law = "P = fn(x, ≠(x(*)(x)(*)(x), 1000003(*)(1000003)(*)(1000003)))\n" in
+  let not_proven = "not proven" in
+  let wrong src why = rejected (law ^ src) why in
+  let open_ src out = warned (law ^ src) not_proven out in
+  let why = "the law does not hold for Number 1000003" in
+  open_ "proof(Number, P)" "()";
+  (* In either order, and in any form that tells the value *)
+  wrong "proof(Number, P)\nproof({1000003}, fn(x, not(P(x))))" why;
+  wrong "proof({1000003}, fn(x, not(P(x))))\nproof(Number, P)" why;
+  wrong "proof(Number, P)\nP(1000003) = false" why;
+  wrong "c = 1000003\nproof(Number, P)\nP(c) = false" why;
+  wrong "c = succ(1000002)\nproof(Number, P)\nP(c) = false" why;
+  wrong "proof(Number, P)\nP(1000000(+)(3)) = false" why;
+  wrong "claim(P(1000003)(=)(false), proof(Number, P), 1)" why;
+  wrong "f = fn(n, claim(P(1000003)(=)(false), proof(Number, P), n))\nf(1)" why;
+  wrong "sub(Number, P) = true\nP(1000003) = false" "unification of false and true fails";
+  (* As a part of what the law is about *)
+  wrong "proof(×(Number, Number), fn((x, y), or(P(x), =(y, 1))))\nP(1000003) = false" "tuple (1000003, ";
+  wrong "proof(List(Number), fn(l, or(=(l, []), P(head(l)))))\nP(1000003) = false" "1000003";
+  (* The claims of a structure *)
+  let near = "max = fn((x, y), if(x(>)(y), x, y))\nm = fn((x, y), if(and(=(x, 1000003), =(y, 1000003)), 0, max(x, y)))\n" in
+  wrong (near ^ "Semigroup(Number, m) = true\nm(1000003, 1000003) = 0") "it is not associative for";
+  (* Nothing is made up: what is not known to fail stays a warning. *)
+  open_ "proof(Number, P)\nP(1000002) = true" "()";
+  open_ "proof(Number, fn(x, or(P(x), =(x, 1000003))))\nP(1000003) = false" "()";
+  open_ "proof(Number, P)\n[1000003]" "();[1000003]";
+  open_ "f = fn((c, n), claim(proof(Number, P), n))\nf(1000003, 1)" "1";
+  open_ "proof(diff(Number, {1000003}), P)\nP(1000003) = false" "()";
+  (* A value that is not computed is not computed for this either. *)
+  open_ "proof(Number, P)\n=(if(true, 1, 5(/)(0)), 1) = true" "()";
+  open_ "far = cat([1], defer([1(/)(0)]))\nproof(Number, P)\n=(head(far), 1) = true" "()";
+  (* The search does not use up what the rest of the program needs. *)
+  wrong "slow = fn((x, n), if(=(n, 0), P(x), slow(x, n(-)(1))))\nQ = fn(x, or(slow(x, 30), =(x, 1000003)))\nproof(Number, Q)\nP(1000003) = false\n1(/)(0)"
+    "division by zero";
+  (* In a module: its claims are its own. *)
+  let lib = Filename.temp_file "axm" ".axm" in
+  let write src = Out_channel.with_open_bin lib (fun oc -> output_string oc (law ^ src)) in
+  let import = Printf.sprintf "L = import(\"%s\")\n" lib in
+  write "proof(Number, P)\nproof({1000003}, fn(x, not(P(x))))";
+  rejected (import ^ "1") why;
+  write "proof(Number, P)";
+  warned (law ^ import ^ "P(1000003) = false\n1") not_proven "1";
+  Sys.remove lib;
+  (* Generated: laws that fail for one far value, next to claims about others. *)
+  Random.init 51;
+  let pick l = List.nth l (Random.int (List.length l)) in
+  let p = Printf.sprintf in
+  for _ = 1 to 150 do
+    let c = 1_000 + Random.int 1_000_000 in
+    let other = c + pick [ 0; 0; 1; -1; 7 ] in
+    let bad = p "fn(x, ≠(x(*)(x)(*)(x), %d(*)(%d)(*)(%d)))" c c c in
+    let claim v =
+      pick
+        [ p "Q(%d) = %b" v (v <> c); p "proof({%d}, fn(x, =(Q(x), %b)))" v (v <> c);
+          p "=(Q(%d(+)(%d)), %b) = true" (v - 5) 5 (v <> c) ]
+    in
+    let use =
+      pick
+        [ "proof(Number, Q)"; "proof(Integer, Q)"; "sub(Integer, Q) = true";
+          "proof(×(Number, Bool), fn((x, b), or(b, Q(x))))"; "proof(List(Number), fn(l, or(=(l, []), Q(head(l)))))" ]
+    in
+    let lines = pick [ [ use; claim other ]; [ claim other; use ] ] in
+    let src = p "Bool = {true, false}\nQ = %s\n%s" bad (String.concat "\n" lines) in
+    let v, r, _ = both (prelude ^ "\n" ^ src) in
+    agree src v r;
+    check ("contradiction: " ^ src)
+      (match v with
+       | Rejected _ -> other = c
+       | Warned _ -> other <> c
+       (* An undecided `sub` is an error of the interpreter only. *)
+       | Passed -> other <> c && contains src "sub(")
+      (fun () -> shown v)
+  done
+
 let subtypes () =
   passed "<(String, List(Any))" "true";
   passed "sub(Char, Number)" "false";
@@ -1154,6 +1231,16 @@ let integers () =
   bool ("sub(×(Number, Number), " ^ omega ^ ")") "false";
   rejected "proof(Number, fn(x, or(not(Integer(x)), ≠(mod(x, 1000), 567), <(x, 5000))))" "the law does not hold for Number 5567";
   rejected "proof(Integer, fn(x, ≠(mod(x, 77), 60)))" "the law does not hold for Number";
+  (* Congruence, as in examples/lib/prelude.axm. Its laws are proven there. *)
+  let congruent = "congruent = fn(n, fn((a, b), =(mod(a(-)(b), n), 0)))\n" in
+  bool (congruent ^ "[congruent(5)(12, 2), congruent(12)(-7, 5), congruent(-5)(12, 2), congruent(12)(5, 6)]")
+    "[true, true, true, false]";
+  let implies n m =
+    Printf.sprintf "%sproof(×(Integer, Integer), fn((a, b), if(congruent(%d)(a, b), congruent(%d)(a, b), true)))" congruent n m
+  in
+  bool (implies 6 3) "()";
+  rejected (implies 3 6) "the law does not hold for tuple (0, 3)";
+  rejected (congruent ^ "congruent(0)(3, 3)") "division by zero";
   (* Linear.solve says yes and no exactly where there are and are not whole
      numbers. In a box they can all be tried. *)
   Random.init 16;
@@ -2774,6 +2861,6 @@ let hypercomplex () =
     "map((just, ((1/4, -1/4), (-1/4, -1/4))))"
 
 let () =
-  fixtures (); ranges (); proofs (); subtypes (); laws_of_types (); membership (); polynomials (); comparisons (); integers (); solutions (); claims (); categories (); functions (); axm (); restrictions (); inverses (); all_structures (); all_rings (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); groups (); hypercomplex (); long_loops (); random_loops 250; random 30_000 (); random ~library:true 6_000 ();
+  fixtures (); ranges (); proofs (); contradictions (); subtypes (); laws_of_types (); membership (); polynomials (); comparisons (); integers (); solutions (); claims (); categories (); functions (); axm (); restrictions (); inverses (); all_structures (); all_rings (); random_subtypes (); recursive_types (); laws (); endings (); sessions (); groups (); hypercomplex (); long_loops (); random_loops 250; random 30_000 (); random ~library:true 6_000 ();
   Sys.remove temp;
   finish "check"
