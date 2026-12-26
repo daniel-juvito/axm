@@ -7,11 +7,10 @@ let(
 
   squared  => fn((x, y), let(n => x(-)(y), n(*)(n))),
 
-  -- ---- characters and texts ----
+  -- ---- texts ----
 
   -- For a set, every pair and every triple is checked.
-  Vowels  => {'a', 'e', 'i', 'o', 'u'},
-  Words   => {"cat", "cot", "dog", "dot"},
+  Words  => {"cat", "cot", "dog", "dot"},
 
   -- ---- points in the plane ----
 
@@ -26,8 +25,7 @@ let(
     =(Metric({1, 2, 3}, squared), false),
     =(Metric(Number, -), false),    -- 1 - 2 is not 2 - 1
 
-    Metric(Vowels, char_distance),
-    =(nearest(Vowels, char_distance)('i', ['a', 'e', 'u']), just('e')),
+    =(nearest(Char, char_distance)('i', "aeu"), just('e')),
 
     =(hamming("karolin", "kathrin"), 3),
     Metric(Words, hamming),

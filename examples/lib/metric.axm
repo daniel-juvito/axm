@@ -19,12 +19,6 @@ let(
   number_distance  => fn((x, y), abs(x(-)(y))),
   char_distance    => fn((x, y), number_distance(code(x), code(y))),
 
-  -- The numbers that a Char can have
-  CodePoint  => fn(n, and(
-                  Integer(n), not(n(<)(0)), not(n(>)(1114111)),
-                  or(n(<)(55296), n(>)(57343))
-                )),
-
   -- For every type: all that counts is whether two values are the same
   discrete  => fn((x, y), if(=(x, y), 0, 1)),
 
@@ -65,17 +59,12 @@ let(
     Metric(Number, number_distance),
     Metric(Number, discrete),
     Metric(×(Number, Number), taxicab),
-
-    -- Two different Chars have different numbers. So char_distance is a metric
-    -- because this is one. The checker cannot take that last step yet:
-    -- Metric(Char, char_distance) is not decided.
-    Metric(CodePoint, number_distance),
+    Metric(Char, char_distance),
 
     map(
       Metric => Metric,
       number_distance => number_distance,
       char_distance => char_distance,
-      CodePoint => CodePoint,
       discrete => discrete,
       taxicab => taxicab,
       Word => Word,

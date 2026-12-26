@@ -2991,9 +2991,8 @@ let metrics () =
   is "Metric({1, 2}, fn((x, y), x(-)(y)(*)(x(-)(y))))" "true";
   is "Metric(Integer, number_distance)" "true";
   is "Metric({'a', 'b', 'z'}, char_distance)" "true";
+  is "Metric(Char, char_distance)" "true";
   is "Metric({\"ab\", \"cb\", \"cd\", \"ax\"}, hamming)" "true";
-  is "[CodePoint(55295), CodePoint(55296), CodePoint(57343), CodePoint(57344), CodePoint(1114112), CodePoint(-1)]"
-    "[true, false, false, true, false, false]";
   (* Hamming needs lists of the same length. *)
   is "[hamming(\"\", \"\"), hamming(\"ab\", \"ba\"), hamming([1, 2, 3], [1, 0, 3])]" "[0, 2, 1]";
   no "hamming(\"ab\", \"abc\")" "is not in the domain";
@@ -3004,15 +3003,15 @@ let metrics () =
   is "nearest(Number, number_distance)(5, [9, 4, 6])" "map((just, 4))";
   is "nearest(Number, number_distance)(5, [])" "map((nothing, ()))";
   is "nearest(Number, discrete)(5, [6, 5])" "map((just, 5))";
+  is "nearest(Char, char_distance)('d', \"ahez\")" "map((just, 'e'))";
   no "nearest(Number, -)(5, [6, 4])" "is not in the domain";
   no "nearest(Integer, number_distance)(1, [1(/)(2)])" "is not in the domain";
   is "lmap(ball(Number, number_distance)(5, 1), [3, 4, 5, 6, 7])" "[false, true, true, true, false]";
   is "ball(Number, number_distance)(5, 1)(\"a\")" "false";
   is "sub(ball(Number, number_distance)(5, -1), {})" "true";
-  (* Not proven for all Chars and all texts of one length, so a warning. *)
-  open_ "nearest(Char, char_distance)('d', \"ahez\")" "map((just, 'e'))";
+  (* Not proven for all texts of one length, so a warning. *)
   open_ "nearest(Word(Char, 3), hamming)(\"cat\", [\"dog\", \"cot\"])" "map((just, \"cot\"))";
-  open_ "proof({0}, fn(_, Metric(Char, char_distance)))" "()"
+  open_ "proof({0}, fn(_, Metric(Word(Char, 3), hamming)))" "()"
 
 (* Every law of examples/lib/hypercomplex.axm. Each is a program of its own,
    because one program with all of them is too long to follow. *)
