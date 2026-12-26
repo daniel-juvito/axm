@@ -128,6 +128,8 @@ let tokens file src =
       add (Ident x)
     end
     else if is 0 '.' && is 1 '.' then symbol 2 (Operator "..")
+    else if is 0 '=' && is 1 '>' then symbol 2 (Punct "=>")
+    else if c = 0x21a6 then symbol 1 (Punct "=>")
     else if c = 0x2260 then symbol 1 (Operator "≠")
     else if c = 0xd7 then symbol 1 (Operator "×")
     else if c = 0x2192 then symbol 1 (Operator "→")
