@@ -1051,6 +1051,17 @@ A set is not equal to the same set written with `_` either. Both answer the same
 =(fn(x, and(Number(x), x(>)(0))), fn(x, and(x(>)(0), Number(x))))    -- ERROR: cannot decide
 ```
 
+For `true` it must follow from the definitions of both that they answer every value. Here `B` has the same members as `A`, but `B(1000003)` is a division by zero:
+
+```
+A => fn(x, and(Number(x), ≠(x, 1000003)))
+B => fn(x, and(Number(x), 1(/)(x(-)(1000003))(≠)(0), ≠(x, 1000003)))
+
+=(A, B)    -- ERROR: cannot decide
+```
+
+For `false` one value is enough that only one of the two has.
+
 ### Recursive Types
 
 A type can refer to itself inside a `List`, with or without `defer`:
@@ -1294,6 +1305,14 @@ A law must have an answer for every value of `T`. If a part of it fails for some
 ```
 proof(Number, fn(x, or(1(/)(x) = 0, true)))    -- a warning: it is an error for 0
 proof(Number, fn(x, or(true, 1(/)(x) = 0)))    -- passed: 1/x is never evaluated
+```
+
+The same holds if the part that fails is inside another function whose definition is known. A type that is not known, such as a parameter, is taken to have an answer for every value:
+
+```
+P => fn(x, 1(/)(x) = 0)
+
+proof(Number, fn(x, or(P(x), true)))    -- a warning: P(0) is an error
 ```
 
 Trying some values and finding no counterexample is not a proof. It gives a warning, no matter how many were tried.

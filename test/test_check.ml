@@ -850,6 +850,23 @@ OneOrTwo => map((1, true), (2, true), (_, false))|} in
   rejected "=(fn(x, and(Number(x), x(>)(0))), fn(x, and(x(>)(0), Number(x))))"
     "cannot decide whether two functions are equal";
   rejected "=(Number, neg)" "cannot decide whether two functions are equal";
+  (* also if no value that is tried shows it *)
+  let hidden =
+    "A => fn(x, and(Number(x), ≠(x, 1000003)))\n\
+     B => fn(x, and(Number(x), 1(/)(x(-)(1000003))(≠)(0), ≠(x, 1000003)))\n"
+  in
+  List.iter
+    (fun q ->
+      let _, r, _ = both (prelude ^ "\n" ^ hidden ^ q) in
+      check ("not decided: " ^ q)
+        (match r with Error m -> contains m "cannot decide whether two functions are equal" | _ -> false)
+        (fun () -> show r))
+    [ "=(A, B)"; "=(B, A)" ];
+  types (hidden ^ "=(A, A)") "true";
+  types (hidden ^ "=(B, Even)") "false";
+  (* A later alternative is only asked if those before it are false *)
+  types "=(fn(x, or(not(Number(x)), >(x, 0))), fn(x, or(comp(Number)(x), <(0, x))))" "true";
+  types "=(fn(x, and(Number(x), <(mod(x, 7), 3))), fn(x, and(Number(x), >(3, mod(x, 7)))))" "true";
   rejected "=(fn(x, x(+)(1)), fn(x, x(+)(1)))" "cannot decide whether two functions are equal";
   (* Types written with `defer`, and recursive ones *)
   types "sub(List(defer(Number)), List(Number))" "true";
@@ -1035,6 +1052,20 @@ let laws_of_types () =
   open_ "proof({1, 2}, fn(x, Number(1(/)(x(-)(1)))))";
   wrong "proof({1, 2}, fn(x, =(1(/)(x(-)(1)), 0)))" "Number 2";
   open_ "proof({1, 2}, fn(x, x))";
+  (* The same if the part without an answer is inside another function *)
+  List.iter
+    (fun hole ->
+      let p = Printf.sprintf "P => fn(x, 1(/)(x(-)(%s)) = 0)\nB => fn(x, and(Number(x), >(x, 3)))\n" hole in
+      List.iter
+        (fun (t, law) -> open_ (p ^ Printf.sprintf "proof(%s, %s)" t law))
+        [ ("Number", "fn(x, or(P(x), true))"); ("Number", "fn(x, not(and(P(x), false)))");
+          ("Number", "fn(x, or(not(P(x)), P(x)))"); ("Number", "fn(x, or(union(P, B)(x), true))");
+          ("Number", "fn(x, or(comp(P)(x), true))"); ("List(Number)", "fn(xs, or(List(P)(xs), true))");
+          ("×(Number, Number)", "fn((x, y), or(P(x), true))") ];
+      bool (p ^ "proof(Number, fn(x, or(true, P(x))))") "()";
+      bool (p ^ "sub(B, union(B, P))") "true")
+    [ "0"; "1000003" ];
+  bool "Odd => fn(x, and(Number(x), =(mod(x, 2), 1)))\nproof(Number, fn(x, or(Odd(x), true)))" "()";
   warned {|async(read("in"), fn(s, log(proof({(s)}, fn(x, true)))))|} "this law is not proven" "";
   passed "check => fn(T, proof(T, fn(x, false)))" "";
   (* Polynomials *)
