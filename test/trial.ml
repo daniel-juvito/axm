@@ -196,9 +196,15 @@ and func : 'f. 'f world -> int -> 'f -> 'f -> 'f -> Value.t option =
         | _ -> None
       in
       let entries = List.filter_map entry [ 1; 2; 3; 4 ] in
-      Some (closure "x" Value.table_body "m" (Map (Value.make_map ~default:(Value.ready rest) entries))))
+      (* A function has one result for each value. *)
+      let once = List.map (fun x -> List.find (fun (y, _) -> equal x y) entries) (distinct (List.map fst entries)) in
+      Some (closure "x" Value.table_body "m" (Map (Value.make_map ~default:(Value.ready rest) once))))
 
 let per_law = 24
+(* A law with a law in it, for all k, can take all the work that there is for one
+   value, some seconds each time. A group with many of these sets this, and then
+   each of them gets this many such values. *)
+let max_heavy = ref max_int
 let per_question = 5_000  (* see Subtype.total *)
 
 let sampled w t =
@@ -240,10 +246,26 @@ let found : 'f. 'f world -> 'f -> 'f -> [ `Proven | `Not of Value.t | `Undecided
   total := 0;
   decide_alone w a b
 
+(* Does this law need a recursive function, also in a theorem that is a step of it? *)
+let rec goes_deep : 'f. int -> 'f world -> 'f -> bool =
+  fun fuel w law ->
+  recursive_in w law <> []
+  || fuel > 0
+     &&
+     match w.code law with
+     | None -> false
+     | Some (_, body, outside) ->
+       List.exists
+         (fun x ->
+           match Option.bind (outside { Ast.pos = body.pos; node = Name x }) w.constant with
+           | Some (`Theorem (_, says, _)) -> goes_deep (fuel - 1) w says
+           | _ -> false)
+         (names_in body)
+
 let law : 'f. 'f world -> 'f -> 'f -> unit =
   fun w a b ->
   incr laws;
-  only_small := recursive_in w a <> [] || recursive_in w b <> [];
+  only_small := recursive_in w a <> [] || goes_deep 3 w b;
   let all = limited (fun () -> members w depth a) in
   let vs =
     match all with
@@ -252,7 +274,7 @@ let law : 'f. 'f world -> 'f -> 'f -> unit =
     | None -> sampled w a
   in
   let vs = if !only_small then List.filter small vs else vs in
-  let tried = ref 0 and undecided = ref 0 in
+  let tried = ref 0 and undecided = ref 0 and too_long = ref 0 in
   let try_ v =
     total := max_total - per_question;
     if holds w a v = Some true then
@@ -260,9 +282,16 @@ let law : 'f. 'f world -> 'f -> 'f -> unit =
       | `Bool true -> incr tried; incr values
       | `Bool false -> incr tried; incr values; is_wrong "a law that counts as proven is false" v
       | `Other | `Fails -> incr tried; incr values; is_wrong "a law that counts as proven has no answer" v
-      | `Unknown -> incr undecided; incr unknown
+      | `Unknown ->
+        incr undecided; incr unknown
   in
-  List.iter try_ vs;
+  List.iter
+    (fun v ->
+      if !too_long < !max_heavy then begin
+        try_ v;
+        if !total > max_total then incr too_long
+      end)
+    vs;
   if !tried = 0 then begin
     total := 0;
     if all = Some [] || limited (fun () -> cases w depth [ Type a ]) = [] then incr empty

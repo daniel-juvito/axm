@@ -1,0 +1,86 @@
+-- The exponential function of a real number.
+--
+-- exp(x)(e) adds length(b, e / 4) terms of the series in exp_series.axm for the fraction
+-- x(d), where b is a bound for x, and d is so small that it changes the sum by at most
+-- e / 2. Here it is proven that this gives a real number, the same one whichever function
+-- stands for x. So it is a function on Real.
+import("real.axm" => R(Accuracy, Approx, Nonneg, near, rational, positive),
+import("induction.axm" => I(Nat),
+import("real_laws.axm" => L(same, Regular, rational_regular, Real, real),
+import("exp_series.axm" => S(term, series, series_number, width, width_is, length, length_is, length_low, series_within, series_of_zero),
+let(
+  least => fn((a, b), if(b < a, b, a)),
+  -- A whole number that no x(d) with d up to 1 is further from 0 than
+  cap   => fn(x, div(abs(x(1)), 1) + 3),
+  -- How near to x a fraction has to be
+  inner => fn((w, e), least(1, e / (2 * w))),
+  exp_of => fn((b, x, e), series(x(inner(width(b), e)), length(b, e / 4))),
+  exp   => fn(x, fn(e, exp_of(cap(x), x, e))),
+
+  -- ---- a bound for x, and for every other function for the same number ----
+
+  whole_part => proof((a => Nonneg), and(Nat(div(a, 1)), a < (div(a, 1) + 1))),
+  cap_nat => proof((x => Approx), and(Nat(cap(x)), not(cap(x) < (abs(x(1)) + 2))), whole_part(abs(x(1)))),
+  point_near => proof((x => Approx, y => Approx, d => Accuracy, e => Accuracy, same(x, y)), near(d + e)(x(d), y(e))),
+  cap_from => proof((a => Number, b => Number, c => Number, d => Accuracy, near(1 + d)(a, b), not(1 < d), not(c < (abs(a) + 2))), near(c)(b, 0)),
+  cap_is => proof((x => Approx, y => Approx, d => Accuracy, same(x, y), not(1 < d)), near(cap(x))(y(d), 0),
+     (cap_nat(x), point_near(x, y, 1, d), cap_from(x(1), y(d), cap(x), d))),
+  turn => proof((x => Number, y => Number, e => Number, near(e)(x, y)), near(e)(y, x)),
+  turned => proof((x => Approx, y => Approx, d => Accuracy, e => Accuracy, same(x, y)), near(d + e)(y(d), x(e)), (point_near(x, y, e, d), turn(x(e), y(d), d + e))),
+  turned_same => proof((x => Approx, y => Approx, same(x, y)), same(y, x), (sub(×(Accuracy, Accuracy), fn((d, e), turned(x, y, d, e))))),
+  least_is => proof((b => Nat, c => Nat), and(Nat(least(b, c)), not(b < least(b, c)), not(c < least(b, c)))),
+  least_near => proof((b => Nat, c => Nat, v => Number, near(b)(v, 0), near(c)(v, 0)), near(least(b, c))(v, 0)),
+
+  -- ---- the result is a real number ----
+
+  inner_is => proof((w => Accuracy, e => Accuracy, not(w < 1)), and(Accuracy(inner(w, e)), Nonneg(inner(w, e)), not(1 < inner(w, e)), not((e / 2) < (w * inner(w, e)))),
+     (Accuracy(2 * w), positive(w, (e / (2 * w)) - 1))),
+  inner_at => proof((b => Nat, e => Accuracy), and(Accuracy(inner(width(b), e)), Nonneg(inner(width(b), e)), not(1 < inner(width(b), e)), not((e / 2) < (width(b) * inner(width(b), e)))),
+     (width_is(b), inner_is(width(b), e))),
+  long => proof((b => Nat, e => Accuracy), and(Nat(length(b, e / 4)), not(length(b, e / 4) < (2 * b)), not((e / 4) < term(b, length(b, e / 4)))),
+     (Accuracy(e / 4), length_is(b, e / 4), length_low(b, e / 4))),
+  value_at => proof((x => Approx, d => Accuracy), Number(x(d))),
+  exp_near => proof((x => Approx, y => Approx, d => Accuracy, e => Accuracy, same(x, x), same(y, y), same(x, y)), near(d + e)(exp_of(cap(x), x, d), exp_of(cap(y), y, e)),
+     (turned_same(x, y), cap_nat(x), cap_nat(y), Nat(cap(x)), Nat(cap(y)), least_is(cap(x), cap(y)), long(cap(x), d), long(cap(y), e),
+      inner_at(cap(x), d), inner_at(cap(y), e), value_at(x, inner(width(cap(x)), d)), value_at(y, inner(width(cap(y)), e)),
+      cap_is(x, x, inner(width(cap(x)), d)), cap_is(y, x, inner(width(cap(x)), d)), cap_is(x, y, inner(width(cap(y)), e)), cap_is(y, y, inner(width(cap(y)), e)),
+      least_near(cap(x), cap(y), x(inner(width(cap(x)), d))), least_near(cap(x), cap(y), y(inner(width(cap(y)), e))),
+      point_near(x, y, inner(width(cap(x)), d), inner(width(cap(y)), e)),
+      series_within(least(cap(x), cap(y)), cap(x), cap(y), x(inner(width(cap(x)), d)), y(inner(width(cap(y)), e)), inner(width(cap(x)), d), inner(width(cap(y)), e),
+        length(cap(x), d / 4), length(cap(y), e / 4), d, e))),
+  exp_number => proof((x => Regular, e => Accuracy), Number(exp_of(cap(x), x, e)),
+     (Approx(x), cap_nat(x), Nat(cap(x)), long(cap(x), e), inner_at(cap(x), e), value_at(x, inner(width(cap(x)), e)),
+      series_number(x(inner(width(cap(x)), e)), length(cap(x), e / 4)))),
+  exp_approx => proof((x => Regular), Approx(exp(x)), (sub(Accuracy, fn(e, exp_number(x, e))))),
+  exp_same => proof((x => Regular, y => Regular, same(x, y)), same(exp(x), exp(y)),
+     (exp_approx(x), exp_approx(y), sub(×(Accuracy, Accuracy), fn((d, e), exp_near(x, y, d, e))))),
+  exp_regular => proof((x => Regular), Regular(exp(x)), (exp_approx(x), exp_same(x, x))),
+
+  before  => proof((n => Nat, b => Nat, not(n < (2 * b)), not(b < 1)), not(n < 1)),
+  one_sum => proof((q => Number, n => Nat, q = 0, not(n < 1)), series(q, n) = 1, (Nat(n - 1), series_of_zero(n - 1))),
+  zero_value => proof((q => Number, d => Accuracy, q = 0), and(Number(rational(q)(d)), rational(q)(d) = 0)),
+  zero_of => proof((b => Nat, q => Number, e => Accuracy, q = 0, not(b < 1)), and(Number(exp_of(b, rational(q), e)), exp_of(b, rational(q), e) = 1),
+     (long(b, e), before(length(b, e / 4), b), inner_at(b, e), zero_value(q, inner(width(b), e)),
+      series_number(rational(q)(inner(width(b), e)), length(b, e / 4)), one_sum(rational(q)(inner(width(b), e)), length(b, e / 4)))),
+  one_near => proof((s => Number, r => Number, d => Accuracy, e => Accuracy, s = 1, r = 1), near(d + e)(s, r)),
+  zero_near => proof((b => Nat, q => Number, r => Number, d => Accuracy, e => Accuracy, q = 0, r = 1, not(b < 1)), near(d + e)(exp_of(b, rational(q), d), r),
+     (zero_of(b, q, d), one_near(exp_of(b, rational(q), d), r, d, e))),
+  cap_one => proof((x => Approx), and(Nat(cap(x)), not(cap(x) < 1)), cap_nat(x)),
+  zero_at => proof((q => Number, r => Number, d => Accuracy, e => Accuracy, q = 0, r = 1), near(d + e)(exp_of(cap(rational(q)), rational(q), d), rational(r)(e)),
+     (Approx(rational(q)), cap_one(rational(q)), rational(r)(e) = 1, Number(rational(r)(e)),
+      zero_near(cap(rational(q)), q, rational(r)(e), d, e))),
+  exp_zero => proof((q => Number, r => Number, q = 0, r = 1), same(exp(rational(q)), rational(r)),
+     (sub(×(Accuracy, Accuracy), fn((d, e), zero_at(q, r, d, e))))),
+
+  -- ---- for Real ----
+
+  exp_equal => proof((x => Regular, u => Regular, same(x, u)), and(Regular(exp(x)), Regular(exp(u)), same(exp(x), exp(u))),
+     (exp_regular(x), exp_regular(u), exp_same(x, u))),
+  exponential => lift(Real, fn(x, claim(exp_regular(x), real(exp(x))))),
+
+  exponential_is => proof((x => Regular), exponential(real(x)) = real(exp(x)), exp_regular(x)),
+  exponential_zero => proof((q => Number, r => Number, q = 0, r = 1), exponential(real(rational(q))) = real(rational(r)),
+     (rational_regular(q), rational_regular(r), exp_regular(rational(q)), exp_zero(q, r))),
+
+  export(exp, exp_regular, exp_same, exp_zero, exponential, exponential_is, exponential_zero)
+)))))
