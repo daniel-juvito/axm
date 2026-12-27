@@ -5238,7 +5238,7 @@ let kernel_laws () =
   let m = Value.new_module "." in
   let value src = Eval.eval ctx (Interp.env_of m) (Parser.file "" src) in
   let w = Builtins.predicates ctx in
-  let answer refute t law = Kernel_law.check (Laws.shape w) ~same:w.same ~recursive:(Subtype.recursive w) ~facts:(fun () -> []) ~refute (value t) (value law) in
+  let answer refute t law = Kernel_law.check (Laws.shape w) ~definitions:Laws.definitions ~same:w.same ~recursive:(Subtype.recursive w) ~facts:(fun () -> []) ~refute (value t) (value law) in
   let nonsense ~whole:_ conditions = Some { Kernel.steps = []; finish = False (List.length conditions - 1) } in
   let law yes (t, law) =
     let name = Printf.sprintf "the kernel runs: %s, %s" t law in
@@ -5332,6 +5332,177 @@ let kernel_laws () =
       ("Number", "let(Q => Integer / fn((a, b), mod(a - b, 3) = 0), fn(x, lift(×(Q, Integer), fn((a, n), 0))((class(Q)(0), x)) = 0))");
       ("{0, 1, 2}", "fn(x, or(x < 2, inverse({0, 1}, fn((a, b), mod(a + b, 2)), 0)(x) = 0))") ]
 
+(* Laws about all structures of a kind, such as all groups, and about all types. *)
+let kernel_structures () =
+  let ctx = Interp.create (fst (recorder [])) in
+  let w = Builtins.predicates ctx in
+  let definitions =
+    [ "Types => (fn((o, h, c, i), o))(Axm)";
+      "Or2 => fn(a, fn(m, and(Tagged(m), match(map((\"left\", {1}), (\"right\", a)), m))))";
+      "either => fn(f, fn(m, match(map((\"left\", left), (\"right\", fn(x, right(f(x))))), m)))";
+      "F1 => fn((x, F, fmap), Functor(Axm, Axm, F, fn(f, if(x = 1, fmap(f), 0))))";
+      "N1 => fn((x, F, fmap, G, gmap, e), NatTrans(Axm, Axm, (F, fmap), (G, gmap), fn(a, if(x = 1, e(a), 0))))" ]
+  in
+  let answer t law =
+    let src = Printf.sprintf "let(%s, (%s, %s))" (String.concat ", " definitions) t law in
+    match Eval.eval ctx (Interp.env_of (Value.new_module ".")) (Parser.file "" src) with
+    | Tuple [ t; law ] ->
+      Kernel_law.check (Laws.shape w) ~definitions:Laws.definitions ~same:w.same ~recursive:(Subtype.recursive w) ~facts:(fun () -> []) ~refute:Laws.refute t law
+    | _ -> assert false
+  in
+  List.iter
+    (fun (t, law) ->
+      let r = answer t law in
+      check (Printf.sprintf "the kernel follows: %s, %s" t law) (Result.is_ok r) (fun () -> match r with Ok () -> "" | Error why -> why))
+    [ ("Group", "fn((S, op, e), inverse(S, op, e)(e) = e)");
+      ("Group", "fn((S, op, e), sub(×(S, S), fn((x, y), inverse(S, op, e)(op(x, y)) = op(inverse(S, op, e)(y), inverse(S, op, e)(x)))))");
+      ("Group", "fn((S, op, e), sub(×(S, S, S), fn((x, y, z), op(op(x, y), z) = op(x, op(y, z)))))");
+      ("Group", "fn((S, op, e), Monoid(S, op, e))");
+      ("Group", "fn((S, op, e), Group(S, fn((x, y), op(y, x)), e))");
+      ("Group", "fn((S, op, e), sub(×(S, S), fn((x, y), S(op(x, y)))))");
+      ("Monoid", "fn((S, op, e), Semigroup(S, op))");
+      ("Monoid", "fn((S, op, e), sub(S, fn(x, op(e, op(x, e)) = x)))");
+      ("Semigroup", "fn((S, op), Semigroup(S, fn((x, y), op(y, x))))");
+      ("Semigroup", "fn((S, op), sub(×(S, S, S), fn((x, y, z), op(op(x, y), z) = op(x, op(y, z)))))");
+      ("Magma", "fn((S, op), sub(×(S, S), fn((x, y), S(op(x, y)))))");
+      ("Abelian", "fn((S, op, e), sub(×(S, S), fn((x, y), op(x, y) = op(y, x))))");
+      ("Abelian", "fn((S, op, e), Group(S, op, e))");
+      ("Abelian", "fn((S, op, e), sub(×(S, S), fn((x, y), op(op(x, y), inverse(S, op, e)(x)) = y)))");
+      ("×(Group, Group)", "fn((g, h), (fn((S, op, e), (fn((T, o, i), Group(×(S, T), fn((p, q), (op(fst(p), fst(q)), o(snd(p), snd(q)))), (e, i))))(h)))(g))");
+      ("Semiring", "fn((S, a, z, m, o), sub(×(S, S, S), fn((x, y, w), m(x, a(y, w)) = a(m(x, y), m(x, w)))))");
+      ("Semiring", "fn((S, a, z, m, o), Monoid(S, a, z))");
+      ("Ring", "fn((S, a, z, m, o), Abelian(S, a, z))");
+      ("Ring", "fn((S, a, z, m, o), sub(S, fn(x, m(inverse(S, a, z)(o), x) = inverse(S, a, z)(x))))");
+      ("Ring", "fn((S, a, z, m, o), sub(×(S, S), fn((x, y), or(x ≠ z, m(x, y) = z))))");
+      ("Ring", "fn((S, a, z, m, o), sub(S, fn(x, or(x = z, x ≠ z))))");
+      ("Ring", "fn((S, a, z, m, o), Semiring(S, a, z, m, o))");
+      ("Field", "fn((S, a, z, m, o), Ring(S, a, z, m, o))");
+      ("Field", "fn((S, a, z, m, o), o ≠ z)");
+      ("Field", "fn((S, a, z, m, o), sub(×(S, S), fn((x, y), m(x, y) = m(y, x))))");
+      ("Field", "fn((S, a, z, m, o), sub(×(S, S), fn((x, y), or(x = z, y = z, m(x, y) ≠ z))))");
+      ("Field", "fn((S, a, z, m, o), Group(diff(S, {z}), m, o))");
+      ("Field", "fn((S, a, z, m, o), sub(diff(S, {z}), fn(x, m(x, inverse(diff(S, {z}), m, o)(x)) = o)))");
+      ("Field", "fn((S, a, z, m, o), sub(×(S, S), fn((x, y), or(x = z, m(m(x, y), inverse(diff(S, {z}), m, o)(x)) = y))))");
+      ("Field", "fn((S, a, z, m, o), sub(S, fn(x, or(x = z, inverse(diff(S, {z}), m, o)(x) ≠ z))))");
+      ("Types", "fn(a, sub(→(a, a), fn(f, sub(a, fn(x, a(f(f(x))))))))");
+      ("×(Types, Types)", "fn((a, b), sub(×(→(a, b), a), fn((f, x), b(f(x)))))");
+      ("Types", "fn(a, sub(a, fn(x, len([x, x]) = 2)))");
+      ("Types", "fn(a, sub(Or2(a), fn(m, Or2(a)(m))))");
+      ("{1}", "fn(x, F1(x, Or2, either))");
+      ("{1}", "fn(x, F1(x, List, fn(f, fn(xs, lmap(f, xs)))))");
+      ("{1}", "fn(x, F1(x, fn(a, ×(a, Number)), fn(f, fn((y, n), (f(y), n)))))");
+      ("{1}", "fn(x, N1(x, List, fn(f, fn(xs, lmap(f, xs))), List, fn(f, fn(xs, lmap(f, xs))), fn(a, fn(xs, xs ++ xs))))");
+      ("{1}", "fn(x, N1(x, fn(a, a), fn(f, f), Or2, either, fn(a, right)))");
+      ("Tagged", "fn(m, match(map((\"a\", fn(x, true)), (_, fn(x, true))), m))");
+      ("Tagged", "fn(m, Tagged(m))");
+      ("Field", "fn((S, a, z, m, o), sub(diff(S, {z}), fn(x, (fn(i, a(i, i) = m(a(o, o), i)))(inverse(diff(S, {z}), m, o)(x)))))");
+      ("Number", "fn(x, (fn(y, y + x) .. fn(y, x * y))(1) = (x * (1 + x)))");
+      ("{1}", "fn(x, sub(fn(n, and(Number(n), (x / n) > 0)), fn(n, n > 0)))");
+      ("{1}", "fn(x, Types({x}))") ];
+  (* Each of these is false, or an error, for some structure or some type. *)
+  List.iter
+    (fun (t, law) ->
+      check (Printf.sprintf "the kernel does not accept: %s, %s" t law) (Result.is_error (answer t law)) (fun () -> "it is accepted"))
+    [ ("Monoid", "fn((S, op, e), Group(S, op, e))");
+      ("Semigroup", "fn((S, op), sub(S, fn(x, x = x)))");
+      ("Semigroup", "fn((S, op), sub(×(S, S), fn((x, y), op(x, y) = op(x, y))))");
+      ("Semigroup", "fn((S, op), sub(×(S, S), fn((x, y), op(x, y) = op(y, x))))");
+      ("Magma", "fn((S, op), Semigroup(S, op))");
+      ("Magma", "fn((S, op), sub(×(S, S), fn((x, y), op(x, y) = op(x, y))))");
+      ("Group", "fn((S, op, e), Abelian(S, op, e))");
+      ("Group", "fn((S, op, e), sub(×(S, S), fn((x, y), inverse(S, op, e)(op(x, y)) = op(inverse(S, op, e)(x), inverse(S, op, e)(y)))))");
+      ("Group", "fn((S, op, e), sub(S, fn(x, op(x, x) = e)))");
+      ("Group", "fn((S, op, e), sub(S, fn(x, inverse(S, op, e)(x) = x)))");
+      ("Group", "fn((S, op, e), sub(S, fn(x, x = e)))");
+      ("Group", "fn((S, op, e), sub(S, fn(x, or(x = e, x ≠ e))))");
+      ("Group", "fn((S, op, e), sub(S, fn(x, or(x = e, op(x, x) ≠ e))))");
+      ("Group", "fn((S, op, e), not(Number(e)))");
+      ("Group", "fn((S, op, e), sub(S, fn(x, not(Tagged(x)))))");
+      ("Group", "fn((S, op, e), sub(S, Number))");
+      ("Group", "fn((S, op, e), S(1))");
+      ("Group", "fn((S, op, e), Ring(S, op, e, op, e))");
+      ("Group", "fn((S, op, e), Group(S, fn((x, y), op(x, inverse(S, op, e)(y))), e))");
+      ("Abelian", "fn((S, op, e), sub(S, fn(x, op(x, x) = x)))");
+      ("Monoid", "fn((S, op, e), sub(×(S, S), fn((x, y), op(x, y) = op(y, x))))");
+      ("Monoid", "fn((S, op, e), sub(S, fn(x, inverse(S, op, e)(x) = x)))");
+      ("Monoid", "fn((S, op, e), sub(S, fn(x, op(x, inverse(S, op, e)(x)) = e)))");
+      ("Abelian", "fn((S, op, e), sub(S, fn(x, inverse(S, fn((x, y), op(op(x, y), x)), e)(x) = inverse(S, op, e)(x))))");
+      ("×(Group, Group)", "fn((g, h), (fn((S, op, e), (fn((T, o, i), e = i))(h)))(g))");
+      ("×(Group, Group)", "fn((g, h), (fn((S, op, e), (fn((T, o, i), sub(S, T)))(h)))(g))");
+      ("×(Group, Group)", "fn((g, h), (fn((S, op, e), (fn((T, o, i), e ≠ i))(h)))(g))");
+      ("×(Group, Group)", "fn((g, h), (fn((S, op, e), (fn((T, o, i), sub(S, fn(x, S(o(x, x))))))(h)))(g))");
+      ("Semiring", "fn((S, a, z, m, o), Ring(S, a, z, m, o))");
+      ("Semiring", "fn((S, a, z, m, o), sub(S, fn(x, or(x = z, x ≠ z))))");
+      ("Semiring", "fn((S, a, z, m, o), sub(×(S, S), fn((x, y), m(x, y) = m(y, x))))");
+      ("Ring", "fn((S, a, z, m, o), sub(×(S, S), fn((x, y), m(x, y) = m(y, x))))");
+      ("Ring", "fn((S, a, z, m, o), sub(×(S, S), fn((x, y), or(x = z, y = z, m(x, y) ≠ z))))");
+      ("Ring", "fn((S, a, z, m, o), o ≠ z)");
+      ("Ring", "fn((S, a, z, m, o), Field(S, a, z, m, o))");
+      ("Ring", "fn((S, a, z, m, o), sub(×(S, S), fn((x, y), or(x = y, x ≠ y))))");
+      ("Ring", "fn((S, a, z, m, o), sub(S, fn(x, or(x = z, a(x, x) ≠ z))))");
+      ("Ring", "fn((S, a, z, m, o), sub(S, fn(x, m(x, x) = x)))");
+      ("Ring", "fn((S, a, z, m, o), sub(×(S, S), fn((x, y), or(m(x, y) ≠ z, m(y, x) = z))))");
+      ("Field", "fn((S, a, z, m, o), a(o, o) ≠ z)");
+      ("Field", "fn((S, a, z, m, o), a(o, a(o, o)) = z)");
+      ("Field", "fn((S, a, z, m, o), Group(S, m, o))");
+      ("Field", "fn((S, a, z, m, o), sub(S, fn(x, m(x, inverse(diff(S, {z}), m, o)(x)) = o)))");
+      ("Field", "fn((S, a, z, m, o), sub(diff(S, {z}), fn(x, a(x, o) ≠ z)))");
+      ("Field", "fn((S, a, z, m, o), sub(diff(S, {z}), fn(x, inverse(diff(S, {z}), m, o)(x) = x)))");
+      ("Field", "fn((S, a, z, m, o), sub(×(diff(S, {z}), diff(S, {z})), fn((x, y), diff(S, {z})(a(x, y)))))");
+      ("Field", "fn((S, a, z, m, o), sub(diff(S, {z}), fn(x, S(inverse(diff(S, {o}), m, o)(x)))))");
+      ("Field", "fn((S, a, z, m, o), sub(S, fn(x, or(x = z, x = o))))");
+      ("Types", "fn(a, sub(a, fn(x, x = x)))");
+      ("Types", "fn(a, sub(a, fn(x, [x] = [x])))");
+      ("Types", "fn(a, sub(a, Number))");
+      ("Types", "fn(a, not(sub(a, {})))");
+      ("Types", "fn(a, sub(a, fn(x, not(Number(x)))))");
+      ("Types", "fn(a, sub(→(a, a), fn(f, sub(a, fn(x, f(x) = x)))))");
+      ("×(Types, Types)", "fn((a, b), sub(a, b))");
+      ("×(Types, Types)", "fn((a, b), sub(→(a, b), fn(f, sub(a, fn(x, a(f(x)))))))");
+      ("Types", "fn(a, sub(Or2(a), fn(m, tag(m) = \"left\")))");
+      ("Types", "fn(a, sub(Or2(a), fn(m, match(map((\"left\", fn(x, true))), m))))");
+      ("{1}", "fn(x, F1(x, List, fn(f, fn(xs, []))))");
+      ("{1}", "fn(x, F1(x, List, fn(f, fn(xs, if(xs = [], [], lmap(f, tail(xs)))))))");
+      ("{1}", "fn(x, F1(x, Or2, fn(f, fn(m, left(1)))))");
+      ("{1}", "fn(x, F1(x, fn(a, ×(a, a)), fn(f, fn((y, z), (f(z), f(y))))))");
+      ("{1}", "fn(x, F1(x, fn(a, →(a, Number)), fn(f, fn(g, g))))");
+      ("{1}", "fn(x, N1(x, List, fn(f, fn(xs, lmap(f, xs))), fn(a, a), fn(f, f), fn(a, head)))");
+      ("{1}", "fn(x, N1(x, Or2, either, fn(a, a), fn(f, f), fn(a, fn(m, match(map((\"left\", id), (\"right\", id)), m)))))");
+      ("{1}", "fn(x, N1(x, fn(a, a / fn((x, y), x = y)), fn(f, id), fn(a, a), fn(f, f), fn(a, id)))");
+      ("Tagged", "fn(m, match(map((\"a\", fn(x, true))), m))");
+      ("Tagged", "fn(m, match(map((\"a\", fn(x, true)), (_, fn(x, false))), m))");
+      ("Tagged", "fn(m, Number(match(map((_, id)), m)))");
+      ("Field", "fn((S, a, z, m, o), sub(diff(S, {z}), fn(x, (fn(i, a(i, o) = m(a(o, o), i)))(inverse(diff(S, {z}), m, o)(x)))))");
+      ("Field", "fn((S, a, z, m, o), sub(diff(S, {z}), fn(x, (fn(i, m(i, i) = i))(inverse(diff(S, {z}), m, o)(x)))))");
+      ("Field", "fn((S, a, z, m, o), sub(diff(S, {z}), fn(x, x = o)))");
+      ("Field", "fn((S, a, z, m, o), sub(S, fn(x, or(a(x, o) ≠ z, x = z))))");
+      ("Field", "fn((S, a, z, m, o), sub(S, fn(x, or(a(x, o) ≠ z, x = o))))");
+      ("Field", "fn((S, a, z, m, o), sub(×(S, S), fn((x, y), or(m(x, y) ≠ z, and(x = z, y = z)))))");
+      ("Field", "fn((S, a, z, m, o), a(o, o) = z)");
+      ("Field", "fn((S, a, z, m, o), Magma(diff(S, {z}), a))");
+      ("Field", "fn((S, a, z, m, o), S(on(diff(S, {z}), fn(x, x))(z)))");
+      ("Field", "fn((S, a, z, m, o), diff(Number, S)(1))");
+      ("Field", "fn((S, a, z, m, o), diff(S, {z})(1))");
+      ("Ring", "fn((S, a, z, m, o), sub(diff(S, {z}), fn(x, S(inverse(diff(S, {z}), m, o)(x)))))");
+      ("Semiring", "fn((S, a, z, m, o), sub(S, fn(x, S(inverse(S, a, z)(x)))))");
+      ("Monoid", "fn((S, op, e), sub(S, fn(x, S(inverse(S, op, e)(x)))))");
+      ("Group", "fn((S, op, e), sub(S, fn(x, S(inverse(S, op, x)(x)))))");
+      ("Group", "fn((S, op, e), not(S(1)))");
+      ("Group", "fn((S, op, e), sub(→(S, Number), fn(f, sub(S, fn(x, f(x) = f(e))))))");
+      ("×(Group, Group)", "fn((g, h), (fn((S, op, e), (fn((T, o, i), S(op(i, e))))(h)))(g))");
+      ("Transitive", "fn((S, rel), sub(×(S, S), fn((x, y), S(rel(x, y)))))");
+      ("Types", "fn(a, sub(→(a, Number), fn(f, sub(×(a, a), fn((x, y), f(x) = f(y))))))");
+      ("{1}", "fn(x, Types(x))");
+      ("{1}", "fn(x, Types(map((1, x))))");
+      ("{1}", "fn(x, sub(fn(xs, and(List(Number)(xs), len(lmap(fn(y, x / y), xs)) > 0)), fn(xs, head(xs) ≠ 0)))");
+      ("{1}", "fn(x, and(not(sub(inter({x}, fn(y, sub(fn(n, (1 / (y - x)) > n), {}))), {})), x = 2))");
+      ("Number", "fn(x, (fn(y, y + x) .. fn(y, x * y))(1) = (x + x))");
+      ("Tagged", "fn(m, or(m = map((\"a\", 1)), match(map((\"a\", fn(x, false)), (_, fn(x, true))), m)))");
+      ("×(Tagged, String)", "fn((m, s), match(map((s, fn(x, false)), (_, fn(x, true))), m))");
+      ("Field", "fn((S, a, z, m, o), sub(×(S, S), fn((x, y), or(a(x, y) ≠ z, x = z, a(y, o) = z))))");
+      ("Tagged", "fn(m, match(map((\"a\", fn(x, true)), (\"b\", fn(x, true))), m))");
+      ("{1}", "fn(x, sub(fn(y, and(Number(y), head(lmap(fn(n, x / n), [1, y])) = 1)), fn(y, y ≠ 0)))") ]
+
 (* Lists of any length, recursive functions and recursive types. The laws that
    are false come with a value for which running them does not give `true`. *)
 let kernel_induction () =
@@ -5363,7 +5534,7 @@ let kernel_induction () =
   let names e = Printf.sprintf "let(%s, %s)" (String.concat ", " functions) e in
   let answer refute t law =
     match value (names (Printf.sprintf "(%s, %s)" t law)) with
-    | Tuple [ t; law ] -> Kernel_law.check (Laws.shape w) ~same:w.same ~recursive:(Subtype.recursive w) ~facts:(fun () -> []) ~refute t law
+    | Tuple [ t; law ] -> Kernel_law.check (Laws.shape w) ~definitions:Laws.definitions ~same:w.same ~recursive:(Subtype.recursive w) ~facts:(fun () -> []) ~refute t law
     | _ -> assert false
   in
   List.iter
@@ -5399,7 +5570,8 @@ let kernel_induction () =
       ("×(List(Number), List(fn(x, or(Number(x), x = ()))))", "fn((xs, ys), or(xs ≠ ys, List(Number)(ys)))");
       ("List(Number)", "fn(xs, or(xs = [], (len(tail(xs)) + 1) = len(xs)))"); ("Nat", "fn(n, mix(n) = n)");
       ("List(Number)", "fn(xs, or(len(xs) < 2, tail(xs) ≠ []))");
-      ("fn(xs, and(List(Number)(xs), List(Number)(filter(pos, xs))))", "fn(xs, not(len(filter(pos, xs)) > len(xs)))") ];
+      ("fn(xs, and(List(Number)(xs), List(Number)(filter(pos, xs))))", "fn(xs, not(len(filter(pos, xs)) > len(xs)))");
+      ("×(List(Number), List(Number), List(Number))", "fn((xs, ys, zs), or(xs ≠ (ys ++ xs ++ zs), ys = []))") ];
   let rejects (t, law) =
     check (Printf.sprintf "the kernel does not accept: %s, %s" t law) (answer Laws.refute t law <> Ok ()) (fun () -> "it is accepted")
   in
@@ -5464,7 +5636,7 @@ let kernel_induction () =
     in
     if forget then Laws.theorems := [];
     let (t, law), facts = (List.hd all, fun () -> List.tl all) in
-    let r = Kernel_law.check (Laws.shape w) ~same:w.same ~recursive:(Subtype.recursive w) ~facts ~refute:Laws.refute t law in
+    let r = Kernel_law.check (Laws.shape w) ~definitions:Laws.definitions ~same:w.same ~recursive:(Subtype.recursive w) ~facts ~refute:Laws.refute t law in
     check ("the kernel, " ^ name) (Result.is_ok r = yes) (fun () -> match r with Ok () -> "it is accepted" | Error why -> why)
   in
   let at_end = "fn((xs, a), rev(xs ++ [a]) = ([a] ++ rev(xs)))" in
@@ -5507,7 +5679,7 @@ let () =
       ("random_subtypes", random_subtypes); ("laws", laws);
       ("endings", endings); ("sessions", sessions); ("subgroups", subgroups); ("metrics", metrics);
       ("alphabets", alphabets); ("unknown_lists", unknown_lists);
-      ("list_induction", list_induction); ("steps", steps); ("nested", nested); ("theorems", theorems); ("products", products); ("trials", trials); ("kernel", kernel); ("kernel_laws", kernel_laws); ("kernel_induction", kernel_induction);
+      ("list_induction", list_induction); ("steps", steps); ("nested", nested); ("theorems", theorems); ("products", products); ("trials", trials); ("kernel", kernel); ("kernel_laws", kernel_laws); ("kernel_induction", kernel_induction); ("kernel_structures", kernel_structures);
       ("squares", squares); ("hypercomplex", hypercomplex); ("derivatives", derivatives);
       ("geometry", geometry); ("quantum", quantum); ("series", series); ("linear", linear); ("long_loops", long_loops);
       ("random_loops", fun () -> random_loops 250); ("deferred", deferred) ]);
