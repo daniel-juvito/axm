@@ -1550,11 +1550,13 @@ claim(
   ...)
 ```
 
-There is nothing to write for it. The law may be used for all values of its type, such as `rev(tail(xs))` for `xs` and `[head(xs)]` for `ys` here. They are found by looking for the calls in the law, such as `rev(xs ++ ys)`, among the calls in the new one. A law without a call to a function that calls itself is not kept, because the checker knows such things without it. Of the others, the last 20 are kept.
+There is nothing to write for it. The law may be used for all values of its type, such as `rev(tail(xs))` for `xs` and `[head(xs)]` for `ys` here. They are found by looking for the calls in the law, such as `rev(xs ++ ys)`, among the calls in the new one. A law without a call to a function that calls itself is not kept, because the checker knows such things without it. All others are kept, up to 1,000. For a new law only those are looked at that are about a function it uses, and at most 20 of them: first the laws in which it uses every function, and of these the last ones.
 
 The order matters. In the other order, both laws about `rev` still hold, but the first has a gap, and the program is rejected. That way a law can never be used in its own proof.
 
-A claim about a structure, such as `claim(iso(Numbers, Numbers, rev, rev))`, uses the laws before it too. As a value, `iso(Numbers, Numbers, rev, rev)` does not, because what a program gives should not depend on the proofs in it.
+A claim about a structure, such as `claim(iso(Numbers, Numbers, rev, rev))`, uses the laws before it too. It also gives its own laws to what comes after it. So `claim(Monoid(Numbers, app, []))`, for an `app` that the program defines, says that `app(xs, []) = xs` and that `app` is associative, and `app(rev(xs), []) = rev(xs)` follows without another proof.
+
+As a value, `iso(Numbers, Numbers, rev, rev)` does not, because what a program gives should not depend on the proofs in it.
 
 ### Steps in a Proof
 

@@ -129,7 +129,7 @@ and ctx = {
   mutable depth : int;  (* see Eval.max_depth *)
   mutable waiting : int;  (* see Eval.max_waiting *)
   mutable stack : thunk list;
-  mutable laws : (t * t) list;  (* proven by `proof`, see Subtype.with_law *)
+  mutable laws : (t * t * t list) list;  (* proven by `proof`, see Subtype.with_law *)
   mutable theorems : (t * t) list;  (* everything that `proof` has proven *)
 }
 

@@ -315,7 +315,7 @@ let evaluate ctx env checks =
         let arg = pack (List.map (eval ctx env) args) in
         ctx.pos <- l.pos;
         let args = unpack ctx (fun () -> "`" ^ name ^ "`") arity arg in
-        match Builtins.structure ~laws:ctx.laws ~proven:(lazy ctx.theorems) ctx name (List.map (strict ctx) args) with
+        match Builtins.structure ~laws:(fun () -> ctx.laws) ~learn:(Builtins.learn ctx) ~proven:(lazy ctx.theorems) ctx name (List.map (strict ctx) args) with
         | `Broken why -> Ast.fail_at l.pos "the claim %s is false: %s" name why
         | `Open laws -> Ast.fail_at l.pos "%s" (Structure.open_claim name laws)
         | `Proven -> ())

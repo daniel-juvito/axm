@@ -771,8 +771,11 @@ let is_elements ctx = function
   | "op", Operator { op = "cat"; _ } | "e", Nil -> true
   | _ -> false
 
+(* A law of a structure that is claimed helps with the laws after it. *)
+let learn ctx w set law = ctx.laws <- Subtype.with_theorem w (set, law, law) ctx.laws
+
 (* Do these parts follow the laws of this structure? *)
-let structure ?(laws = []) ?(theorems = []) ?(proven = lazy []) ctx name args =
+let structure ?(laws = fun () -> []) ?(learn = fun _ _ _ -> ()) ?(theorems = []) ?(proven = lazy []) ctx name args =
   let pos = ctx.pos in
   let split what n v = List.map (strict ctx) (unpack ctx (fun () -> what) n v) in
   let parts =
@@ -818,7 +821,10 @@ let structure ?(laws = []) ?(theorems = []) ?(proven = lazy []) ctx name args =
         end
         else
           let set = product sets in
-          Subtype.by_proven { (predicates ctx) with laws } proven theorems set test (fun w -> Subtype.decide w set test))
+          let w = { (predicates ctx) with laws = laws () } in
+          let answer = Subtype.by_proven w proven theorems set test (fun w -> Subtype.decide w set test) in
+          if answer = `Proven then learn w set test;
+          answer)
   in
   ctx.pos <- pos;
   answer
@@ -886,7 +892,7 @@ let prove ctx set law statement about facts =
        | _ -> plain ())
      | Builtin { name; made = Itself; _ } when List.mem_assoc name Structure.all -> (
        let args = unpack ctx (fun () -> "`" ^ name ^ "`") (Structure.arity name) (apply ctx parts unit) in
-       match structure ~laws:ctx.laws ~theorems:(theorems ()) ctx name (List.map (strict ctx) args) with
+       match structure ~laws:(fun () -> ctx.laws) ~learn:(learn ctx) ~theorems:(theorems ()) ctx name (List.map (strict ctx) args) with
        | `Proven -> ()
        | `Broken why -> Ast.fail_at pos "the claim %s is false: %s" name why
        | `Open laws -> Ast.fail_at pos "%s" (Structure.not_proven laws))
@@ -950,7 +956,7 @@ let must_be_in domain =
     match domain with
     | Builtin { name; arity; _ } when is_structure -> (
       let args = unpack ctx (fun () -> "`" ^ name ^ "`") arity v in
-      match structure ~laws:ctx.laws ~proven:(lazy ctx.theorems) ctx name (List.map (strict ctx) args) with
+      match structure ~laws:(fun () -> ctx.laws) ~proven:(lazy ctx.theorems) ctx name (List.map (strict ctx) args) with
       | `Proven ->
         known := v :: List.filteri (fun i _ -> i < 7) !known;
         `Yes

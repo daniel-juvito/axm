@@ -169,7 +169,7 @@ type state_ = {
   mutable fns : closure list;  (* created, to be checked for any argument *)
   mutable thunks : thunk list;  (* created, perhaps never forced *)
   suspended : (Ast.pos, int) Hashtbl.t;
-  mutable laws : (v * v) list;  (* proven by `proof`, see Subtype.with_law *)
+  mutable laws : (v * v * v list) list;  (* proven by `proof`, see Subtype.with_law *)
   mutable theorems : (v * v) list;  (* everything that `proof` has proven *)
   mutable members : (v * v) list;  (* structures that are proven, see restrict *)
   generic : (Ast.pos, unit) Hashtbl.t;  (* bodies checked for any argument *)
@@ -3038,7 +3038,7 @@ and restricted st a v =
       each st (pure st v) (fun v ->
           let args = unpack st (fun () -> "`" ^ name ^ "`") (Structure.arity name) v in
           named st name (List.map (strict st) args) (fun parts ->
-              match structure ~laws:st.laws ~proven:(lazy st.theorems) st name parts with
+              match structure ~laws:(fun () -> st.laws) ~proven:(lazy st.theorems) st name parts with
               | `Proven -> Bool (Some true)
               | `Broken text -> why := ": " ^ text; Bool (Some false)
               | `Open laws -> open_ := ": " ^ laws; undecided ()))
@@ -3907,8 +3907,10 @@ and is_elements st = function
   | "op", Op "cat" | "e", List ([], End) -> true
   | _ -> false
 
+and learn st w t law = st.laws <- Subtype.with_theorem w (t, law, law) st.laws
+
 (* As in Builtins, but the parts have their names already: see [named]. *)
-and structure ?(laws = []) ?(theorems = []) ?(proven = lazy []) st name parts =
+and structure ?(laws = fun () -> []) ?(learn = fun _ _ _ -> ()) ?(theorems = []) ?(proven = lazy []) st name parts =
   let types =
     List.filter_map
       (fun (x, v) -> if Structure.is_set x then Some (x, as_type st name v) else None)
@@ -3970,8 +3972,10 @@ and structure ?(laws = []) ?(theorems = []) ?(proven = lazy []) st name parts =
         end
         else
           aside st (fun () ->
-              let w = { (predicates st) with laws } in
-              Subtype.by_proven w proven theorems t test (fun w -> Subtype.decide w t test))
+              let w = { (predicates st) with laws = laws () } in
+              let answer = Subtype.by_proven w proven theorems t test (fun w -> Subtype.decide w t test) in
+              if answer = `Proven then learn w t test;
+              answer)
       | _ -> assert false
   and inside e v =
     aside st (fun () ->
@@ -4063,7 +4067,7 @@ and prove st set law statement about facts =
           let proven = ref true in
           ignore
             (named st name (List.map (strict st) args) @@ fun values ->
-             (match structure ~laws:st.laws ~theorems st name values with
+             (match structure ~laws:(fun () -> st.laws) ~learn:(learn st) ~theorems st name values with
               | `Proven -> ()
               | `Broken why -> fail_at st pos "the claim %s is false: %s" name (hole why)
               | `Open laws -> proven := false; gap (List.map snd values) laws);
@@ -4248,7 +4252,7 @@ let check_claim st env pos name args =
   let escape = st.may_escape in
   let judge parts =
     incr cases;
-    (match structure ~laws:st.laws ~proven:(lazy st.theorems) st name parts with
+    (match structure ~laws:(fun () -> st.laws) ~learn:(learn st) ~proven:(lazy st.theorems) st name parts with
      | `Broken why -> fail_at st pos "the claim %s is false: %s" name (hole why)
      | `Open laws ->
        not_shown st pos ~escape ~known:true (List.map snd parts) (Structure.open_claim name laws)

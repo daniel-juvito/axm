@@ -71,7 +71,9 @@ type 'f world = {
       (* what calling it with this value gives; Unknown is for the checker *)
   assumed : ('f * 'f) list;  (* see [proves] *)
   pending : ('f * 'f) list;
-  laws : ('f * 'f) list;  (* proven before this question: types, and what holds for all their values *)
+  laws : ('f * 'f * 'f list) list;
+      (* proven before this question: types, what holds for all their values, and
+         the recursive functions in it, see with_law *)
   steps : steps;
   given : 'f -> 'f -> 'f;  (* fn(x, if(p(x), q(x), true)) *)
   apart : (Ast.pos -> unit) -> unit;
@@ -1291,16 +1293,32 @@ let recursive_in w law =
   let all = reached w law in
   List.filter (recursive w) all @ List.concat_map through_list (law :: all)
 
-let is_recursive w law = recursive_in w law <> []
-
-(* The laws that are proven, with this one. Only those about recursion are kept:
-   the others are proven again where they are needed. *)
-let max_laws = 20
+(* The laws that are proven, with this one as the last. Only those about recursion
+   are kept: the others are proven again where they are needed. *)
+let max_laws = 1000
 
 let with_law w (a, law) laws =
-  let is_known (b, other) = w.same a b && w.same law other in
-  if List.exists is_known laws || not (is_recursive w law) then laws
-  else (a, law) :: List.filteri (fun i _ -> i < max_laws - 1) laws
+  match List.partition (fun (b, other, _) -> w.same a b && w.same law other) laws with
+  | known :: _, others -> known :: others
+  | [], _ -> (
+    match recursive_in w law with
+    | [] -> laws
+    | uses -> (a, law, uses) :: List.filteri (fun i _ -> i < max_laws - 1) laws)
+
+(* The laws of w that can help with this one: they are about functions that it
+   uses. Laws about nothing else come first, and then the last ones. *)
+let max_facts = 20
+
+let relevant w law =
+  if w.laws = [] then []
+  else
+    let used = recursive_in w law in
+    let is_used f = List.exists (same_function w f) used in
+    let first, others =
+      List.filter (fun (_, _, uses) -> List.exists is_used uses) w.laws
+      |> List.partition (fun (_, _, uses) -> List.for_all is_used uses)
+    in
+    List.filteri (fun i _ -> i < max_facts) (first @ others) |> List.map (fun (a, law, _) -> (a, law))
 
 (* ---- kinds ---- *)
 
@@ -3316,14 +3334,7 @@ let fact w about holds_for_all =
     in
     if !calls = [] then None else Some { about; holds_for_all; variables; calls = List.rev !calls }
 
-(* The laws of w that are about functions that this one uses. *)
-let facts w law =
-  match w.laws with
-  | [] -> []
-  | laws ->
-    let used = recursive_in w law in
-    let shares_with other = List.exists (fun f -> List.exists (same_function w f) used) (recursive_in w other) in
-    List.filter_map (fun (about, law) -> if shares_with law then fact w about law else None) laws
+let facts w law = List.filter_map (fun (about, law) -> fact w about law) (relevant w law)
 
 (* The same by induction on one of the numbers, or on the length of a list. *)
 let induction_for w a b form =
@@ -3731,7 +3742,7 @@ let rec decide_alone w a b =
   | (`Proven | `Not _) as r -> r
   | `Undecided -> (
     if proven w a b then `Proven
-    else if is_recursive w b && numeric_law ~law_for:induction_for w a b = `Proven then `Proven
+    else if recursive_in w b <> [] && numeric_law ~law_for:induction_for w a b = `Proven then `Proven
     else
       let got_to = !progress in
       let r =
