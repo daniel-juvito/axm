@@ -5120,6 +5120,117 @@ let nested () =
   done;
   check "generated laws inside laws" (!proven > 40 && !refuted > 40) (fun () -> p "%d proven, %d refuted" !proven !refuted)
 
+(* The rules of the kernel, one by one: what is right passes, and what is wrong
+   does not. Records gives it the reasons of the prover. *)
+let kernel () =
+  let report = check in
+  let open Kernel in
+  let q = Q.of_int and half = Q.of_ints 1 2 in
+  let c k = [ ([], q k) ] in
+  (* k * x + n, for the variable x with number i *)
+  let line ?(i = 0) k n = ([ (i, 1) ], q k) :: c n in
+  let check_that name right ?(whole = fun _ -> false) conditions steps finish =
+    let answer = Kernel.check ~whole conditions { steps; finish } in
+    report ("kernel: " ^ name) (Result.is_ok answer = right) (fun () ->
+        match answer with Ok () -> "it is accepted" | Error why -> why)
+  in
+  let right name = check_that name true and wrong name = check_that name false in
+  let whole _ = true in
+  let sum ?(less = Q.zero) parts = Combine (List.map (fun (k, i) -> (c k, i)) parts, less) in
+  (* What is false for all numbers *)
+  let holds = [ (Zero, [], false); (Zero, c 1, true); (Zero, c (-1), true); (Negative, [], true); (Negative, c 1, true);
+                (Negative, c (-1), false); (Not_positive, [], false); (Not_positive, c 1, true); (Not_positive, c (-1), false);
+                (Zero, line 1 1, false); (Negative, line 1 1, false); (Not_positive, line 1 1, false) ] in
+  List.iteri (fun n (r, p, no) -> check_that (Printf.sprintf "false %d" n) no [ (r, p) ] [] (False 0)) holds;
+  let halves = ([], half) :: line 1 0 in
+  right "x + 1/2 = 0 for a whole x" ~whole [ (Zero, halves) ] [] (False 0);
+  wrong "x + 1/2 = 0" [ (Zero, halves) ] [] (False 0);
+  wrong "2 * x + 1 = 0 for a whole x, not divided" ~whole [ (Zero, line 2 1) ] [] (False 0);
+  wrong "x / 2 + 1/2 = 0 for a whole x" ~whole [ (Zero, [ ([ (0, 1) ], half); ([], half) ]) ] [] (False 0);
+  wrong "no such fact" [ (Zero, c 1) ] [] (False 1);
+  wrong "no such fact, below 0" [ (Zero, c 1) ] [] (False (-1));
+  wrong "a fact that comes later" [ (Zero, line 1 0) ] [ sum [ (1, 2) ]; sum [ (0, 0) ] ] (False 1);
+  (* x < 0 and x > 0; x <= 0 and x >= 0; x <= 0 and x > 0 *)
+  let both r r' = [ (r, line 1 0); (r', line (-1) 0) ] in
+  right "x < 0, x > 0" (both Negative Negative) [ sum [ (1, 0); (1, 1) ] ] (False 2);
+  right "x <= 0, x > 0" (both Not_positive Negative) [ sum [ (1, 0); (1, 1) ] ] (False 2);
+  right "x < 0, x >= 0" (both Negative Not_positive) [ sum [ (1, 0); (1, 1) ] ] (False 2);
+  wrong "x <= 0, x >= 0" (both Not_positive Not_positive) [ sum [ (1, 0); (1, 1) ] ] (False 2);
+  wrong "0 times x < 0" (both Negative Negative) [ sum [ (0, 0); (0, 1) ] ] (False 2);
+  wrong "a negative multiple of x < 0" [ (Negative, line 1 0); (Negative, line 1 1) ] [ sum [ (1, 0); (-1, 1) ] ] (False 2);
+  wrong "a negative multiple of x + 1 <= 0" [ (Not_positive, line 1 1); (Zero, line 1 5) ] [ sum [ (-1, 0); (1, 1) ] ] (False 2);
+  right "a negative multiple of x + 1 = 0" [ (Zero, line 1 1); (Zero, line 1 5) ] [ sum [ (-1, 0); (1, 1) ] ] (False 2);
+  (* With x = - 2, this would give 6 <= 0. *)
+  wrong "x times x - 1 <= 0" [ (Not_positive, line 1 (-1)); (Zero, line 1 2) ]
+    [ Combine ([ (line 1 0, 0); (line (-1) 3, 1) ], Q.zero) ] (False 2);
+  (* x = 2 and x * x = 5 *)
+  let square = [ ([ (0, 2) ], Q.one); ([], q (-5)) ] in
+  right "x times x - 2 = 0" [ (Zero, line 1 (-2)); (Zero, square) ]
+    [ Combine ([ (c 1, 1); (line (-1) (-2), 0) ], Q.zero) ] (False 2);
+  wrong "less a negative number" [ (Not_positive, line 1 0) ] [ sum [] ~less:(q (-1)) ] (False 1);
+  wrong "0 <= -1 is no equation" [] [ sum [] ~less:Q.one ] (False 0);
+  wrong "1/x + 1/2 = 0 for a whole x" ~whole [ (Zero, [ ([ (0, -1) ], Q.one); ([], half) ]) ] [] (False 0);
+  wrong "x * x > 0" [ (Zero, line 1 0) ] [ Square (line 1 0); Combine ([ (line 1 0, 0); (c 1, 1) ], Q.zero) ] (False 2);
+  right "x * x + 1 <= 0" [ (Not_positive, [ ([ (0, 2) ], Q.one); ([], Q.one) ]) ] [ Square (line 1 0); sum [ (1, 0); (1, 1) ] ] (False 2);
+  wrong "x * x - 1 <= 0" [ (Not_positive, [ ([ (0, 2) ], Q.one); ([], q (-1)) ]) ] [ Square (line 1 0); sum [ (1, 0); (1, 1) ] ] (False 2);
+  (* 0 < x < 1 *)
+  let inside = [ (Negative, line (-1) 0); (Negative, line 1 (-1)) ] in
+  let rounded = [ Round 0; Round 1; sum [ (1, 2); (1, 3) ] ] in
+  right "0 < x < 1 for a whole x" ~whole inside rounded (False 4);
+  wrong "0 < x < 1" inside rounded (False 4);
+  wrong "0 < x < 2 for a whole x" ~whole [ (Negative, line (-1) 0); (Negative, line 1 (-2)) ] rounded (False 4);
+  wrong "0 <= x <= 0 for a whole x" ~whole [ (Not_positive, line (-1) 0); (Not_positive, line 1 0) ] rounded (False 4);
+  right "1/4 <= x <= 3/4 for a whole x" ~whole
+    [ (Not_positive, ([], Q.of_ints 1 4) :: line (-1) 0); (Not_positive, ([], Q.of_ints (-3) 4) :: line 1 0) ] rounded (False 4);
+  wrong "1/4 <= x / 2 <= 3/4 for a whole x" ~whole
+    [ (Not_positive, [ ([ (0, 1) ], Q.neg half); ([], Q.of_ints 1 4) ]); (Not_positive, [ ([ (0, 1) ], half); ([], Q.of_ints (-3) 4) ]) ]
+    rounded (False 4);
+  wrong "a negative multiple of what was rounded" ~whole [ (Zero, line 1 0) ] [ Round 0; sum [ (1, 0); (-1, 1) ] ] (False 2);
+  (* x * x <= 0 and x = 1 *)
+  let at r p = [ (r, p); (Zero, line 1 (-1)) ] and x2 k = ([ (0, 2) ], q k) in
+  let root l = [ Root (0, l); sum [ (1, 1); (-1, 2) ] ] in
+  right "2 * x * x <= 0, x = 1" (at Not_positive [ x2 2 ]) (root (line 1 0)) (False 3);
+  right "2 * x * x = 0, x = 1" (at Zero [ x2 2 ]) (root (line 1 0)) (False 3);
+  wrong "- x * x <= 0, x = 1" (at Not_positive [ x2 (-1) ]) (root (line 1 0)) (False 3);
+  wrong "x * x - 1 <= 0, x = 1" (at Not_positive (x2 1 :: c (-1))) (root (line 1 0)) (False 3);
+  wrong "x * x <= 0, so x + 1 = 0" (at Not_positive [ x2 1 ]) (root (line 1 1)) (False 3);
+  wrong "x * x < 0 gives no root" (at Negative [ x2 1 ]) (root (line 1 0)) (False 3);
+  wrong "a root of 0" [ (Zero, []) ] [ Root (0, []) ] (False 1);
+  (* x <= 0, x >= 0 and x = 1 *)
+  let meet a b = [ (a, line 1 0); (b, line (-1) 0); (Zero, line 1 (-1)) ] in
+  let met = [ Both (0, 1); sum [ (1, 2); (-1, 3) ] ] in
+  right "x <= 0, x >= 0, x = 1" (meet Not_positive Not_positive) met (False 4);
+  wrong "x < 0 and x >= 0 do not meet" (meet Negative Not_positive) met (False 4);
+  wrong "x <= 0 and x > 0 do not meet" (meet Not_positive Negative) met (False 4);
+  wrong "x <= 0, x >= -1, x = 1" [ (Not_positive, line 1 0); (Not_positive, line (-1) (-1)); (Zero, line 1 (-1)) ] met (False 4);
+  (* 2 * x + 1 = 0, with y = x + x, and y = - 1; then y + 1/2 = 0 *)
+  let y = 1 in
+  let named = [ Name (y, line 2 0) ] in
+  right "a name" ~whole [ (Zero, ([], half) :: line 2 0) ]
+    (named @ [ Combine ([ (c 1, 0); (c 1, 1) ], Q.zero) ]) (False 2);
+  wrong "a name for a fraction" [ (Zero, ([], half) :: line 2 0) ]
+    (named @ [ Combine ([ (c 1, 0); (c 1, 1) ], Q.zero) ]) (False 2);
+  wrong "a name for x / 2" ~whole [ (Zero, line 1 (-1)) ]
+    [ Name (y, [ ([ (0, 1) ], half) ]); Combine ([ ([ ([], half) ], 0); (c 1, 1) ], Q.zero) ] (False 2);
+  wrong "a name is a whole number, but half of x is not" ~whole [ (Zero, line 1 (-1)) ]
+    [ Name (y, line 1 0); Combine ([ ([ ([], half) ], 0); ([ ([], half) ], 1) ], Q.zero) ] (False 2);
+  wrong "a name for 1/2" ~whole [] [ Name (y, [ ([], half) ]) ] (False 0);
+  wrong "a name that is taken" ~whole [ (Zero, line ~i:y 1 (-1)) ] [ Name (y, c 2); sum [ (1, 0); (-1, 1) ] ] (False 2);
+  wrong "a name used twice" ~whole [] [ Name (y, c 2); Name (y, c 3); sum [ (1, 0); (-1, 1) ] ] (False 2);
+  wrong "a name for itself" ~whole [] [ Name (y, line ~i:y 1 1) ] (False 0);
+  (* 1 <= 2 * x <= 1 in two cases: x <= 0 or x >= 1 *)
+  let odd = [ (Not_positive, line (-2) 1); (Not_positive, line 2 (-1)) ] in
+  let case ?(k = 2) i = { steps = [ sum [ (k, 2); (1, i) ] ]; finish = False 3 } in
+  right "cases" ~whole odd [] (Split (line (-1) 0, case 0, case 1));
+  wrong "cases of a fraction" odd [] (Split (line (-1) 0, case 0, case 1));
+  wrong "cases of x / 2" ~whole [ (Not_positive, line (-1) 1); (Not_positive, line 1 (-1)) ] []
+    (Split ([ ([ (0, 1) ], Q.neg half) ], case 0, case 1));
+  wrong "cases, the first one wrong" ~whole odd [] (Split (line (-1) 0, case 1, case 1));
+  wrong "cases, the second one wrong" ~whole odd [] (Split (line (-1) 0, case 0, case 0));
+  wrong "cases, one that can be" ~whole [ (Not_positive, line (-2) 1); (Not_positive, line 2 (-2)) ] []
+    (Split (line (-1) 0, case 0, case 1));
+  wrong "cases, a fact of the other case" ~whole odd [] (Split (line (-1) 0, case 0, { (case 1) with finish = False 4 }))
+
 (* With names of groups as arguments, only those run. The slow ones come first, so
    that none of them is left alone at the end. *)
 let () =
@@ -5137,7 +5248,7 @@ let () =
       ("random_subtypes", random_subtypes); ("laws", laws);
       ("endings", endings); ("sessions", sessions); ("subgroups", subgroups); ("metrics", metrics);
       ("alphabets", alphabets); ("unknown_lists", unknown_lists);
-      ("list_induction", list_induction); ("steps", steps); ("nested", nested); ("theorems", theorems); ("products", products); ("trials", trials);
+      ("list_induction", list_induction); ("steps", steps); ("nested", nested); ("theorems", theorems); ("products", products); ("trials", trials); ("kernel", kernel);
       ("squares", squares); ("hypercomplex", hypercomplex); ("derivatives", derivatives);
       ("geometry", geometry); ("quantum", quantum); ("series", series); ("linear", linear); ("long_loops", long_loops);
       ("random_loops", fun () -> random_loops 250); ("deferred", deferred) ]);

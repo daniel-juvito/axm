@@ -82,6 +82,8 @@ CI runs the build, the tests and the examples on every pull request and on every
 | `lib/subtype.ml` | Proofs and witnesses for `sub` and `<` between types |
 | `lib/poly.ml` | Polynomials, for laws about numbers |
 | `lib/linear.ml` | Whether conditions on numbers can hold together |
+| `lib/reason.ml` | Why conditions on numbers cannot hold, written down for the kernel |
+| `lib/kernel.ml` | Checks those reasons, without any code of the prover. Only the tests use it so far |
 | `lib/structure.ml` | The laws of Semigroup, Group and the like, and claims about them |
 | `lib/check.ml` | The checker: rejected, warned or passed |
 | `lib/range.ml` | What the checker knows about a number |
@@ -90,6 +92,7 @@ CI runs the build, the tests and the examples on every pull request and on every
 | `test/test_spec.ml` | The examples in `SPEC.md`, as tests |
 | `test/test_interp.ml` | Everything else |
 | `test/trial.ml` | Tries random values for every law that counts as proven, while the other tests run |
+| `test/records.ml` | Gives the kernel every such reason while the other tests run, and wrong ones that it must reject |
 | `test/examples.sh` | Runs every program in `examples/` with the real binary, and checks `examples/lib/` |
 | `examples/lib/statistics.axm` | Exact probability and statistics, with dice and Bayes in `examples/statistics.axm` |
 | `examples/lib/distributions.axm` | The binomial, hypergeometric and geometric distributions, with coins, cards and dice in `examples/distributions.axm` |

@@ -2836,19 +2836,21 @@ let by_cases ?result ?(assume = true) ?simpler ?induction w ?(letter_of = fun _ 
        an inverse. What follows from that is compared with all that is known. *)
     let surely_zero p =
       let is_usable q = not (List.exists (fun (_, i) -> Poly.mentions i q) !inverses) in
+      (* That p has an inverse is the first premise. *)
+      let given = Linear.given ~first:1 !known in
       let equations =
-        List.filter_map (function Linear.Zero, q when is_usable q -> Some q | _ -> None) !known
+        List.filter_map (function Linear.Zero, q, why when is_usable q -> Some (q, why) | _ -> None) given
       in
       (* Only those that say something about p, maybe through others *)
       let rec about variables left =
-        let near, far = List.partition (fun q -> List.exists (fun i -> Poly.mentions i q) variables) left in
-        if near = [] then [] else near @ about (List.concat_map Poly.variables near) far
+        let near, far = List.partition (fun (q, _) -> List.exists (fun i -> Poly.mentions i q) variables) left in
+        if near = [] then [] else near @ about (List.concat_map (fun (q, _) -> Poly.variables q) near) far
       in
       let equations = if is_usable p then about (Poly.variables p) equations else [] in
-      let has_product q = List.exists (fun (m, _) -> Ideal.degree m > 1) (Poly.terms q) in
+      let has_product (q, _) = List.exists (fun (m, _) -> Ideal.degree m > 1) (Poly.terms q) in
       (* A search that is not short is given up, so that it takes little from the
          steps that there are for the law itself. *)
-      let steps = ref 0 in
+      let steps = ref 0 and all_steps = spend in
       let spend () =
         incr steps;
         if !steps mod 10 = 0 then spend ();
@@ -2859,11 +2861,15 @@ let by_cases ?result ?(assume = true) ?simpler ?induction w ?(letter_of = fun _ 
       &&
       match
         let inverse = Poly.sub (Poly.mul p (Poly.variable Ideal.last)) (Poly.constant Q.one) in
-        Ideal.consequences ~spend (inverse :: equations)
-        |> List.filter (fun q -> not (Poly.mentions Ideal.last q))
-        |> List.map (fun q -> (Linear.Zero, q))
+        let found =
+          Ideal.consequences ~spend ((inverse, Reason.make (Given 0)) :: equations)
+          |> List.filter (fun (q, _) -> not (Poly.mentions Ideal.last q))
+          |> List.map (fun (q, why) -> (Linear.Zero, q, why))
+        in
+        found <> []
+        && Linear.solve_from ~premises:((Zero, inverse) :: !known) ~spend:all_steps ~integer count pick (found @ given) = None
       with
-      | found -> found <> [] && not (possible (found @ !known))
+      | answer -> answer
       | exception Poly.Too_large -> false
     in
     let options p =
