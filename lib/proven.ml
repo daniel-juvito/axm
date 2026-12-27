@@ -8,7 +8,10 @@ let is_accepted (t, law) =
   match List.find_opt (fun (t', law', _) -> t' == Obj.repr t && law' == Obj.repr law) !theorems with
   | Some (_, _, yes) -> (try Lazy.force yes with Lazy.Undefined -> false (* its proof uses itself *))
   | None -> false
-let facts w law () = List.filter is_accepted (Subtype.relevant w law)
+let facts w law () =
+  let all = List.filter is_accepted (Subtype.relevant w law) in
+  let near = Subtype.nearest w law all in
+  if List.compare_lengths near all = 0 then [ all ] else [ all; near ]
 
 let shape (w : 'f Subtype.world) f : 'f Kernel_law.shape =
   match w.constant f, w.code f, w.name f with

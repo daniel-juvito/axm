@@ -1550,7 +1550,7 @@ claim(
   ...)
 ```
 
-There is nothing to write for it. The law may be used for all values of its type, such as `rev(tail(xs))` for `xs` and `[head(xs)]` for `ys` here. They are found by looking for the calls in the law, such as `rev(xs ++ ys)`, among the calls in the new one. A law without a call to a function that calls itself is not kept, because the checker knows such things without it. All others are kept, up to 1,000. For a new law only those are looked at that are about a function it uses, and at most 20 of them: first the laws in which it uses every function, and of these the last ones.
+There is nothing to write for it. The law may be used for all values of its type, such as `rev(tail(xs))` for `xs` and `[head(xs)]` for `ys` here. They are found by looking for the calls in the law, such as `rev(xs ++ ys)`, among the calls in the new one. A law without a call to a function that calls itself is not kept, because the checker knows such things without it. All others are kept, up to 1,000. For a new law only those are looked at that are about a function it uses, and at most 20 of them: first the laws in which it uses every function, and of these the last ones. If that does not lead to a proof, it is tried again without the laws that speak of a function that the new law has nothing to do with.
 
 The order matters. In the other order, both laws about `rev` still hold, but the first has a gap, and the program is rejected. That way a law can never be used in its own proof.
 
@@ -1658,6 +1658,16 @@ proof((), Group(S, op, 0))
 ```
 
 A `Theorem` is a value, so `export(product)` makes it available to other files.
+
+The library `examples/lib/theorems.axm` has theorems about lists, sums and powers. What a library proves about its functions is known in the program that imports them, without a step:
+
+```
+import("lib/theorems.axm" => Theorems(Nat, sum_to),
+  let(pyramid => fn(n, if(n = 0, 0, sum_to(n) + pyramid(n - 1))),
+    proof(n => Nat, pyramid(n) = ((n * (n + 1) * (n + 2)) / 6))))    -- a Theorem
+```
+
+These theorems are not axioms. Each has a proof in the library, and it is checked with every import.
 
 - Only `proof` makes one. `Theorem(x)` asks whether `x` is one, as `Theory(x)` does for a Theory.
 - It keeps its assumption. A theorem that assumes something impossible says nothing: `proof((n => Integer, n < n), 1 = 2)` is a `Theorem`, but it cannot show that `1 = 2`.

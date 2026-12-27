@@ -151,6 +151,12 @@ let many_laws () =
   passed (lists ^ "claim(Monoid(Nums, app, []))\n" ^ same) "Theorem";
   passed (lists ^ "claim(Monoid(Nums, app, []), " ^ same ^ ")") "Theorem";
   passed (lists ^ "monoid => proof((), Monoid(Nums, app, []))\n" ^ same) "Theorem";
+  (* A law about something else does not get in the way. *)
+  let rev = "Nums => List(Number)\nrev => fn(xs, if(xs = [], [], rev(tail(xs)) ++ [head(xs)]))\n"
+  and cat = "cats => proof((xs => Nums, ys => Nums), rev(xs ++ ys) = (rev(ys) ++ rev(xs)))\n"
+  and length = "length => proof(xs => Nums, len(rev(xs)) = len(xs))\n" in
+  List.iter (fun laws -> passed (rev ^ laws ^ "proof(xs => Nums, rev(rev(xs)) = xs)") "Theorem") [ cat; cat ^ length; length ^ cat ];
+  rejected (rev ^ length ^ "proof(xs => Nums, rev(rev(xs)) = xs)") "this proof has a gap";
   (* A question is not a claim: what a program gives does not depend on it. *)
   rejected (lists ^ "is => Monoid(Nums, app, [])\n(is, " ^ same ^ ")") "this proof has a gap"
 
@@ -5739,12 +5745,15 @@ let kernel_induction () =
     in
     if forget then Laws.theorems := [];
     let (t, law), facts = (List.hd all, fun () -> List.tl all) in
-    let r = Kernel_law.check (Laws.shape w) ~definitions:Laws.definitions ~same:w.same ~recursive:(Subtype.recursive w) ~facts ~refute:Laws.refute t law in
+    let r = Kernel_law.check (Laws.shape w) ~definitions:Laws.definitions ~same:w.same ~recursive:(Subtype.recursive w) ~facts:(fun () -> [ facts () ]) ~refute:Laws.refute t law in
     check ("the kernel, " ^ name) (Result.is_ok r = yes) (fun () -> match r with Ok () -> "it is accepted" | Error why -> why)
   in
   let at_end = "fn((xs, a), rev(xs ++ [a]) = ([a] ++ rev(xs)))" in
   helped "a law without the fact that it needs" false [];
   helped "a law with this fact" true [ ("×(List(Number), Number)", at_end) ];
+  let two_lists = "fn((xs, ys), rev(xs ++ ys) = (rev(ys) ++ rev(xs)))" in
+  helped "a law with a fact about two lists" true [ ("×(List(Number), List(Number))", two_lists) ];
+  helped "a law with a fact about too few lists" false [ ("×(List(Number), {[]})", two_lists) ];
   helped "a law with a fact about too few values" false [ ("×(List(Number), {0})", at_end) ];
   helped "a fact about nothing" false ~law:"fn(xs, size(xs) = 0)" [ ("{}", "fn(x, false)"); ("{0}", "fn(x, x = 0)") ];
   let thm = "let(t => proof((n => Nat), sum_to(n) = ((n * (n + 1)) / 2)), fn(n, claim(t(%s), true, (2 * sum_to(%s)) = (n * (n + 1)))))" in
