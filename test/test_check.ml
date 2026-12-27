@@ -3820,6 +3820,52 @@ let every_function () =
   gap "f => functions(diff(Number, {0}), Number), x => Number" "f(x) = f(x)";
   holds "f => functions(diff(Number, {0}), Number), x => Number, x ≠ 0" "f(x) = f(x)"
 
+(* Laws in which another law is about all values, sub(T, p), as a condition or as
+   what is proven. *)
+let every_value () =
+  let defs =
+    "Accuracy => fn(e, and(Number(e), e > 0)), Approx => functions(Accuracy, Number), \
+     near => fn(e, fn((a, x), and(not(e < (a - x)), not(e < (x - a))))), \
+     same => fn((x, y), sub(×(Accuracy, Accuracy), fn((d, e), near(d + e)(x(d), y(e))))), \
+     Regular => fn(x, and(Approx(x), same(x, x))), rational => fn(q, fn(e, q)), \
+     add => fn((x, y), fn(e, x(e / 2) + y(e / 2))), \
+     Positive => fn(f, sub(Accuracy, fn(e, f(e) > 0))), "
+  in
+  let law given claim = Printf.sprintf "let(%sproof((%s), %s))" defs given claim in
+  let holds given claim = passed (law given claim) "Theorem" in
+  let wrong given claim = rejected (law given claim) "the law does not hold for" in
+  let gap given claim = rejected (law given claim) "this proof has a gap" in
+  let x = "x => Approx" and xy = "x => Approx, y => Approx" and regular = "x => Regular, y => Regular" in
+  (* The condition is used for one value *)
+  holds (x ^ ", Positive(x)") "x(1) > 0";
+  holds (x ^ ", d => Accuracy, Positive(x)") "Positive(fn(e, x(e / 2) + x(e + d)))";
+  holds (xy ^ ", d => Accuracy, same(x, y)") "near(2 * d)(x(d), y(d))";
+  gap (xy ^ ", d => Accuracy, same(x, y)") "near(d)(x(d), y(d))";
+  gap (xy ^ ", d => Accuracy, same(x, y)") "x(d) = y(d)";
+  wrong (x ^ ", Positive(x)") "x(1) > 1";
+  wrong x "Positive(x)";
+  (* and for a value that shows that two others are apart *)
+  holds (xy ^ ", same(x, y)") "same(y, x)";
+  holds (xy ^ ", z => Approx, same(x, y), same(y, z)") "same(x, z)";
+  holds "q => Number, r => Number, same(rational(q), rational(r))" "not(q < r)";
+  wrong (xy ^ ", z => Approx, same(x, y)") "same(x, z)";
+  gap xy "same(x, x)";
+  wrong xy "same(x, y)";
+  wrong xy "or(same(x, y), same(y, x))";
+  wrong x "not(same(x, x))";
+  gap x "or(Positive(x), sub(Accuracy, fn(e, not(x(e) > 0))))";
+  (* A type without values: every law holds for all of them. *)
+  holds x "sub(fn(e, and(Accuracy(e), e < 0)), fn(e, x(1) > 0))";
+  wrong (x ^ ", sub(fn(e, and(Accuracy(e), e < 0)), fn(e, x(1) > 0))") "x(1) > 0";
+  (* A quotient of functions, and functions of its classes *)
+  holds regular "Regular(add(x, y))";
+  gap regular "same(add(x, y), x)";
+  let real claim = law "x => Real, y => Real, z => Real" claim |> fun law -> Printf.sprintf "let(%sReal => Regular / same, real => class(Real), plus => lift(×(Real, Real), fn((x, y), real(add(x, y)))), %s)" defs law in
+  passed (real "plus(plus(x, y), z) = plus(x, plus(y, z))") "Theorem";
+  rejected (real "plus(x, y) = plus(x, z)") "this proof has a gap";
+  rejected (Printf.sprintf "let(%sReal => Regular / same, lift(Real, fn(x, x(1))))" defs) "gives the same result for equal classes";
+  rejected (Printf.sprintf "let(%sApprox / same)" defs) "reflexivity"
+
 (* examples/lib/real.axm, and what its theorems need from the prover. The library
    is proven again for each program that takes it, so these are few. *)
 let reals () =
@@ -3848,6 +3894,9 @@ let reals () =
   let sum near_enough steps =
     Printf.sprintf "%sproof((a => Number, b => Number, x => Number, y => Number, near(1)(a, x), near(1)(b, y)), near(%s)(a + b, x + y)%s)" defs near_enough steps
   in
+  passed
+    (defs ^ "let(one => real(rational(1)), [plus(one, one) = real(rational(2)), one = zero, plus(one, negative(one)) = zero, one = real(fn(e, 1 + e))])")
+    "[true, false, true, true]";
   passed (sum "2" ", add_near(a, b, x, y, 2)") "Theorem";
   rejected (sum "1" "") "the law does not hold for";
   (* An inequality between products, together with another one *)
@@ -5949,6 +5998,6 @@ let () =
       ("alphabets", alphabets); ("unknown_lists", unknown_lists);
       ("list_induction", list_induction); ("steps", steps); ("nested", nested); ("theorems", theorems); ("products", products); ("trials", trials); ("kernel", kernel); ("kernel_laws", kernel_laws); ("kernel_induction", kernel_induction); ("kernel_structures", kernel_structures); ("kernel_check", kernel_check);
       ("squares", squares); ("hypercomplex", hypercomplex); ("derivatives", derivatives);
-      ("geometry", geometry); ("quantum", quantum); ("reals", reals); ("every_function", every_function); ("series", series); ("linear", linear); ("long_loops", long_loops);
+      ("geometry", geometry); ("quantum", quantum); ("reals", reals); ("every_function", every_function); ("every_value", every_value); ("series", series); ("linear", linear); ("long_loops", long_loops);
       ("random_loops", fun () -> random_loops 250); ("deferred", deferred) ]);
   finish "check"

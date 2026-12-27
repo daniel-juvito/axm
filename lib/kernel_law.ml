@@ -162,6 +162,7 @@ let max_runs = 10_000
 let max_steps = 20_000  (* of one run *)
 let max_choices = 100  (* in one run *)
 let max_all_steps = 1_000_000  (* of all runs for one law *)
+let max_values = 8  (* for which a hypothesis is used *)
 let max_tried = 100  (* values, where one has to be found *)
 let max_calls = 20  (* of one function inside itself *)
 
@@ -223,6 +224,11 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
   (* A function that nothing is known about, but its type. It gives the same for
      the same argument. *)
   let functions : (int, f value * f value * (f value * f value) list ref) Hashtbl.t = Hashtbl.create 8 in
+  (* Which of them may be asked now, for what that is new *)
+  let may_ask = ref (fun _ -> true) in
+  (* Is this law true for every value of this type? *)
+  let hypotheses : (f value * f value * bool) list ref = ref [] in
+  let gaps = ref [] in  (* parts of how much something fails by *)
   let lists : (int, f part) Hashtbl.t = Hashtbl.create 8 in
   (* What a recursive function gave, or what it gives where the law is taken to
      hold. Then nothing is known about the result but what the law says. *)
@@ -946,11 +952,12 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
       | _ -> stuck "a class")
     | Some_function i ->
       let a, b, given = Hashtbl.find functions i in
-      if not (truth (apply a arg)) then stuck "an argument outside the domain";
+      in_domain a arg;
       (* If it is not known that two members are the same, the results may differ. *)
       (match List.find_opt (fun (x, _) -> same_value arg x || (not (has_member arg || has_member x) && equal arg x)) !given with
        | Some (_, y) -> y
        | None when !wanted <> None -> stuck "a function of a value that is looked for"
+       | None when not (!may_ask arg) -> stuck "a new value of a function"
        | None ->
          let y = anything () in
          if not (truth (apply b y)) then raise No_such_value;
@@ -969,7 +976,7 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
           v))
     | Primitive name -> builtin name arg
     | Restricted (a, f) ->
-      if not (truth (apply a arg)) then stuck "an argument outside the domain";
+      in_domain a arg;
       apply f arg
     | Difference (a, b) -> Truth (truth (apply a arg) && not (truth (apply b arg)))
     | Carrier s -> (
@@ -1013,10 +1020,10 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
           | _ -> call ("", Known f) ~body arg go)
       | Chain fs -> List.fold_left (fun x f -> apply (known f) x) arg fs
       | On (a, f) ->
-        if not (truth (apply (known a) arg)) then stuck "an argument outside the domain";
+        in_domain (known a) arg;
         apply (known f) arg
       | Inverse_in (s, op, e) ->
-        if not (truth (apply (known s) arg)) then stuck "an argument outside the domain";
+        in_domain (known s) arg;
         find_value (known s) [ (fun y -> equal (apply (known op) (Parts [ arg; y ])) (known e)) ]
       | Quotient (s, _) -> (
         match now arg with
@@ -1030,15 +1037,15 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
         | Num _ | Chr _ | Truth _ | Parts _ | Cells _ | Tag _ -> Truth false
         | _ -> stuck "a class")
       | Theorem (t, law) ->
-        if not (truth (apply (known t) arg)) then stuck "an argument outside the domain";
+        in_domain (known t) arg;
         if not (!assuming || !trying) then assume ~own:false law arg;
         Truth true
       | Class_of q ->
         (match read q with
-         | Quotient (s, _) when truth (apply (known s) arg) -> Class (q, arg)
-         | _ -> stuck "an argument outside the domain")
+         | Quotient (s, _) -> in_domain (known s) arg; Class (q, arg)
+         | _ -> stuck "a class")
       | Lift (a, f) ->
-        if not (truth (apply (known a) arg)) then stuck "an argument outside the domain";
+        in_domain (known a) arg;
         apply (known f) (representative (known a) arg)
       | Builtin name -> builtin name arg
       | Other what -> stuck what
@@ -1384,7 +1391,121 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
   and for_all t is_true =
     separately (fun () ->
         let x = anything () in
-        if is_member t x && not (is_true x) then stuck "it may be false inside")
+        if is_member t x && not (with_gap (fun () -> is_true x)) then begin
+          use_hypotheses ();
+          stuck "it may be false inside"
+        end)
+  (* A call for something outside the domain has no result, so this has to be
+     proven, also where the call is a part of a type. *)
+  and in_domain t arg =
+    let before = !in_type in
+    in_type := false;
+    let yes =
+      Fun.protect ~finally:(fun () -> in_type := before) (fun () ->
+          proving (fun () -> with_gap (fun () -> truth (apply t arg)) || (use_hypotheses (); false)))
+    in
+    if not yes then stuck "an argument outside the domain"
+  (* If this is false, a part of how much it fails by is one of the gaps. *)
+  and with_gap is_true =
+    let before = !signs in
+    let yes = is_true () in
+    let rec last = function
+      | l when l == before -> ()
+      | (p, s) :: _ when s <> 0 && to_constant p = None -> gaps := Num (scale (Q.of_ints s 4) p) :: !gaps
+      | _ :: l -> last l
+      | [] -> ()
+    in
+    if not yes then last !signs;
+    yes
+  (* sub(t, law): in one case it is true. In the other there is a value of type
+     t for which the law is not true. *)
+  and is_true_for_all t law =
+    match List.find_opt (fun (t', law', _) -> same_value t t' && same_value law law') !hypotheses with
+    | Some (_, _, yes) -> yes
+    | None ->
+      let yes = choose [ []; [] ] = 0 in
+      hypotheses := (t, law, yes) :: !hypotheses;
+      if not (yes || !in_type || !assuming) then begin
+        let x = anything () in
+        if not (is_member t x) || with_gap (fun () -> truth (apply law x)) then raise No_such_value
+      end;
+      yes
+  (* Uses the hypotheses that are true for values that functions were asked for,
+     and then also for the gaps: if |a - b| > d, then something that is nearer to
+     both shows that they are apart. *)
+  and use_hypotheses () =
+    let gaps = List.filteri (fun i _ -> i < 2) !gaps in
+    let true_ones = List.filter (fun (_, _, yes) -> yes) !hypotheses in
+    if true_ones <> [] && not !trying then begin
+      let add_new xs x = if List.exists (same_value x) xs then xs else xs @ [ x ] in
+      let given () = Hashtbl.fold (fun _ (_, _, given) xs -> List.rev_map fst !given @ xs) functions [] in
+      let asked = List.fold_left add_new [] (List.concat_map items (given ())) in
+      let asked = List.filteri (fun i _ -> i < max_values) asked in
+      let attempt f = try Some (f ()) with Stuck _ -> None in
+      let use values is_wanted (t, law, _) =
+        let types = match now t with Tuples ts -> ts | _ -> [ t ] in
+        let rec choices = function
+          | [] -> [ [] ]
+          | t :: ts ->
+            let rest = choices ts in
+            let is_one x = attempt (fun () -> truth (apply t x)) = Some true in
+            List.concat_map (fun x -> if is_one x then List.map (List.cons x) rest else []) values
+        in
+        List.concat_map
+          (fun xs -> Option.value (attempt (fun () -> follows_from law (pack xs))) ~default:[])
+          (List.filter is_wanted (choices types))
+      in
+      let all values is_wanted =
+        (* One by one, because fewer conditions are easier to refute *)
+        List.iter
+          (fun hypothesis ->
+            match use values is_wanted hypothesis with [] -> () | facts -> ignore (choose [ facts ]))
+          true_ones
+      in
+      trying := true;
+      may_ask := (fun _ -> false);
+      all asked (fun _ -> true);
+      may_ask := (fun x -> List.exists (same_value x) gaps);
+      (* A gap can be equal to another value in this case, so this is about where it comes from. *)
+      let is_gap x = List.memq x gaps in
+      if gaps <> [] then all (asked @ gaps) (fun xs -> List.exists is_gap xs && (asked = [] || not (List.for_all is_gap xs)));
+      may_ask := (fun _ -> true);
+      trying := false
+    end
+  (* Conditions on numbers that hold because law(arg) is true. They are only read
+     from it, so that there is no case for each of them. *)
+  and follows_from law arg =
+    let value yes v = if truth v <> yes then raise No_such_value else [] in
+    let rec from_body yes ps body scope arg =
+      let args = match ps with [ _ ] -> [ arg ] | ps -> tuple (List.length ps) arg in
+      from yes { scope with vars = List.combine ps args @ scope.vars } body
+    and from_call yes f arg =
+      match now f with
+      | Lambda (ps, body, scope) -> from_body yes ps body scope arg
+      | Known g as f -> (
+        match read g with
+        | Function (ps, body, outside) when not (recursive g) -> from_body yes ps body { vars = []; outside; is_ours = false } arg
+        | _ -> value yes (apply f arg))
+      | f -> value yes (apply f arg)
+    and from yes scope (e : Ast.t) =
+      match e.node with
+      | Call (f, es) -> (
+        let f = now (eval scope f) in
+        let name = match f with Known g -> (match read g with Builtin s -> s | _ -> "") | Primitive s -> s | _ -> "" in
+        match name, es with
+        | "not", [ e ] -> from (not yes) scope e
+        | "and", _ when yes -> List.concat_map (from yes scope) es
+        | "or", _ when not yes -> List.concat_map (from yes scope) es
+        | ("<" | ">"), [ x; y ] ->
+          let x = eval scope x in
+          let y = eval scope y in
+          let p = if name = "<" then difference x y else difference y x in
+          [ (if yes then negative p else (Not_positive, scale Q.minus_one p)) ]
+        | "", _ -> from_call yes f (pack (List.map (eval scope) es))
+        | _ -> value yes (eval scope e))
+      | _ -> value yes (eval scope e)
+    in
+    from_call true law arg
   (* As for the value of the law itself: if there is an error in the type, x is
      not in it. Not while something is tried, because that would end the case. *)
   and is_member t x =
@@ -1600,6 +1721,7 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
       | Common (t :: conditions), Map ([], None) ->
         ignore (find_value t (List.map (fun c y -> truth (apply c y)) conditions));
         Truth false
+      | a, b when not !trying -> Truth (is_true_for_all a b)
       | a, b -> for_all a (fun x -> truth (apply b x)); Truth true)
     | ("just" | "ok" | "err" | "left" | "right"), v, _ -> Tag (name, v)
     | "tag", Tag (s, _), _ -> text s
@@ -1707,7 +1829,7 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
       calls := [];
       whole_law := Some (resolved v);
       first_calls := [];
-      truth (apply (known b) v)
+      with_gap (fun () -> truth (apply (known b) v)) || (use_hypotheses (); false)
     end
     else true
   in
