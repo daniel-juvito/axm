@@ -62,6 +62,8 @@ CI runs the build, the tests and the examples on every pull request and on every
 
 `examples/lib/linear.axm` solves linear equations exactly: elimination, rank and inverse over any field, and over the numbers the pseudo-inverse and least squares, so that `fit(1, points)` is the best line through measurements. `examples/linear.axm` shows it, and proves for three measurements at fixed places that every other line has a larger error.
 
+`examples/lib/algebraic.axm` has square roots without rounding. `adjoin(rationals, 2)` is the field of the numbers `a + b√2`, and `adjoin` works on its own results too, so that `√2 + √3` and `√(2 + √2)` are exact numbers that can be compared. `examples/algebraic.axm` shows it, finds the golden ratio among singular values, and proves that `√2` is not a fraction.
+
 `examples/lib/series.axm` has formal power series, as lists of coefficients that may go on forever: products, `reciprocal`, `to_power`, infinite products, slopes and integrals, over the numbers or over any ring. `examples/series.axm` counts with them. `examples/string_theory.axm` builds on them: why strings need 26 or 10 dimensions, their numbers of states, and the Virasoro algebra. It says which parts are assumed from physics.
 
 ## Documents
