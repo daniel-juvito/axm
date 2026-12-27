@@ -82,5 +82,5 @@ let(
   exponential_zero => proof((q => Number, r => Number, q = 0, r = 1), exponential(real(rational(q))) = real(rational(r)),
      (rational_regular(q), rational_regular(r), exp_regular(rational(q)), exp_zero(q, r))),
 
-  export(cap, inner, cap_nat, cap_is, inner_at, long, exp, exp_regular, exp_same, exp_zero, exponential, exponential_is, exponential_zero)
+  export(cap, inner, cap_nat, cap_is, inner_at, long, least, least_is, least_near, point_near, turned_same, value_at, before, zero_value, cap_one, exp, exp_regular, exp_same, exp_zero, exponential, exponential_is, exponential_zero)
 )))))
