@@ -29,12 +29,14 @@ sh test/examples.sh    # run every program in examples/
 dune exec bin/main.exe                       # REPL
 dune exec bin/main.exe examples/tour.axm     # check and run a file
 dune exec bin/main.exe file.axm a b          # with the arguments a and b
-dune exec bin/main.exe check examples/tour.axm    # only check it
+dune exec bin/main.exe check examples/tour.axm    # only check it, with the kernel
 ```
 
 `dune test` runs the groups of `test/test_check.ml` at the same time, one for each processor. To run only some of them, name them: `cd test && ../_build/default/test/test_check.exe laws steps`. CI runs the slow groups in a job of their own; they are listed in `.github/workflows/ci.yml`.
 
 A file is checked before it runs. A program that certainly fails is rejected; code that may fail gives a warning and the program still runs. A division, `head` or `get` that is not proven safe is such a warning.
+
+`axm check` also gives everything that counts as proven to the kernel, a separate part that checks proofs. A proof that the kernel cannot follow yet is a warning. This takes longer, so running a file does not do it.
 
 A file is one expression. Running it checks its claims and then looks at its value: an effect is run, a function is called with the arguments as a list of texts, and anything else is printed. A library ends in `export(x, y)`, which gives a Theory with those names. `examples/hello.axm` ends in an error on purpose, to show `err` stopping a sequence.
 
@@ -83,8 +85,9 @@ CI runs the build, the tests and the examples on every pull request and on every
 | `lib/poly.ml` | Polynomials, for laws about numbers |
 | `lib/linear.ml` | Whether conditions on numbers can hold together |
 | `lib/reason.ml` | Why conditions on numbers cannot hold, written down for the kernel |
-| `lib/kernel.ml` | Checks those reasons, without any code of the prover. Only the tests use it so far |
+| `lib/kernel.ml` | Checks those reasons, without any code of the prover |
 | `lib/kernel_law.ml` | Runs a law for all values, and only leaves out a case for a reason that the kernel accepts |
+| `lib/proven.ml` | Gives the kernel what counts as proven, for `axm check` and for the tests |
 | `lib/structure.ml` | The laws of Semigroup, Group and the like, and claims about them |
 | `lib/check.ml` | The checker: rejected, warned or passed |
 | `lib/range.ml` | What the checker knows about a number |

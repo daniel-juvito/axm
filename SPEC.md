@@ -1104,6 +1104,8 @@ A program is checked before it runs. There are three answers:
 | warning | some code would fail if it were reached, or fails for some of the values it may get | it runs |
 | passed | nothing to report | it runs |
 
+`axm check` gives every proof to a second, separate checker as well, the *kernel*. A proof that the kernel cannot follow yet is a warning, for example of a law about some recursive functions. Running a file does not ask the kernel, so it does not give this warning.
+
 A rejected program really fails: running it anyway gives the same error, unless something else, such as a missing file, fails first. So code that may never run is not a reason to reject:
 
 ```

@@ -5503,6 +5503,36 @@ let kernel_structures () =
       ("Tagged", "fn(m, match(map((\"a\", fn(x, true)), (\"b\", fn(x, true))), m))");
       ("{1}", "fn(x, sub(fn(y, and(Number(y), head(lmap(fn(n, x / n), [1, y])) = 1)), fn(y, y ≠ 0)))") ]
 
+(* `axm check` gives what is proven to the kernel. Running a file does not. *)
+let kernel_check () =
+  let verdict ~kernel src =
+    Out_channel.with_open_bin (Lazy.force temp) (fun oc -> output_string oc src);
+    Check.file ~kernel (Lazy.force temp)
+  in
+  let texts = function Check.Passed -> [] | Warned is -> List.map (fun (i : Check.issue) -> i.text) is | Rejected i -> [ "rejected: " ^ i.text ] in
+  let gives src ~plain ~checked =
+    List.iter
+      (fun (kernel, want) ->
+        let got = texts (verdict ~kernel src) in
+        check (Printf.sprintf "with%s the kernel: %s" (if kernel then "" else "out") src)
+          (List.length got = List.length want && List.for_all2 contains got want)
+          (fun () -> "got: " ^ String.concat "; " got))
+      [ (false, plain); (true, checked); (false, plain) ]
+  in
+  let hidden = "the kernel cannot follow the proof yet: a recursive function" in
+  let pascal =
+    "let(choose => on(×(Number, Integer), fn((n, k), if(k < 0, 0, if(k = 0, 1, (choose(n - 1, k - 1) * n) / k)))), claim(proof((n => Number, k => {0, 1, 2, 3, 4, 5, 6}), choose(n + 1, k) = (choose(n, k) + choose(n, k - 1))), "
+  in
+  gives "claim(proof(x => Number, (x + x) = (2 * x)), 1)" ~plain:[] ~checked:[];
+  gives "claim(Group(Number, +, 0), 1)" ~plain:[] ~checked:[];
+  gives "claim(Functor(Axm, Axm, List, fn(f, fn(xs, lmap(f, xs)))), 1)" ~plain:[] ~checked:[];
+  gives (pascal ^ "1))") ~plain:[] ~checked:[ hidden ];
+  (* Next to other warnings, in the order of the program *)
+  gives (pascal ^ "map((1, 1), (2, 1 / 0))(1)))") ~plain:[ "division by zero" ] ~checked:[ hidden; "division by zero" ];
+  (* What is rejected stays that way. *)
+  gives "claim(proof(x => Number, (x + x) = (3 * x)), 1)" ~plain:[ "rejected: " ] ~checked:[ "rejected: " ];
+  gives (pascal ^ "1 / 0))") ~plain:[ "rejected: division by zero" ] ~checked:[ "rejected: division by zero" ]
+
 (* Lists of any length, recursive functions and recursive types. The laws that
    are false come with a value for which running them does not give `true`. *)
 let kernel_induction () =
@@ -5679,7 +5709,7 @@ let () =
       ("random_subtypes", random_subtypes); ("laws", laws);
       ("endings", endings); ("sessions", sessions); ("subgroups", subgroups); ("metrics", metrics);
       ("alphabets", alphabets); ("unknown_lists", unknown_lists);
-      ("list_induction", list_induction); ("steps", steps); ("nested", nested); ("theorems", theorems); ("products", products); ("trials", trials); ("kernel", kernel); ("kernel_laws", kernel_laws); ("kernel_induction", kernel_induction); ("kernel_structures", kernel_structures);
+      ("list_induction", list_induction); ("steps", steps); ("nested", nested); ("theorems", theorems); ("products", products); ("trials", trials); ("kernel", kernel); ("kernel_laws", kernel_laws); ("kernel_induction", kernel_induction); ("kernel_structures", kernel_structures); ("kernel_check", kernel_check);
       ("squares", squares); ("hypercomplex", hypercomplex); ("derivatives", derivatives);
       ("geometry", geometry); ("quantum", quantum); ("series", series); ("linear", linear); ("long_loops", long_loops);
       ("random_loops", fun () -> random_loops 250); ("deferred", deferred) ]);
