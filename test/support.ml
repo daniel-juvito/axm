@@ -1,6 +1,6 @@
 open Axm
 
-let () = Trial.start (); Records.start ()
+let () = Laws.start (); Records.start ()
 
 let failures = ref 0
 let total = ref 0
@@ -16,8 +16,9 @@ let check name ok detail =
 let conclude name =
   Trial.report name;
   Records.report name;
+  Laws.report name;
   List.iteri (fun i w -> if i < 20 then check "proven" false (fun () -> w)) (List.rev !Trial.wrong);
-  List.iteri (fun i w -> if i < 20 then check "reason" false (fun () -> w)) (List.rev !Records.wrong)
+  List.iteri (fun i w -> if i < 20 then check "reason" false (fun () -> w)) (List.rev !Records.wrong @ !Laws.wrong)
 
 let finish suite =
   conclude suite;

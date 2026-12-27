@@ -5231,6 +5231,57 @@ let kernel () =
     (Split (line (-1) 0, case 0, case 1));
   wrong "cases, a fact of the other case" ~whole odd [] (Split (line (-1) 0, case 0, { (case 1) with finish = False 4 }))
 
+(* Laws that the kernel runs itself. With reasons that are wrong, it must not
+   accept any. *)
+let kernel_laws () =
+  let ctx = Interp.create (fst (recorder [])) in
+  let m = Value.new_module "." in
+  let value src = Eval.eval ctx (Interp.env_of m) (Parser.file "" src) in
+  let w = Builtins.predicates ctx in
+  let answer refute t law = Kernel_law.check (Laws.shape w) ~refute (value t) (value law) in
+  let nonsense ~whole:_ conditions = Some { Kernel.steps = []; finish = False (List.length conditions - 1) } in
+  let law yes (t, law) =
+    let name = Printf.sprintf "the kernel runs: %s, %s" t law in
+    let r = answer Laws.refute t law in
+    check name (Result.is_ok r = yes) (fun () -> match r with Ok () -> "it is accepted" | Error why -> why);
+    check (name ^ ", without reasons") (yes || answer (fun ~whole:_ _ -> None) t law <> Ok ()) (fun () -> "it is accepted");
+    check (name ^ ", with wrong reasons") (yes || answer nonsense t law <> Ok ()) (fun () -> "it is accepted")
+  in
+  let n = "Number" and i = "Integer" and nn = "product(Number, Number)" and ii = "product(Integer, Integer)" in
+  List.iter (law true)
+    [ (n, "fn(x, ((x * x) + x + 1) > 0)"); (i, "fn(n, (2 * n) ≠ 1)"); (nn, "fn((x, y), ((x + y) * (x - y)) = ((x * x) - (y * y)))");
+      (n, "fn(x, abs(x) > -1)"); (n, "fn(x, if(x < 0, -(0, x), x) = abs(x))"); (nn, "fn((x, y), or(x < y, x = y, x > y))");
+      (i, "fn(n, mod((2 * n * n) + 1, 2) = 1)"); (i, "fn(n, n = ((5 * div(n, 5)) + mod(n, 5)))"); (i, "fn(n, n = (mod(n, -5) - (5 * div(n, -5))))");
+      (n, "fn(x, and(mod(x, 3) < 3, mod(x, 3) > -1))"); (n, "Number"); (i, "Number"); (i, "fn(n, Integer((n / 2) + (n / 2)))");
+      ("fn(x, and(Number(x), mod(x, 2) = 0))", "fn(x, Integer(x / 2))"); ("diff(Number, {0})", "fn(x, (x / x) = 1)");
+      ("diff(Number, {0})", "fn(x, ((1 / x) > 0) = (x > 0))"); ("fn(x, and(Number(x), x > 1))", "fn(x, (1 / x) < 1)");
+      (nn, "fn((x, y), or(not(and(x > 0, y > 0)), (x * y) > 0))"); (nn, "fn((x, y), or((x * y) ≠ 0, x = 0, y = 0))");
+      ("{1, 2, 3}", "fn(x, (x * x) < 10)"); ("{1, 2}", "{1, 2, 3}"); ("product({1, 2}, {3, 4})", "fn((x, y), x < y)");
+      ("{true, false}", "fn(b, not(not(b)) = b)"); ("Char", "fn(c, code(c) > -1)"); ("Char", "fn(c, c = c)");
+      ("fn(x, or(Number(x), x = ()))", "fn(x, or(x = (), Number(x)))"); (n, "fn(x, map((0, true), (_, x ≠ 0))(x))");
+      (n, "fn(x, (x(+)(1)) = (x + 1))"); (n, "fn(x, (x(-)(1, 2)) = (x - 3))"); (nn, "fn(p, p = swap(swap(p)))");
+      (n, "fn(x, fn(y, (y + x) > y)((x * x) + 1) = (x > 0))"); (n, "fn(x, (x, 1) ≠ (x, 2))"); (n, "fn(x, [x, 1] ≠ [x])");
+      (i, "fn(n, or(n < 1, n > 0))"); (n, "fn(x, on(Number, fn(y, y = y))(x))"); (n, "fn(x, List(Number)([x, 1]))");
+      (ii, "fn((n, m), Integer((n * m) + 1))"); ("{}", "fn(x, false)"); ("fn(x, and(Number(x), x < 0, x > 0))", "fn(x, false)");
+      ("diff(Number, {0})", "fn(x, ((1 / x) * (1 / x)) > 0)"); (nn, "fn((x, y), or(not(y > 0), x = 0, (x * x * y) > 0))"); (n, "fn(x, x ≠ (x, 1))");
+      (n, "fn(x, claim(x = x, true))") ];
+  List.iter (law false)
+    [ (n, "fn(x, ((x * x) + (2 * x) + 1) > 0)"); (n, "fn(x, (2 * x) ≠ 1)"); (nn, "fn((x, y), ((x + y) * (x + y)) = ((x * x) + (y * y)))");
+      (n, "fn(x, abs(x) > 0)"); (n, "fn(x, if(x < 0, x, x) = abs(x))"); (nn, "fn((x, y), or(x < y, x > y))");
+      (i, "fn(n, mod(n * (n + 1), 3) = 0)"); (i, "fn(n, n = ((5 * div(n, 5)) + mod(n, 4)))"); (n, "fn(x, mod(x, 3) < 2)"); (n, "fn(x, mod(x, 3) > 0)");
+      (i, "fn(n, mod(n, 3) > 0)"); (n, "Integer"); (i, "fn(n, Integer(n / 2))"); (n, "fn(x, or(Integer(x), Integer(x + (1 / 2))))");
+      (n, "fn(x, (x / x) = 1)"); ("diff(Number, {0})", "fn(x, (1 / x) > 0)"); ("fn(x, and(Number(x), x < 1))", "fn(x, or(x = 0, (1 / x) > 1))");
+      ("diff(Number, {0})", "fn(x, (1 / x) ≠ x)"); (nn, "fn((x, y), or(not(and(x < 0, y < 0)), (x * y) < 0))"); (nn, "fn((x, y), or((x * y) ≠ 0, x = 0))");
+      (n, "fn(x, (x * x * x) > -1)"); ("{1, 2, 3}", "fn(x, (x * x) < 9)"); ("{1, 2, 3}", "{1, 2}"); ("product({1, 2}, {2, 4})", "fn((x, y), x < y)");
+      ("{true, false}", "fn(b, b)"); ("{true, false}", "fn(b, not(b))"); ("Char", "fn(c, code(c) > 0)"); ("fn(_, true)", "fn(x, or(x = (), Number(x)))"); ("fn(_, true)", n);
+      ("fn(_, true)", "fn(x, not(Integer(x)))"); ("fn(_, true)", "fn(x, not(Char(x)))"); ("fn(_, true)", "fn(x, not(product(Number, Number)(x)))"); ("fn(_, true)", "fn(x, x ≠ 7)");
+      ("fn(x, x ≠ 1)", "fn(x, or(not(Number(x)), x ≠ 2))"); ("fn(_, true)", "fn(x, x ≠ true)");
+      (n, "fn(x, map((0, false), (_, true))(x))"); (n, "fn(x, map((0, true))(x))"); (n, "fn(x, (x(-)(1, 2)) = (x - 2))"); (nn, "fn(p, p = swap(p))");
+      (n, "fn(x, (x, 1) = (1, x))"); (n, "fn(x, x)"); (n, "fn(x, and(true, x))"); (n, "fn((x, y), true)"); (n, "fn(x, and(true, (1 / 0) = x))");
+      (n, "fn(x, on(Integer, fn(y, true))(x))"); (n, "fn(x, List(Integer)([x, 1]))"); (n, "fn(x, fn(f, f(f, x))(fn((f, y), f(f, y))) = x)"); ("diff(Number, {0})", "fn(x, (1 / x) = 1)"); (i, "fn(n, div(n, 2) = div(n, 3))");
+      (i, "fn(n, div(n, 2) = div(n + 1, 2))"); ("fn(_, true)", "fn(x, or(Number(x), not(Char(x))))"); ("Char", "fn(c, code(c) < 1)");
+      (n, "fn(x, claim(x = 1, true))"); (n, "fn(x, product(Number, Integer)((x, x)))"); ("{1}", "map((1, false), (_, true))"); (n, "fn(x, Number((x, 1)))") ]
+
 (* With names of groups as arguments, only those run. The slow ones come first, so
    that none of them is left alone at the end. *)
 let () =
@@ -5248,7 +5299,7 @@ let () =
       ("random_subtypes", random_subtypes); ("laws", laws);
       ("endings", endings); ("sessions", sessions); ("subgroups", subgroups); ("metrics", metrics);
       ("alphabets", alphabets); ("unknown_lists", unknown_lists);
-      ("list_induction", list_induction); ("steps", steps); ("nested", nested); ("theorems", theorems); ("products", products); ("trials", trials); ("kernel", kernel);
+      ("list_induction", list_induction); ("steps", steps); ("nested", nested); ("theorems", theorems); ("products", products); ("trials", trials); ("kernel", kernel); ("kernel_laws", kernel_laws);
       ("squares", squares); ("hypercomplex", hypercomplex); ("derivatives", derivatives);
       ("geometry", geometry); ("quantum", quantum); ("series", series); ("linear", linear); ("long_loops", long_loops);
       ("random_loops", fun () -> random_loops 250); ("deferred", deferred) ]);

@@ -95,12 +95,13 @@ let distinct conditions =
   List.rev
     (List.fold_left (fun acc c -> if List.exists (same c) acc then acc else c :: acc) [] conditions)
 
-(* Values for the variables below n that meet the conditions, or None if there
-   are none. [integer i] says whether variable i is a whole number. [pick i lo hi] chooses a value for variable i between two
-   bounds. Products are not checked, so for conditions that are not linear the
-   values are only a guess. [spend] is called for every step. Each condition comes
-   with the reason why it follows from the premises. *)
-let solve_from ~premises ~spend ~integer n pick conditions =
+(* Values for the variables below n that meet the conditions, or the reason why
+   there are none. [integer i] says whether variable i is a whole number.
+   [pick i lo hi] chooses a value for variable i between two bounds. Products are
+   not checked, so for conditions that are not linear the values are only a
+   guess. [spend] is called for every step. Each condition comes with the reason
+   why it follows from the premises. *)
+let values_or_reason ~premises ~spend ~integer n pick conditions =
   let last =
     let variables (_, p, _) = List.concat_map (fun (m, _) -> List.map fst m) (Poly.terms p) in
     List.fold_left max (n - 1) (List.concat_map variables conditions)
@@ -323,10 +324,16 @@ let solve_from ~premises ~spend ~integer n pick conditions =
     end
   in
   match go conditions with
-  | given -> Some (List.init n (fun i -> given_to given [ (i, 1) ]))
+  | given -> Ok (List.init n (fun i -> given_to given [ (i, 1) ]))
   | exception Impossible why ->
-    !refuted ~whole:(fun i -> i >= 0 && i <= last && integer i) premises
-      (lazy (Reason.to_kernel ~names:!names ~conditions:(List.length premises) why));
+    Error (lazy (Reason.to_kernel ~names:!names ~conditions:(List.length premises) why))
+
+(* The same without the reason, which only the tests look at. *)
+let solve_from ~premises ~spend ~integer n pick conditions =
+  match values_or_reason ~premises ~spend ~integer n pick conditions with
+  | Ok values -> Some values
+  | Error proof ->
+    !refuted ~whole:(fun i -> i >= 0 && integer i) premises proof;
     None
 
 (* The conditions as they are given, with that as their reason. The first one
