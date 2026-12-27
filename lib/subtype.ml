@@ -1000,6 +1000,14 @@ and 'f scope = { vars : (string * 'f term) list; outside : Ast.t -> 'f option }
 
 exception No_answer
 exception Ruled_out  (* no values are like this *)
+(* Is only something followed that has one possible answer to every question? *)
+let certain = ref false
+let ahead = ref true  (* are calls followed in this way? *)
+exception Uncertain
+let further = ref false  (* are the calls that are left looked into, case by case? *)
+let max_looks = 6  (* results of calls that are looked into, one call further *)
+let max_certain = 40  (* calls that are followed in this way, inside each other *)
+
 exception Step_holds  (* the step that is to be proven, see [steps] *)
 
 let same_value = equal
@@ -1461,7 +1469,7 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
   let splits = ref 0 in
   (* For induction: the results that are not computed, with their variables,
      the calls that were followed, and what equations say about variables. *)
-  let results = ref [] and followed = ref [] and unfolds = ref 0 in
+  let results = ref [] and followed = ref [] and unfolds = ref 0 and surely = ref 0 in
   (* What the calls that were followed gave, and those that have not ended. *)
   let given = ref [] and active = ref [] in
   let rewrites = ref [] and learning = ref false in
@@ -1931,7 +1939,7 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
           | Some i when calls_itself f -> (
             let args = match ps with [ _ ] -> [ arg ] | _ -> items arg in
             if List.compare_lengths ps args <> 0 then raise No_answer;
-            match without_following i f args with Some result -> result | None -> remember args)
+            match without_following i f args follow with Some result -> result | None -> remember args)
           | _ -> follow ())
         | None -> (
           match w.name f, induction, items arg with
@@ -2081,7 +2089,7 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
       yes
   (* What a recursive function gives, if its result is known already or need not
      be: for arguments below n, and inside a call of the same function. *)
-  and without_following i f args =
+  and without_following i f args follow =
     let known (g, given, _) =
       same_function w f g && List.compare_lengths args given = 0 && List.for_all2 same_arg args given
     in
@@ -2130,7 +2138,11 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
       in
       match found with
       | Some kind ->
-        let t = some_of kind in
+        let t =
+          match if i.proving = None then followed_surely f args follow else None with
+          | Some t -> t
+          | None -> some_of kind
+        in
         results := (f, args, t) :: !results;
         Some t
       | None ->
@@ -2138,6 +2150,22 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
         if !unfolds > max_unfolds then raise No_answer;
         follows f args;
         None)
+  (* What this call gives if there is only one way that it can go, as for
+     v2((4 * n) + 2). [follow] goes one call further, which ends in the same way,
+     or in a call with a result that is not known. *)
+  and followed_surely f args follow =
+    if (not !ahead) || !surely >= max_certain then None
+    else begin
+      let before = !certain in
+      certain := true;
+      incr surely;
+      let t =
+        Fun.protect ~finally:(fun () -> certain := before; decr surely)
+          (fun () -> try Some (follow ()) with Uncertain | No_answer -> None)
+      in
+      if t <> None then follows f args;
+      t
+    end
   (* What gets smaller: a number, or the length of a list. *)
   and size = function
     | Poly p -> p
@@ -2708,6 +2736,50 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
     if i.smaller_cases then go [];
     if i.facts <> [] then go_facts []
   in
+  let looked_into = ref [] in
+  let look_further () =
+    let is_open (f, args, t) =
+      (match t with Poly p -> Poly.to_variable p <> None | _ -> false)
+      && not (List.exists (fun (g, given) -> w.same f g && List.for_all2 same_arg args given) !looked_into)
+    in
+    let look (f, args, t) =
+      looked_into := (f, args) :: !looked_into;
+      match w.code f with
+      | Some (ps, body, outside) -> (
+        let before = !active in
+        active := f :: before;
+        match
+          Fun.protect ~finally:(fun () -> active := before) (fun () ->
+              equal t (enter ps body { vars = []; outside } (pack args)))
+        with
+        | Some false -> raise Ruled_out
+        | _ | (exception No_answer) -> ())
+      | None -> ()
+    in
+    (* Two calls with arguments that have to be equal, such as div(3 * n, 2) and
+       3 * div(n, 2) for an even n, give the same. *)
+    let equal_now p q =
+      let d = rewritten (Poly.sub p q) in
+      Poly.is_zero d
+      || Poly.to_constant d = None && whole d
+         && surely_negative (Poly.sub d (Poly.constant Q.one))
+         && surely_negative (Poly.sub (Poly.neg d) (Poly.constant Q.one))
+    in
+    let rec same_calls = function
+      | [] -> ()
+      | (f, args, t) :: rest ->
+        List.iter
+          (fun (g, given, t') ->
+            if same_function w f g && List.compare_lengths args given = 0
+               && (not (List.for_all2 same_arg args given))
+               && List.for_all2 (same_term w ~poly:equal_now ~word) args given
+            then match equal t t' with Some false -> raise Ruled_out | _ | (exception No_answer) -> ())
+          rest;
+        same_calls rest
+    in
+    same_calls !results;
+    List.rev !results |> List.filter is_open |> List.filteri (fun i _ -> i < max_looks) |> List.iter look
+  in
   match induction with
   | None -> answer ()
   | Some ({ proving = Some goal; _ } as i) -> (
@@ -2754,11 +2826,21 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
          tried alone first. *)
       let first = i.smaller_cases && smaller ~complete:true i <> [] in
       use ~complete:first i;
-      match answer () with
-      | Some true -> Some true
-      | None when not i.smaller_cases -> use i; answer ()
-      | _ when first -> use i; answer ()
-      | r -> r))
+      let answered =
+        match answer () with
+        | Some true -> Some true
+        | None when not i.smaller_cases -> use i; answer ()
+        | _ when first -> use i; answer ()
+        | r -> r
+      in
+      if answered = Some true || not !further then answered
+      else begin
+        (* The last thing to try is to look one call further, case by case. *)
+        look_further ();
+        match answer () with
+        | Some true -> Some true
+        | _ -> look_further (); answer ()
+      end))
 
 (* What a range says about variable i: all conditions of one of these. *)
 let conditions i r =
@@ -2847,6 +2929,13 @@ let by_cases ?result ?(assume = true) ?simpler ?induction w ?(letter_of = fun _ 
     in
     let choose options =
       let question = List.map fst options in
+      if !certain then
+        (* This is no choice, so it does not have to be told to later runs. *)
+        match List.filter (fun (conditions, _) -> possible (conditions @ !known)) options with
+        | [ (conditions, answer) ] -> known := conditions @ !known; answer
+        | [] -> raise Ruled_out
+        | _ -> raise Uncertain
+      else
       let take n =
         made := (n, question) :: !made;
         let conditions, answer = List.nth options n in
@@ -3075,7 +3164,8 @@ let by_cases ?result ?(assume = true) ?simpler ?induction w ?(letter_of = fun _ 
     | [] -> !proven && in_time ()
     | choices :: rest ->
       incr runs;
-      if !stop || !runs > max_runs || !work > max_work then false
+      (* That makes many cases, so then one that fails is enough. *)
+      if !stop || (!further && not !proven) || !runs > max_runs || !work > max_work then false
       else begin
         left := rest;
         match run choices with
@@ -3428,7 +3518,28 @@ let induction_for w a b form =
     let before = !used_up in
     used_up := false;
     (* What does not help can also be in the way. *)
-    let proven = proven_with facts || (match near with Some laws -> proven_with (facts_of w laws) | None -> false) in
+    let near = Option.map (fun laws -> lazy (facts_of w laws)) near in
+    let proven_by () = proven_with facts || (match near with Some facts -> proven_with (Lazy.force facts) | None -> false) in
+    (* Another way gets its own work, a part of what there is for all together. *)
+    let again way =
+      let spent = !total in
+      total := min spent (max_total / 10);
+      Fun.protect ~finally:(fun () -> total := max !total spent) way
+    in
+    let with_flag flag value way =
+      let before = !flag in
+      flag := value;
+      Fun.protect ~finally:(fun () -> flag := before) way
+    in
+    let all_ways () =
+      proven_by ()
+      || again (fun () ->
+             with_flag further true (fun () -> (facts <> [] && proven_with []) || proven_by ()))
+      (* To follow calls ahead says more about them, but hides the call that a law
+         is about, so without it there may be a proof too. *)
+      || (facts <> [] && !ahead && again (fun () -> with_flag ahead false proven_by))
+    in
+    let proven = with_flag further false all_ways in
     let no_more = !used_up in
     used_up := before;
     if proven then `Proven

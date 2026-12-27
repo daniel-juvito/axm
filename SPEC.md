@@ -1523,6 +1523,15 @@ The functions in the law must have a result for all these numbers and lists. The
 
 The checker also finds out if all results are whole numbers, and if they are 0 or more. So a call can stand in the argument of another one, as in `v2(v2(n))` for a `v2` that only ends if its argument is not negative, without a law such as `v2(n) > -1` before it.
 
+A call is followed as long as there is only one way for it to go. So `v2(8 * n)` is `3 + v2(n)`, and `v2(n + 1)` is 1 if `mod(n, 4)` is 1. Two calls with arguments that have to be equal give the same, as `v2(2 * n) = v2(3 * m)` if `2 * n` is `3 * m`. If that is not enough for a proof, the calls that are left are looked into once more, case by case:
+
+```
+v2 => fn(n, if(n < 1, 0, if(mod(n, 2) = 0, 1 + v2(div(n, 2)), 0)))
+
+proof(n => Natural, v2(3 * n) = v2(n))                                       -- passed
+proof((n => Natural, mod(n, 2) = 1), (v2(n + 1) = 1) = (mod(n, 4) = 1))      -- passed
+```
+
 If the induction does not succeed, that says nothing about the law. The error says how far it came:
 
 ```

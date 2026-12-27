@@ -165,7 +165,8 @@ let many_laws () =
   and cat = "cats => proof((xs => Nums, ys => Nums), rev(xs ++ ys) = (rev(ys) ++ rev(xs)))\n"
   and length = "length => proof(xs => Nums, len(rev(xs)) = len(xs))\n" in
   List.iter (fun laws -> passed (rev ^ laws ^ "proof(xs => Nums, rev(rev(xs)) = xs)") "Theorem") [ cat; cat ^ length; length ^ cat ];
-  rejected (rev ^ length ^ "proof(xs => Nums, rev(rev(xs)) = xs)") "this proof has a gap";
+  passed (rev ^ length ^ "proof(xs => Nums, rev(rev(xs)) = xs)") "Theorem";
+  rejected (rev ^ "proof(xs => Nums, rev(rev(xs)) = xs)") "this proof has a gap";
   (* A question is not a claim: what a program gives does not depend on it. *)
   rejected (lists ^ "is => Monoid(Nums, app, [])\n(is, " ^ same ^ ")") "this proof has a gap"
 
@@ -3526,8 +3527,7 @@ let metrics () =
   is (every_length "Number, n), hamming") "Theorem";
   no (every_length "Number, n), fn((x, y), hamming(x, y) + 1)") "the law does not hold for Number 0";
   is "proof(_ => {0}, Metric(Word(Char, 1), hamming))" "Theorem";
-  (* Here the limit is reached in the middle of a proof by cases. *)
-  rejected (defs ^ "proof(_ => {0, 1, 2, 3}, Metric(Word(Char, 1), hamming))") "this proof has a gap";
+  is "proof(_ => {0, 1, 2, 3}, Metric(Word(Char, 1), hamming))" "Theorem";
   is "proof(_ => {0}, Metric(Word({'a', 'b'}, 2), hamming))" "Theorem"
 
 (* Laws about sums of squares, and about inverses. *)
@@ -4290,6 +4290,21 @@ let induction () =
      same => proof((x => Nat, y => Nat, x = y), exact(x) = exact(y)), \
      sum => fn(n, odd_part(bits(div(n, 8))) + bits(div(n, 2))), \
      proof(n => Nat, exact(sum(n)) = exact(sum(n)), (positive(n), same(sum(n), sum(n)))))";
+  (* A call inside a call is followed as far as there is only one way to go. *)
+  ok_nested "proof(n => Pos, exact(8 * n) = (3 + exact(n)))";
+  ok_nested "proof((n => Nat, mod(n, 4) = 1), exact(n + 1) = 1)";
+  ok_nested
+    "let(part => fn(n, div(n + 1, pow2(exact(n + 1)))), \
+     proof((n => Nat, mod(n, 8) = 5), exact(part(n) + 1) = exact(part(n) + 1)))";
+  (* If that is not enough, one more call is looked into, case by case. *)
+  ok_nested "proof((n => Nat, mod(n, 2) = 1), (exact(n + 1) = 1) = (mod(n, 4) = 1))";
+  ok_nested "proof((n => Nat, mod(n, 8) = 5, exact(n - 5) = 3), mod(n, 16) = 13)";
+  rejected (defs ^ nested ^ "proof((n => Nat, mod(n, 8) = 5, exact(n - 5) = 4), mod(n, 16) = 13)") "";
+  (* Calls with arguments that have to be equal give the same. *)
+  ok_nested "proof((n => Pos, m => Pos, (2 * n) = (3 * m)), exact(2 * n) = exact(3 * m))";
+  ok_nested "proof(n => Nat, exact(3 * n) = exact(n))";
+  rejected (defs ^ nested ^ "proof((n => Pos, m => Pos, (2 * n) = (3 * m)), exact(2 * n) = exact(6 * m))") "the law does not hold for";
+  rejected (defs ^ nested ^ "proof(n => Nat, exact(6 * n) = exact(n))") "the law does not hold for";
   rejected (defs ^ nested ^ "proof(n => Nat, down(n) > -1)") "the law does not hold for";
   rejected ("lost_half => fn(n, lost_half(n / 2) + 1)\n" ^ law "Pos" "fn(n, lost_half(2 * n) = lost_half(2 * n))") "this proof has a gap";
   ok "Nat" "fn(n, (2 * sum_to(n)) = (n * (n + 1)))";
@@ -4817,7 +4832,8 @@ let lemmas () =
       passed (with_laws laws "proof(k => Nat, twos((12 * k) + 4) = (2 + twos((3 * k) + 1)))") "1")
     [ [ doubled; odd; low ]; [ doubled; low; odd ]; [ odd; doubled; low ]; [ odd; low; doubled ]; [ low; doubled; odd ]; [ low; odd; doubled ] ];
   passed (with_laws [ doubled; low ] "proof((k => Pos, twos(8 * k) = 3), twos(k) = 0)") "1";
-  rejected (with_laws [ doubled; low ] "proof(q => Nat, twos((24 * q) + 16) > 2)") "all 12 uses of the laws before it were taken";
+  passed (with_laws [ doubled; low ] "proof(q => Nat, twos((24 * q) + 16) > 2)") "1";
+  rejected (with_laws [ doubled; low ] "proof((n => Pos, m => Pos), twos(n * m) = (twos(n) + twos(m)))") "all 12 uses of the laws before it were taken";
   (* A Theorem as a step does not count. *)
   let steps = "(double((12 * q) + 8), double((6 * q) + 4), double((3 * q) + 2), low((3 * q) + 2))" in
   passed
