@@ -1095,6 +1095,11 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
           | Num p -> if not (is_integer p) then fail "not known to be whole"
           | Any i when is_kind i (Of "Number") new_number -> has_kinds f v
           | _ -> ())
+        | g, `Count when same f g -> (
+          match now v with
+          | Num p -> if not (is_integer p) || is_negative p then fail "not known to be 0 or more"
+          | Any i when is_kind i (Of "Number") new_number -> has_kinds f v
+          | _ -> ())
         | g, `Numbers when same f g -> (
           match now v with
           | Cells items -> if not (List.for_all (have (Primitive "Number")) (word items)) then fail "not known to be numbers"
@@ -1764,7 +1769,7 @@ let check read ~definitions ~same ~recursive ~facts ~refute a b =
       attempt ~size facts = Ok () || (!kinds != before && go ())
     in
     let start with_ = kinds := with_; go () in
-    start [] || (!recursive_ones <> [] && List.exists (fun kind -> start (List.map (fun f -> (f, kind)) !recursive_ones)) [ `Whole; `Numbers ])
+    start [] || (!recursive_ones <> [] && List.exists (fun kind -> start (List.map (fun f -> (f, kind)) !recursive_ones)) [ `Whole; `Count; `Numbers ])
   in
   match attempt [] with
   | Ok () -> Ok ()
