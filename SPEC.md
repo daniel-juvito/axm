@@ -1761,7 +1761,19 @@ proof((f => Functions, xs => List(Number)), len(lmap(f, xs)) = len(xs))         
 proof((f => Functions, g => Functions, x => Number), f(g(x)) = g(f(x)))                   -- rejected
 ```
 
-What holds for all values of such a function is not used yet if it is only a condition, as in `sub(Number, fn(x, f(x) > 0))`. Name the values that the proof needs, as in `f(x) > 0`.
+A condition can be about all values of a type, and so can a claim. Both are written with `sub`:
+
+```
+Positive  => fn(f, sub(Number, fn(x, f(x) > 0)))
+
+proof((f => Functions, Positive(f)), f(1) > 0)                                            -- passed
+proof((f => Functions, Positive(f)), Positive(fn(x, f(x + 1) + f(2 * x))))                -- passed
+proof((f => Functions, Positive(f)), f(1) > 1)                                            -- rejected
+```
+
+Such a condition is used for the values that the functions in the law are asked for, here `1`, `x + 1` and `2 * x`, at most 8 of them. If something would have to be more than 0 for the claim to fail, a quarter of it is tried as a value too. With that, two numbers that are at most `e` apart for every `e > 0` are equal. If a proof needs another value, name it as a variable of the law, or use a condition about that value.
+
+This is also how a quotient of functions is made. The real numbers in `examples/lib/real.axm` are the functions `x` with `x(e)` at most `e` away from one number, and two of these are the same real number if `x(d)` and `y(e)` are at most `d + e` apart for all `d` and `e`.
 
 A function that is in the type may do anything with values that are not in `A`. A law that depends on that is never passed.
 

@@ -10,8 +10,9 @@
 --
 -- What is proven: each theorem that ends in _near says about all fractions a, b,
 -- x and y that if a and b are near enough to x and y, the result is as near as it
--- was asked to be. The laws of sums at the end are about all real numbers. Not
--- proven yet: the other laws of a field, and that `halvings` is enough.
+-- was asked to be. The laws of sums at the end are about the type Real, where
+-- all functions for one real number are one value. Not proven yet: the other laws
+-- of a field, and that `halvings` is enough.
 let(
   Accuracy  => fn(e, and(Number(e), e > 0)),
   Approx    => functions(Accuracy, Number),
@@ -136,30 +137,44 @@ let(
 
   -- ---- laws ----
 
-  -- x(d) and x(e) are near one number, so they are at most d + e apart. A law says
-  -- for which d and e it needs that.
-  regular  => fn((x, d, e), near(d + e)(x(d), x(e))),
-  -- What x gives for d and y for e can come from one number.
-  same     => fn((x, y, d, e), near(d + e)(x(d), y(e))),
+  -- Numbers that are at most d and e away from one number are at most d + e
+  -- apart. So this is true if x and y stand for the same real number.
+  same     => fn((x, y), sub(×(Accuracy, Accuracy), fn((d, e), near(d + e)(x(d), y(e))))),
+  -- All x(e) are near one number.
+  Regular  => fn(x, and(Approx(x), same(x, x))),
 
-  add_regular        => proof((x => Approx, y => Approx, d => Accuracy, e => Accuracy,
-                               regular(x, d / 2, e / 2), regular(y, d / 2, e / 2)),
-                          regular(add(x, y), d, e)),
-  add_commutes       => proof((x => Approx, y => Approx, e => Accuracy), add(x, y)(e) = add(y, x)(e)),
-  add_associates     => proof((x => Approx, y => Approx, z => Approx, d => Accuracy, e => Accuracy,
-                               regular(x, d / 4, e / 2), regular(y, d / 4, e / 4), regular(z, d / 2, e / 4)),
-                          same(add(add(x, y), z), add(x, add(y, z)), d, e)),
-  add_zero           => proof((x => Approx, d => Accuracy, e => Accuracy, regular(x, d / 2, e)),
-                          same(add(x, rational(0)), x, d, e)),
-  subtract_self      => proof((x => Approx, d => Accuracy, e => Accuracy),
-                          same(subtract(x, x), rational(0), d, e)),
+  rational_regular   => proof((q => Number), Regular(rational(q))),
+  add_regular        => proof((x => Regular, y => Regular), Regular(add(x, y))),
+  negate_regular     => proof((x => Regular), Regular(negate(x))),
+  -- A fraction is not two real numbers.
+  rational_less      => proof((q => Number, r => Number, same(rational(q), rational(r))), not(q < r)),
+  rational_differs   => proof((q => Number, r => Number, same(rational(q), rational(r))), q = r,
+                          (rational_less(q, r), rational_less(r, q))),
   multiply_commutes  => proof((x => Approx, y => Approx, e => Accuracy), multiply(x, y)(e) = multiply(y, x)(e)),
+
+  -- A Real is all functions that stand for the same number, so `=` is right for
+  -- it, and can be proven. It says nothing about how to compute a number: for that
+  -- there are the functions.
+  Real      => Regular / same,
+  real      => class(Real),
+  plus      => lift(×(Real, Real), fn((x, y), real(add(x, y)))),
+  negative  => lift(Real, fn(x, real(negate(x)))),
+  zero      => real(rational(0)),
+
+  plus_commutes      => proof((x => Real, y => Real), plus(x, y) = plus(y, x)),
+  plus_associates    => proof((x => Real, y => Real, z => Real), plus(plus(x, y), z) = plus(x, plus(y, z))),
+  plus_zero          => proof((x => Real), plus(x, zero) = x),
+  plus_negative      => proof((x => Real), plus(x, negative(x)) = zero),
+  -- Fractions are real numbers with the same sums.
+  plus_rational      => proof((q => Number, r => Number), plus(real(rational(q)), real(rational(r))) = real(rational(q + r))),
 
   export(
     Accuracy, Approx, near, rational, limit, add, negate, subtract, size, multiply, inverse, root, sqrt,
     equal_within, less_within,
     add_near, negate_near, limit_near, size_near, small, multiply_near, inverse_near, halve_low, halve_high, sqrt_near,
     equal_near, different, less_near,
-    regular, same, add_regular, add_commutes, add_associates, add_zero, subtract_self, multiply_commutes
+    same, Regular, rational_regular, add_regular, negate_regular, rational_less, rational_differs, multiply_commutes,
+    Real, real, plus, negative, zero,
+    plus_commutes, plus_associates, plus_zero, plus_negative, plus_rational
   )
 )
