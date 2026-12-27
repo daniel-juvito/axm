@@ -8,7 +8,11 @@
    can only make this say no. What it cannot run exactly ends it without a yes.
 
    Arguments are evaluated even if they are not needed. That can only end it too
-   early. *)
+   early.
+
+   A list of any length is a list with an unknown part in it. A recursive function
+   is followed with induction: the law is taken to hold for smaller values, see
+   [size]. *)
 
 open Kernel
 
@@ -36,6 +40,7 @@ type 'f shape =
   | Class_of of 'f  (* the function that gives the class in this quotient *)
   | Class_with of 'f * 'f  (* the class of this value in this quotient *)
   | Lift of 'f * 'f  (* lift(a, f) *)
+  | Theorem of 'f * 'f  (* a type, and a law that is proven for all its values *)
   | Other of string  (* what it is, for the report *)
 
 (* Why this set of conditions cannot hold *)
@@ -48,7 +53,7 @@ type 'f value =
   | Chr of polynomial  (* the character with this code *)
   | Truth of bool
   | Parts of 'f value list
-  | Cells of 'f value list
+  | Cells of 'f item list  (* a list *)
   | Any of int  (* something, see [things] *)
   | Known of 'f
   | Lambda of string list * Ast.t * 'f scope
@@ -57,17 +62,24 @@ type 'f value =
   | Map of ('f value * (unit -> 'f value)) list * (unit -> 'f value) option
   | Tag of string * 'f value
   | Class of 'f * 'f value
-  | Lists of 'f value  (* types *)
+  | Numbers  (* types *)
+  | Lists of 'f value
   | Tuples of 'f value list
   | Functions of 'f value * 'f value
   | Common of 'f value list  (* inter(A, B, ...) *)
+  | Same of 'f value  (* same(T) *)
   | Some_function of int  (* see [functions] *)
+
+(* Some unknown elements stand in a list as one item, see [lists]. *)
+and 'f item = One of 'f value | Rest of int
 
 and 'f scope = { vars : (string * 'f value) list; outside : Ast.t -> 'f option }
 
 exception Stuck of string  (* no answer *)
 
 exception No_such_value  (* what this case says about it cannot be *)
+
+exception Failed of string  (* no answer, and nothing else is tried instead *)
 
 let stuck what = raise (Stuck what)
 
@@ -84,13 +96,36 @@ and kind =
   | True_or_false of bool
   | Exactly of Q.t
   | Tagged of string
-  | List_of_size of int
   | Unique of int  (* a new number each time: nothing follows if it is not of this kind *)
+
+(* What an unknown list is, as far as it is known *)
+type 'f part = {
+  length : polynomial;
+  mutable is : 'f item list option;
+  mutable elements : 'f value list;  (* some that are looked at *)
+  mutable types : 'f value list;  (* what holds for each element *)
+  made : ('f value * int) option;  (* it is lmap(f, that list) *)
+}
+
+(* Proof by induction: a law for v may use that it holds for every w with
+   size w < size v. The size is a whole number that is not below [lowest], so
+   there is no endless chain of smaller and smaller values. The same goes for what
+   is inside v: an element, a part of a tuple, or something inside these. *)
+type size =
+  | At of int list  (* the number, or the length of the list, in this place of v *)
+  | Sum of int list  (* these parts of v together *)
+  | Inside
+
+let lowest = -1_000
+let max_instances = 12  (* of the law, in one run *)
+let max_unfolds = 4  (* of calls that the law for a smaller value says nothing about *)
 
 let same_kind a b = match a, b with Exactly p, Exactly q -> Q.equal p q | _ -> a = b
 
 let max_runs = 1_000
 let max_steps = 20_000  (* of one run *)
+let max_choices = 100  (* in one run *)
+let max_all_steps = 50_000  (* of all runs for one law *)
 let max_calls = 20  (* of one function inside itself *)
 
 let variable i = read [ ([ (i, 1) ], Q.one) ]
@@ -99,12 +134,12 @@ let negative p = (Negative, p)
 let positive p = (Negative, scale Q.minus_one p)
 
 (* One run. [path] says which case to take, for each time that there are some. *)
-let run (type f) ~same (read : f -> f shape) path (a : f) (b : f) =
+let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~laws ~recursive_ones (read : f -> f shape) path (a : f) (b : f) =
   let path = ref path and facts = ref [] and steps = ref 0 and calls = ref [] in
   let count = ref 0 and whole = ref Set.empty in
   let things : (int, f thing) Hashtbl.t = Hashtbl.create 8 in
   let signs = ref [] and wholes = ref [] and quotients = ref [] and inverses = ref [] in
-  let spend () = incr steps; if !steps > max_steps then stuck "too many steps" in
+  let spend () = incr steps; incr all_steps; if !steps > max_steps then stuck "too many steps" in
   let fresh ?(is_whole = false) () =
     let i = !count in
     incr count;
@@ -113,7 +148,33 @@ let run (type f) ~same (read : f -> f shape) path (a : f) (b : f) =
   in
   let unique () = let i = !count in incr count; Unique i in
   let state () = { facts = Facts.empty; count = 0; used = Set.empty; whole = !whole } in
-  let learn more = facts := more @ !facts in
+  (* The variables that the facts give a value *)
+  let known_values = ref [] in
+  let degree i m = Option.value (List.assoc_opt i m) ~default:0 in
+  (* p with e for variable i *)
+  let put i e p =
+    if not (Set.mem i (variables p)) then p
+    else
+      M.fold (fun m q sum ->
+          let rec power n = if n = 0 then constant Q.one else mul e (power (n - 1)) in
+          add sum (mul (add_term (List.remove_assoc i m) q M.empty) (power (degree i m))))
+        p M.empty
+  in
+  let put_all values p = List.fold_left (fun p (i, e) -> put i e p) p values in
+  let learn more =
+    facts := more @ !facts;
+    List.iter
+      (function
+        | Zero, p ->
+          let p = put_all !known_values p in
+          let value i =
+            let a, b = M.partition (fun m _ -> degree i m > 0) p in
+            match M.bindings a with [ ([ (_, 1) ], c) ] -> Some (i, scale (Q.neg (Q.inv c)) b) | _ -> None
+          in
+          Option.iter (fun found -> known_values := !known_values @ [ found ]) (List.find_map value (Set.elements (variables p)))
+        | _ -> ())
+      more
+  in
   let choose cases =
     match !path with
     | [] -> raise (Cases cases)
@@ -125,10 +186,26 @@ let run (type f) ~same (read : f -> f shape) path (a : f) (b : f) =
   (* A function that nothing is known about, but its type. It gives the same for
      the same argument. *)
   let functions : (int, f value * f value * (f value * f value) list ref) Hashtbl.t = Hashtbl.create 8 in
+  let lists : (int, f part) Hashtbl.t = Hashtbl.create 8 in
+  (* What a recursive function gave, or what it gives where the law is taken to
+     hold. Then nothing is known about the result but what the law says. *)
+  let results : ((string * f value) * f value * f value) list ref = ref [] in
+  (* Is this the law for a smaller value, which is true? Then there are no errors. *)
+  let assuming = ref true in
+  (* Is it still the question whether v is of type a? Only the values for which
+     a(v) is true matter, so there are no errors here either. *)
+  let in_type = ref true in
+  let fail what = if !assuming then raise No_such_value else stuck what in
+  (* The calls that the law makes itself, and the values it was used for *)
+  let is_own = ref true in  (* and not a law that was proven before *)
+  let first_calls = ref [] and instances = ref [] in
+  let whole_law = ref None and unfolds = ref 0 in
+  let curried = ref [] in
+  let facts_used = ref [] in
+  let trying = ref false in  (* is something looked for, so that [Stuck] is not the end? *)
   (* While a value is looked for: the variables for it, and what must be 0. *)
   let wanted = ref None in
   let same_poly = equal in
-  let degree i m = Option.value (List.assoc_opt i m) ~default:0 in
   (* p times the n-th power of what variable i is the inverse of, without i *)
   let clear (q, i) p =
     let n = M.fold (fun m _ n -> max n (degree i m)) p 0 in
@@ -260,7 +337,7 @@ let run (type f) ~same (read : f -> f shape) path (a : f) (b : f) =
       | Character c -> Chr (constant (Q.of_int c))
       | Boolean b -> Truth b
       | Tuple fs -> Parts (List.map go fs)
-      | List fs -> Cells (List.map go fs)
+      | List fs -> Cells (List.map (fun f -> One (go f)) fs)
       | Fold (x, op) -> Start (go x, go op)
       (* A type or a map can be inside itself, so [now] reads the parts later. *)
       | List_type t -> Lists (Known t)
@@ -281,7 +358,7 @@ let run (type f) ~same (read : f -> f shape) path (a : f) (b : f) =
     | Tuple vs -> Parts (List.map of_value vs)
     | Nil -> Cells []
     | Cons { head; rest } -> (
-      match of_value rest with Cells vs -> Cells (of_value head :: vs) | _ -> stuck "a value")
+      match of_value rest with Cells vs -> Cells (One (of_value head) :: vs) | _ -> stuck "a value")
     | Map { entries = [ (Sym s, { state = Done v; _ }) ]; default = None; _ } -> Tag (s, of_value v)
     | Map m ->
       let get ({ state; _ } : Value.thunk) () = match state with Done v -> of_value v | _ -> stuck "a value" in
@@ -293,25 +370,136 @@ let run (type f) ~same (read : f -> f shape) path (a : f) (b : f) =
   let text s = of_value (Value.of_string s) in
   let items v = match now v with Parts vs -> vs | v -> [ v ] in
   let pack = function [ v ] -> v | vs -> Parts vs in
-  let number v = match now v with Num p -> p | _ -> stuck "not known to be a number" in
-  let truth v = match now v with Truth b -> b | _ -> stuck "not known to be a Boolean" in
   let is_function = function
-    | Lambda _ | Some_function _ | After _ -> true
+    | Lambda _ | Some_function _ | After _ | Same _ -> true
     | Known f -> (match read f with Function _ | Builtin _ | Chain _ | On _ | Inverse_in _ | Lift _ | Class_of _ -> true | _ -> false)
     | _ -> false
   in
   let new_number () = Num (fresh ()) and new_integer () = Num (fresh ~is_whole:true ()) in
+  let characters = ref [] in
   let new_character () =
     let p = fresh ~is_whole:true () in
+    characters := p :: !characters;
     learn [ (Not_positive, scale Q.minus_one p); (Not_positive, minus p (constant (Q.of_int 0x10ffff))) ];
     Chr p
+  in
+  let new_list ?length ?made types =
+    let length = match length with Some p -> p | None -> fresh ~is_whole:true () in
+    learn [ (Not_positive, scale Q.minus_one length) ];
+    let i = Hashtbl.length lists in
+    Hashtbl.replace lists i { length; is = None; elements = []; types; made };
+    i
+  in
+  let map_items = ref (fun _ _ -> assert false) and have_types = ref (fun _ _ -> assert false) in
+  let rec word items =
+    List.concat_map
+      (function
+        | One _ as item -> [ item ]
+        | Rest i as item -> (
+          let part = Hashtbl.find lists i in
+          match part.is, part.made with
+          | Some items, _ -> word items
+          | None, Some (f, from) when word [ Rest from ] <> [ Rest from ] ->
+            let items = !map_items f (word [ Rest from ]) in
+            part.is <- Some items;
+            !have_types part.types items;
+            word items
+          | _ -> [ item ]))
+      items
+  in
+  let length items =
+    List.fold_left (fun n item -> add n (match item with One _ -> constant Q.one | Rest i -> (Hashtbl.find lists i).length)) M.empty items
+  in
+  let is_plain = function Map _ | Num _ | Chr _ | Truth _ | Parts _ | Cells _ | Tag _ | Class _ -> true | _ -> false in
+  (* The value as one of this kind. For another kind it is an error. *)
+  let unless_error what v = if is_plain v then fail what else stuck what in
+  (* Results that nothing is known about. If one has to be a number, that all
+     results of this function are is made a part of the law. *)
+  let unknown_results : (int, f) Hashtbl.t = Hashtbl.create 8 in
+  let needs i kind =
+    match Hashtbl.find_opt unknown_results i with
+    | Some f when not (!assuming || List.exists (fun (g, k) -> same f g && k = kind) !kinds) ->
+      kinds := (f, kind) :: !kinds;
+      raise (Failed "a result of an unknown kind")
+    | _ -> ()
+  in
+  let rec number v =
+    match now v with
+    | Num p -> p
+    | Any i when needs i `Number; false -> assert false
+    | Any i as v when is_kind i (Of "Number") new_number -> number v
+    | Any _ -> fail "not known to be a number"
+    | v -> unless_error "not known to be a number" v
+  in
+  let rec truth v =
+    match now v with
+    | Truth b -> b
+    | Any i when needs i `Boolean; false -> assert false
+    | Any i as v when is_kind i (True_or_false true) (fun () -> Truth true) || is_kind i (True_or_false false) (fun () -> Truth false) -> truth v
+    | Any _ -> fail "not known to be a Boolean"
+    | v -> unless_error "not known to be a Boolean" v
+  in
+  let different = ref [] and unlike = ref [] in  (* pairs of lists, or of other things, that are not equal in this case *)
+  let is_list i = is_kind i (Of "List") (fun () -> Cells [ Rest (new_list []) ]) in
+  let rec list v =
+    match now v with
+    | Cells items -> word items
+    | Any i when needs i `List; false -> assert false
+    | Any i as v when is_list i -> list v
+    | Any _ -> fail "not known to be a list"
+    | v -> unless_error "not known to be a list" v
+  in
+  (* The same without looking at any case *)
+  let depth = ref 0 in  (* a type can be inside itself *)
+  let rec same_value v w =
+    let before = !depth in
+    depth := before + 1;
+    Fun.protect ~finally:(fun () -> depth := before) (fun () -> before < 5 && same_here v w)
+  and same_here v w =
+    let all vs ws = List.compare_lengths vs ws = 0 && List.for_all2 same_value vs ws in
+    spend ();
+    (match v, w with Known f, Known g -> same f g | _ -> false)
+    ||
+    match now v, now w with
+    | Num p, Num q | Chr p, Chr q -> M.is_empty (put_all !known_values (minus p q))
+    | Truth a, Truth b -> a = b
+    | Any i, Any j | Some_function i, Some_function j -> i = j
+    | Known f, Known g -> same f g
+    | Parts vs, Parts ws | Tuples vs, Tuples ws | Common vs, Common ws | After vs, After ws -> all vs ws
+    | Cells a, Cells b ->
+      let a = word a and b = word b in
+      List.compare_lengths a b = 0
+      && List.for_all2 (fun a b -> match a, b with One v, One w -> same_value v w | Rest i, Rest j -> i = j | _ -> false) a b
+    | Tag (s, v), Tag (t, w) -> s = t && same_value v w
+    | Class (p, v), Class (q, w) -> same p q && same_value v w
+    | Lists v, Lists w -> same_value v w
+    | Numbers, Numbers -> true
+    | Numbers, Known f | Known f, Numbers -> read f = Builtin "Number"
+    | Functions (a, b), Functions (c, d) | Start (a, b), Start (c, d) -> same_value a c && same_value b d
+    | Lambda (ps, body, scope), Lambda (ps', body', scope') ->
+      (body == body' || (ps = ps' && Ast.same body body'))
+      && List.for_all
+           (fun x ->
+             List.mem x ps
+             ||
+             match List.assoc_opt x scope.vars, List.assoc_opt x scope'.vars with
+             | Some v, Some w -> same_value v w
+             | None, None -> scope.outside == scope'.outside || same_outside body x scope scope'
+             | _ -> false)
+           (Ast.free_names body)
+    | _ -> false
+  and same_outside (e : Ast.t) x scope scope' =
+    let name = { e with node = Ast.Name x } in
+    match scope.outside name, scope'.outside name with Some f, Some g -> same f g | _ -> false
   in
   let rec equal a b =
     spend ();
     match now a, now b with
     | Num p, Num q | Chr p, Chr q -> is_zero (minus p q)
     | Truth a, Truth b -> a = b
-    | Parts a, Parts b | Cells a, Cells b -> List.compare_lengths a b = 0 && List.for_all2 equal a b
+    | Parts a, Parts b -> List.compare_lengths a b = 0 && List.for_all2 equal a b
+    | Cells a, Cells b -> equal_words (word a) (word b)
+    | Any i, Any j when i = j -> true
     | Tag (s, a), Tag (t, b) -> s = t && equal a b
     | Class (p, a), Class (q, b) when same p q -> (
       match read p with
@@ -328,9 +516,113 @@ let run (type f) ~same (read : f -> f shape) path (a : f) (b : f) =
       List.compare_lengths a b = 0 && List.for_all (is_in b) a
       && (match x, y with None, None -> true | Some v, Some w -> equal (v ()) (w ()) | _ -> false)
     | Map _, (Num _ | Chr _ | Truth _ | Parts _ | Cells _) | (Num _ | Chr _ | Truth _ | Parts _ | Cells _), Map _ -> false
+    (* There are no errors here, so they are no functions. *)
+    | Any i, Any j when !assuming && !wanted = None -> (
+      match Hashtbl.find things i, Hashtbl.find things j with
+      | Not kinds, Not kinds' ->
+        if List.mem (i, j) !unlike || List.mem (j, i) !unlike then false
+        else if choose [ []; [] ] = 0 then begin
+          Hashtbl.replace things i (Is (Any j));
+          Hashtbl.replace things j (Not (kinds @ kinds'));
+          true
+        end
+        else (unlike := (i, j) :: !unlike; false)
+      | _ -> assert false)
     | Any i, (Map _ as v) | (Map _ as v), Any i when !wanted = None ->
       is_kind i (unique ()) (fun () -> v)
     | _ -> stuck "`=` of something else"
+  and equal_words a b =
+    match a, b with
+    | One v :: a, One w :: b -> equal v w && equal_words a b
+    | Rest i :: a, Rest j :: b when i = j -> equal_words a b
+    | Rest i :: a, Rest j :: b when fst (origin i) = fst (origin j) ->
+      let from, get = origin i and _, get' = origin j in
+      each from (fun x -> if not (equal (get x) (get' x)) then stuck "it may be false inside");
+      equal_words a b
+    | [], [] -> true
+    | [], w | w, [] -> List.for_all is_empty w
+    | _ -> (
+      match List.rev a, List.rev b with
+      | One v :: a, One w :: b -> equal v w && equal_words (List.rev a) (List.rev b)
+      | Rest i :: a, Rest j :: b when i = j -> equal_words (List.rev a) (List.rev b)
+      | [ Rest i ], w | w, [ Rest i ] ->
+        let w = List.rev w in
+        if List.mem (Rest i) w then begin
+          let once = ref false in
+          List.for_all (fun item -> if item = Rest i && not !once then (once := true; true) else is_empty item) w
+        end
+        else is_this i w
+      | _ -> (
+        match uncons a, uncons b with
+        | Some (v, a), Some (w, b) -> equal v w && equal_words (word a) (word b)
+        | None, None -> true
+        | _ -> false))
+  and is_empty = function One _ -> false | Rest i -> is_zero (Hashtbl.find lists i).length
+  (* An unknown list is equal to this one, or it is not. *)
+  and is_this i items =
+    let part = Hashtbl.find lists i in
+    if !wanted <> None then stuck "a list in a value that is looked for";
+    let is_known (a, b) =
+      let same a b = same_value (Cells a) (Cells b) in
+      (same a [ Rest i ] && same b items) || (same b [ Rest i ] && same a items)
+    in
+    if List.exists is_known !different then false
+    else if choose [ [ (Zero, minus part.length (length items)) ]; [] ] = 0 then begin
+      part.is <- Some items;
+      !have_types part.types items;
+      true
+    end
+    else begin
+      different := ([ Rest i ], items) :: !different;
+      false
+    end
+  (* The list that this one is made from, and what gives its elements *)
+  and origin i =
+    match (Hashtbl.find lists i).made with
+    | Some (f, from) -> let i, get = origin from in (i, fun x -> apply f (get x))
+    | None -> (i, Fun.id)
+  (* Do these elements have type t? If not, there is one that has not. *)
+  and have t = function
+    | One v -> truth (apply t v)
+    | Rest i -> (
+      let part = Hashtbl.find lists i in
+      match part.is with
+      | Some items -> List.for_all (have t) (word items)
+      | None ->
+        if !wanted <> None then stuck "a list in a value that is looked for";
+        List.exists (same_value t) part.types
+        ||
+        if choose [ []; [ positive part.length ] ] = 0 then (part.types <- t :: part.types; true)
+        else if truth (apply t (element part)) then raise No_such_value
+        else false)
+  (* Any element, or None if this case is about something that cannot be one *)
+  and some_element part =
+    let x = match part.made with None -> Some (anything ()) | Some (f, from) -> Option.map (apply f) (some_element (Hashtbl.find lists from)) in
+    match x with Some x when List.for_all (fun t -> truth (apply t x)) part.types -> Some x | _ -> None
+  and element part =
+    match some_element part with
+    | Some x -> part.elements <- x :: part.elements; x
+    | None -> raise No_such_value
+  (* The first element and the rest, or None for [] *)
+  and uncons = function
+    | [] -> None
+    | One v :: rest -> Some (v, rest)
+    | Rest i :: rest -> (
+      let part = Hashtbl.find lists i in
+      match part.is with
+      | Some items -> uncons (word items @ rest)
+      | None ->
+        if !wanted <> None then stuck "a list in a value that is looked for";
+        match part.made with
+        | Some (_, from) -> ignore (uncons [ Rest from ]); uncons (word (Rest i :: rest))
+        | None ->
+        if is_zero part.length then (part.is <- Some []; uncons rest)
+        else begin
+          let x = element part in
+          let more = new_list ~length:(minus part.length (constant Q.one)) part.types in
+          part.is <- Some [ One x; Rest more ];
+          Some (x, Rest more :: rest)
+        end)
   (* Is it of the same kind as this value? *)
   and like i = function
     | Num p as v -> (
@@ -340,22 +632,36 @@ let run (type f) ~same (read : f -> f shape) path (a : f) (b : f) =
     | Chr _ -> is_kind i (Of "Char") new_character
     | Truth b -> is_kind i (True_or_false b) (fun () -> Truth b)
     | Parts vs -> is_tuple i (List.length vs)
-    | Cells vs -> is_kind i (List_of_size (List.length vs)) (fun () -> Cells (List.map (fun _ -> anything ()) vs))
+    | Cells _ -> is_list i
     | Tag (s, _) -> is_tagged i s
     | _ -> stuck "a value"
   and is_tagged i s = is_kind i (Tagged s) (fun () -> Tag (s, anything ()))
   and is_tuple i n =
     is_kind i (Of_size n) (fun () -> Parts (List.init n (fun _ -> anything ())))
+  (* This is evaluated here, though the program may never need it. So in the type
+     an error in it does not say that v is not of that type. After that it is no
+     difference: here a law only holds if there are no errors in these parts. *)
+  and perhaps_unused : 'a. (unit -> 'a) -> 'a = fun value -> if !in_type then proving value else value ()
+  (* What is not true if there is an error in it *)
+  and proving : 'a. (unit -> 'a) -> 'a = fun value ->
+    let before = !assuming in
+    assuming := false;
+    let v = try value () with Stuck _ as e -> assuming := before; raise e in
+    assuming := before;
+    v
   and mentions scope e = List.exists (fun (x, _) -> Ast.mentions x e) scope.vars
   and eval scope (e : Ast.t) =
     spend ();
+    match e.node with
+    | Defer e -> perhaps_unused (fun () -> eval scope e)
+    | _ ->
     if not (mentions scope e) then match scope.outside e with Some f -> known f | None -> stuck "a part that has no value"
     else
       match e.node with
       | Name x -> List.assoc x scope.vars
       | Paren e | Infix (_, e) | Defers (_, e) -> eval scope e
       | Tuple es -> pack (List.map (eval scope) es)
-      | List es -> Cells (List.map (eval scope) es)
+      | List es -> Cells (List.map (fun e -> One (eval scope e)) es)
       | Fn (ps, body) -> Lambda (ps, body, scope)
       | Get (m, k) -> let m = eval scope m in apply m (eval scope k)
       | Call (f, es) -> (
@@ -378,15 +684,13 @@ let run (type f) ~same (read : f -> f shape) path (a : f) (b : f) =
       | Map { pairs = [ ({ node = Str s; _ }, v) ]; default = None } -> Tag (s, eval scope v)
       | Map { pairs; default } ->
         let later e () = eval scope e in
-        let key (k : Ast.t) = if mentions scope k then stuck "a key" else eval scope k in
-        let entries = List.map (fun (k, v) -> (key k, later v)) pairs in
+        let entries = List.map (fun (k, v) -> (eval scope k, later v)) pairs in
         let rec differ = function
           | [] -> ()
           | (k, _) :: rest -> if List.exists (fun (l, _) -> equal k l) rest then stuck "a key" else differ rest
         in
         differ entries;
         Map (entries, Option.map later default)
-      | Defer _ -> stuck "defer"
       | _ -> stuck "an expression"
   (* A map without a default is a set if all its values are true, and then it
      gives false for everything else. *)
@@ -409,12 +713,14 @@ let run (type f) ~same (read : f -> f shape) path (a : f) (b : f) =
      n parts it fails. *)
   and tuple n arg =
     match now arg with
-    | Any i -> if is_tuple i n then items (Any i) else stuck "the number of arguments"
+    | Any i -> if is_tuple i n then items (Any i) else fail "the number of arguments"
     | v -> items v
   and apply f arg =
     spend ();
     match now f with
-    | Lambda (ps, body, scope) -> enter ps body scope arg
+    | Lambda (ps, body, scope) as f ->
+      let go () = enter ps body scope arg in
+      if List.memq body !curried then call ("", f) ~body arg go else go ()
     | Start (x, op) -> (
       let args = items arg in
       match op with
@@ -440,6 +746,11 @@ let run (type f) ~same (read : f -> f shape) path (a : f) (b : f) =
          given := (arg, y) :: !given;
          y)
     | After fs -> List.fold_right apply fs arg
+    | Same t -> (
+      match now t, items arg with
+      | Functions (a, b), [ f; g ] -> for_all a (fun x -> truth (apply (Same b) (Parts [ apply f x; apply g x ]))); Truth true
+      | t, vs -> (match t with Known f when (match read f with Other _ -> true | _ -> false) -> stuck "`same`" | _ -> builtin "=" (Parts vs)))
+    | Numbers -> builtin "Number" arg
     | Common ts -> Truth (List.for_all (fun t -> truth (apply t arg)) ts)
     | Tuples ts -> (
       let n = List.length ts in
@@ -451,8 +762,8 @@ let run (type f) ~same (read : f -> f shape) path (a : f) (b : f) =
       | _ -> stuck "a function in a type")
     | Lists t -> (
       match now arg with
-      | Cells vs -> Truth (List.for_all (fun v -> truth (apply t v)) vs)
-      | Any _ -> stuck "a list"
+      | Cells items -> Truth (List.for_all (have t) (word items))
+      | Any i -> Truth (is_list i && List.for_all (have t) (list (Any i)))
       | v when is_plain v -> Truth false
       | _ -> stuck "a function in a type")
     | Functions (a, b) -> (
@@ -467,7 +778,12 @@ let run (type f) ~same (read : f -> f shape) path (a : f) (b : f) =
       | _ -> stuck "a value as a function")
     | Known f -> (
       match read f with
-      | Function (ps, body, outside) -> enter ps body { vars = []; outside } arg
+      | Function (ps, body, outside) ->
+        let go () = enter ps body { vars = []; outside } arg in
+        if not (recursive f) then go ()
+        else (match body.node with
+          | Fn (_, inner) -> curried := inner :: !curried; go ()
+          | _ -> call ("", Known f) ~body arg go)
       | Chain fs -> List.fold_left (fun x f -> apply (known f) x) arg fs
       | On (a, f) ->
         if not (truth (apply (known a) arg)) then stuck "an argument outside the domain";
@@ -486,6 +802,10 @@ let run (type f) ~same (read : f -> f shape) path (a : f) (b : f) =
                  Class (f, x)))
         | Num _ | Chr _ | Truth _ | Parts _ | Cells _ | Tag _ -> Truth false
         | _ -> stuck "a class")
+      | Theorem (t, law) ->
+        if not (truth (apply (known t) arg)) then stuck "an argument outside the domain";
+        if not (!assuming || !trying) then assume ~own:false law arg;
+        Truth true
       | Class_of q ->
         (match read q with
          | Quotient (s, _) when truth (apply (known s) arg) -> Class (q, arg)
@@ -497,6 +817,321 @@ let run (type f) ~same (read : f -> f shape) path (a : f) (b : f) =
       | Other what -> stuck what
       | _ -> stuck "a value as a function")
     | _ -> stuck "a call of something unknown"
+  (* ---- induction ---- *)
+  and look_result f arg =
+    List.find_map (fun ((s, g), arg', v) -> if s = fst f && same_value (snd f) g && same_value arg arg' then Some v else None) !results
+  and remember f arg v = results := (f, arg, v) :: !results; v
+  (* A call of a recursive function. Where the law is used for a smaller value,
+     the call has a result, because the law has. It is not followed. *)
+  and call ?body f arg ?(unknown = anything) go =
+    let is_inside = match body with Some body -> List.memq body !calls | None -> true in
+    let first v = (match f with "", Known f when !is_own && not (!in_type || is_inside || !trying) -> has_kinds f v | _ -> ()); v in
+    match look_result f arg with
+    | Some v -> first v
+    | None when !wanted <> None -> go ()
+    | None when !assuming && (not (is_known arg)) && not (!in_type && not is_inside) -> 
+      let v = unknown () in
+      (match f, v with ("", Known f), Any i ->
+         Hashtbl.replace unknown_results i f;
+         if not (List.exists (same f) !recursive_ones) then recursive_ones := f :: !recursive_ones | _ -> ());
+      remember f arg (first v)
+    | None ->
+      List.iter (use_fact arg) laws;
+      if is_inside then use_law f arg;
+      if not (is_inside && body <> None) then first_calls := (f, resolved arg) :: !first_calls;
+      (match look_result f arg with
+       | Some v -> v
+       | None ->
+         if is_inside && not (is_known arg) then begin
+           incr unfolds;
+           if !unfolds > (if size = None then 1 else max_unfolds) then
+             raise (Failed (if body = None then "a list that is not known" else "a recursive function"))
+         end;
+         remember f arg (first (go ())))
+  (* What the law says about the results of f, next to what it says itself. It
+     is about the calls that it makes, and so it is not known inside f. *)
+  and has_kinds f v =
+    List.iter
+      (function
+        | g, `Number when same f g -> ignore (number v)
+        | g, `List when same f g -> ignore (list v)
+        | g, `Boolean when same f g -> ignore (truth v)
+        | g, `Whole when same f g -> (
+          match now v with
+          | Num p -> if not (is_integer p) then fail "not known to be whole"
+          | Any i when is_kind i (Of "Number") new_number -> has_kinds f v
+          | _ -> ())
+        | g, `Numbers when same f g -> (
+          match now v with
+          | Cells items -> if not (List.for_all (have Numbers) (word items)) then fail "not known to be numbers"
+          | Any i when is_list i -> has_kinds f v
+          | _ -> ())
+        | _ -> ())
+      !kinds
+  (* without a number or a list that is not known *)
+  and is_known v =
+    match now v with
+    | Num p | Chr p -> to_constant p <> None
+    | Parts vs -> List.for_all is_known vs
+    | Cells items -> List.for_all (function One v -> is_known v | Rest _ -> false) (word items)
+    | Tag (_, v) | Class (_, v) -> is_known v
+    | Any _ -> false
+    | _ -> true
+  (* Uses a proven law for the arguments of a call, for one of them, or for the
+     two parts of a list, as in f(xs ++ [x]). *)
+  and use_fact arg (t, law) =
+    let try_ w =
+      let before = !trying in
+      trying := true;
+      let yes = (not (List.exists (fun (l, w') -> l == law && same_value w w') !facts_used)) && (try proving (fun () -> truth (apply (known t) w)) with Stuck _ -> false) in
+      trying := before;
+      if yes then begin
+        facts_used := (law, w) :: !facts_used;
+        assume ~own:false law w
+      end
+    in
+    if List.length !facts_used < max_instances then begin
+      let one = function [ One x ] -> x | items -> Cells items in
+      let rec parts before = function
+        | item :: (_ :: _ as after) ->
+          let before = before @ [ item ] in
+          Parts [ one before; one after ] :: parts before after
+        | _ -> []
+      in
+      let all = arg :: (match now arg with Parts vs -> vs | _ -> []) in
+      List.iter try_ all;
+      List.iter (fun v -> match now v with Cells items -> List.iter try_ (parts [] (word items)) | _ -> ()) all
+    end
+  (* Uses the law for the values that make one of its calls this one. *)
+  and use_law f arg =
+    match !whole_law with
+    | None -> ()
+    | Some v ->
+      let sizes_of v =
+        match resolved v with
+        | Parts vs ->
+          let is_sized = function Num _ | Cells _ -> true | _ -> false in
+          List.concat (List.mapi (fun i v -> if is_sized v then [ At [ i ] ] else []) vs)
+          @ (let is_whole = function Num p -> Kernel.whole (state ()) p | Cells _ -> true | _ -> false in
+             match List.filter (fun i -> is_whole (List.nth vs i)) (List.init (List.length vs) Fun.id) with
+             | _ :: _ :: _ as all -> [ Sum all ]
+             | _ -> [])
+          @ [ Inside ]
+        | Num _ -> [ At [] ]
+        | Cells _ -> [ At []; Inside ]
+        | _ -> [ Inside ]
+      in
+      List.iter (fun s -> if not (List.mem s !wanted_sizes) then wanted_sizes := !wanted_sizes @ [ s ]) (sizes_of v);
+      (match size with
+       | None -> ()
+       | Some size ->
+         let use ((s, g), arg') =
+           if s = fst f && same_value (snd f) g then begin
+             let try_ last =
+               let w = replaced (matched ~last arg' arg) v in
+               if List.length !instances < max_instances && not (List.exists (same_value w) !instances) then begin
+                 instances := w :: !instances;
+                 if is_smaller size w v then assume b w
+               end
+             in
+             if size = Inside then (if same_value arg' v && is_smaller size arg v then assume b arg)
+             else List.iter try_ [ false; true ]
+           end
+         in
+         List.iter use (List.rev !first_calls))
+  and is_smaller size w v =
+    let before = !trying in
+    trying := true;
+    let yes =
+      match
+        proving @@ fun () ->
+        truth (apply (known a) w)
+        &&
+        if size = Inside then is_in w v
+        else
+          match size_of size w, size_of size v with
+           | Some m, Some n -> is_integer m && is_integer n && is_negative (minus m n) && not (is_negative (minus m (constant (Q.of_int lowest))))
+           | _ -> false
+      with
+      | yes -> yes
+      | exception Stuck _ -> false
+    in
+    trying := before;
+    yes
+  and is_in w v =
+    let within v = same_value w v || is_in w v in
+    let rec item = function
+      | One v -> within v
+      | Rest i ->
+        let part = Hashtbl.find lists i in
+        List.exists within part.elements || (match part.is with Some items -> List.exists item items | None -> false)
+    in
+    match now v with Parts vs -> List.exists within vs | Cells items -> List.exists item items | Tag (_, v) -> within v | _ -> false
+  and size_of size v =
+    match size, now v with
+    | At [], Num p -> Some p
+    | At [], Cells items -> Some (length (word items))
+    | At (i :: more), Parts vs when i < List.length vs -> size_of (At more) (List.nth vs i)
+    | Sum all, _ ->
+      let add_size n i = match n, size_of (At [ i ]) v with Some n, Some m -> Some (add n m) | _ -> None in
+      List.fold_left add_size (Some M.empty) all
+    | _ -> None
+  (* This law is true for w. It is the one to prove, or a proven one. *)
+  and assume ?(own = true) law w =
+    let calls_before = !calls and assuming_before = !assuming and own_before = !is_own in
+    is_own := own;
+    let trying_before = !trying in
+    calls := [];
+    assuming := true;
+    (match truth (apply (known law) w) with
+     | true | (exception Stuck _) -> ()
+     | false -> raise No_such_value);
+    assuming := assuming_before;
+    is_own := own_before;
+    trying := trying_before;
+    calls := calls_before
+  (* The value with what is known by now in the place of each Any *)
+  and resolved v =
+    match now v with
+    | Parts vs -> Parts (List.map resolved vs)
+    | Tag (s, v) -> Tag (s, resolved v)
+    | Class (q, v) -> Class (q, resolved v)
+    | Cells items -> Cells (List.map (function One v -> One (resolved v) | rest -> rest) items)
+    | v -> v
+  (* What the variables in v have to be, so that it is w. This is only a guess. *)
+  and matched ~last v w =
+    let numbers = ref [] and parts = ref [] and others = ref [] in
+    let rec go v w =
+      match v, now w with
+      | Num p, Num q -> (
+        let p = put_all !numbers p in
+        let solve i =
+          let a, b = M.partition (fun m _ -> degree i m > 0) p in
+          match M.bindings a with
+          | [ ([ (_, 1) ], c) ] when not (List.mem_assoc i !numbers) -> Some (i, scale (Q.inv c) (minus q b))
+          | _ -> None
+        in
+        let all = Set.elements (variables p) in
+        match List.find_map solve (if last then List.rev all else all) with
+        | Some found -> numbers := found :: !numbers
+        | None -> ())
+      | Parts vs, Parts ws when List.compare_lengths vs ws = 0 -> List.iter2 go vs ws
+      | Tag (_, v), Tag (_, w) | Class (_, v), Class (_, w) -> go v w
+      | Cells vs, Cells ws -> go_items (List.filter (fun item -> word [ item ] <> []) vs) (word ws)
+      | Any i, w -> if not (List.mem_assoc i !others) then others := (i, w) :: !others
+      | _ -> ()
+    and go_items vs ws =
+      match vs, ws with
+      | One v :: vs, One w :: ws -> go v w; go_items vs ws
+      | Rest i :: vs, Rest j :: ws when i = j && vs <> [] -> go_items vs ws
+      | [ Rest i ], ws -> (
+        match (Hashtbl.find lists i).made, ws with
+        | Some (_, i), [ Rest j ] -> (match (Hashtbl.find lists j).made with Some (_, j) -> go_items [ Rest i ] [ Rest j ] | None -> ())
+        | Some _, _ -> ()
+        | None, _ -> if not (List.mem_assoc i !parts) then parts := (i, ws) :: !parts)
+      | _ -> (
+        match List.rev vs, List.rev ws with
+        | One v :: vs, One w :: ws -> go v w; go_items (List.rev vs) (List.rev ws)
+        | Rest i :: vs, Rest j :: ws when i = j -> go_items (List.rev vs) (List.rev ws)
+        | _ -> ())
+    in
+    go v w;
+    (!numbers, !parts, !others)
+  and replaced (numbers, parts, others) v =
+    let rec go v =
+      match v with
+      | Num p -> Num (put_all numbers p)
+      | Parts vs -> Parts (List.map go vs)
+      | Tag (s, v) -> Tag (s, go v)
+      | Class (q, v) -> Class (q, go v)
+      | Cells items ->
+        Cells (List.concat_map (function One v -> [ One (go v) ] | Rest i -> (match List.assoc_opt i parts with Some items -> items | None -> [ Rest i ])) items)
+      | Any i -> (match List.assoc_opt i others with Some w -> w | None -> v)
+      | v -> v
+    in
+    go v
+  (* ---- lists ---- *)
+  (* For the part of a list that is not known, `lmap`, `filter` and `fold` are
+     recursive functions. *)
+  and over_rest name f args i ~unknown ~follow =
+    call (name, f) (Parts (args @ [ Cells [ Rest i ] ])) ~unknown (fun () -> follow (uncons [ Rest i ]))
+  (* In a list that is not known, this has to be so for every element. *)
+  and each i must_hold =
+    let part = Hashtbl.find lists i in
+    separately (fun () -> Option.iter must_hold (some_element part))
+  and lmap f items =
+    let item = function
+      | One x -> [ One (perhaps_unused (fun () -> apply f x)) ]
+      | Rest i -> (
+        let made = List.find_opt (fun j -> match (Hashtbl.find lists j).made with Some (g, k) -> i = k && same_value f g | None -> false)
+            (List.init (Hashtbl.length lists) Fun.id) in
+        match made with
+        | Some j -> [ Rest j ]
+        | None ->
+          each i (fun x -> ignore (apply f x));
+          [ Rest (new_list ~length:(Hashtbl.find lists i).length ~made:(f, i) []) ])
+    in
+    List.concat_map item (word items)
+  and filter f items =
+    let item = function
+      | One x -> if perhaps_unused (fun () -> truth (apply f x)) then [ One x ] else []
+      | Rest i ->
+        list
+          (over_rest "filter" f [] i
+             ~unknown:(fun () ->
+               each i (fun x -> ignore (truth (apply f x)));
+               let part = Hashtbl.find lists i in
+               let j = new_list part.types in
+               learn [ (Not_positive, minus (Hashtbl.find lists j).length part.length) ];
+               Cells [ Rest j ])
+             ~follow:(function
+               | None -> Cells []
+               | Some (x, rest) -> let first = if truth (apply f x) then [ One x ] else [] in Cells (first @ filter f rest)))
+    in
+    List.concat_map item (word items)
+  and fold op start items =
+    let next acc = function
+      | One x -> apply op (Parts [ acc; x ])
+      | Rest i -> (
+        let from acc =
+          over_rest "fold" op [ acc ] i ~unknown:anything
+            ~follow:(function None -> acc | Some (x, rest) -> let acc = apply op (Parts [ acc; x ]) in fold op acc rest)
+        in
+        (* Adding to acc is adding to 0, and then to acc. If nothing is added,
+           acc may be something else than a number. *)
+        match op with
+        | Known f when read f = Builtin "+" ->
+          let acc = perhaps_unused (fun () -> number acc) in
+          Num (add acc (number (from (Num M.empty))))
+        | Known f when read f = Builtin "*" ->
+          let acc = perhaps_unused (fun () -> number acc) in
+          Num (mul acc (number (from (Num (constant Q.one)))))
+        | Known f when read f = Builtin "cat" ->
+          let acc = perhaps_unused (fun () -> list acc) in
+          Cells (acc @ list (from (Cells [])))
+        | _ -> from acc)
+    in
+    List.fold_left next start (word items)
+  (* The first n elements, and the rest *)
+  and cut n items =
+    if not (is_integer n) || is_negative n then fail "a number of elements";
+    let rec go n = function
+      | [] -> ([], [])
+      | items when is_zero n -> ([], items)
+      | (One _ as x) :: rest -> let before, after = go (minus n (constant Q.one)) rest in (x :: before, after)
+      | Rest i :: rest ->
+        let part = Hashtbl.find lists i in
+        let more = minus n part.length in
+        if part.is <> None then go n (word (Rest i :: rest))
+        else if not (is_negative more) then let before, after = go more rest in (Rest i :: before, after)
+        else if part.made <> None || to_constant n <> None then (ignore (uncons [ Rest i ]); go n (word (Rest i :: rest)))
+        else begin
+          let before = Rest (new_list ~length:n part.types) and after = Rest (new_list ~length:(scale Q.minus_one more) part.types) in
+          part.is <- Some [ before; after ];
+          ([ before ], after :: rest)
+        end
+    in
+    go n (word items)
   (* What the function in lift(a, f) gets *)
   and representative a arg =
     match now a, now arg with
@@ -505,15 +1140,29 @@ let run (type f) ~same (read : f -> f shape) path (a : f) (b : f) =
     | Tuples ts, Parts vs when List.compare_lengths ts vs = 0 -> Parts (List.map2 representative ts vs)
     | Tuples _, _ -> stuck "a class"
     | _, v -> v
-  and is_plain = function Map _ | Num _ | Chr _ | Truth _ | Parts _ | Cells _ | Tag _ | Class _ -> true | _ -> false
-  (* This is true for all values of type t, or there is no answer. The rest of the
-     run is done for every case of x, also for those that are not of type t. *)
+  (* This is true for all values of type t, or there is no answer. *)
   and for_all t is_true =
-    let x = anything () in
-    if truth (apply t x) && not (is_true x) then stuck "it may be false inside"
+    separately (fun () ->
+        let x = anything () in
+        if truth (apply t x) && not (is_true x) then stuck "it may be false inside")
+  (* Something that has to be so for any choices in it. It is a case of its own,
+     which ends there. While something is tried, it is done in every case. *)
+  and separately must_hold =
+    let before = !assuming in
+    assuming := false;
+    if !trying then must_hold ()
+    else if choose [ []; [] ] = 0 then begin
+      (match must_hold () with () -> () | exception Stuck why -> raise (Failed why));
+      raise No_such_value
+    end;
+    assuming := before
   (* A value of type t for which all of this is true. How it is found does not
      matter, because it is tried. *)
   and find_value t conditions =
+    if !assuming && not !in_type then stuck "a value that has to be found";
+    let before = !trying and before' = !assuming in
+    trying := true;
+    assuming := false;
     let suits y = truth (apply t y) && List.for_all (fun is_true -> is_true y) conditions in
     let shapes = Hashtbl.fold (fun _ thing vs -> match thing with Is v -> v :: vs | Not _ -> vs) things [] in
     let rec first = function
@@ -532,7 +1181,7 @@ let run (type f) ~same (read : f -> f shape) path (a : f) (b : f) =
       | _ -> []
     in
     match first (if members = [] then solutions @ classes else members) with
-    | Some y -> y
+    | Some y -> trying := before; assuming := before'; y
     | None -> stuck "a value that is not found"
   (* What a value of type t looks like, with numbers to be found *)
   and shape t =
@@ -575,12 +1224,6 @@ let run (type f) ~same (read : f -> f shape) path (a : f) (b : f) =
     wanted := None;
     if not holds then None
     else begin
-      let put i e p =
-        M.fold (fun m q sum ->
-            let rec power n = if n = 0 then constant Q.one else mul e (power (n - 1)) in
-            add sum (mul (add_term (List.remove_assoc i m) q M.empty) (power (degree i m))))
-          p M.empty
-      in
       (* p = a * (variable i) + b *)
       let linear i p =
         let a, b = M.partition (fun m _ -> degree i m > 0) p in
@@ -638,16 +1281,27 @@ let run (type f) ~same (read : f -> f shape) path (a : f) (b : f) =
     | "tag", Tag (s, _), _ -> text s
     | "char", Num p, _ ->
       let below n = is_negative (minus p (constant (Q.of_int n))) in
-      if is_integer p && not (below 0) && (below 0xd800 || (not (below 0xe000) && below 0x110000)) then Chr p
+      if List.exists (fun q -> M.is_empty (put_all !known_values (minus p q))) !characters then Chr p
+      else if is_integer p && not (below 0) && (below 0xd800 || (not (below 0xe000) && below 0x110000)) then Chr p
       else stuck "a character that does not exist"
     | "match", _, [ m; r ] -> (match now r with Tag (s, v) -> apply (apply m (text s)) v | _ -> stuck "not known to be tagged")
     | "id", v, _ -> v
+    | "same", t, _ -> Same t
+    | "len", v, _ -> Num (length (list v))
+    | "head", v, _ -> (match uncons (list v) with Some (x, _) -> x | None -> fail "`head` of an empty list")
+    | "tail", v, _ -> (match uncons (list v) with Some (_, rest) -> Cells rest | None -> fail "`tail` of an empty list")
+    | "cat", _, vs -> Cells (List.concat_map list vs)
+    | "take", _, [ n; l ] -> let n = number n in Cells (fst (cut n (list l)))
+    | "split", _, [ l; n ] -> let n = number n in let before, after = cut n (list l) in Parts [ Cells before; Cells after ]
+    | "lmap", _, [ f; l ] -> Cells (lmap (now f) (list l))
+    | "filter", _, [ f; l ] -> Cells (filter (now f) (list l))
+    | "fold", _, [ op; start; l ] -> fold (now op) start (list l)
     | "+", _, vs -> Num (List.fold_left (fun sum v -> add sum (number v)) M.empty vs)
     | "*", _, vs -> Num (List.fold_left (fun product v -> mul product (number v)) one vs)
     | "-", _, [ x; y ] -> Num (difference x y)
     | "/", _, [ x; y ] ->
       let x = number x and y = number y in
-      if is_zero y then stuck "a division by zero";
+      if is_zero y then fail "a division by zero";
       Num (mul x (inverse y))
     | ("div" | "mod" | "divmod"), _, [ x; y ] -> (
       let p = number x in
@@ -679,11 +1333,24 @@ let run (type f) ~same (read : f -> f shape) path (a : f) (b : f) =
     | _ -> stuck ("`" ^ name ^ "`")
   and difference x y =
     match now x, now y with
-    | Chr p, Chr q | Num p, Num q -> minus p q
-    | _ -> stuck "not known to be a number"
+    | Chr p, Chr q -> minus p q
+    | (Any i, Chr _ | Chr _, Any i) when is_kind i (Of "Char") new_character -> difference x y
+    | _ -> minus (number x) (number y)
   in
+  map_items := lmap;
+  (have_types := fun types items -> if not (List.for_all (fun t -> List.for_all (have t) items) types) then raise No_such_value);
   let v = anything () in
-  let answer () = if truth (apply (known a) v) then truth (apply (known b) v) else true in
+  let answer () =
+    if truth (apply (known a) v) then begin
+      assuming := false;
+      in_type := false;
+      calls := [];
+      whole_law := Some (resolved v);
+      first_calls := [];
+      truth (apply (known b) v)
+    end
+    else true
+  in
   match answer () with
   | yes -> `Answer yes
   | exception No_such_value -> `Answer true
@@ -703,12 +1370,12 @@ let run (type f) ~same (read : f -> f shape) path (a : f) (b : f) =
 
 (* Is b(v) `true` for every v with a(v) = true? Otherwise why this does not say so.
    [refute] is asked for each case, and what it says is checked. *)
-let check read ~same ~(refute : refute) a b =
+let check_by ?size ~steps ~wanted_sizes ~kinds ~laws ~recursive_ones read ~same ~recursive ~(refute : refute) a b =
   let runs = ref 0 in
   let rec go path =
     incr runs;
-    if !runs > max_runs then stuck "too many cases";
-    match run ~same read (List.rev path) a b with
+    if !runs > max_runs || List.compare_length_with path max_choices > 0 || !steps > max_all_steps then stuck "too many cases";
+    match run ?size ~steps ~wanted_sizes ~kinds ~laws ~recursive_ones ~same ~recursive read (List.rev path) a b with
     | `Answer true -> ()
     | `Answer false -> stuck "it may be false"
     | `Cases (whole, cases) ->
@@ -727,4 +1394,31 @@ let check read ~same ~(refute : refute) a b =
       in
       List.iteri case cases
   in
-  match go [] with () -> Ok () | exception Stuck why -> Error why
+  match go [] with () -> Ok () | exception (Stuck why | Failed why) -> Error why
+
+(* First without induction. If that comes to a recursive function, or to a list
+   that is not known, it is tried for each size. After that, all of this is done
+   with the help of [facts]: laws that are proven, each with its type. *)
+let check read ~same ~recursive ~facts ~refute a b =
+  let steps = ref 0 and wanted_sizes = ref [] and kinds = ref [] and recursive_ones = ref [] in
+  let attempt ?size facts = check_by ?size ~steps ~wanted_sizes ~kinds ~laws:facts ~recursive_ones read ~same ~recursive ~refute a b in
+  let by facts size =
+    let rec go () =
+      let before = !kinds in
+      attempt ~size facts = Ok () || (!kinds != before && go ())
+    in
+    let start with_ = kinds := with_; go () in
+    start [] || (!recursive_ones <> [] && List.exists (fun kind -> start (List.map (fun f -> (f, kind)) !recursive_ones)) [ `Whole; `Numbers ])
+  in
+  match attempt [] with
+  | Ok () -> Ok ()
+  | Error why ->
+    if !wanted_sizes = [] then Error why
+    else if List.exists (by []) !wanted_sizes then Ok ()
+    else
+      match facts () with
+      | [] -> Error why
+      | facts ->
+        steps := 0;
+        kinds := [];
+        if attempt facts = Ok () || List.exists (by facts) !wanted_sizes then Ok () else Error why

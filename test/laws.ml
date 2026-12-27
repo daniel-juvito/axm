@@ -4,6 +4,15 @@
 
 open Axm
 
+(* The last theorems, and whether the kernel accepts them. It is asked when one
+   is used. Only those that it accepts may help with a law. *)
+let theorems : (Obj.t * Obj.t * bool Lazy.t) list ref = ref []
+let is_accepted (t, law) =
+  match List.find_opt (fun (t', law', _) -> t' == Obj.repr t && law' == Obj.repr law) !theorems with
+  | Some (_, _, yes) -> (try Lazy.force yes with Lazy.Undefined -> false (* its proof uses itself *))
+  | None -> false
+let facts (w : 'f Subtype.world) () = List.filter is_accepted w.laws
+
 let shape (w : 'f Subtype.world) f : 'f Kernel_law.shape =
   match w.constant f, w.code f, w.name f with
   | Some (`Num q), _, _ -> Number q
@@ -24,7 +33,7 @@ let shape (w : 'f Subtype.world) f : 'f Kernel_law.shape =
   | Some (`Class (q, x)), _, _ -> Class_with (q, x)
   | Some (`Lift (a, f)), _, _ -> Lift (a, f)
   | Some (`Inverse (s, op, e)), _, _ -> Inverse_in (s, op, e)
-  | Some (`Theorem _), _, _ -> Other "a theorem"
+  | Some (`Theorem (t, law)), _, _ -> if is_accepted (t, law) then Theorem (t, law) else Other "a theorem that the kernel did not check"
   | None, Some (params, body, outside), _ -> Function (params, body, outside)
   | None, None, name -> (
     match w.view f, name, w.entries f with
@@ -33,7 +42,7 @@ let shape (w : 'f Subtype.world) f : 'f Kernel_law.shape =
     | Arrow (a, b), _, _ -> Arrow_type (a, b)
     | Prim name, _, _ | _, Some name, _ -> Builtin name
     | _, _, Some (entries, default) -> Map_of (entries, default)
-    | _ -> Other "a map")
+    | _ -> match w.cells f with Some fs -> List fs | None -> Other "a map")
 
 let poly = List.fold_left (fun p (m, q) -> Poly.add p (Poly.term m q)) Poly.zero
 
@@ -127,13 +136,19 @@ let try_changed : 'f. 'f Subtype.world -> 'f -> 'f -> unit =
     | None -> ()
     | Some b ->
       incr changed;
-      if Kernel_law.check (shape w) ~same:w.same ~refute a b = Ok () then begin
+      if Kernel_law.check (shape w) ~same:w.same ~recursive:(Subtype.recursive w) ~facts:(facts w) ~refute a b = Ok () then begin
         incr still_true;
         let is_false v =
           Subtype.total := Subtype.max_total - Trial.per_question;
           Subtype.holds w a v = Some true && match w.answer b v with `Bool true | `Unknown -> false | _ -> true
         in
-        match List.find_opt is_false (Trial.sampled w a) with
+        (* The recursion for a large number can be too deep for the interpreter. *)
+        let rec is_small = function
+          | Value.Num q -> Q.lt (Q.abs q) (Q.of_int 10_000)
+          | Tuple vs -> List.for_all is_small vs
+          | _ -> true
+        in
+        match List.find_opt is_false (List.filter is_small (Trial.sampled w a)) with
         | Some v ->
           wrong := Printf.sprintf "the kernel accepts a law that is false for %s, changed from one in:\n%s" (Structure.describe v) !Trial.source :: !wrong
         | None -> ()
@@ -147,14 +162,36 @@ let last_lines source =
 let law : 'f. 'f Subtype.world -> 'f -> 'f -> unit =
   fun w a b ->
   let start = Sys.time () in
-  (match Kernel_law.check (shape w) ~same:w.same ~refute a b with
-   | Ok () -> incr shown; if !shown mod 3 = 0 then try_changed w a b
+  (match Kernel_law.check (shape w) ~same:w.same ~recursive:(Subtype.recursive w) ~facts:(facts w) ~refute a b with
+   | Ok () ->
+     incr shown; if !shown mod 3 = 0 then try_changed w a b
    | Error why ->
      if String.starts_with ~prefix:"a wrong reason" why then wrong := (why ^ ", in:\n" ^ !Trial.source) :: !wrong;
      if Sys.getenv_opt "AXM_WHY" = Some why then Printf.printf "%s, in: %s\n" why (last_lines !Trial.source);
      Trial.count not_shown why
    );
   time := !time +. (Sys.time () -. start)
+
+(* The law without its steps *)
+let rec without_steps (e : Ast.t) : Ast.t =
+  match e.node with
+  | Let { items; body } when List.for_all (function Ast.Claim _ -> true | _ -> false) items -> without_steps body
+  | Call (f, es) -> { e with node = Call (f, List.map without_steps es) }
+  | Paren e' -> { e with node = Paren (without_steps e') }
+  | _ -> e
+
+(* What a theorem says is true if the kernel accepts it, or the law with the
+   steps. Both are made at the same place, so their names have the same values. *)
+let theorem : 'f. 'f Subtype.world -> 'f -> 'f -> 'f -> unit =
+  fun w a law statement ->
+  let is_true b = Kernel_law.check (shape w) ~same:w.same ~recursive:(Subtype.recursive w) ~facts:(facts w) ~refute a b = Ok () in
+  let says_the_same () =
+    match w.code law, w.code statement with
+    | Some (xs, p, _), Some (ys, q, _) -> xs = ys && without_steps p = without_steps q
+    | _ -> false
+  in
+  let accepted = lazy (is_true statement || (says_the_same () && is_true law)) in
+  theorems := (Obj.repr a, Obj.repr statement, accepted) :: List.filteri (fun i _ -> i < 100) !theorems
 
 (* One test asks about a million small types in the same program. *)
 let per_program = 1_000
@@ -172,7 +209,7 @@ let start () =
   Trial.start ();
   match !Subtype.trial with
   | None -> ()
-  | Some t -> Subtype.trial := Some { t with law = (fun w a b -> t.law w a b; if not !Trial.again && is_early () then law w a b) }
+  | Some t -> Subtype.trial := Some { t with theorem; law = (fun w a b -> t.law w a b; if not !Trial.again && is_early () then law w a b) }
 
 let report suite =
   let missing = Hashtbl.fold (fun k n l -> (n, k) :: l) not_shown [] |> List.sort (Fun.flip compare) in

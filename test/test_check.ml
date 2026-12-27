@@ -5238,7 +5238,7 @@ let kernel_laws () =
   let m = Value.new_module "." in
   let value src = Eval.eval ctx (Interp.env_of m) (Parser.file "" src) in
   let w = Builtins.predicates ctx in
-  let answer refute t law = Kernel_law.check (Laws.shape w) ~same:w.same ~refute (value t) (value law) in
+  let answer refute t law = Kernel_law.check (Laws.shape w) ~same:w.same ~recursive:(Subtype.recursive w) ~facts:(fun () -> []) ~refute (value t) (value law) in
   let nonsense ~whole:_ conditions = Some { Kernel.steps = []; finish = False (List.length conditions - 1) } in
   let law yes (t, law) =
     let name = Printf.sprintf "the kernel runs: %s, %s" t law in
@@ -5327,7 +5327,168 @@ let kernel_laws () =
       ("{1, 2}", "fn(x, not(map((1, false))(x)))"); ("{1}", "fn(x, map((1, x)) = map((1, x), (2, x)))");
       ("{1}", "fn(x, map((1, x)) = map((1, x), (_, x)))"); ("Number", "fn(x, not(sub(inter(Number, fn(y, (x + y) = 0)), {1})))");
       ("fn(_, true)", "fn(x, or(Number(x), x ≠ {1}))"); ("{1}", "fn(x, map((1, x), (1, 2))(x) > 0)");
-      ("Integer", "let(Q => Integer / fn((a, b), true), fn(n, class(Q)(n)(n / 2)))"); ("Integer", "fn(n, char(n) = char(n))") ]
+      ("Integer", "let(Q => Integer / fn((a, b), true), fn(n, class(Q)(n)(n / 2)))"); ("Integer", "fn(n, char(n) = char(n))");
+      ("Number", "let(Q => Integer / fn((a, b), mod(a - b, 3) = 0), fn(x, class(Q)(x) = class(Q)(x)))");
+      ("Number", "let(Q => Integer / fn((a, b), mod(a - b, 3) = 0), fn(x, lift(×(Q, Integer), fn((a, n), 0))((class(Q)(0), x)) = 0))");
+      ("{0, 1, 2}", "fn(x, or(x < 2, inverse({0, 1}, fn((a, b), mod(a + b, 2)), 0)(x) = 0))") ]
+
+(* Lists of any length, recursive functions and recursive types. The laws that
+   are false come with a value for which running them does not give `true`. *)
+let kernel_induction () =
+  let new_ctx () = Interp.create (fst (recorder [])) in
+  let ctx = new_ctx () in
+  let value ?(ctx = ctx) src = Eval.eval ctx (Interp.env_of (Value.new_module ".")) (Parser.file "" src) in
+  let w = Builtins.predicates ctx in
+  let functions =
+    [ "Nat => fn(n, and(Integer(n), not(n < 0)))"; "size => fn(xs, if(xs = [], 0, 1 + size(tail(xs))))";
+      "app => fn((xs, ys), if(xs = [], ys, [head(xs)] ++ app(tail(xs), ys)))"; "rev => fn(xs, if(xs = [], [], rev(tail(xs)) ++ [head(xs)]))";
+      "onto => fn((xs, done), if(xs = [], done, onto(tail(xs), [head(xs)] ++ done)))"; "total => fn(xs, if(xs = [], 0, head(xs) + total(tail(xs))))";
+      "map2 => fn((f, xs), if(xs = [], [], [f(head(xs))] ++ map2(f, tail(xs))))";
+      "fmap => fn(f, fn(xs, if(xs = [], [], [f(head(xs))] ++ fmap(f)(tail(xs)))))"; "up_to => fn(n, if(n = 0, [], up_to(n - 1) ++ [n]))";
+      "copies => fn((n, x), if(n = 0, [], [x] ++ copies(n - 1, x)))"; "sum_to => fn(n, if(n = 0, 0, n + sum_to(n - 1)))";
+      "evens => fn(xs, if(xs = [], true, and(mod(head(xs), 2) = 0, evens(tail(xs)))))";
+      "zip2 => fn((xs, ys), if(or(xs = [], ys = []), [], [(head(xs), head(ys))] ++ zip2(tail(xs), tail(ys))))"; "lost => fn(xs, lost(xs) ++ [1])";
+      "hole => fn(xs, if(xs = [], 0, (1 / head(xs)) + hole(tail(xs))))";
+      "twice => fn(f, fn(xs, if(xs = [], [], [f(head(xs)), f(head(xs))] ++ twice(f)(tail(xs)))))";
+      "same => fn(xs, if(xs = [], [], [head(xs)] ++ same(tail(xs))))"; "last_a => fn(n, if(n = 0, 'a', if(n < 0, 0, last_a(n - 1))))";
+      "letter => fn(n, if(n = 0, 'a', n + size([])))"; "forever => fn(n, forever(n + 1))"; "up => fn(n, if(n > 10, 0, up(n + 1)))";
+      "down => fn(n, if(n = 0, 0, down(n - 2)))"; "mixed => fn(n, if((0 - n) < 0, mixed(n - 1) ++ [n], ['a']))"; "pos => fn(x, x > 0)";
+      "inv => fn(x, (1 / x) > 0)"; "Down => fn(n, and(Integer(n), or((0 - n) < 0, n = 0)))"; "bad => fn(n, if(n = 0, 'a', bad(n - 1) + 1))";
+      "mix => fn(n, if(n < 0, 'a', if(n = 0, 0, mix(n - 1) + 1)))"; "frac => fn(n, if(n = 0, 1 / 2, frac(n - 1)))";
+      "zeno => fn(x, if(x = 0, 0, zeno(x / 2)))"; "around => fn(t, if(Number(t), 0, around((snd(t), fst(t)))))";
+      "first_a => fn(n, if(n = 0, 'a', if(n = 1, 0, first_a(n - 1) + 1)))"; "Tree => fn(t, or(Number(t), ×(Tree, Tree)(t)))";
+      "mirror => fn(t, if(Number(t), t, (mirror(snd(t)), mirror(fst(t)))))"; "leaves => fn(t, if(Number(t), 1, leaves(fst(t)) + leaves(snd(t))))";
+      "even => fn(n, if(n = 0, true, if(n = 1, false, even(n - 2))))" ]
+  in
+  let names e = Printf.sprintf "let(%s, %s)" (String.concat ", " functions) e in
+  let answer refute t law =
+    match value (names (Printf.sprintf "(%s, %s)" t law)) with
+    | Tuple [ t; law ] -> Kernel_law.check (Laws.shape w) ~same:w.same ~recursive:(Subtype.recursive w) ~facts:(fun () -> []) ~refute t law
+    | _ -> assert false
+  in
+  List.iter
+    (fun (t, law) ->
+      let r = answer Laws.refute t law in
+      check (Printf.sprintf "the kernel follows: %s, %s" t law) (Result.is_ok r) (fun () -> match r with Ok () -> "" | Error why -> why))
+    [ ("List(Number)", "fn(xs, size(xs) = len(xs))"); ("×(List(Number), List(Number))", "fn((xs, ys), app(xs, ys) = (xs ++ ys))");
+      ("×(List(Number), List(Number))", "fn((xs, ys), size(xs ++ ys) = (size(xs) + size(ys)))");
+      ("×(List(Number), List(Number))", "fn((xs, ys), rev(xs ++ ys) = (rev(ys) ++ rev(xs)))");
+      ("×(List(Number), Number)", "fn((xs, a), rev(xs ++ [a]) = ([a] ++ rev(xs)))"); ("List(Number)", "fn(xs, len(rev(xs)) = len(xs))");
+      ("String", "fn(s, len(rev(s)) = len(s))"); ("List(Number)", "fn(xs, same(xs) = xs)");
+      ("×(List(Number), List(Number))", "fn((xs, ys), not(len(zip2(xs, ys)) > len(xs)))"); ("List(Nat)", "fn(xs, not(total(xs) < 0))");
+      ("×(List(Number), List(Number))", "fn((xs, ys), onto(xs, ys) = (rev(xs) ++ ys))"); ("List(Number)", "fn(xs, total(xs) = fold(+, 0, xs))");
+      ("×(List(Number), List(Number))", "fn((xs, ys), fold(+, 0, xs ++ ys) = (fold(+, 0, xs) + fold(+, 0, ys)))");
+      ("×(List(Number), List(Number))", "fn((xs, ys), fold(*, 1, xs ++ ys) = (fold(*, 1, xs) * fold(*, 1, ys)))");
+      ("×(Number, List(Number))", "fn((a, xs), fold(fn((n, x), n + 1), a, xs) = (a + len(xs)))"); ("List(Number)", "fn(xs, lmap(id, xs) = xs)");
+      ("List(Number)", "fn(xs, len(lmap(fn(x, x > 1), xs)) = len(xs))");
+      ("List(Number)", "fn(xs, lmap(fn(x, x + 1), lmap(fn(x, 2 * x), xs)) = lmap(fn(x, (2 * x) + 1), xs))");
+      ("×(List(Number), List(Number))", "fn((xs, ys), lmap(fn(x, 2 * x), xs ++ ys) = (lmap(fn(x, 2 * x), xs) ++ lmap(fn(x, 2 * x), ys)))");
+      ("×(Number, List(Number))", "fn((k, xs), fold(+, 0, lmap(fn(x, k * x), xs)) = (k * fold(+, 0, xs)))");
+      ("×(Number, List(Number))", "fn((k, xs), map2(fn(x, k * x), xs) = lmap(fn(x, x * k), xs))");
+      ("List(Number)", "fn(xs, not(len(filter(fn(x, x > 0), xs)) > len(xs)))"); ("List(Number)", "fn(xs, fold(+, 0, filter(fn(x, x > 0), xs)) > -1)");
+      ("List(Integer)", "fn(xs, evens(lmap(fn(x, 2 * x), xs)))");
+      ("List(List(Number))", "fn(xs, len(fold(cat, [], xs)) = fold(+, 0, lmap(len, xs)))"); ("Nat", "fn(n, len(up_to(n)) = n)");
+      ("Nat", "fn(n, fold(+, 0, up_to(n)) = sum_to(n))"); ("×(Nat, Number)", "fn((n, x), total(copies(n, x)) = (n * x))");
+      ("Tree", "fn(t, mirror(mirror(t)) = t)"); ("Tree", "fn(t, leaves(mirror(t)) = leaves(t))"); ("Tree", "fn(t, Tree(mirror(t)))");
+      ("List(Number)", "fn(xs, (xs = []) = (len(xs) = 0))"); ("×(List(Number), List(Number))", "fn((xs, ys), (xs = ys) = (ys = xs))");
+      ("List(Number)", "fn(xs, or(xs = [], xs = ([head(xs)] ++ tail(xs))))");
+      ("×(Nat, List(Number))", "fn((n, xs), (take(n, xs) ++ snd(split(xs, n))) = xs)");
+      ("×(Integer, Integer)", "fn((n, k), or(n < 0, sum_to(n) = ((n * (n + 1)) / 2)))");
+      ("×(Nat, List(Number))", "fn((n, xs), not(len(take(n, xs)) > n))"); ("Number", "fn(x, map((x, 1), (x + 1, 2))(x) = 1)");
+      ("fn((x, y), and(not(Number(x)), x = y))", "fn((x, y), not(Number(y)))");
+      ("×(List(Number), List(fn(x, or(Number(x), x = ()))))", "fn((xs, ys), or(xs ≠ ys, List(Number)(ys)))");
+      ("List(Number)", "fn(xs, or(xs = [], (len(tail(xs)) + 1) = len(xs)))"); ("Nat", "fn(n, mix(n) = n)");
+      ("List(Number)", "fn(xs, or(len(xs) < 2, tail(xs) ≠ []))");
+      ("fn(xs, and(List(Number)(xs), List(Number)(filter(pos, xs))))", "fn(xs, not(len(filter(pos, xs)) > len(xs)))") ];
+  let rejects (t, law) =
+    check (Printf.sprintf "the kernel does not accept: %s, %s" t law) (answer Laws.refute t law <> Ok ()) (fun () -> "it is accepted")
+  in
+  List.iter
+    (fun (t, law, v) ->
+      let name = Printf.sprintf "the kernel does not accept: %s, %s" t law in
+      let is_true f = match value ~ctx:(new_ctx ()) (names (Printf.sprintf "(%s)(%s)" f v)) with Bool b -> b | _ -> false | exception (Ast.Error _ | Stack_overflow) -> false in
+      check (name ^ ", for a value of this type") (is_true t) (fun () -> v);
+      check (name ^ ", which is false") (not (is_true law)) (fun () -> v);
+      check (name ^ ", without reasons") (answer (fun ~whole:_ _ -> None) t law <> Ok ()) (fun () -> "it is accepted");
+      rejects (t, law))
+    [ ("List(Number)", "fn(xs, size(xs) = (len(xs) + 1))", "[]"); ("List(Number)", "fn(xs, rev(xs) = xs)", "[1, 2]");
+      ("List(Number)", "fn(xs, len(xs) < 3)", "[1, 2, 3]"); ("List(Number)", "fn(xs, or(xs = [], total(xs) ≠ 0))", "[0]");
+      ("×(List(Number), List(Number))", "fn((xs, ys), (xs ++ ys) = (ys ++ xs))", "([1], [2])"); ("Nat", "fn(n, sum_to(n) = (n * n))", "2");
+      ("Nat", "fn(n, sum_to(n) = (1 + ((n * (n + 1)) / 2)))", "0"); ("List(Number)", "fn(xs, fold(+, 0, xs) = fold(*, 1, xs))", "[]");
+      ("List(Number)", "fn(xs, filter(fn(x, x > 0), xs) = xs)", "[0]"); ("List(Number)", "fn(xs, lmap(fn(x, x + 1), xs) = xs)", "[0]");
+      ("×(List(Number), List(Number))", "fn((xs, ys), fold(-, 0, xs ++ ys) = (fold(-, 0, xs) + fold(-, 1, ys)))", "([], [])");
+      ("List(Number)", "fn(xs, List(fn(x, x > 0))(xs))", "[0]"); ("List(Number)", "fn(xs, len(filter(fn(x, x > 0), xs)) = len(xs))", "[0]");
+      ("List(Integer)", "evens", "[1]"); ("×(List(Number), List(Number))", "fn((xs, ys), len(zip2(xs, ys)) = len(xs))", "([1], [])");
+      ("List(Number)", "fn(xs, head(xs) = head(xs))", "[]"); ("List(Number)", "fn(xs, hole(xs) = hole(xs))", "[0]");
+      ("List(Number)", "fn(xs, len(lmap(fn(x, 1 / x), xs)) = len(xs))", "[0]"); ("Integer", "fn(n, len(take(n, [1])) < 2)", "-1");
+      ("List(Number)", "fn(xs, fold(+, just(1), xs) ≠ 0)", "[1]"); ("List(Number)", "fn(xs, len(filter(id, xs)) > -1)", "[1]");
+      ("fn((x, y), and(Number(x), Number(y), head(lmap(fn(z, 1 / z), [x, y])) = 1))", "fn((x, y), y ≠ 0)", "(1, 0)");
+      ("fn((x, y), and(Number(x), Number(y), head(filter(fn(z, (1 / z) > 0), [x, y])) = 1))", "fn((x, y), y ≠ 0)", "(1, 0)");
+      ("fn((x, xs), and(List(Number)(xs), fold(+, x, xs) = x))", "fn((x, xs), Number(x))", "('a', [])");
+      ("fn((x, xs), and(List(Number)(xs), fold(cat, x, lmap(fn(y, [y]), xs)) = x))", "fn((x, xs), List(Number)(x))", "(1, [])");
+      ("fn(n, and(Nat(n), last_a(n) = 'a'))", "fn(n, last_a(n) = 0)", "0");
+      ("fn(n, and(Nat(n), letter(n) = letter(n)))", "fn(n, letter(n) = n)", "0");
+      ("fn(n, and(Nat(n), or(n = 0, letter(n) = n)))", "fn(n, (letter(n) + 0) = n)", "0"); ("Nat", "fn(n, down(2 * n) = n)", "1");
+      ("×(List(Number), List(Number))", "fn((xs, ys), (xs = ys) = (len(xs) = len(ys)))", "([1], [2])");
+      ("×(List(Number), List(Number), List(Number))", "fn((xs, ys, zs), (xs = ys) = (xs = zs))", "([1], [1], [2])");
+      ("×(List(Number), List(Number))", "fn((xs, ys), or(xs = ys, tail([1] ++ xs) = ys))", "([1], [2])");
+      ("×(Number, List(Number))", "fn((x, xs), or(xs = [], ([x] ++ tail(xs)) = xs))", "(1, [2])");
+      ("List(Number)", "fn(xs, or(xs = [], len(tail(xs)) = len(xs)))", "[1]"); ("List(Number)", "fn(xs, or(xs = [], len(tail(xs)) = 0))", "[1, 2]");
+      ("List(Number)", "fn(xs, filter(fn(x, x > 0), [1, 0] ++ xs) = ([1, 0] ++ filter(fn(x, x > 0), xs)))", "[]");
+      ("List(List(Number))", "fn(xs, fold(cat, [1], xs) = (fold(cat, [], xs) ++ [1]))", "[[2]]");
+      ("×(Nat, List(Number))", "fn((n, xs), len(snd(split(xs, n))) = n)", "(1, [])");
+      ("×(Nat, List(Number))", "fn((n, xs), or(n > len(xs), len(snd(split(xs, n))) = n))", "(1, [1])");
+      ("List(Number)", "fn(xs, tail(xs) = tail(xs))", "[]");
+      ("List(fn(x, or(Number(x), x = ())))", "fn(xs, rev([()] ++ tail([1] ++ xs)) = rev([1] ++ xs))", "[]");
+      ("×(List(Number), List(fn(x, or(Number(x), x = ()))))", "fn((xs, ys), or(xs ≠ ys, ys = [()]))", "([], [])");
+      ("fn(x, true)", "fn(x, fst((x, id)) = snd((x, id)))", "1"); ("Tree", "fn(t, mirror(t) = t)", "(1, 2)");
+      ("Tree", "fn(t, leaves(t) < 3)", "((1, 2), 3)");
+      ("fn(n, and(Nat(n), first_a(n) = first_a(n)))", "fn(n, and(first_a(n) ≠ 'a', first_a(n + 2) > 0))", "0");
+      ("Nat", "fn(n, bad(n) = bad(n))", "1");
+      ("fn((n, k), and(Integer(k), or(-(0, k) < 0, true), Nat(n), mix(k) = mix(k)))", "fn((n, k), and(mix(n) = mix(n), k > -1))", "(0, -1)");
+      ("Down", "fn(n, Integer(frac(n)))", "0"); ("Down", "fn(n, List(Number)(mixed(n)))", "0");
+      ("fn(xs, and(List(Number)(xs), len(take(1, filter(inv, xs))) = 1))", "fn(xs, len(filter(inv, xs)) > -1)", "[1, 0]");
+      ("×(List(Number), List(Number), List(Number))", "fn((xs, ys, zs), or(xs = ys, xs ≠ zs))", "([], [1], [])");
+      ("fn((x, y, z), and(x ≠ y, x = z))", "fn(_, false)", "(1, 2, 1)"); ("fn((x, y), true)", "fn((x, y), or(x = y, x ≠ y))", "(id, succ)");
+      ("×(List(Number), List(Number), List(Number), List(Number))", "fn((xs, ys, zs, ws), or((len(xs) + len(ys)) > 0, (len(zs) + len(ws)) ≠ 1, (xs ++ ys) = (zs ++ ws)))", "([], [], [1], [])");
+      ("fn(xs, and(List(Number)(xs), List(Number)(filter(pos, xs))))", "fn(xs, len(filter(pos, xs)) = len(xs))", "[0]");
+      ("Number", "fn(x, filter(fn(y, y > 0), [x]) = [x])", "0");
+      ("×(Nat, List(Number))", "fn((n, xs), or(n = 0, not(n < len(xs)), len(snd(split(xs, n))) = n))", "(1, [1, 1, 1])") ];
+  (* With the help of what is proven before *)
+  let pair (t, law) = Printf.sprintf "(%s, %s)" t law and read = function Value.Tuple [ t; law ] -> (t, law) | _ -> assert false in
+  let nums = "List(Number)" and twice = "fn(xs, rev(rev(xs)) = xs)" in
+  let helped ?(forget = false) ?(t = nums) ?(law = twice) name yes facts =
+    let all = match value (names (Printf.sprintf "[%s]" (String.concat ", " (List.map pair ((t, law) :: facts))))) with
+      | Cons _ as l -> List.map read (Option.get (w.cells l))
+      | _ -> assert false
+    in
+    if forget then Laws.theorems := [];
+    let (t, law), facts = (List.hd all, fun () -> List.tl all) in
+    let r = Kernel_law.check (Laws.shape w) ~same:w.same ~recursive:(Subtype.recursive w) ~facts ~refute:Laws.refute t law in
+    check ("the kernel, " ^ name) (Result.is_ok r = yes) (fun () -> match r with Ok () -> "it is accepted" | Error why -> why)
+  in
+  let at_end = "fn((xs, a), rev(xs ++ [a]) = ([a] ++ rev(xs)))" in
+  helped "a law without the fact that it needs" false [];
+  helped "a law with this fact" true [ ("×(List(Number), Number)", at_end) ];
+  helped "a law with a fact about too few values" false [ ("×(List(Number), {0})", at_end) ];
+  helped "a fact about nothing" false ~law:"fn(xs, size(xs) = 0)" [ ("{}", "fn(x, false)"); ("{0}", "fn(x, x = 0)") ];
+  let thm = "let(t => proof((n => Nat), sum_to(n) = ((n * (n + 1)) / 2)), fn(n, claim(t(%s), true, (2 * sum_to(%s)) = (n * (n + 1)))))" in
+  let with_theorem at = Scanf.format_from_string thm "%s%s" |> fun f -> Printf.sprintf f at "n" in
+  helped "a law with a theorem" true ~t:"Nat" ~law:(with_theorem "n") [];
+  let signs = "let(t => proof((k => Integer), or(not(k < 0), mix(k) = 'a')), fn((n, k), claim(t(k), true, %s)))" in
+  (* The cases with k < 0 come last. *)
+  let late = "fn((n, k), and(Integer(k), or(-(0, k) < 0, true), Nat(n)))" in
+  let with_signs law = Printf.sprintf (Scanf.format_from_string signs "%s") law in
+  helped "a law with a theorem by cases" true ~t:late ~law:(with_signs "or(k > -1, mix(k) = 'a')") [];
+  helped "a theorem of which more is taken than it says" false ~t:late ~law:(with_signs "and(mix(n) = mix(n), or(k > -1, mix(k) ≠ 'a'))") [];
+  helped "a theorem about something else" false ~t:"Nat" ~law:(with_theorem "n - 1") [];
+  helped "a theorem that the kernel did not accept" false ~forget:true ~t:"Nat" ~law:(with_theorem "n") [];
+  (* These do not end for some value. *)
+  List.iter rejects
+    [ ("Integer", "fn(n, sum_to(n) = sum_to(n))"); ("List(Number)", "fn(xs, lost(xs) = lost(xs))"); ("Nat", "fn(n, down(n) = 0)");
+      ("Number", "fn(n, up_to(n) = up_to(n))"); ("Integer", "fn(n, or(n > 5, even(n), even(n - 1)))"); ("Nat", "fn(n, or(forever(n) = 1, true))");
+      ("List(Number)", "fn(xs, lost(xs) = [])"); ("Integer", "fn(n, up(n) = 1)"); ("fn(x, and(Number(x), not(x < 0)))", "fn(x, zeno(x) = 0)");
+      ("Tree", "fn(t, around(t) = 0)") ]
 
 (* With names of groups as arguments, only those run. The slow ones come first, so
    that none of them is left alone at the end. *)
@@ -5346,7 +5507,7 @@ let () =
       ("random_subtypes", random_subtypes); ("laws", laws);
       ("endings", endings); ("sessions", sessions); ("subgroups", subgroups); ("metrics", metrics);
       ("alphabets", alphabets); ("unknown_lists", unknown_lists);
-      ("list_induction", list_induction); ("steps", steps); ("nested", nested); ("theorems", theorems); ("products", products); ("trials", trials); ("kernel", kernel); ("kernel_laws", kernel_laws);
+      ("list_induction", list_induction); ("steps", steps); ("nested", nested); ("theorems", theorems); ("products", products); ("trials", trials); ("kernel", kernel); ("kernel_laws", kernel_laws); ("kernel_induction", kernel_induction);
       ("squares", squares); ("hypercomplex", hypercomplex); ("derivatives", derivatives);
       ("geometry", geometry); ("quantum", quantum); ("series", series); ("linear", linear); ("long_loops", long_loops);
       ("random_loops", fun () -> random_loops 250); ("deferred", deferred) ]);

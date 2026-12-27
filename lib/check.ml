@@ -1217,6 +1217,8 @@ and summary st who l =
 
 let check_list st who v = ignore (uncons st who v)
 
+let max_cells = 1_000  (* that a proof can ask for *)
+
 (* All elements in order, and what is left if the end is not known. *)
 let elements ?limit st who v =
   let rec go n acc v =
@@ -3549,6 +3551,12 @@ and predicates st : v Subtype.world =
           | _ -> Other
           | exception Exit -> Other)
         | _ -> Other);
+    cells = (function
+        | List _ as l -> (
+          match quietly (fun () -> elements ~limit:max_cells st "list" l) with
+          | Some (cells, None) -> Some cells
+          | _ -> None)
+        | _ -> None);
     entries = (function
         | Map { entries; default; _ } ->
           let get t () = quietly (fun () -> force st t) in
@@ -4050,7 +4058,7 @@ and prove st set law statement about facts =
       | _ -> plain ()
     in
     st.pos <- pos;
-    if proven then aside st (fun () -> st.laws <- Subtype.with_law w (set, statement) st.laws);
+    if proven then aside st (fun () -> st.laws <- Subtype.with_theorem w (set, law, statement) st.laws);
     (* What is to say about these functions is said by now. The claims in them
        hold for what is assumed, and not for any value, as `unreached` asks. *)
     List.iter (function Fn c -> Hashtbl.replace st.generic c.body.pos () | _ -> ()) [ law; statement ];
