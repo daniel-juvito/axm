@@ -1,5 +1,5 @@
 (* axm file.axm a b     check a file and run it, with the arguments a and b
-   axm check file.axm   only check it
+   axm check file.axm   only check it, and give every proof to the kernel
    axm                  start the REPL *)
 open Axm
 
@@ -55,7 +55,7 @@ let () =
   match Array.to_list Sys.argv with
   | [ _ ] -> repl ()
   | [ _; "check"; path ] ->
-    let v = Check.file path in
+    let v = Check.file ~kernel:true path in
     if not (report v) then exit 1;
     if v = Passed then print_endline "passed"
   | _ :: path :: args -> (

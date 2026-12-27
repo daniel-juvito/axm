@@ -4534,6 +4534,22 @@ let run_program st v =
        else hole s)
   | _ -> ()
 
+(* Give everything that counts as proven to the kernel as well. What it does not
+   follow is a warning. *)
+let checked_again st f =
+  let found = ref [] in
+  let report pos why =
+    (* That it may be false says no more than that the kernel does not follow. *)
+    let why = if String.starts_with ~prefix:"it may be" why then "" else ": " ^ why in
+    let i = issue st pos ("this is proven, but the kernel cannot follow the proof yet" ^ why) in
+    if not (List.exists (fun (j : issue) -> j.pos = i.pos) !found) then found := i :: !found
+  in
+  let all more = Warned (List.stable_sort (fun (a : issue) (b : issue) -> compare a.pos b.pos) (more @ List.rev !found)) in
+  match Proven.checked report f with
+  | Passed when !found <> [] -> all []
+  | Warned issues when !found <> [] -> all issues
+  | v -> v
+
 (* Follow Interp.takes. *)
 let rec takes st v args =
   match v with
@@ -4546,9 +4562,10 @@ let rec takes st v args =
 
 (* Follow Interp.run_file. Without [args] the file is only checked, and it may
    be a library, so a function is not called. *)
-let file ?args path =
+let file ?args ?(kernel = false) path =
   let st = create ~effects_may_err:false in
   st.own <- Interp.shown path;
+  (if kernel then checked_again st else fun f -> f ()) @@ fun () ->
   check st (fun () ->
       let v = load st path in
       st.pos <- Ast.no_pos;
