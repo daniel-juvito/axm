@@ -33,6 +33,17 @@ let(
   repeat_sum   => proof((x => Number, n => Nat), sum(repeat(x, n)) = (n * x)),
   repeat_cat   => proof((x => Number, a => Nat, b => Nat), (repeat(x, a) ++ repeat(x, b)) = repeat(x, a + b)),
 
+  -- ---- lmap and filter, for every function ----
+
+  Functions   => functions(Number, Number),
+  Predicates  => functions(Number, {true, false}),
+
+  lmap_len      => proof((f => Functions, xs => Numbers), len(lmap(f, xs)) = len(xs)),
+  lmap_cat      => proof((f => Functions, xs => Numbers, ys => Numbers), lmap(f, xs ++ ys) = (lmap(f, xs) ++ lmap(f, ys))),
+  lmap_compose  => proof((f => Functions, g => Functions, xs => Numbers), lmap(f, lmap(g, xs)) = lmap(fn(x, f(g(x))), xs)),
+  lmap_rev      => proof((f => Functions, xs => Numbers), rev(lmap(f, xs)) = lmap(f, rev(xs))),
+  filter_len    => proof((p => Predicates, xs => Numbers), not(len(xs) < len(filter(p, xs)))),
+
   -- ---- what is built in does what its definition says ----
 
   append     => fn((xs, ys), if(xs = [], ys, [head(xs)] ++ append(tail(xs), ys))),
@@ -84,6 +95,7 @@ let(
     sum_cat, sum_scale, sum_shift, concat_cat, concat_len,
     rev_cat, rev_rev, rev_len, rev_sum,
     repeat_len, repeat_sum, repeat_cat,
+    lmap_len, lmap_cat, lmap_compose, lmap_rev, filter_len,
     cat_definition, len_definition, lmap_definition, filter_definition, add_definition, times_definition,
     sum_to, squares_to, cubes_to, odds_to,
     sum_to_formula, squares_to_formula, cubes_to_formula, odds_to_formula,
