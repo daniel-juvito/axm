@@ -4984,7 +4984,12 @@ let by_theorems w theorems a law ask =
   let about_a = List.filter (fun (b, _) -> w.same a b || same_type w a b = `Answer true) theorems in
   if List.exists (fun (_, thm) -> same_statement w thm law) about_a then `Proven
   else if in_words w theorems a law then begin
-    trying w (fun t -> t.law w a law);
+    (* The law is true if these theorems are, which are known to be. *)
+    let under b law = List.fold_right (fun (_, thm) law -> w.given thm law) (List.filter (fun (b', _) -> w.same b b') theorems) law in
+    trying w (fun t ->
+        match w.cover a with
+        | Some c when about_a = [] -> t.law w c.base (under c.base (c.onto law))
+        | _ -> t.law w a (under a law));
     `Proven
   end
   else

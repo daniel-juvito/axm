@@ -15,7 +15,7 @@ concurrency:
 env:
   # The slow groups of test_check, which the second job runs. The first job runs
   # all other tests, so a new group runs there unless it is named here.
-  SLOW_GROUPS: random random_library recursive_types induction lemmas infix random_loops
+  SLOW_GROUPS: random random_library recursive_types induction lemmas infix random_loops real_laws real_inverse real_sqrt real_complete
 
 jobs:
   test:
