@@ -1,0 +1,94 @@
+-- Theorems that are ready to use, about lists, sums and powers. Each one has a
+-- proof here, which is checked whenever a program imports this file. Nothing is
+-- taken as true without one.
+--
+-- To import a function is enough: the proofs of the program can then use what is
+-- proven about it. The theorems have names as well, for a step such as
+-- `sum_to_formula(n)`.
+let(
+  Nat      => fn(n, and(Integer(n), not(n < 0))),
+  Numbers  => List(Number),
+  Lists    => List(List(Number)),
+
+  -- ---- lists ----
+
+  sum      => fn(xs, fold(+, 0, xs)),
+  concat   => fn(xss, fold(cat, [], xss)),
+  rev      => fn(xs, if(xs = [], [], rev(tail(xs)) ++ [head(xs)])),
+  repeat   => fn((x, n), if(n = 0, [], [x] ++ repeat(x, n - 1))),
+
+  sum_cat      => proof((xs => Numbers, ys => Numbers), sum(xs ++ ys) = (sum(xs) + sum(ys))),
+  sum_scale    => proof((k => Number, xs => Numbers), sum(lmap(fn(x, k * x), xs)) = (k * sum(xs))),
+  sum_shift    => proof((k => Number, xs => Numbers), sum(lmap(fn(x, x + k), xs)) = (sum(xs) + (k * len(xs)))),
+
+  concat_cat   => proof((xss => Lists, yss => Lists), concat(xss ++ yss) = (concat(xss) ++ concat(yss))),
+  concat_len   => proof(xss => Lists, len(concat(xss)) = sum(lmap(len, xss))),
+
+  rev_cat      => proof((xs => Numbers, ys => Numbers), rev(xs ++ ys) = (rev(ys) ++ rev(xs))),
+  rev_rev      => proof(xs => Numbers, rev(rev(xs)) = xs),
+  rev_len      => proof(xs => Numbers, len(rev(xs)) = len(xs)),
+  rev_sum      => proof(xs => Numbers, sum(rev(xs)) = sum(xs)),
+
+  repeat_len   => proof((x => Number, n => Nat), len(repeat(x, n)) = n),
+  repeat_sum   => proof((x => Number, n => Nat), sum(repeat(x, n)) = (n * x)),
+  repeat_cat   => proof((x => Number, a => Nat, b => Nat), (repeat(x, a) ++ repeat(x, b)) = repeat(x, a + b)),
+
+  -- ---- what is built in does what its definition says ----
+
+  append     => fn((xs, ys), if(xs = [], ys, [head(xs)] ++ append(tail(xs), ys))),
+  length     => fn(xs, if(xs = [], 0, 1 + length(tail(xs)))),
+  doubled    => fn(xs, if(xs = [], [], [2 * head(xs)] ++ doubled(tail(xs)))),
+  positive   => fn(xs, if(xs = [], [], if(head(xs) > 0, [head(xs)] ++ positive(tail(xs)), positive(tail(xs))))),
+  add        => fn((a, b), if(a = 0, b, 1 + add(a - 1, b))),
+  multiply   => fn((a, b), if(a = 0, 0, b + multiply(a - 1, b))),
+
+  cat_definition     => proof((xs => Numbers, ys => Numbers), append(xs, ys) = (xs ++ ys)),
+  len_definition     => proof(xs => Numbers, length(xs) = len(xs)),
+  lmap_definition    => proof(xs => Numbers, doubled(xs) = lmap(fn(x, 2 * x), xs)),
+  filter_definition  => proof(xs => Numbers, positive(xs) = filter(fn(x, x > 0), xs)),
+  add_definition     => proof((a => Nat, b => Nat), add(a, b) = (a + b)),
+  times_definition   => proof((a => Nat, b => Nat), multiply(a, b) = (a * b)),
+
+  -- ---- sums from 1 to n ----
+
+  sum_to      => fn(n, if(n = 0, 0, n + sum_to(n - 1))),
+  squares_to  => fn(n, if(n = 0, 0, (n * n) + squares_to(n - 1))),
+  cubes_to    => fn(n, if(n = 0, 0, (n * n * n) + cubes_to(n - 1))),
+  odds_to     => fn(n, if(n = 0, 0, ((2 * n) - 1) + odds_to(n - 1))),
+
+  sum_to_formula      => proof(n => Nat, sum_to(n) = ((n * (n + 1)) / 2)),
+  squares_to_formula  => proof(n => Nat, squares_to(n) = ((n * (n + 1) * ((2 * n) + 1)) / 6)),
+  cubes_to_formula    => proof(n => Nat, cubes_to(n) = (sum_to(n) * sum_to(n))),
+  odds_to_formula     => proof(n => Nat, odds_to(n) = (n * n)),
+
+  -- ---- powers and factorials ----
+
+  pow        => fn((x, n), if(n = 0, 1, x * pow(x, n - 1))),
+  -- 1 + x + x^2 + ..., with n terms
+  geometric  => fn((x, n), if(n = 0, 0, geometric(x, n - 1) + pow(x, n - 1))),
+  factorial  => fn(n, if(n = 0, 1, n * factorial(n - 1))),
+
+  pow_add            => proof((x => Number, a => Nat, b => Nat), (pow(x, a) * pow(x, b)) = pow(x, a + b)),
+  pow_product        => proof((x => Number, y => Number, n => Nat), pow(x * y, n) = (pow(x, n) * pow(y, n))),
+  pow_one            => proof(n => Nat, pow(1, n) = 1),
+  pow_positive       => proof((x => Number, n => Nat, x > 0), pow(x, n) > 0),
+  pow_integer        => proof((x => Integer, n => Nat), Integer(pow(x, n))),
+  geometric_formula  => proof((x => Number, n => Nat), ((x - 1) * geometric(x, n)) = (pow(x, n) - 1)),
+
+  factorial_positive => proof(n => Nat, factorial(n) > 0),
+  factorial_integer  => proof(n => Nat, Integer(factorial(n))),
+
+  export(
+    Nat,
+    sum, concat, rev, repeat,
+    sum_cat, sum_scale, sum_shift, concat_cat, concat_len,
+    rev_cat, rev_rev, rev_len, rev_sum,
+    repeat_len, repeat_sum, repeat_cat,
+    cat_definition, len_definition, lmap_definition, filter_definition, add_definition, times_definition,
+    sum_to, squares_to, cubes_to, odds_to,
+    sum_to_formula, squares_to_formula, cubes_to_formula, odds_to_formula,
+    pow, geometric, factorial,
+    pow_add, pow_product, pow_one, pow_positive, pow_integer, geometric_formula,
+    factorial_positive, factorial_integer
+  )
+)

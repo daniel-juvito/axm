@@ -1321,6 +1321,20 @@ let relevant w law =
     in
     List.filteri (fun i _ -> i < max_facts) (first @ others) |> List.map (fun (a, law, _) -> (a, law))
 
+(* Those of these laws that say nothing about a function that is not here either.
+   For rev(rev(xs)) = xs, a law about len(rev(xs)) only leads away from it. *)
+let nearest w law facts =
+  let named f =
+    match w.code f with
+    | None -> []
+    | Some (ps, body, outside) ->
+      List.filter (fun x -> not (List.mem x ps)) (names_in body)
+      |> List.filter_map (fun x -> outside { Ast.pos = body.pos; node = Name x })
+  in
+  let here = List.concat_map named (law :: reached w law) in
+  let is_here f = List.exists (fun g -> w.same f g || same_function w f g) here in
+  List.filter (fun (_, fact) -> List.for_all is_here (named fact)) facts
+
 (* ---- kinds ---- *)
 
 (* The same without types, as far as there is a kind for it. *)
@@ -3344,14 +3358,18 @@ let fact w about holds_for_all =
     in
     if !calls = [] then None else Some { about; holds_for_all; variables; calls = List.rev !calls }
 
-let facts w law = List.filter_map (fun (about, law) -> fact w about law) (relevant w law)
+let facts_of w laws = List.filter_map (fun (about, law) -> fact w about law) laws
 
 (* The same by induction on one of the numbers, or on the length of a list. *)
 let induction_for w a b form =
   match limited (fun () -> numbered form) with
   | exception No_answer -> `Undecided
   | arg, types ->
-    let facts = facts w b in
+    let laws = relevant w b in
+    let facts, near =
+      let near = nearest w b laws in
+      (facts_of w laws, if List.compare_lengths near laws = 0 then None else Some near)
+    in
     let type_of, letter_of, integer, start = about_numbers types in
     (* For a list its length is one more variable. *)
     let length = List.length types in
@@ -3383,7 +3401,7 @@ let induction_for w a b form =
       | _ -> []
     in
     let starts = lists arg @ numbers in
-    let induction = function
+    let induction facts = function
       | `Number (below, low) ->
         let lemma, gives = lemmas w b low in
         { below; smaller_cases = true; facts; list = None; proving = None; lemma; gives }
@@ -3395,11 +3413,12 @@ let induction_for w a b form =
         { below = length; smaller_cases = false; facts; list = None; proving = None; lemma; gives }
     in
     let is_list = function `List _ | `None -> true | `Number _ -> false in
-    let on v = cases ~induction:(induction v) (is_list v) in
-    let starts = if facts = [] then starts else `None :: starts in
+    let on facts v = cases ~induction:(induction facts v) (is_list v) in
+    let proven_with facts = List.exists (on facts) (if facts = [] then starts else `None :: starts) in
     let before = !used_up in
     used_up := false;
-    let proven = List.exists on starts in
+    (* What does not help can also be in the way. *)
+    let proven = proven_with facts || (match near with Some laws -> proven_with (facts_of w laws) | None -> false) in
     let no_more = !used_up in
     used_up := before;
     if proven then `Proven
@@ -3424,7 +3443,7 @@ let induction_for w a b form =
         | Some x, `Number (i, low) when cases ~at:[ is i low ] false ->
           let low = Q.to_string low in
           Some (Printf.sprintf "induction on %s: proven for %s = %s, but not the step from %s - 1 to %s" x x low x x)
-        | Some x, `List _ when cases ~induction:(induction v) ~at:[ is length Q.zero ] true ->
+        | Some x, `List _ when cases ~induction:(induction facts v) ~at:[ is length Q.zero ] true ->
           Some (Printf.sprintf "induction on %s: proven for %s = [], but not the step to one more element" x x)
         | _ -> None
       in

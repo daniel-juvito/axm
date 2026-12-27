@@ -1048,6 +1048,10 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
   and look_result f arg =
     List.find_map (fun ((s, g), arg', v) -> if s = fst f && same_value (snd f) g && same_value arg arg' then Some v else None) !results
   and remember f arg v = results := (f, arg, v) :: !results; v
+  and is_short arg =
+    match now arg with
+    | Cells items -> (match word items with [ One _ ] -> true | _ -> false)
+    | _ -> false
   (* A call of a recursive function. Where the law is used for a smaller value,
      the call has a result, because the law has. It is not followed. *)
   and call ?body f arg ?(unknown = anything) go =
@@ -1056,6 +1060,9 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
     match look_result f arg with
     | Some v -> first v
     | None when !wanted <> None -> go ()
+    (* For a list with one element the call says more than that there is a
+       result. *)
+    | None when !assuming && is_short arg -> remember f arg (first (go ()))
     | None when !assuming && (not (is_known arg)) && not (!in_type && not is_inside) -> 
       let v = unknown () in
       (match f, v with ("", Known f), Any i ->
@@ -1105,7 +1112,7 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
     | Any _ -> false
     | _ -> true
   (* Uses a proven law for the arguments of a call, for one of them, or for the
-     two parts of a list, as in f(xs ++ [x]). *)
+     two parts of a list, as in f(xs ++ [x]), where [x] is given as x or as a list. *)
   and use_fact arg (t, law) =
     let try_ w =
       let before = !trying in
@@ -1122,7 +1129,8 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
       let rec parts before = function
         | item :: (_ :: _ as after) ->
           let before = before @ [ item ] in
-          Parts [ one before; one after ] :: parts before after
+          let as_one = Parts [ one before; one after ] and as_lists = Parts [ Cells before; Cells after ] in
+          (match before, after with [ One _ ], _ | _, [ One _ ] -> [ as_one; as_lists ] | _ -> [ as_lists ]) @ parts before after
         | _ -> []
       in
       let all = arg :: (match now arg with Parts vs -> vs | _ -> []) in
@@ -1745,7 +1753,8 @@ let check_by ?size ~steps ~wanted_sizes ~kinds ~laws ~recursive_ones ~definition
 
 (* First without induction. If that comes to a recursive function, or to a list
    that is not known, it is tried for each size. After that, all of this is done
-   with the help of [facts]: laws that are proven, each with its type. *)
+   with the help of [facts]: laws that are proven, each with its type. There are
+   some choices of them to try. *)
 let check read ~definitions ~same ~recursive ~facts ~refute a b =
   let steps = ref 0 and wanted_sizes = ref [] and kinds = ref [] and recursive_ones = ref [] in
   let attempt ?size facts = check_by ?size ~steps ~wanted_sizes ~kinds ~laws:facts ~recursive_ones ~definitions read ~same ~recursive ~refute a b in
@@ -1763,9 +1772,9 @@ let check read ~definitions ~same ~recursive ~facts ~refute a b =
     if !wanted_sizes = [] then Error why
     else if List.exists (by []) !wanted_sizes then Ok ()
     else
-      match facts () with
-      | [] -> Error why
-      | facts ->
+      let with_ facts =
         steps := 0;
         kinds := [];
-        if attempt facts = Ok () || List.exists (by facts) !wanted_sizes then Ok () else Error why
+        facts <> [] && (attempt facts = Ok () || List.exists (by facts) !wanted_sizes)
+      in
+      if List.exists with_ (facts ()) then Ok () else Error why

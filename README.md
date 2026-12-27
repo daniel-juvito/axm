@@ -46,6 +46,8 @@ CI runs the build, the tests and the examples on every pull request and on every
 
 `examples/theorem.axm` proves that an operation of its own makes a group, with a theorem as a step.
 
+`examples/lib/theorems.axm` has theorems that are ready to use, each with its proof: about sums and reversed lists, sums from 1 to `n`, powers and factorials. A program that imports a function from it can use what is proven about that function. `examples/theorems.axm` proves other laws with them.
+
 `examples/lib/combinatorics.axm` counts and lists choices, `examples/lib/graph.axm` searches finite graphs, and `examples/lib/matrix.axm` multiplies matrices over any semiring. `examples/combinatorics.axm` and `examples/graph.axm` show them.
 
 `examples/lib/metric.axm` has distances between numbers, characters, texts of one length, points and the vertices of a graph, with `Metric(S, d)` for the laws of a distance, and a search for the nearest that works for all of them. `examples/metric.axm` shows it.
