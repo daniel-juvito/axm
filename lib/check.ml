@@ -4554,34 +4554,119 @@ let line st m todo e =
   if Interp.proofs [ e ] = [] then run ()
   else beside st (env_of m) todo run
 
+(* Claims of one claim(...) that are not decided, because they are about
+   values that are not known, as the parameters of a function. If no value
+   makes them all true, every run that gets here fails: a warning, since the
+   function may never be called. Narrowing only drops values for which a claim
+   cannot be true, so this is never said of claims that can be true together. *)
+let together st env claims =
+  (* Only claims about the variables: the others are as decided as they can be. *)
+  let claims = List.filter (fun (_, e) -> List.exists (fun x -> List.mem_assoc x env.vars) (free e)) claims in
+  (* A pure deferred value is forced, once, wherever these operations need it,
+     so in claims made of them it stands for one value. Other code may look at
+     it without forcing it, so then it stays. *)
+  let rec built_in (f : Ast.t) =
+    match f.node with
+    | Op x | Name x ->
+      List.mem x [ "="; "≠"; "<"; ">"; "+"; "-"; "*"; "/"; "mod"; "and"; "or"; "not" ] && not (is_bound env x)
+    | Paren f | Infix (_, f) -> built_in f
+    | _ -> false
+  in
+  let rec forcing (e : Ast.t) =
+    match e.node with
+    | Num _ | Chr _ | Str _ | Bool _ | Name _ -> true
+    | Paren e -> forcing e
+    | Tuple es | List es -> List.for_all forcing es
+    | Call (f, es) -> built_in f && List.for_all forcing es
+    | _ -> false
+  in
+  let start =
+    if not (List.for_all (fun (_, e) -> forcing e) claims) then env
+    else
+      let drop v =
+        match List.filter (function Kind "deferred" -> false | _ -> true) (split_up v) with
+        | [ v ] -> v
+        | vs -> join_all ~soft:(is_soft v) vs
+      in
+      { env with vars = List.map (fun (x, v) -> match v with Any | Union _ -> (x, drop v) | _ -> (x, v)) env.vars }
+  in
+  let possible = function Bool (Some true) | Bool None | Any -> true | _ -> false in
+  let can_be env e =
+    st.quiet <- st.quiet + 1;
+    let v = try Some (eval st env e) with Fail _ | Diverges -> None in
+    st.quiet <- st.quiet - 1;
+    match v with
+    | Some (Union u) -> List.exists possible u.members
+    | Some v -> possible v
+    | None -> true
+  in
+  (* What is known once these claims are true; None if they cannot be. *)
+  let rec through env = function
+    | [] -> Some env
+    | (_, e) :: rest -> (
+      match narrow st env e possible with
+      | Some env when can_be env e -> through env rest
+      | _ -> None)
+  in
+  let at (p : Ast.pos) = Printf.sprintf "%d:%d" p.line p.col in
+  let say (pos, _) text = warn st (issue st pos (text ^ ", so this fails whenever it runs")) in
+  (* The first claim that cannot be true with those before it, and the one
+     before it that it contradicts, if one alone does. *)
+  let blame c before =
+    if through start [ c ] = None then say c "this claim is never true"
+    else
+      match List.find_opt (fun b -> through start [ b; c ] = None) before with
+      | Some (p, _) -> say c (Printf.sprintf "this claim and the one at %s cannot both be true" (at p))
+      | None -> say c "these claims cannot all be true"
+  in
+  let rec go env before = function
+    | [] -> (
+      (* Once more, now that all of them are known. *)
+      match List.find_opt (fun (_, e) -> not (can_be env e)) claims with
+      | Some c -> blame c (List.filter (fun b -> b != c) claims)
+      | None -> ())
+    | c :: rest -> (
+      match through env [ c ] with
+      | Some env -> go env (c :: before) rest
+      | None -> blame c (List.rev before))
+  in
+  if claims <> [] then go start [] claims
+
 let evaluate st env todo =
   let m = env.modul in
   List.iter (fun t -> ignore (force st t)) todo.parts;
   List.iter (fun n -> ignore (force st (Hashtbl.find m.binds n))) m.names;
   beside st env todo @@ fun () ->
+  let open_claims = ref [] in
   List.iter
-    (fun (pos, l, r, what) ->
+    (fun (pos, (l : Ast.t), (r : Ast.t), what) ->
       match Structure.claimed ~bound:(is_bound env) l r with
       | Some (name, args) -> check_claim st env l.pos name args
       | None -> (
         let assumed = Structure.assumed_claim ~bound:(is_bound env) l r and at = l.pos in
-        let l = strict st (eval st env l) in
-        let r = strict st (eval st env r) in
+        let lv = strict st (eval st env l) in
+        let rv = strict st (eval st env r) in
         st.pos <- pos;
         let same =
-          try equal st l r
+          try equal st lv rv
           with Fail i when what <> "" ->
             raise (Fail { i with text = what ^ i.text; stem = what ^ i.stem })
         in
         match same with
         | Some true -> Option.iter (fun (name, args) -> check_claim ~assumed:true st env at name args) assumed
-        | None -> unsure st
+        | None ->
+          unsure st;
+          if what = "" then begin
+            let e = match r.node with Bool true -> l | _ -> { l with node = Call ({ l with node = Op "=" }, [ l; r ]) } in
+            open_claims := (pos, e) :: !open_claims
+          end
         | Some false ->
-          force_all st r;
-          force_all st l;
-          fail_at st pos "%sunification of %s and %s fails" what (show `All l)
-            (show `All r)))
-    todo.claims
+          force_all st rv;
+          force_all st lv;
+          fail_at st pos "%sunification of %s and %s fails" what (show `All lv)
+            (show `All rv)))
+    todo.claims;
+  together st env (List.rev !open_claims)
 
 let open_let st outer (b : Ast.block) =
   let names = Ast.names_of_let b.items in

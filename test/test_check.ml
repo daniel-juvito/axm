@@ -657,6 +657,27 @@ let ranges () =
   done;
   check "ranges" true (fun () -> "")
 
+(* Claims of one claim(...) about values that are not known, as the parameters
+   of a function, that no value makes true together (issue 51). A warning: the
+   function may never be called. *)
+let claims_together () =
+  let both = "cannot both be true" and all = "cannot all be true" in
+  warned "f => fn(a, claim(=(a, 1), =(a, 2), a))" both "";
+  warned "f => fn(a, claim(a = 1, a = 2, a))" both "";
+  warned "f => fn(a, claim(<(3, a), <(a, 2), a))" both "";
+  warned "f => fn(a, claim(=(a, 5), <(a, 2), a))" both "";
+  warned "f => fn(a, claim(=(a, 1), not(=(a, 1)), a))" both "";
+  warned "f => fn(a, claim(<(0, a), =(a, 1), =(a, 3), a))" ":27 cannot both be true" "";
+  warned "f => fn((a, b), claim(=(a, b), =(a, 1), =(b, 2), a))" all "";
+  (* What can be true together passes, and a call decides as before. *)
+  passed "f => fn(a, claim(<(0, a), <(a, 10), a))\nf(5)" "5";
+  passed "f => fn((a, b), claim(=(a, b), =(a, 1), a))\nf(1, 1)" "1";
+  passed "f => fn(a, claim(=(a, 1), a))\nf(1)" "1";
+  (* A deferred value is forced by =, but Tagged looks at it as it is: defer(1)
+     makes both true. *)
+  passed "f => fn(a, claim(=(a, 1), Tagged(a), a))\nforce(f(defer(1)))" "1";
+  rejected "f => fn(a, claim(=(a, 1), =(a, 2), a))\nf(1)" "unification of 1 and 2 fails"
+
 (* A law that is not proven is false if a claim next to it is about a value for
    which it is false. *)
 let contradictions () =
@@ -6226,7 +6247,7 @@ let () =
     @ parts 2 "random_library" (fun part -> random ~library:true ~part 6_000)
     @ [ ("random_deferred", random ~own:true 1_500); ("recursive_types", recursive_types); ("induction", induction); ("lemmas", lemmas);
       ("fixtures", fixtures); ("obligations", obligations); ("many_laws", many_laws); ("infix", infix); ("ranges", ranges); ("proofs", proofs);
-      ("contradictions", contradictions); ("infinities", infinities); ("subtypes", subtypes);
+      ("contradictions", contradictions); ("claims_together", claims_together); ("infinities", infinities); ("subtypes", subtypes);
       ("laws_of_types", laws_of_types); ("membership", membership); ("polynomials", polynomials);
       ("comparisons", comparisons); ("integers", integers); ("solutions", solutions); ("claims", claims);
       ("categories", categories); ("functions", functions); ("axm", axm); ("restrictions", restrictions);
