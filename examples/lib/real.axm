@@ -10,9 +10,9 @@
 --
 -- What is proven: each theorem that ends in _near says about all fractions a, b,
 -- x and y that if a and b are near enough to x and y, the result is as near as it
--- was asked to be. The laws of sums at the end are about the type Real, where
--- all functions for one real number are one value. Not proven yet: the other laws
--- of a field, and that `halvings` is enough.
+-- was asked to be. Not proven yet: that `halvings` is enough. The type Real, where
+-- all functions for one real number are one value, and its laws are in
+-- real_laws.axm. That is another file, because it takes some seconds to prove them.
 let(
   Accuracy  => fn(e, and(Number(e), e > 0)),
   Approx    => functions(Accuracy, Number),
@@ -36,13 +36,14 @@ let(
   negate    => fn(x, fn(e, 0 - x(e))),
   subtract  => fn((x, y), add(x, negate(y))),
 
-  -- No real number is further from 0 than its size
-  size      => fn(x, abs(x(1)) + 1),
+  -- No real number is further from 0 than its size.
+  size      => fn(x, (x(1) * x(1)) + 2),
+  bound     => fn((x, y), size(x) + size(y) + 1),
 
-  -- The larger x and y are, the more exact they have to be.
-  multiply  => fn((x, y), let(
-                 m => size(x) + size(y) + 1,
-                 fn(e, let(d => least(e, 1) / m, x(d) * y(d))))),
+  -- The larger x and y are, the more exact they have to be. This is less than
+  -- e and less than 1/3, whatever e is.
+  exact     => fn((x, y, e), (e / (1 + e)) / bound(x, y)),
+  multiply  => fn((x, y), fn(e, let(d => exact(x, y, e), x(d) * y(d)))),
 
   -- 1/x, or nothing if x(e) is too near 0 to see that x is not 0. Then a smaller
   -- e can help, unless x is 0.
@@ -87,11 +88,13 @@ let(
   limit_near    => proof((a => Number, x => Number, y => Number, e => Accuracy,
                           near(e / 2)(a, x), near(e / 2)(x, y)),
                      near(e)(a, y)),
-  size_near     => proof((a => Number, x => Number, near(1)(a, x)), not((abs(a) + 1) < abs(x))),
+  -- The size of x, seen from a, which is at most 1 + d away. d can be 0 too.
+  size_near     => proof((a => Number, x => Number, d => Nonneg, near(1 + d)(a, x)), not(((x * x) + 2 + d) < abs(a)),
+                     (not(((x - (1 / 2)) * (x - (1 / 2))) < 0), not(((x + (1 / 2)) * (x + (1 / 2))) < 0))),
 
   -- A product of two numbers that are near 0
   positive      => proof((u => Number, v => Number, not(u < 0), not(v < 0)), not((u * v) < 0)),
-  small         => proof((a => Number, c => Number, m => Accuracy, d => Accuracy, near(m)(a, 0), near(d)(c, 0)),
+  small         => proof((a => Number, c => Number, m => Nonneg, d => Accuracy, near(m)(a, 0), near(d)(c, 0)),
                      near(m * d)(a * c, 0),
                      (positive(m - a, d + c), positive(m + a, d - c), positive(m - a, d - c), positive(m + a, d + c))),
   multiply_near => proof((a => Number, b => Number, x => Number, y => Number, d => Accuracy, k => Accuracy, m => Accuracy,
@@ -135,46 +138,10 @@ let(
                           near(e / 4)(a, x), near(e / 4)(b, y), (e / 2) < (b - a)),
                      x < y),
 
-  -- ---- laws ----
-
-  -- Numbers that are at most d and e away from one number are at most d + e
-  -- apart. So this is true if x and y stand for the same real number.
-  same     => fn((x, y), sub(×(Accuracy, Accuracy), fn((d, e), near(d + e)(x(d), y(e))))),
-  -- All x(e) are near one number.
-  Regular  => fn(x, and(Approx(x), same(x, x))),
-
-  rational_regular   => proof((q => Number), Regular(rational(q))),
-  add_regular        => proof((x => Regular, y => Regular), Regular(add(x, y))),
-  negate_regular     => proof((x => Regular), Regular(negate(x))),
-  -- A fraction is not two real numbers.
-  rational_less      => proof((q => Number, r => Number, same(rational(q), rational(r))), not(q < r)),
-  rational_differs   => proof((q => Number, r => Number, same(rational(q), rational(r))), q = r,
-                          (rational_less(q, r), rational_less(r, q))),
-  multiply_commutes  => proof((x => Approx, y => Approx, e => Accuracy), multiply(x, y)(e) = multiply(y, x)(e)),
-
-  -- A Real is all functions that stand for the same number, so `=` is right for
-  -- it, and can be proven. It says nothing about how to compute a number: for that
-  -- there are the functions.
-  Real      => Regular / same,
-  real      => class(Real),
-  plus      => lift(×(Real, Real), fn((x, y), real(add(x, y)))),
-  negative  => lift(Real, fn(x, real(negate(x)))),
-  zero      => real(rational(0)),
-
-  plus_commutes      => proof((x => Real, y => Real), plus(x, y) = plus(y, x)),
-  plus_associates    => proof((x => Real, y => Real, z => Real), plus(plus(x, y), z) = plus(x, plus(y, z))),
-  plus_zero          => proof((x => Real), plus(x, zero) = x),
-  plus_negative      => proof((x => Real), plus(x, negative(x)) = zero),
-  -- Fractions are real numbers with the same sums.
-  plus_rational      => proof((q => Number, r => Number), plus(real(rational(q)), real(rational(r))) = real(rational(q + r))),
-
   export(
-    Accuracy, Approx, near, rational, limit, add, negate, subtract, size, multiply, inverse, root, sqrt,
+    Accuracy, Approx, Nonneg, near, rational, limit, add, negate, subtract, size, bound, exact, multiply, inverse, root, sqrt,
     equal_within, less_within,
-    add_near, negate_near, limit_near, size_near, small, multiply_near, inverse_near, halve_low, halve_high, sqrt_near,
-    equal_near, different, less_near,
-    same, Regular, rational_regular, add_regular, negate_regular, rational_less, rational_differs, multiply_commutes,
-    Real, real, plus, negative, zero,
-    plus_commutes, plus_associates, plus_zero, plus_negative, plus_rational
+    add_near, negate_near, limit_near, size_near, positive, small, multiply_near, inverse_near, halve_low, halve_high, sqrt_near,
+    equal_near, different, less_near
   )
 )

@@ -274,7 +274,7 @@ let predicates ctx : t Subtype.world =
         | Builtin { made = Restricted r; _ } -> Some (`On (r.domain, r.inside))
         | Builtin { made = Inverse_of { set; op; e; proven = true }; _ } -> Some (`Inverse (set, op, e))
         | Builtin { made = Quotient_of { set; rel; proven }; _ } -> Some (`Quotient (set, rel, proven))
-        | Builtin { made = Theorem_of t; _ } as thm -> Some (`Theorem (t.set, t.statement, fun () -> ctx.used <- assumptions thm @ ctx.used))
+        | Builtin { made = Theorem_of t; _ } as thm -> Some (`Theorem (t.set, t.statement, match assumptions thm with [] -> None | thms -> Some (fun () -> ctx.used <- thms @ ctx.used)))
         | Builtin { made = Class_maker q; _ } -> Some (`Class_of q)
         | Builtin { made = Class_of { quotient; member }; _ } -> Some (`Class (quotient, member))
         | Builtin { made = Lifted { domain; inside }; _ } -> Some (`Lift (domain, inside))

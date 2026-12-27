@@ -27,13 +27,13 @@ type 'f shape =
    `Record is a map with texts as keys, such as just(x). `On (a, f) is f for
    the members of a, and `Inverse gives the inverse in a group. `Quotient (s, r,
    proven) is s / r, `Class_of q gives the class in q, `Class (q, x) is one, and
-   `Theorem (a, p, used) says p about every a, and [used] is called if a step
-   thm(x) needs it. `Lift (a, f) is f on the members of the classes in a. *)
+   `Theorem (a, p, assumed) says p about every a. If it rests on assumptions,
+   [assumed] has a function to call if a step thm(x) needs it. `Lift (a, f) is f on the members of the classes in a. *)
 type 'f constant =
   [ `Num of Q.t | `Char of int | `Bool of bool | `Empty | `Cells of 'f list | `Tuple of 'f list | `Start of 'f * 'f | `Chain of 'f list
   | `Record of (string * (unit -> 'f option)) list * (unit -> 'f option) option
   | `On of 'f * 'f | `Inverse of 'f * 'f * 'f
-  | `Quotient of 'f * 'f * bool | `Class_of of 'f | `Theorem of 'f * 'f * (unit -> unit) | `Class of 'f * 'f | `Lift of 'f * 'f ]
+  | `Quotient of 'f * 'f * bool | `Class_of of 'f | `Theorem of 'f * 'f * (unit -> unit) option | `Class of 'f * 'f | `Lift of 'f * 'f ]
 
 (* A type with quotients in it, seen through what its classes are made of. Every
    member of [base] stands for a member of the type, and every member of the type
@@ -1499,10 +1499,11 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
   (* Laws in the law, sub(t, p) for a function p that is made there: is p true for
      every t? Each is taken to be true in one case. In the other there is a
      value for which p is false. The last part says if it can say something new. *)
-  let inner_laws = ref [] and supposed = ref [] in
+  let inner_laws = ref [] and examples = ref [] and supposed = ref [] in
   (* Parts of how much something is less than 0. What only says that a value has
      its type does not count. *)
   let gaps = ref [] and about_types = ref false in
+  let below_zero = ref [] in  (* all that is less than 0 in this case *)
   let for_type ?(yes = true) f =
     let before = !about_types in
     about_types := yes;
@@ -1785,6 +1786,7 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
     | None ->
       if solves p then raise No_answer;
       let answer = ask `Negative p in
+      if answer = Some true then below_zero := p :: !below_zero;
       if answer = Some true && not (!about_types || !assuming) then gaps := Poly.scale (Q.of_ints (-1) 4) p :: !gaps;
       answer
   (* No question is asked after the first that is false. *)
@@ -1867,7 +1869,7 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
           (function
             | Ast.Claim (_, l, r) ->
               if (match w.steps.next with Some s -> s == l && not !learning | None -> false) then by_theorem scope l;
-              claimed l (fun () -> equal (eval scope l) (eval scope r))
+              claimed scope l (fun () -> equal (eval scope l) (eval scope r))
             | _ -> raise No_answer)
           items;
         eval scope body
@@ -1887,30 +1889,42 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
   (* A step thm(x, ...) needs no other proof than that (x, ...) is something the
      theorem is about. *)
   and by_theorem scope (e : Ast.t) =
+    match theorem_called scope e with
+    | Some (a, assumed) -> (
+      match apply (Known a) (pack (List.map (eval scope) (match (strip e).node with Call (_, es) -> es | _ -> []))) with
+      | Truth (Some true) -> Option.iter (fun used -> used ()) assumed; raise Step_holds
+      | _ -> raise No_answer)
+    | None -> ()
+  and theorem_called scope (e : Ast.t) =
     match (strip e).node with
-    | Call (f, es) -> (
+    | Call (f, _) -> (
       match (match eval scope f with Known f -> w.constant f | _ | (exception No_answer) -> None) with
-      | Some (`Theorem (a, _, used)) -> (
-        match apply (Known a) (pack (List.map (eval scope) es)) with
-        | Truth (Some true) -> used (); raise Step_holds
-        | _ -> raise No_answer)
-      | _ -> ())
-    | _ -> ()
+      | Some (`Theorem (a, _, assumed)) -> Some (a, assumed)
+      | _ -> None)
+    | _ -> None
   (* A claim that is false is an error, so a law with it is only true where the
      claim is. What is known to be true, because it is proven, is used. *)
-  and claimed step holds =
+  and claimed scope step holds =
     let use () =
       match holds () with
       | Some false -> raise Ruled_out
       | _ | (exception (No_answer | Poly.Too_large)) -> ()
     in
+    let learn () =
+      let before = !assuming in
+      assuming := true;
+      Fun.protect ~finally:(fun () -> assuming := before) use
+    in
     match w.steps.next with
-    | _ when !trusted || List.memq step w.steps.shown -> use ()
+    | _ when !trusted -> use ()
+    | _ when List.memq step w.steps.shown -> learn ()
     | Some next when next == step ->
       if !learning then use () else if holds () <> Some true then raise No_answer;
       raise Step_holds
     | None when !learning -> use ()
-    | _ -> if holds () <> Some true then raise No_answer
+    | _ ->
+      if holds () <> Some true then raise No_answer;
+      if theorem_called scope step <> None then learn ()
   (* `and` if [unit], and `or` if not. It stops at the first other answer. *)
   and logic unit = function
     | [] -> Truth (Some unit)
@@ -1955,7 +1969,19 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
         | Class (q, _) when w.same f q -> Truth (Some true)
         | Poly _ | Letter _ | Truth _ | Parts _ | Tag _ | Items _ | Data _ -> Truth (Some false)
         | _ -> raise No_answer)
-      | Some (`Theorem (a, statement, _)) -> member a; apply (Known statement) arg
+      | Some (`Theorem (a, statement, assumed)) ->
+        (* What is proven is true, and has no errors in it. What rests on an
+           assumption is only used by a step thm(x), which lists it. *)
+        if not !assuming then begin
+          member a;
+          if Option.is_none assumed then Truth (Some true) else apply (Known statement) arg
+        end
+        else begin
+          (match apply (Known a) arg with
+           | Truth (Some false) -> raise Ruled_out
+           | _ | (exception (No_answer | Poly.Too_large)) -> ());
+          apply (Known statement) arg
+        end
       | Some (`Class_of q) -> Class (q, arg)
       | Some (`Lift (a, f)) -> apply (Known f) (representative a arg)
       | _ ->
@@ -2030,8 +2056,9 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
     match f with
     | Lambda (ps, body, scope) -> suppose_body yes ps body scope arg
     | Known g -> (
-      match w.code g with
-      | Some (ps, body, outside) when not (calls_itself g) -> suppose_body yes ps body { vars = []; outside } arg
+      match w.constant g, w.code g with
+      | Some (`Theorem (_, statement, _)), _ -> suppose_call yes (Known statement) arg
+      | _, Some (ps, body, outside) when not (calls_itself g) -> suppose_body yes ps body { vars = []; outside } arg
       | _ -> suppose_value yes (apply f arg))
     | _ -> suppose_value yes (apply f arg)
   and suppose_body yes ps body scope arg =
@@ -2069,8 +2096,10 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
       inner_laws := (t, p, yes, yes && not !about_types) :: !inner_laws;
       if not yes then begin
         let kind = match t with Known t -> Of t | _ -> raise No_answer in
+        let example = some_of kind in
+        examples := !examples @ [ example ];
         let holds =
-          match for_type ~yes:false (fun () -> apply p (some_of kind)) with
+          match for_type ~yes:false (fun () -> apply p example) with
           | Truth b -> b
           | _ | (exception (No_answer | Poly.Too_large)) -> None
         in
@@ -2297,6 +2326,10 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
       let member = Ast.{ pos = body.pos; node = Call ({ pos = body.pos; node = Name x }, [ body ]) } in
       if List.mem x (names_in body) then raise No_answer;
       Some (for_all (Known a) (Lambda (ps, member, { scope with vars = (x, Known b) :: scope.vars })))
+    | Arrow _, Known f when w.constant f = None && not (calls_itself f) -> (
+      match w.code f with
+      | Some (ps, body, outside) -> belongs t (Lambda (ps, body, { vars = []; outside }))
+      | None -> None)
     | Elem e, Items items ->
       let one = function
         | One x -> fun () -> (match apply (Known e) x with Truth b -> b | _ -> raise No_answer)
@@ -2623,10 +2656,12 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
   let use_inner_laws () =
     let asked = List.rev_map (fun (_, x, _) -> x) !answers in
     let add xs x = if List.exists (same_arg x) xs then xs else xs @ [ x ] in
-    let asked = List.fold_left add [] (List.concat_map items asked) in
+    let asked = List.fold_left add [] (List.concat_map items (!examples @ asked)) in
     let gaps = List.fold_left add [] (List.filteri (fun i _ -> i < 2) !gaps |> List.map (fun p -> Poly p)) in
     let is_gap x = List.exists (same_arg x) gaps in
     let values = List.filteri (fun i _ -> i < max_asked) asked in
+    let first = List.concat_map items !examples in
+    let is_first x = List.exists (same_arg x) first in
     let use used values (t, p, _, is_useful) =
       let rec choices = function
         | [] -> [ [] ]
@@ -2642,19 +2677,42 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
         List.iter use_for (List.filter (fun xs -> not (used xs)) (choices parts))
       | _ -> ()
     in
-    (* The short ones first: with fewer conditions it is easier to see that they
+    (* First what is about the same numbers as something that is known already,
+       and what is short: with fewer conditions it is easier to see that they
        cannot hold together. Many of the long ones follow from these. *)
     let learn () =
-      let length (_, p) = List.length (Poly.terms p) in
-      let all = List.stable_sort (fun p q -> compare (length p) (length q)) (List.rev !supposed) in
+      let known = List.map Poly.variables !below_zero in
+      let without xs ys = List.length (List.filter (fun i -> not (List.mem i ys)) xs) in
+      let far (_, p) =
+        let here = Poly.variables p in
+        let from vars = without here vars + without vars here in
+        (List.fold_left (fun n vars -> min n (from vars)) max_int known, List.length (Poly.terms p))
+      in
+      let same (r, p) (r', q) = r = r' && Poly.is_zero (Poly.sub p q) in
+      let once = List.fold_left (fun all fact -> if List.exists (same fact) all then all else fact :: all) [] (List.rev !supposed) in
       supposed := [];
-      List.iter (fun fact -> ignore (either [ [ fact ] ])) all
+      let is_new (r, p) =
+        let lead q = snd (Poly.leading q) in
+        let follows q =
+          let c = Q.div (lead p) (lead q) in
+          Q.sign c > 0 && Poly.is_zero (Poly.sub p (Poly.scale c q))
+        in
+        match Poly.to_constant p with
+        | Some q -> Q.sign q > 0 || (r = Linear.Negative && Q.sign q = 0)
+        | None -> not (List.exists follows !below_zero)
+      in
+      List.rev_map (fun fact -> (far fact, fact)) (List.filter (fun fact -> is_new fact) once)
+      |> List.stable_sort (fun (a, _) (b, _) -> compare a b)
+      |> List.iter (fun (_, fact) -> ignore (either [ [ fact ] ]))
     in
     (* Results that are not known yet would only make the question larger. *)
     let known f x = List.exists (fun (n, y, _) -> n = f && same_arg x y) !answers in
     Fun.protect ~finally:(fun () -> may_ask := (fun _ _ -> true)) (fun () ->
         may_ask := known;
-        List.iter (use (fun _ -> false) values) !inner_laws;
+        (* The examples alone are often enough. *)
+        List.iter (use (fun _ -> false) (List.filter is_first values)) !inner_laws;
+        learn ();
+        List.iter (use (List.for_all is_first) values) !inner_laws;
         learn ();
         if gaps <> [] then begin
           may_ask := (fun f x -> is_gap x || known f x);
@@ -4169,7 +4227,8 @@ let assuming w (a, statement) = trying ~at:false w (fun t -> t.assume w a statem
 
 (* What is proven, with this theorem. *)
 let with_theorem ?(steps = []) w (a, law, statement) laws =
-  let steps = List.filter (fun (b, _) -> w.same a b) steps in
+  let base = match w.cover a with Some c -> c.base | None -> a in
+  let steps = List.filter (fun (b, _) -> w.same a b || w.same base b) steps in
   trying ~at:false w (fun t -> t.theorem w steps a law statement);
   with_law w (a, statement) laws
 
@@ -4313,12 +4372,12 @@ let prove w a law =
     let w = { w with answer } in
     let failed v = ignore (answer law v); `Not (written v, !at) in
     let rec go shown = function
-      | [] when instance () ->
-        trying w (fun t -> t.law { w with steps = { shown; next = None } } whole_type whole);
-        `Proven
       | [] -> (
         match decide_plain { w with steps = { shown; next = None } } a law with
         | `Not v -> failed v
+        | `Undecided when instance () ->
+          trying w (fun t -> t.law { w with steps = { shown; next = None } } whole_type whole);
+          `Proven
         | (`Proven | `Undecided) as r -> r)
       | (pos, step) :: rest -> (
         match decide_plain { w with steps = { shown; next = Some step } } a law with
@@ -4542,7 +4601,15 @@ let by_theorems w theorems a law ask =
     match ask w with
     | `Undecided ->
       let before = !progress in
-      if List.exists (fun (_, thm) -> decide w a (w.given thm law) = `Proven) about_a then `Proven
+      (* For a law about classes, also what is known about their members *)
+      let about_members =
+        match w.cover a with
+        | None -> []
+        | Some c -> List.filter_map (fun (b, thm) -> if w.same b c.base then Some (b, w.given thm (c.onto law)) else None) theorems
+      in
+      if List.exists (fun (_, thm) -> decide w a (w.given thm law) = `Proven) about_a
+      || List.exists (fun (b, law) -> decide_plain w b law = `Proven) about_members
+      then `Proven
       else (progress := before; `Undecided)
     | r -> r
 
