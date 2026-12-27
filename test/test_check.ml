@@ -3779,6 +3779,47 @@ let geometry () =
   holds "×(Line, Point, Point, Point)" (areas "mirror(w)" "neg");
   wrong three "fn((p, q, r), let(m => mirror((0, 1, 0)), area(m(p), m(q), m(r)) = area(p, q, r)))"
 
+(* Laws about every function of a type that is not finite *)
+let every_function () =
+  let holds given claim = passed (Printf.sprintf "proof((%s), %s)" given claim) "Theorem" in
+  let wrong ?(why = "the law does not hold for") given claim = rejected (Printf.sprintf "proof((%s), %s)" given claim) why in
+  let gap = wrong ~why:"this proof has a gap" in
+  let f = "f => functions(Number, Number)" and g = "g => functions(Number, Number)" and xs = "xs => List(Number)" in
+  let all = String.concat ", " in
+  holds (all [ f; "x => Number" ]) "f(x) = f(x)";
+  holds (all [ f; g; "x => Number" ]) "(f(x) + g(x)) = (g(x) + f(x))";
+  holds (all [ f; "x => Number"; "y => Number"; "x = y" ]) "f(x) = f(y)";
+  holds (all [ f; "x => Number" ]) "f(x + x) = f(2 * x)";
+  holds (all [ f; "x => Number"; "f(x) > 1" ]) "f(x) > 0";
+  (* What the result is, also if it is a pair, a list or another function *)
+  holds "f => functions(Number, Integer), x => Number" "Integer(f(x))";
+  holds "f => functions(Number, {1, 2}), x => Number" "f(x) > 0";
+  holds "f => functions(Number, ×(Number, Number)), x => Number" "f(x) = (fst(f(x)), snd(f(x)))";
+  holds "f => functions(Number, List(Number)), x => Number" "len(f(x) ++ f(x)) = (2 * len(f(x)))";
+  holds "f => functions(Number, functions(Number, Number)), x => Number" "f(x)(x) = f(x)(x + 0)";
+  holds "f => functions(×(Number, Number), Number), x => Number, y => Number" "f(x, y) = f(x, y + 0)";
+  (* Lists, where induction goes on with the same function *)
+  holds (all [ f; xs ]) "len(lmap(f, xs)) = len(xs)";
+  holds (all [ f; xs; "ys => List(Number)" ]) "lmap(f, xs ++ ys) = (lmap(f, xs) ++ lmap(f, ys))";
+  holds (all [ f; g; xs ]) "lmap(f, lmap(g, xs)) = lmap(fn(x, f(g(x))), xs)";
+  holds (all [ "p => functions(Number, {true, false})"; xs ]) "not(len(xs) < len(filter(p, xs)))";
+  passed
+    "let(map2 => fn((f, xs), if(xs = [], [], [f(head(xs))] ++ map2(f, tail(xs)))), \
+     proof((f => functions(Number, Number), xs => List(Number)), map2(f, xs) = lmap(f, xs)))"
+    "Theorem";
+  (* Two functions, or two values, that may be different *)
+  wrong (all [ f; g; "x => Number" ]) "f(x) = g(x)";
+  wrong (all [ f; g; "x => Number" ]) "f(g(x)) = g(f(x))";
+  wrong (all [ f; "x => Number"; "y => Number"; "x < y" ]) "f(x) < f(y)";
+  gap (all [ f; "x => Number" ]) "f(x) = f(x + 1)";
+  gap (all [ f; "x => Number"; "y => Number" ]) "f(x) = f(y)";
+  gap "f => functions(×(Number, Number), Number), x => Number, y => Number" "f(x, y) = f(y, x)";
+  wrong (all [ f; g; xs ]) "lmap(f, lmap(g, xs)) = lmap(g, lmap(f, xs))";
+  (* Nothing is known where the function need not have a value. *)
+  gap "f => functions(Integer, Number), x => Number" "f(x) = f(x)";
+  gap "f => functions(diff(Number, {0}), Number), x => Number" "f(x) = f(x)";
+  holds "f => functions(diff(Number, {0}), Number), x => Number, x ≠ 0" "f(x) = f(x)"
+
 (* examples/lib/real.axm, and what its theorems need from the prover. The library
    is proven again for each program that takes it, so these are few. *)
 let reals () =
@@ -5878,6 +5919,6 @@ let () =
       ("alphabets", alphabets); ("unknown_lists", unknown_lists);
       ("list_induction", list_induction); ("steps", steps); ("nested", nested); ("theorems", theorems); ("products", products); ("trials", trials); ("kernel", kernel); ("kernel_laws", kernel_laws); ("kernel_induction", kernel_induction); ("kernel_structures", kernel_structures); ("kernel_check", kernel_check);
       ("squares", squares); ("hypercomplex", hypercomplex); ("derivatives", derivatives);
-      ("geometry", geometry); ("quantum", quantum); ("reals", reals); ("series", series); ("linear", linear); ("long_loops", long_loops);
+      ("geometry", geometry); ("quantum", quantum); ("reals", reals); ("every_function", every_function); ("series", series); ("linear", linear); ("long_loops", long_loops);
       ("random_loops", fun () -> random_loops 250); ("deferred", deferred) ]);
   finish "check"
