@@ -3,7 +3,7 @@ open Ast
 
 (* Names that are syntax and cannot be bound. *)
 let reserved =
-  [ "fn"; "let"; "claim"; "proof"; "map"; "set"; "defer"; "if"; "get"; "import"; "export"; "open"; "true"; "false"; "_" ]
+  [ "fn"; "let"; "claim"; "proof"; "assumption"; "map"; "set"; "defer"; "if"; "get"; "import"; "export"; "open"; "true"; "false"; "_" ]
 
 type state = {
   mutable toks : (Lexer.token * pos) list;
@@ -72,7 +72,7 @@ let claims e =
   match e.node with
   | Call ({ node = Op "="; _ }, a :: (_ :: _ as others)) ->
     List.map (fun b -> Claim (e.pos, a, b)) others
-  | Call ({ node = Op "theorem"; _ }, _) ->
+  | Call ({ node = Op ("theorem" | "assumption"); _ }, _) ->
     [ Claim (e.pos, { e with node = Call ({ e with node = Op "Theorem" }, [ e ]) }, { e with node = Bool true }) ]
   | _ -> [ Claim (e.pos, e, { e with node = Bool true }) ]
 
@@ -100,19 +100,20 @@ let several e =
 
 (* proof((x => T, p), q, (s, thm)) is theorem(T, law, statement, about, facts).
    The statement is a function of the variables, and the law is the same with the
-   steps in it that are about a variable. The facts are the other steps. If there
+   steps in it that are about a variable. assumption((x => T, p), q) is
+   assumption(T, law, statement, about, ()), without steps. The facts are the other steps. If there
    is nothing before the claim and it is a call f(a), as in Group(S, op, e) or
    f ≠ g, then [about] is f and a function that gives a. *)
-let proof_form pos given claim steps =
+let proof_form ?(form = "proof") pos given claim steps =
   let mk node = { pos; node } in
   let vars, conditions = List.partition is_arrow (several given) in
   let vars = List.map (fun e -> match e.node with Tuple [ l; t ] -> (l, t) | _ -> assert false) vars in
   (match vars, (bare claim).node with
    | [], Fn _ ->
-     fail_at pos "a function is no claim; name its values in the assumption, as in proof(x => Number, f(x))"
+     fail_at pos "a function is no claim; name its values in the assumption, as in %s(x => Number, f(x))" form
    | _ -> ());
   let names (l : Ast.t) = match l.node with Tuple es -> es | _ -> [ l ] in
-  let bound = params "proof" { pos; node = Tuple (List.concat_map (fun (l, _) -> names l) vars) } in
+  let bound = params form { pos; node = Tuple (List.concat_map (fun (l, _) -> names l) vars) } in
   let uses_one e = List.find_opt (fun x -> x <> "_" && mentions x e) bound in
   List.iter
     (fun (_, t) ->
@@ -122,10 +123,11 @@ let proof_form pos given claim steps =
     vars;
   let set, shape =
     match vars with
-    | [ (l, t) ] -> (t, params "proof" l)
+    | [ (l, t) ] -> (t, params form l)
     | _ when List.for_all (fun (l, _) -> List.length (names l) = 1) vars ->
       (mk (Call (mk (Op "×"), List.map snd vars)), bound)
-    | _ -> fail_at pos "names in brackets, as in (x, y) => T, stand alone in a proof; give the others a type of their own"
+    | _ -> fail_at pos "names in brackets, as in (x, y) => T, stand alone in %s; give the others a type of their own"
+        (if form = "proof" then "a proof" else "an assumption")
   in
   let law body = mk (Fn (shape, if conditions = [] then body else assuming pos conditions body)) in
   let inside, facts = List.partition (fun e -> uses_one e <> None) (several steps) in
@@ -135,7 +137,7 @@ let proof_form pos given claim steps =
     | [], [], Call (({ node = Name _ | Op "≠"; _ } as f), args) -> [ f; mk (Fn ([], mk (Tuple args))) ]
     | _ -> []
   in
-  mk (Call (mk (Op "theorem"), [ set; law shown; law claim; mk (Tuple about); mk (List facts) ]))
+  mk (Call (mk (Op (if form = "proof" then "theorem" else form)), [ set; law shown; law claim; mk (Tuple about); mk (List facts) ]))
 
 (* Calls whose arguments are not evaluated eagerly. *)
 let call fn args =
@@ -152,6 +154,10 @@ let call fn args =
     | Name "proof", [ given; claim; steps ] -> (proof_form pos given claim steps).node
     | Name "proof", _ ->
       fail_at pos "`proof` takes an assumption, a claim and steps, as in proof((x => Number, x > 0), x > -1)"
+    | Name "assumption", [ given; claim ] ->
+      (proof_form ~form:"assumption" pos given claim { pos; node = Tuple [] }).node
+    | Name "assumption", _ ->
+      fail_at pos "`assumption` takes conditions and a claim, as in assumption((x => Integer, x > 1), P(x)); it has no steps, because nothing proves it"
     | Name "map", _ -> map_form args
     | Name "set", _ -> set_of args
     | Name "defer", [ e ] -> Defer e

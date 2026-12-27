@@ -1682,10 +1682,48 @@ import("lib/theorems.axm" => Theorems(Nat, sum_to),
 
 These theorems are not axioms. Each has a proof in the library, and it is checked with every import.
 
-- Only `proof` makes one. `Theorem(x)` asks whether `x` is one, as `Theory(x)` does for a Theory.
+- Only `proof` and `assumption` make one. `Theorem(x)` asks whether `x` is one, as `Theory(x)` does for a Theory.
 - It keeps its assumption. A theorem that assumes something impossible says nothing: `proof((n => Integer, n < n), 1 = 2)` is a `Theorem`, but it cannot show that `1 = 2`.
 - Two theorems are equal if they say the same. The names of the variables and the steps do not matter. `(n + n) = (2 * n)` and `(2 * n) = (n + n)` are not the same.
 - `=` and claims do not look for theorems. What a program gives does not depend on the proofs in it.
+
+### Assumptions
+
+What nobody has proven can be assumed. `assumption(conditions, claim)` is written as `proof` is, but without steps:
+
+```
+Big       => fn(n, and(Integer(n), n > 1))
+goldbach  => assumption(n => Big, two_primes(2 * n))
+-- warning: this is an assumption, not an axiom: nothing proves it
+```
+
+| The checker finds | What happens |
+|---|---|
+| a proof | it is a theorem like any other, without a warning |
+| a counterexample | rejected: `this assumption is false: the law does not hold for Number 4` |
+| neither | accepted, with the warning |
+
+The value is a `Theorem`, written `Assumption` when it is printed, so it can be a step of a proof. The theorem that comes out of it keeps the assumption, also if there are other theorems between them. It is printed as `Theorem with 1 assumption`, and `assumptions` gives the list:
+
+```
+next  => proof(n => Big, two_primes((2 * n) + 2), goldbach(n + 1))
+
+assumptions(next)                                      =  [goldbach]
+assumptions(proof(n => Integer, (n + n) = (2 * n)))    =  []
+```
+
+- An assumption, and a theorem that needs one, is only used where a proof names it as a step. What is proven without assumptions still helps by itself. So no proof depends on an assumption without showing it.
+- An assumption that a proof names but does not need is left out of the list, and the checker says so: `this proof does not need the assumption on line 2`. If `P` is an open problem, `proof((), (355 / 113) > 3, P)` is a full proof, and not one that depends on `P`.
+- The list goes with the theorem through `export` and `import`. A program that imports a library with an assumption gets the warning too, with the place in the library.
+- A theorem that needs an assumption does not equal one that does not, also if they say the same.
+- An assumption about a structure, such as `assumption((), Group(S, op, e))`, gives all its laws to the proofs that name it.
+- A `claim` is as strict as before: it has to be proven, and an assumption does not count as a proof of it. So `op(x, y, z)` and `sum` never rest on something that is only assumed.
+- Two assumptions can contradict each other, and then they prove anything. The checker only finds that if one of them has a counterexample. The list still shows that such a theorem is not proven.
+- The kernel (section 8) checks that the rest follows from what is assumed.
+
+A step such as `goldbach(n + 1)` proves `two_primes((2 * n) + 2)` because both are about the same number. For that the checker does not have to follow `two_primes`.
+
+For a condition that belongs to one proof, use the assumption in `proof(assumption, claim, steps)`. It is part of what the theorem says.
 
 ### Laws with Several Variables
 
@@ -1803,7 +1841,7 @@ A proof has to start somewhere. This is all that the kernel (section 8) takes as
 | **Unknown structures.** Two members of an unknown group are equal if the laws of a group make them equal, and the same for the other structures of section 15. | These laws are the definition of the structure |
 | **Unknown types.** A type answers every value with `true` or `false`. | This is what a type is (section 8) |
 
-A program cannot add to this list. That would make it easy to prove something false. What a program wants to assume goes into the assumption of a `proof`, and then it stays part of the `Theorem`.
+A program cannot add to this list. That would make it easy to prove something false. What a program wants to assume goes into the assumption of a `proof`, and then it stays part of the `Theorem`, or into an `assumption`, which gives a warning and is listed in every `Theorem` that uses it.
 
 These rules are inside the kernel, because every proof needs them. There is no other axiom yet. If a later part of axm needs one, it comes with axm itself and has to be imported, and a `Theorem` says which of them it uses. A new axiom is only added by a pull request to the repository of axm, so the list stays short and everyone can see where each one comes from.
 

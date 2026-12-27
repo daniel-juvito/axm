@@ -72,11 +72,21 @@ and made =
       (* [check] fails for an argument that is not in the domain *)
   | Inverse_of of { set : t; op : t; e : t; proven : bool }  (* that it is a group *)
   | Quotient_of of { set : t; rel : t; proven : bool }  (* that it is an equivalence relation *)
-  | Theorem_of of { set : t; statement : t }
-      (* what proof(...) gives: the statement is true for every member of the set *)
+  | Theorem_of of theorem
   | Class_maker of t  (* class(q) without the check of its domain *)
   | Class_of of { quotient : t; member : t }
   | Lifted of { domain : t; inside : t }  (* lift(a, f), also without the check *)
+
+(* What proof(...) and assumption(...) give: the statement is true for every
+   member of the set. If that needs assumptions, only a proof that names this
+   theorem may use it. *)
+and theorem = {
+  set : t;
+  statement : t;
+  assumed : bool;  (* an assumption: nothing proves it *)
+  rests_on : t list;  (* the assumptions that its proof uses *)
+  parts : (t * t) list;  (* if it is about a structure and needs assumptions: the laws of that *)
+}
 
 (* An operator is a monoid: it folds over any number of arguments. `=` also
    takes any number but is a relation, not a monoid. The symbols - / < > ≠ are ordinary builtins of two arguments. *)
@@ -130,7 +140,8 @@ and ctx = {
   mutable waiting : int;  (* see Eval.max_waiting *)
   mutable stack : thunk list;
   mutable laws : (t * t * t list) list;  (* proven by `proof`, see Subtype.with_law *)
-  mutable theorems : (t * t) list;  (* everything that `proof` has proven *)
+  mutable theorems : (t * t) list;  (* everything that `proof` has proven, without assumptions *)
+  mutable used : t list;  (* the assumptions behind the steps thm(x) of the proof that is being checked *)
 }
 
 (* The functions that Subtype tries: fn(x, m(x)), where the default of m is an
