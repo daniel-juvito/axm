@@ -4325,23 +4325,73 @@ let instances w law steps =
   let theorem outside f =
     match Option.bind (outside f) w.constant with Some (`Theorem (_, says, _)) -> Some says | _ -> None
   in
-  let same_claim (xs, claim, outside) (ys, claim', there) es =
-    let pairs = ref [] in
-    (* Something written just as the step writes it needs no proof. *)
-    let given = if List.compare_lengths ys es = 0 then List.combine ys (List.map strip es) else [] in
-    let rec same_text (a : Ast.t) (b : Ast.t) =
-      let a = strip a and b = strip b in
-      let all xs ys = List.compare_lengths xs ys = 0 && List.for_all2 same_text xs ys in
+  (* Is this the same text, if the variables of a theorem stand for the parts of e
+     in a step thm(e)? Then it is the same, whatever the values are. A scope has
+     what each variable stands for: nothing for those of the law. *)
+  let law_scope (xs, _, outside) = (List.map (fun x -> (x, None)) xs, outside) in
+  let step_scope (ys, _, there) es =
+    if List.compare_lengths ys es <> 0 then None else Some (List.map2 (fun y e -> (y, Some e)) ys es, there)
+  in
+  let rec same_text law (a, ((vars, outside) as here)) (b, ((vars', outside') as there)) =
+    let a : Ast.t = strip a and b : Ast.t = strip b in
+    let all xs ys =
+      List.compare_lengths xs ys = 0 && List.for_all2 (fun x y -> same_text law (x, here) (y, there)) xs ys
+    in
+    let stands_for vars (e : Ast.t) = match e.node with Name x -> List.assoc_opt x vars | _ -> None in
+    match stands_for vars a, stands_for vars' b with
+    | Some (Some e), _ -> same_text law (e, law) (b, there)
+    | _, Some (Some e) -> same_text law (a, here) (e, law)
+    | Some None, Some None -> a.node = b.node
+    | Some None, None | None, Some None -> false
+    | None, None -> (
       match a.node, b.node with
-      | (Name _ | Op _ | Num _ | Bool _ | Str _ | Chr _), _ -> a.node = b.node
+      | (Name _ | Op _), (Name _ | Op _) -> (
+        match outside a, outside' b with Some f, Some g -> w.same f g | _ -> false)
+      | Num p, Num q -> Q.equal p q
+      | (Bool _ | Str _ | Chr _), _ -> a.node = b.node
       | Tuple es, Tuple es' | List es, List es' -> all es es'
-      | Call (f, es), Call (g, es') -> same_text f g && all es es'
+      | Call (f, es), Call (g, es') -> same_text law (f, here) (g, there) && all es es'
+      | _ -> false)
+  in
+  let rec both outside (e : Ast.t) =
+    match (strip e).node with
+    | Call (f, es) when Option.bind (outside f) w.name = Some "and" -> List.concat_map (both outside) es
+    | _ -> [ e ]
+  in
+  (* Do the conditions of the law or its steps say this, in the same words? *)
+  let rec is_shown fuel ((_, body, outside) as code) (e, ((_, there) as scope)) =
+    let given, shown, _ = parts body in
+    let law = law_scope code in
+    let says outside scope e' p = List.exists (fun q -> same_text law p (q, scope)) (both outside e') in
+    let by p = function
+      | Ast.Claim (_, step, _) -> (
+        says outside law step p
+        ||
+        match (strip step).node with
+        | Call (f, es) when fuel > 0 && not (List.exists (fun x -> mentions x f) (List.map fst (fst law))) -> (
+          match Option.bind (theorem outside f) w.code with
+          | None -> false
+          | Some ((_, body', there) as code') -> (
+            match step_scope code' es with
+            | None -> false
+            | Some scope' ->
+              let given', _, claim' = parts body' in
+              says there scope' claim' p && List.for_all (fun q -> is_shown (fuel - 1) code (q, scope')) given'))
+        | _ -> false)
       | _ -> false
     in
-    let as_given a (b : Ast.t) =
-      match b.node with
-      | Name y -> (match List.assoc_opt y given with Some e -> same_text a e | None -> false)
-      | _ -> false
+    List.for_all
+      (fun q ->
+        let p = (q, scope) in
+        List.exists (fun e' -> says outside law e' p) given || List.exists (by p) shown)
+      (both there e)
+  in
+  let same_claim ((xs, claim, outside) as code) (ys, claim', there) es =
+    let pairs = ref [] in
+    let as_given a b =
+      match step_scope (ys, claim', there) es with
+      | Some scope -> same_text (law_scope code) (a, law_scope code) (b, scope)
+      | None -> false
     in
     let is_bound names (e : Ast.t) = match e.node with Name x -> List.mem x names | _ -> false in
     let has_name (e : Ast.t) = match e.node with Name _ | Op _ -> true | _ -> false in
@@ -4388,6 +4438,12 @@ let instances w law steps =
       Option.bind (theorem outside f) @@ fun says ->
       Option.bind (w.code says) @@ fun (ys, body', there) ->
       let given, shown, claim = parts body and given', _, claim' = parts body' in
+      let is_open p =
+        match step_scope (ys, body', there) es with
+        | Some scope -> not (is_shown 2 (xs, body, outside) (p, scope))
+        | None -> true
+      in
+      let given' = List.filter is_open given' in
       Option.bind (same_claim (xs, claim, outside) (ys, claim', there) es) @@ fun pairs ->
       (* What the theorem says about its variables is a function of them here. *)
       let values = ref [] in

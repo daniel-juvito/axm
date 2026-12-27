@@ -109,6 +109,7 @@ CI runs the build, the tests and the examples on every pull request and on every
 | `test/examples.sh` | Runs every program in `examples/` with the real binary, and checks `examples/lib/` |
 | `examples/lib/real.axm` | Real numbers such as √2, as exact as is asked for, with sums, products, roots and limits. `examples/real.axm` uses them |
 | `examples/lib/real_laws.axm` | The type `Real`, with the laws of sums, products and order as theorems |
+| `examples/lib/real_inverse.axm` | `1/x` in `Real`: `x * (1/x) = 1` for every `x` other than 0, as theorems |
 | `examples/lib/statistics.axm` | Exact probability and statistics, with dice and Bayes in `examples/statistics.axm` |
 | `examples/lib/distributions.axm` | The binomial, hypergeometric and geometric distributions, with coins, cards and dice in `examples/distributions.axm` |
 | `examples/permutation_test.axm` | Whether two groups differ or it is chance, with `permutation_test` of `examples/lib/statistics.axm` |
