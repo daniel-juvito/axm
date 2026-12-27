@@ -1533,6 +1533,8 @@ claim(
 
 There is nothing to write for it. The law may be used for all values of its type, such as `rev(tail(xs))` for `xs` and `[head(xs)]` for `ys` here. They are found by looking for the calls in the law, such as `rev(xs ++ ys)`, among the calls in the new one. A law without a call to a function that calls itself is not kept, because the checker knows such things without it. Of the others, the last 20 are kept.
 
+In each case of a proof, the laws before it are used 12 times at most. They take turns, so a law that fits many calls leaves room for the others, in whatever order they were proven. If there was more to use, the error says `all 12 uses of the laws before it were taken`. A law that is given as a step, such as `double((3 * k) + 1)` for a Theorem `double`, is used without that limit.
+
 The order matters. In the other order, both laws about `rev` still hold, but the first has a gap, and the program is rejected. That way a law can never be used in its own proof.
 
 A claim about a structure, such as `claim(iso(Numbers, Numbers, rev, rev))`, uses the laws before it too. As a value, `iso(Numbers, Numbers, rev, rev)` does not, because what a program gives should not depend on the proofs in it.
