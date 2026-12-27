@@ -1081,6 +1081,7 @@ and 'f proving =
 (* How often a run follows a recursive function without getting below n. *)
 let max_unfolds = 12
 let max_instances = 12
+let used_up = ref false  (* was there another use of a proven law, after that many? *)
 
 let last_rest = ref 0
 
@@ -2095,7 +2096,7 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
     let within = i.proving <> None || all_opaque || List.exists (w.same f) !active in
     let can_shrink = function
       | Poly p as arg ->
-        Poly.to_constant p = None && whole p && (within || (i.list = None && is_below i arg))
+        Poly.to_constant p = None && surely_whole p && (within || (i.list = None && is_below i arg))
       | Items items as arg ->
         List.exists (function Rest _ -> true | One _ -> false) (word items)
         && (within || (i.list <> None && is_below i arg))
@@ -2362,6 +2363,9 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
     in
     if not (is_whole p = Some true && List.exists inside Range.scalar_values) then raise No_answer
   and is_whole p = if whole p then Some true else zero (snd (divide p Q.one))
+  (* Also n / 2, where n is known to be even. Nothing is asked about a variable
+     that may be a fraction. *)
+  and surely_whole p = whole p || (List.for_all integer (Poly.variables p) && is_whole p = Some true)
   and builtin name args =
     match name, args with
     | "+", _ -> Poly (List.fold_left (fun a t -> Poly.add a (poly t)) Poly.zero args)
@@ -2674,14 +2678,19 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
       let is_new (values, _, _) = not (List.exists (same_values values) used) in
       match List.find_opt is_new (smaller ?complete i) with
       | Some (values, t, smaller_arg) when List.length used < max_instances ->
-        let is_smaller = (match t with Poly p -> whole p | _ -> true) && is_below i t in
+        let is_smaller = (match t with Poly p -> surely_whole p | _ -> true) && is_below i t in
         if is_smaller && is_true a smaller_arg then assume_law law smaller_arg;
         go (values :: used)
       | _ -> ()
     in
     let rec go_facts used =
       let is_new (n, _, values) = not (List.exists (fun (m, v) -> n = m && same_values values v) used) in
-      match List.find_opt is_new (instances i.facts) with
+      (* The laws take turns, so that none uses up what there is for the others. *)
+      let uses n = List.length (List.filter (fun (m, _) -> n = m) used) in
+      let least found ((n, _, _) as x) =
+        match found with Some (m, _, _) when uses m <= uses n -> found | _ -> Some x
+      in
+      match List.fold_left least None (List.filter is_new (instances i.facts)) with
       | Some (n, fact, values) when List.length used < max_instances ->
         let arg = replace values fact.variables in
         if is_true fact.about arg then begin
@@ -2690,7 +2699,8 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
           trusted := false
         end;
         go_facts ((n, values) :: used)
-      | _ -> ()
+      | Some _ -> used_up := true
+      | None -> ()
     in
     if i.smaller_cases then go [];
     if i.facts <> [] then go_facts []
@@ -3405,8 +3415,13 @@ let induction_for w a b form =
     let is_list = function `List _ | `None -> true | `Number _ -> false in
     let on facts v = cases ~induction:(induction facts v) (is_list v) in
     let proven_with facts = List.exists (on facts) (if facts = [] then starts else `None :: starts) in
+    let before = !used_up in
+    used_up := false;
     (* What does not help can also be in the way. *)
-    if proven_with facts || (match near with Some laws -> proven_with (facts_of w laws) | None -> false) then `Proven
+    let proven = proven_with facts || (match near with Some laws -> proven_with (facts_of w laws) | None -> false) in
+    let no_more = !used_up in
+    used_up := before;
+    if proven then `Proven
     else begin
       (* Say how far it came. *)
       let name v =
@@ -3432,7 +3447,14 @@ let induction_for w a b form =
           Some (Printf.sprintf "induction on %s: proven for %s = [], but not the step to one more element" x x)
         | _ -> None
       in
-      progress := List.find_map first starts;
+      let got_to = List.find_map first starts in
+      used_up := before;
+      let limit =
+        if no_more then
+          [ Printf.sprintf "all %d uses of the laws before it were taken; a Theorem as a step, such as thm(n), is used without that limit" max_instances ]
+        else []
+      in
+      progress := (match Option.to_list got_to @ limit with [] -> None | parts -> Some (String.concat "; " parts));
       `Undecided
     end
 
