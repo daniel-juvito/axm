@@ -151,6 +151,15 @@ let many_laws () =
   passed (lists ^ "claim(Monoid(Nums, app, []))\n" ^ same) "Theorem";
   passed (lists ^ "claim(Monoid(Nums, app, []), " ^ same ^ ")") "Theorem";
   passed (lists ^ "monoid => proof((), Monoid(Nums, app, []))\n" ^ same) "Theorem";
+  (* What is built in does what a definition with recursion says. *)
+  let numbers = "Nums => List(Number)\n" in
+  List.iter
+    (fun (f, law) -> passed (numbers ^ "f => " ^ f ^ "\nproof(" ^ law ^ ")") "Theorem")
+    [ ("fn((xs, ys), if(xs = [], ys, [head(xs)] ++ f(tail(xs), ys)))", "(xs => Nums, ys => Nums), f(xs, ys) = (xs ++ ys)");
+      ("fn(xs, if(xs = [], 0, 1 + f(tail(xs))))", "xs => Nums, f(xs) = len(xs)");
+      ("fn(xs, if(xs = [], [], if(head(xs) > 0, [head(xs)] ++ f(tail(xs)), f(tail(xs)))))", "xs => Nums, f(xs) = filter(fn(x, x > 0), xs)") ];
+  rejected (numbers ^ "f => fn((xs, ys), if(xs = [], ys, f(tail(xs), [head(xs)] ++ ys)))\nproof((xs => Nums, ys => Nums), f(xs, ys) = (xs ++ ys))")
+    "the law does not hold for";
   (* A law about something else does not get in the way. *)
   let rev = "Nums => List(Number)\nrev => fn(xs, if(xs = [], [], rev(tail(xs)) ++ [head(xs)]))\n"
   and cat = "cats => proof((xs => Nums, ys => Nums), rev(xs ++ ys) = (rev(ys) ++ rev(xs)))\n"

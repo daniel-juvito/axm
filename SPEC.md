@@ -1750,6 +1750,35 @@ proof((f => →(Bool, Bool), x => Bool), =(f(f(x)), x))          -- rejected
 
 A function that is in the type may do anything with values that are not in `A`. A law that depends on that is never passed.
 
+### What is Taken as True
+
+A proof has to start somewhere. This is all that the kernel (section 8) takes as true without a proof. Everything else that `axm check` passes without a warning follows from it.
+
+| Taken as true | Why |
+|---|---|
+| **Numbers.** The rules of a field with an order: `+` and `*` in any order, `*` over `+`, a product is 0 only if a part of it is, a square is not negative, and every number is negative, 0 or positive. A character is known by its code. | This is what `Number` means. Fractions are exact, so nothing is rounded |
+| **Whole numbers.** Sums and products of whole numbers are whole, there is none between `n` and `n + 1`, and every other number is between two of these. `div` and `mod` by a known number `n > 0` give the `q` and `r` with `a = q * n + r` and `0 ≤ r < n`. | This is what `Integer`, `div` and `mod` mean |
+| **Values.** A value has one kind: a number, a character, a Boolean, a tuple, a list, a tagged value, a function, and so on. Tuples and lists are equal if their parts are, and two classes of `S / r` if `r` holds for their members. A Boolean is `true` or `false`. | This is what the values are (sections 7 and 8) |
+| **Lists.** A list in `List(T)` ends: it is `[]`, or a first element and a list that is shorter. It is known by its elements in their order, so `++` is associative and `[]` is neutral. | This is what a list is |
+| **Functions.** A call gives the body with the arguments in the place of the parameters, and the same argument always gives the same result. The built-in functions do what section 6 says. | There are no side effects (section 13) |
+| **Induction.** A law holds for all values if it holds for each one as soon as it holds for all smaller ones. Smaller is a lower whole number, with a lowest one, or a shorter list, or a part of the value. | There is no endless chain of smaller and smaller values |
+| **Unknown structures.** Two members of an unknown group are equal if the laws of a group make them equal, and the same for the other structures of section 15. | These laws are the definition of the structure |
+| **Unknown types.** A type answers every value with `true` or `false`. | This is what a type is (section 8) |
+
+A program cannot add to this list. That would make it easy to prove something false. What a program wants to assume goes into the assumption of a `proof`, and then it stays part of the `Theorem`.
+
+These rules are inside the kernel, because every proof needs them. There is no other axiom yet. If a later part of axm needs one, such as the completeness of the real numbers, it comes with axm itself and has to be imported, and a `Theorem` says which of them it uses.
+
+These parts of axm have to be right for that as well: the kernel itself (`lib/kernel.ml` and `lib/kernel_law.ml`), what reads the program for it (`lib/proven.ml` and the evaluation of the checker), the definitions of the structures (`lib/structure.ml`), the parser, and the exact arithmetic of the library GMP. The part that looks for proofs does not. If it is wrong, the kernel does not follow, and `axm check` says so. When a program runs without `axm check`, the kernel is not asked, and the search has to be right too. The tests compare both with the interpreter, for many values.
+
+For some built-in functions it is also proven that they do what their definition says. This is in `examples/lib/theorems.axm`:
+
+```
+append  => fn((xs, ys), if(xs = [], ys, [head(xs)] ++ append(tail(xs), ys)))
+
+proof((xs => List(Number), ys => List(Number)), append(xs, ys) = (xs ++ ys))    -- passed
+```
+
 ---
 
 ## 11. Pattern Matching

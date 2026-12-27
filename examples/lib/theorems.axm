@@ -33,6 +33,22 @@ let(
   repeat_sum   => proof((x => Number, n => Nat), sum(repeat(x, n)) = (n * x)),
   repeat_cat   => proof((x => Number, a => Nat, b => Nat), (repeat(x, a) ++ repeat(x, b)) = repeat(x, a + b)),
 
+  -- ---- what is built in does what its definition says ----
+
+  append     => fn((xs, ys), if(xs = [], ys, [head(xs)] ++ append(tail(xs), ys))),
+  length     => fn(xs, if(xs = [], 0, 1 + length(tail(xs)))),
+  doubled    => fn(xs, if(xs = [], [], [2 * head(xs)] ++ doubled(tail(xs)))),
+  positive   => fn(xs, if(xs = [], [], if(head(xs) > 0, [head(xs)] ++ positive(tail(xs)), positive(tail(xs))))),
+  add        => fn((a, b), if(a = 0, b, 1 + add(a - 1, b))),
+  multiply   => fn((a, b), if(a = 0, 0, b + multiply(a - 1, b))),
+
+  cat_definition     => proof((xs => Numbers, ys => Numbers), append(xs, ys) = (xs ++ ys)),
+  len_definition     => proof(xs => Numbers, length(xs) = len(xs)),
+  lmap_definition    => proof(xs => Numbers, doubled(xs) = lmap(fn(x, 2 * x), xs)),
+  filter_definition  => proof(xs => Numbers, positive(xs) = filter(fn(x, x > 0), xs)),
+  add_definition     => proof((a => Nat, b => Nat), add(a, b) = (a + b)),
+  times_definition   => proof((a => Nat, b => Nat), multiply(a, b) = (a * b)),
+
   -- ---- sums from 1 to n ----
 
   sum_to      => fn(n, if(n = 0, 0, n + sum_to(n - 1))),
@@ -68,6 +84,7 @@ let(
     sum_cat, sum_scale, sum_shift, concat_cat, concat_len,
     rev_cat, rev_rev, rev_len, rev_sum,
     repeat_len, repeat_sum, repeat_cat,
+    cat_definition, len_definition, lmap_definition, filter_definition, add_definition, times_definition,
     sum_to, squares_to, cubes_to, odds_to,
     sum_to_formula, squares_to_formula, cubes_to_formula, odds_to_formula,
     pow, geometric, factorial,
