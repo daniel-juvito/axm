@@ -96,13 +96,20 @@ let rec without_steps (e : Ast.t) : Ast.t =
   | Let { items; body } when List.for_all (function Ast.Claim _ -> true | _ -> false) items -> without_steps body
   | Call (f, es) -> { e with node = Call (f, List.map without_steps es) }
   | Paren e' -> { e with node = Paren (without_steps e') }
+  (* The conditions of a law stand in an if, which is a map. *)
+  | Get (f, x) -> { e with node = Get (without_steps f, without_steps x) }
+  | Map m -> { e with node = Map { m with pairs = List.map (fun (k, v) -> (k, without_steps v)) m.pairs } }
   | _ -> e
 
 (* What a theorem says is true if the kernel accepts it, or the law with the
-   steps. Both are made at the same place, so their names have the same values. *)
-let theorem : 'f. 'f Subtype.world -> 'f -> 'f -> 'f -> unit =
-  fun w a law statement ->
-  let is_true b = check w a b = Ok () in
+   steps. Both are made at the same place, so their names have the same values.
+   A step that is a theorem itself may be needed too. *)
+let theorem : 'f. 'f Subtype.world -> ('f * 'f) list -> 'f -> 'f -> 'f -> unit =
+  fun w steps a law statement ->
+  let is_true b =
+    check w a b = Ok ()
+    || List.exists (fun ((_, says) as step) -> is_accepted step && check w a (w.given says b) = Ok ()) steps
+  in
   let says_the_same () =
     match w.code law, w.code statement with
     | Some (xs, p, _), Some (ys, q, _) -> xs = ys && without_steps p = without_steps q
