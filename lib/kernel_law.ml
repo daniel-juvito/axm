@@ -43,6 +43,28 @@ type 'f shape =
   | Theorem of 'f * 'f  (* a type, and a law that is proven for all its values *)
   | Other of string  (* what it is, for the report *)
 
+(* What a structure is by definition: `Group`, `Ring`, ... Given its name: names
+   for its parts, and its laws. Each is a function of members of some parts, for
+   which it has to be true. *)
+type definition = { parts : 'a. split:(string -> int -> 'a -> 'a list) -> 'a list -> (string * 'a) list; laws : (string list * Ast.t) list }
+type definitions = string -> definition option
+
+(* The structures of which the kernel knows what their members look like. The
+   first ones have one operation, and the others have two. *)
+type algebra = Nothing (* any type *) | Semigroup | Monoid | Group | Abelian | Semiring | Ring | Field
+
+let algebras =
+  [ ("Semigroup", Semigroup); ("Monoid", Monoid); ("Group", Group); ("Abelian", Abelian); ("Semiring", Semiring);
+    ("Ring", Ring); ("Field", Field) ]
+
+(* Products of members that nothing is known about. In a word, a member with
+   false is an inverse. *)
+module Words = Map.Make (struct type t = int list let compare = compare end)
+
+type member =
+  | Word of (int * bool) list
+  | Ratio of Z.t Words.t * Z.t Words.t  (* sums of products, one divided by the other *)
+
 (* Why this set of conditions cannot hold *)
 type refute = whole:(int -> bool) -> (relation * poly) list -> proof option
 
@@ -61,19 +83,30 @@ type 'f value =
   | After of 'f value list  (* one after the other, the last one first *)
   | Map of ('f value * (unit -> 'f value)) list * (unit -> 'f value) option
   | Tag of string * 'f value
+  | Tagged_value of int  (* its tag is not known yet, see [tagged] *)
   | Class of 'f * 'f value
-  | Numbers  (* types *)
+  | Primitive of string  (* a builtin, in a law that is written here *)
+  (* An unknown structure, see [structures] *)
+  | Carrier of int  (* its set *)
+  | Operation of int * operation
+  | Member of int * member
+  (* types *)
+  | Restricted of 'f value * 'f value  (* on(a, f) *)
   | Lists of 'f value
+  | Difference of 'f value * 'f value  (* what is in the first, and not in the second *)
   | Tuples of 'f value list
   | Functions of 'f value * 'f value
   | Common of 'f value list  (* inter(A, B, ...) *)
   | Same of 'f value  (* same(T) *)
   | Some_function of int  (* see [functions] *)
 
+and operation = Join | Plus | Times | Inverted | Negated | Reciprocal
+
 (* Some unknown elements stand in a list as one item, see [lists]. *)
 and 'f item = One of 'f value | Rest of int
 
-and 'f scope = { vars : (string * 'f value) list; outside : Ast.t -> 'f option }
+and 'f scope = { vars : (string * 'f value) list; outside : Ast.t -> 'f option; is_ours : bool }
+    (* [is_ours] if every other name in it is a builtin *)
 
 exception Stuck of string  (* no answer *)
 
@@ -86,6 +119,9 @@ let stuck what = raise (Stuck what)
 (* The cases that there are, each with what is true in it. The run ends here, and
    starts again for each of them. *)
 exception Cases of (relation * polynomial) list list
+
+(* A value with some tag, and what is known about it *)
+type 'f tagged = { mutable tag : string option; mutable other_tags : string list (* it has none of these *); content : 'f value }
 
 (* What is known about something *)
 type 'f thing = Is of 'f value | Not of kind list
@@ -122,10 +158,11 @@ let max_unfolds = 4  (* of calls that the law for a smaller value says nothing a
 
 let same_kind a b = match a, b with Exactly p, Exactly q -> Q.equal p q | _ -> a = b
 
-let max_runs = 1_000
+let max_runs = 10_000
 let max_steps = 20_000  (* of one run *)
 let max_choices = 100  (* in one run *)
-let max_all_steps = 50_000  (* of all runs for one law *)
+let max_all_steps = 1_000_000  (* of all runs for one law *)
+let max_tried = 100  (* values, where one has to be found *)
 let max_calls = 20  (* of one function inside itself *)
 
 let variable i = read [ ([ (i, 1) ], Q.one) ]
@@ -134,7 +171,7 @@ let negative p = (Negative, p)
 let positive p = (Negative, scale Q.minus_one p)
 
 (* One run. [path] says which case to take, for each time that there are some. *)
-let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~laws ~recursive_ones (read : f -> f shape) path (a : f) (b : f) =
+let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~laws ~recursive_ones ~(definitions : definitions) (read : f -> f shape) path (a : f) (b : f) =
   let path = ref path and facts = ref [] and steps = ref 0 and calls = ref [] in
   let count = ref 0 and whole = ref Set.empty in
   let things : (int, f thing) Hashtbl.t = Hashtbl.create 8 in
@@ -303,13 +340,15 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
     Hashtbl.replace things i (Not []);
     Any i
   in
+  let tagged : (int, f tagged) Hashtbl.t = Hashtbl.create 8 in
   let rec now = function
     | Any i as v -> (match Hashtbl.find things i with Is v -> now v | Not _ -> v)
+    | Tagged_value i as v -> (match Hashtbl.find tagged i with { tag = Some s; content; _ } -> Tag (s, content) | _ -> v)
     | v -> v
   in
   let excluded kind kinds =
     let is_not kind = List.exists (same_kind kind) kinds in
-    is_not kind || (match kind with Exactly _ | Of "Integer" -> is_not (Of "Number") | _ -> false)
+    is_not kind || (match kind with Exactly _ | Of "Integer" -> is_not (Of "Number") | Tagged _ -> is_not (Of "Tagged") | _ -> false)
   in
   (* Is this of the given kind? If it may be, it is [make ()] in that case. *)
   let is_kind i kind make =
@@ -371,7 +410,7 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
   let items v = match now v with Parts vs -> vs | v -> [ v ] in
   let pack = function [ v ] -> v | vs -> Parts vs in
   let is_function = function
-    | Lambda _ | Some_function _ | After _ | Same _ -> true
+    | Lambda _ | Some_function _ | After _ | Same _ | Operation _ | Primitive _ | Restricted _ -> true
     | Known f -> (match read f with Function _ | Builtin _ | Chain _ | On _ | Inverse_in _ | Lift _ | Class_of _ -> true | _ -> false)
     | _ -> false
   in
@@ -389,6 +428,60 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
     let i = Hashtbl.length lists in
     Hashtbl.replace lists i { length; is = None; elements = []; types; made };
     i
+  in
+  let structures : (int, algebra) Hashtbl.t = Hashtbl.create 4 in
+  (* What a member is, if that is known by now. Only in a ring. *)
+  let letters : (int, Z.t Words.t) Hashtbl.t = Hashtbl.create 8 and letter_count = ref 0 in
+  let in_same = ref false in  (* is this `same`, for two values that are found in the same way? *)
+  let not_zero = ref [] in  (* sums that are not 0 in this case *)
+  let new_structure algebra =
+    let s = Hashtbl.length structures in
+    Hashtbl.replace structures s algebra;
+    s
+  in
+  let has_two s = Hashtbl.find structures s >= Semiring in
+  let owners : (int, int) Hashtbl.t = Hashtbl.create 8 in  (* the structure that it is a member of *)
+  let unit_sum = Words.singleton [] Z.one in
+  let make_letter s x = Member (s, if has_two s then Ratio (Words.singleton [ x ] Z.one, unit_sum) else Word [ (x, true) ]) in
+  let new_member s =
+    incr letter_count;
+    Hashtbl.replace owners !letter_count s;
+    make_letter s !letter_count
+  in
+  let sum a b = Words.union (fun _ p q -> let r = Z.add p q in if Z.sign r = 0 then None else Some r) a b in
+  let minus_sum a = Words.map Z.neg a in
+  let product s a b =
+    let word u v = if Hashtbl.find structures s = Field then List.sort compare (u @ v) else u @ v in
+    Words.fold (fun u p all -> Words.fold (fun v q all -> spend (); sum all (Words.singleton (word u v) (Z.mul p q))) b all) a Words.empty
+  in
+  (* With what is known by now about its letters *)
+  let rec filled s a =
+    if not (Words.exists (fun w _ -> List.exists (Hashtbl.mem letters) w) a) then a
+    else
+      let letter x = match Hashtbl.find_opt letters x with Some a -> a | None -> Words.singleton [ x ] Z.one in
+      filled s
+        (Words.fold (fun w q all -> sum all (List.fold_left (fun p x -> product s p (letter x)) (Words.singleton [] q) w)) a Words.empty)
+  in
+  let ratio s = function
+    | Ratio (a, b) ->
+      let b = filled s b in
+      if Words.is_empty b then raise No_such_value;
+      (filled s a, b)
+    | Word _ -> assert false
+  in
+  let same_sum = Words.equal Z.equal in
+  (* Without what cancels. In an abelian group the order does not matter. *)
+  let reduced s w =
+    let algebra = Hashtbl.find structures s in
+    if algebra < Group then w
+    else
+      let add w (x, up) = match w with (y, up') :: rest when x = y && up <> up' -> rest | _ -> (x, up) :: w in
+      List.rev (List.fold_left add [] (if algebra = Abelian then List.stable_sort (fun (x, _) (y, _) -> compare x y) w else w))
+  in
+  let same_member s a b =
+    match a, b with
+    | Word a, Word b -> reduced s a = reduced s b
+    | a, b -> let (a, b), (c, d) = (ratio s a, ratio s b) in same_sum (product s a d) (product s c b)
   in
   let map_items = ref (fun _ _ -> assert false) and have_types = ref (fun _ _ -> assert false) in
   let rec word items =
@@ -410,7 +503,22 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
   let length items =
     List.fold_left (fun n item -> add n (match item with One _ -> constant Q.one | Rest i -> (Hashtbl.find lists i).length)) M.empty items
   in
-  let is_plain = function Map _ | Num _ | Chr _ | Truth _ | Parts _ | Cells _ | Tag _ | Class _ -> true | _ -> false in
+  let new_tagged () =
+    let i = Hashtbl.length tagged in
+    Hashtbl.replace tagged i { tag = None; other_tags = []; content = anything () };
+    Tagged_value i
+  in
+  let has_tag i s =
+    let t = Hashtbl.find tagged i in
+    if t.tag <> None then t.tag = Some s
+    else if List.mem s t.other_tags then false
+    else begin
+      let yes = choose [ []; [] ] = 0 in
+      if yes then t.tag <- Some s else t.other_tags <- s :: t.other_tags;
+      yes
+    end
+  in
+  let is_plain = function Tagged_value _ | Map _ | Num _ | Chr _ | Truth _ | Parts _ | Cells _ | Tag _ | Class _ -> true | _ -> false in
   (* The value as one of this kind. For another kind it is an error. *)
   let unless_error what v = if is_plain v then fail what else stuck what in
   (* Results that nothing is known about. If one has to be a number, that all
@@ -471,10 +579,15 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
       List.compare_lengths a b = 0
       && List.for_all2 (fun a b -> match a, b with One v, One w -> same_value v w | Rest i, Rest j -> i = j | _ -> false) a b
     | Tag (s, v), Tag (t, w) -> s = t && same_value v w
+    | Tagged_value i, Tagged_value j -> i = j
     | Class (p, v), Class (q, w) -> same p q && same_value v w
     | Lists v, Lists w -> same_value v w
-    | Numbers, Numbers -> true
-    | Numbers, Known f | Known f, Numbers -> read f = Builtin "Number"
+    | Primitive s, Primitive t -> s = t
+    | Primitive s, Known f | Known f, Primitive s -> read f = Builtin s
+    | Carrier i, Carrier j -> i = j
+    | Operation (i, f), Operation (j, g) -> i = j && f = g
+    | Member (i, a), Member (j, b) -> i = j && same_member i a b
+    | Restricted (a, b), Restricted (c, d) | Difference (a, b), Difference (c, d) -> same_value a c && same_value b d
     | Functions (a, b), Functions (c, d) | Start (a, b), Start (c, d) -> same_value a c && same_value b d
     | Lambda (ps, body, scope), Lambda (ps', body', scope') ->
       (body == body' || (ps = ps' && Ast.same body body'))
@@ -492,6 +605,93 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
     let name = { e with node = Ast.Name x } in
     match scope.outside name, scope'.outside name with Some f, Some g -> same f g | _ -> false
   in
+  let rec has_member v =
+    match now v with
+    | Member _ | Any _ | Tagged_value _ -> true
+    | Parts vs -> List.exists has_member vs
+    | Tag (_, v) | Class (_, v) -> has_member v
+    | Cells items -> List.exists (function One v -> has_member v | Rest _ -> true) items
+    | _ -> false
+  in
+  (* Is this sum 0 in this ring? Its zero and its one differ if it is a field, and
+     then a product is only 0 if one of its members is. *)
+  let rec is_zero_sum s a =
+    let a = filled s a and is_field = Hashtbl.find structures s = Field in
+    let is_unit a = Words.for_all (fun w q -> w = [] && Z.equal (Z.abs q) Z.one) a in
+    if Words.is_empty a then true
+    else if Hashtbl.find structures s < Ring then stuck "a comparison in a semiring"
+    else if List.exists (fun (t, b) -> s = t && (let b = filled s b in same_sum a b || same_sum a (minus_sum b))) !not_zero then false
+    else if is_field && is_unit a then false
+    else
+      let shared =
+        if not is_field then []
+        else
+          let words = List.map fst (Words.bindings a) in
+          List.filter (fun x -> List.for_all (List.mem x) words) (List.sort_uniq compare (List.hd words))
+      in
+      match shared with
+      | x :: _ when not (same_sum a (Words.singleton [ x ] Z.one)) ->
+        let rec without = function y :: rest -> if x = y then rest else y :: without rest | [] -> [] in
+        is_zero_sum s (Words.singleton [ x ] Z.one)
+        || is_zero_sum s (Words.fold (fun w q b -> Words.add (without w) q b) a Words.empty)
+      | _ ->
+        if !trying then stuck "a comparison while a value is looked for";
+        let yes = choose [ []; [] ] = 0 in
+        if yes then begin
+          (* A member that this gives the value of *)
+          let value w q =
+            match w with
+            | [ x ] when Z.equal (Z.abs q) Z.one ->
+              let rest = Words.remove w a in
+              if Words.exists (fun w _ -> List.mem x w) rest then None
+              else Some (x, if Z.sign q > 0 then minus_sum rest else rest)
+            | _ -> None
+          in
+          match List.find_map (fun (w, q) -> value w q) (Words.bindings a) with
+          | Some (x, b) ->
+            Hashtbl.replace letters x b;
+            if List.exists (fun (t, b) -> Words.is_empty (filled t b)) !not_zero then raise No_such_value
+          | None -> ()
+        end
+        else not_zero := (s, a) :: !not_zero;
+        yes
+  in
+  (* `=` for members of an unknown structure. In a semigroup these may be
+     functions, and then only what its law is about can be compared: products of
+     three. A monoid compares x with x, and a ring also compares x with 0. *)
+  let equal_members s a b =
+    let unknown () = stuck "it may be the same" and algebra = Hashtbl.find structures s in
+    if same_member s a b then
+      match a with Word w when (algebra = Nothing && not !in_same) || (algebra = Semigroup && List.compare_length_with w 3 < 0) -> unknown () | _ -> true
+    else if not (has_two s) then unknown ()
+    else
+      let (a, _), (b, _) = (ratio s a, ratio s b) in
+      if Words.is_empty a then is_zero_sum s b else if Words.is_empty b then is_zero_sum s a else unknown ()
+  in
+  let operate s op arg =
+    let member v = match now v with Member (t, m) when s = t -> m | _ -> stuck "an argument outside the domain" in
+    let word v = match member v with Word w -> w | Ratio _ -> assert false in
+    let ratio v = ratio s (member v) in
+    let make a b = Member (s, Ratio (a, b)) in
+    match op, items arg with
+    | Join, [ x; y ] -> let a = word x in Member (s, Word (reduced s (a @ word y)))
+    | Inverted, [ x ] -> Member (s, Word (reduced s (List.rev_map (fun (x, up) -> (x, not up)) (word x))))
+    | Plus, [ x; y ] ->
+      let (a, b), (c, d) = (ratio x, ratio y) in
+      make (sum (product s a d) (product s c b)) (product s b d)
+    | Times, [ x; y ] ->
+      let (a, b), (c, d) = (ratio x, ratio y) in
+      make (product s a c) (product s b d)
+    | Negated, [ x ] -> let a, b = ratio x in make (minus_sum a) b
+    | Reciprocal, [ x ] ->
+      let a, b = ratio x in
+      if is_zero_sum s a then fail "a division by zero";
+      make b a
+    | _ -> stuck "the number of arguments"
+  in
+  let neutral s op =
+    match op with Join -> Member (s, Word []) | Plus -> Member (s, Ratio (Words.empty, unit_sum)) | _ -> Member (s, Ratio (unit_sum, unit_sum))
+  in
   let rec equal a b =
     spend ();
     match now a, now b with
@@ -500,7 +700,11 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
     | Parts a, Parts b -> List.compare_lengths a b = 0 && List.for_all2 equal a b
     | Cells a, Cells b -> equal_words (word a) (word b)
     | Any i, Any j when i = j -> true
+    | Member (s, a), Member (t, b) when s = t -> equal_members s a b
     | Tag (s, a), Tag (t, b) -> s = t && equal a b
+    | Tagged_value i, Tagged_value j when i = j -> true
+    | (Tagged_value i as a), (Tag (s, _) as b) | (Tag (s, _) as b), (Tagged_value i as a) -> has_tag i s && equal a b
+    | Tagged_value _, (Num _ | Chr _ | Truth _ | Parts _ | Cells _) | (Num _ | Chr _ | Truth _ | Parts _ | Cells _), Tagged_value _ -> false
     | Class (p, a), Class (q, b) when same p q -> (
       match read p with
       | Quotient (_, r) -> if !wanted = None then truth (apply (known r) (Parts [ a; b ])) else equal a b
@@ -655,10 +859,11 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
     match e.node with
     | Defer e -> perhaps_unused (fun () -> eval scope e)
     | _ ->
-    if not (mentions scope e) then match scope.outside e with Some f -> known f | None -> stuck "a part that has no value"
+    if not (scope.is_ours || mentions scope e) then match scope.outside e with Some f -> known f | None -> stuck "a part that has no value"
     else
       match e.node with
-      | Name x -> List.assoc x scope.vars
+      | Name x when List.mem_assoc x scope.vars -> List.assoc x scope.vars
+      | (Name x | Op x) when scope.is_ours -> Primitive x
       | Paren e | Infix (_, e) | Defers (_, e) -> eval scope e
       | Tuple es -> pack (List.map (eval scope) es)
       | List es -> Cells (List.map (fun e -> One (eval scope e)) es)
@@ -668,6 +873,8 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
         let f = eval scope f in
         let es = match es with [ { node = Tuple es; _ } ] -> es | es -> es in
         match f, es with
+        | Primitive "and", _ -> Truth (List.for_all (fun e -> truth (eval scope e)) es)
+        | Primitive "or", _ -> Truth (List.exists (fun e -> truth (eval scope e)) es)
         | Known g, _ :: _ :: _ when read g = Builtin "and" -> Truth (List.for_all (fun e -> truth (eval scope e)) es)
         | Known g, _ :: _ :: _ when read g = Builtin "or" -> Truth (List.exists (fun e -> truth (eval scope e)) es)
         | _ -> apply f (pack (List.map (eval scope) es)))
@@ -706,8 +913,11 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
     let before = !calls in
     calls := body :: before;
     if List.compare_length_with (List.filter (( == ) body) !calls) max_calls > 0 then stuck "a recursive function";
-    let v = eval { scope with vars = List.combine ps args @ scope.vars } body in
-    calls := before;
+    let in_same_before = !in_same in
+    in_same := false;
+    let restore () = calls := before; in_same := in_same_before in
+    let v = try eval { scope with vars = List.combine ps args @ scope.vars } body with Stuck _ as e -> restore (); raise e in
+    restore ();
     v
   (* What a function of n parameters gets. For anything else than a tuple of
      n parts it fails. *)
@@ -737,7 +947,8 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
     | Some_function i ->
       let a, b, given = Hashtbl.find functions i in
       if not (truth (apply a arg)) then stuck "an argument outside the domain";
-      (match List.find_opt (fun (x, _) -> equal arg x) !given with
+      (* If it is not known that two members are the same, the results may differ. *)
+      (match List.find_opt (fun (x, _) -> same_value arg x || (not (has_member arg || has_member x) && equal arg x)) !given with
        | Some (_, y) -> y
        | None when !wanted <> None -> stuck "a function of a value that is looked for"
        | None ->
@@ -749,8 +960,24 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
     | Same t -> (
       match now t, items arg with
       | Functions (a, b), [ f; g ] -> for_all a (fun x -> truth (apply (Same b) (Parts [ apply f x; apply g x ]))); Truth true
-      | t, vs -> (match t with Known f when (match read f with Other _ -> true | _ -> false) -> stuck "`same`" | _ -> builtin "=" (Parts vs)))
-    | Numbers -> builtin "Number" arg
+      | t, vs -> (match t with Known f when (match read f with Other _ -> true | _ -> false) -> stuck "`same`"
+        | _ ->
+          let before = !in_same in
+          in_same := true;
+          let v = try builtin "=" (Parts vs) with e -> in_same := before; raise e in
+          in_same := before;
+          v))
+    | Primitive name -> builtin name arg
+    | Restricted (a, f) ->
+      if not (truth (apply a arg)) then stuck "an argument outside the domain";
+      apply f arg
+    | Difference (a, b) -> Truth (truth (apply a arg) && not (truth (apply b arg)))
+    | Carrier s -> (
+      match now arg with
+      | Member (s', _) when s = s' -> Truth true
+      | Any i -> Truth (is_kind i (unique ()) (fun () -> new_member s))
+      | _ -> stuck "a value of an unknown type")
+    | Operation (s, op) -> operate s op arg
     | Common ts -> Truth (List.for_all (fun t -> truth (apply t arg)) ts)
     | Tuples ts -> (
       let n = List.length ts in
@@ -774,12 +1001,12 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
           (is_kind i (unique ()) (fun () ->
                Hashtbl.replace functions n (a, b, ref []);
                Some_function n))
-      | (Lambda _ | Known _ | Some_function _ | After _ | Map _) as f -> for_all a (fun x -> truth (apply b (apply f x))); Truth true
+      | (Lambda _ | Known _ | Some_function _ | After _ | Map _ | Operation _ | Restricted _) as f -> for_all a (fun x -> truth (apply b (apply f x))); Truth true
       | _ -> stuck "a value as a function")
     | Known f -> (
       match read f with
       | Function (ps, body, outside) ->
-        let go () = enter ps body { vars = []; outside } arg in
+        let go () = enter ps body { vars = []; outside; is_ours = false } arg in
         if not (recursive f) then go ()
         else (match body.node with
           | Fn (_, inner) -> curried := inner :: !curried; go ()
@@ -863,7 +1090,7 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
           | _ -> ())
         | g, `Numbers when same f g -> (
           match now v with
-          | Cells items -> if not (List.for_all (have Numbers) (word items)) then fail "not known to be numbers"
+          | Cells items -> if not (List.for_all (have (Primitive "Number")) (word items)) then fail "not known to be numbers"
           | Any i when is_list i -> has_kinds f v
           | _ -> ())
         | _ -> ())
@@ -1144,7 +1371,20 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
   and for_all t is_true =
     separately (fun () ->
         let x = anything () in
-        if truth (apply t x) && not (is_true x) then stuck "it may be false inside")
+        if is_member t x && not (is_true x) then stuck "it may be false inside")
+  (* As for the value of the law itself: if there is an error in the type, x is
+     not in it. Not while something is tried, because that would end the case. *)
+  and is_member t x =
+    if !trying then truth (apply t x)
+    else begin
+      let before = !assuming and in_type_before = !in_type in
+      assuming := true;
+      in_type := true;
+      let yes = try truth (apply t x) with Stuck _ as e -> assuming := before; in_type := in_type_before; raise e in
+      assuming := before;
+      in_type := in_type_before;
+      yes
+    end
   (* Something that has to be so for any choices in it. It is a case of its own,
      which ends there. While something is tried, it is done in every case. *)
   and separately must_hold =
@@ -1163,7 +1403,7 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
     let before = !trying and before' = !assuming in
     trying := true;
     assuming := false;
-    let suits y = truth (apply t y) && List.for_all (fun is_true -> is_true y) conditions in
+    let suits y = try truth (apply t y) && List.for_all (fun is_true -> is_true y) conditions with Stuck _ -> false in
     let shapes = Hashtbl.fold (fun _ thing vs -> match thing with Is v -> v :: vs | Not _ -> vs) things [] in
     let rec first = function
       | [] -> None
@@ -1195,12 +1435,81 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
   and members t =
     match now t with
     | Map (entries, _) -> List.map fst entries
-    | Tuples ts when List.fold_left (fun n t -> n * List.length (members t)) 1 ts <= 100 ->
-      let all = List.fold_right (fun t rest -> List.concat_map (fun v -> List.map (fun vs -> v :: vs) rest) (members t)) ts [ [] ] in
+    | Carrier s -> some_members s
+    | Difference (t, _) -> members t
+    | Tuples ts ->
+      let each = List.map members ts in
+      (* The first ones of each, so that there are not too many *)
+      let rec most n = if List.fold_left (fun all vs -> all * min n (List.length vs)) 1 each <= max_tried then n else most (n - 1) in
+      let first = let n = most max_tried in List.map (List.filteri (fun i _ -> i < n)) each in
+      let all = List.fold_right (fun vs rest -> List.concat_map (fun v -> List.map (fun vs -> v :: vs) rest) vs) first [ [] ] in
       List.map (fun vs -> Parts vs) all
     | Common ts -> (match List.filter (( <> ) []) (List.map members ts) with [] -> [] | vs :: _ -> vs)
     | Known f -> (match read f with Quotient (s, _) -> List.map (fun v -> Class (f, v)) (members (known s)) | _ -> [])
     | _ -> []
+  (* Members that are made of those that there are *)
+  and some_members s =
+    let algebra = Hashtbl.find structures s in
+    let all = List.init !letter_count succ in
+    let ones = List.filter (fun x -> Hashtbl.find_opt owners x = Some s) all in
+    if has_two s then begin
+      let ones = List.map (fun x -> make_letter s x) ones in
+      let signed = if algebra < Ring then ones else ones @ List.map (operate s Negated) ones in
+      let below =
+        if algebra < Field then []
+        else List.filter_map (fun (t, a) -> if s = t then Some (Member (s, Ratio (unit_sum, a))) else None) !not_zero
+      in
+      let pairs op vs = List.concat_map (fun v -> List.map (fun w -> operate s op (Parts [ v; w ])) signed) vs in
+      (neutral s Plus :: neutral s Times :: signed) @ below @ pairs Times below @ pairs Times signed @ pairs Plus signed
+    end
+    else begin
+      let ones = List.concat_map (fun x -> if algebra < Group then [ [ (x, true) ] ] else [ [ (x, true) ]; [ (x, false) ] ]) ones in
+      let pairs = if algebra < Group then [] else List.concat_map (fun v -> List.map (fun w -> v @ w) ones) ones in
+      let neutral = if algebra < Monoid then [] else [ [] ] in
+      List.map (fun w -> Member (s, Word (reduced s w))) (neutral @ ones @ pairs)
+    end
+  (* ---- structures ---- *)
+  (* Is it one of these structures? By definition, it is if it follows the laws. *)
+  and is_structure name { parts; laws } arg =
+    match now arg with
+    | Any i -> (
+      match List.assoc_opt name algebras with
+      | None when name <> "Magma" -> stuck ("`" ^ name ^ "`")
+      | algebra ->
+        Truth
+          (is_kind i (Of name) (fun () ->
+               let s = new_structure (Option.value algebra ~default:Semigroup) in
+               let one op = [ Operation (s, op); neutral s op ] in
+               Parts
+                 (Carrier s
+                 ::
+                 (match algebra with
+                  | None ->
+                    let n = Hashtbl.length functions in
+                    Hashtbl.replace functions n (Tuples [ Carrier s; Carrier s ], Carrier s, ref []);
+                    [ Some_function n ]
+                  | Some (Nothing | Semigroup) -> [ Operation (s, Join) ]
+                  | Some (Monoid | Group | Abelian) -> one Join
+                  | Some (Semiring | Ring | Field) -> one Plus @ one Times)))))
+    | _ ->
+      let split _ n v = match now v with Parts vs when List.length vs = n -> vs | _ -> stuck "the parts of a structure" in
+      let vars = match parts ~split (items arg) with vars -> vars | exception Invalid_argument _ -> fail "the parts of a structure" in
+      let scope = { vars; outside = (fun _ -> None); is_ours = true } in
+      List.iter
+        (fun (sets, test) ->
+          let t = match List.map (fun x -> List.assoc x vars) sets with [ t ] -> t | ts -> Tuples ts in
+          for_all t (fun v -> truth (apply (eval scope test) v)))
+        laws;
+      Truth true
+  (* inverse(S, op, e), where these are of an unknown structure *)
+  and inverse_of set op e =
+    match now set, now op with
+    | Carrier s, Operation (t, Join) when s = t && Hashtbl.find structures s >= Group && same_value e (neutral s Join) -> Operation (s, Inverted)
+    | Carrier s, Operation (t, Plus) when s = t && Hashtbl.find structures s >= Ring && same_value e (neutral s Plus) -> Operation (s, Negated)
+    | Difference (set, but), Operation (s, Times)
+      when Hashtbl.find structures s = Field && same_value set (Carrier s) && same_value e (neutral s Times)
+           && (match now but with Map ([ (x, _) ], None) -> same_value x (neutral s Plus) | _ -> false) -> Operation (s, Reciprocal)
+    | _ -> stuck "`inverse`"
   (* A value of this shape for which the conditions may be true. They are run once
      with unknown numbers, where every polynomial with such a number that is asked
      about is taken to be 0. That gives equations, which are solved one by one. *)
@@ -1261,14 +1570,16 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
     | "Char", Any i, _ -> Truth (is_kind i (Of "Char") new_character)
     | "Number", Num _, _ | "Char", Chr _, _ -> Truth true
     | "Integer", Num p, _ -> Truth (is_integer p)
-    | "Tagged", Tag _, _ -> Truth true
-    | ("Number" | "Integer" | "Char"), (Tag _ | Class _ | Map _), _
+    | "Tagged", (Tag _ | Tagged_value _), _ -> Truth true
+    | "Tagged", Any i, _ -> Truth (is_kind i (Of "Tagged") new_tagged)
+    | ("Number" | "Integer" | "Char"), (Tagged_value _ | Tag _ | Class _ | Map _), _
     | ("Number" | "Integer" | "Char" | "Tagged"), (Num _ | Chr _ | Truth _ | Parts _ | Cells _), _ -> Truth false
     | "product", _, (_ :: _ :: _ as ts) -> Tuples ts
     | "List", t, _ -> Lists t
     | ".", _, (_ :: _ :: _ as fs) ->
       let fs = List.map now fs in
       if List.for_all (function Map _ -> true | f -> is_function f) fs then After fs else stuck "not known to be a function"
+    | "..", _, (_ :: _ :: _ as fs) -> builtin "." (Parts (List.rev fs))
     | "functions", _, [ a; b ] -> Functions (a, b)
     | "inter", _, (_ :: _ as ts) -> Common ts
     | "sub", _, [ a; b ] -> (
@@ -1284,7 +1595,19 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
       if List.exists (fun q -> M.is_empty (put_all !known_values (minus p q))) !characters then Chr p
       else if is_integer p && not (below 0) && (below 0xd800 || (not (below 0xe000) && below 0x110000)) then Chr p
       else stuck "a character that does not exist"
-    | "match", _, [ m; r ] -> (match now r with Tag (s, v) -> apply (apply m (text s)) v | _ -> stuck "not known to be tagged")
+    | "match", _, [ m; r ] -> (
+      (* Is it one of the tags that m has? *)
+      (match now r, now m with
+       | Tagged_value i, Map (entries, _) -> List.iter (fun (k, _) -> match name_in k with Some s -> ignore (has_tag i s) | None -> ()) entries
+       | Tagged_value i, Tag (s, _) -> ignore (has_tag i s)
+       | _ -> ());
+      match now r, now m with
+      | Tag (s, v), _ -> apply (apply m (text s)) v
+      | Tagged_value i, Map (entries, Some default)
+        when List.for_all (fun (k, _) -> name_in k <> None) entries -> apply (default ()) (Hashtbl.find tagged i).content
+      | Tagged_value _, Map (entries, None) when List.for_all (fun (k, _) -> name_in k <> None) entries -> fail "a missing name"
+      | Tagged_value _, Tag _ -> fail "a missing name"
+      | _ -> stuck "not known to be tagged")
     | "id", v, _ -> v
     | "same", t, _ -> Same t
     | "len", v, _ -> Num (length (list v))
@@ -1330,7 +1653,31 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
     | "fst", _, [ x; _ ] -> x
     | "snd", _, [ _; y ] -> y
     | "swap", _, [ x; y ] -> Parts [ y; x ]
-    | _ -> stuck ("`" ^ name ^ "`")
+    | "×", _, (_ :: _ :: _ as ts) -> Tuples ts
+    | "the types of Axm", Any i, _ -> Truth (is_kind i (unique ()) (fun () -> Carrier (new_structure Nothing)))
+    (* As wherever a type is needed: any function *)
+    | "the types of Axm", (Carrier _ | Functions _ | Lists _ | Tuples _), _ -> Truth true
+    | "the types of Axm", t, _ when is_function t -> Truth true
+    | "the types of Axm", Map (entries, None), _ when List.for_all (fun (_, v) -> match now (v ()) with Truth _ -> true | _ -> false) entries ->
+      Truth true
+    | "diff", _, [ a; b ] -> Difference (a, b)
+    | "on", _, [ a; f ] -> Restricted (a, f)
+    | "inverse", _, [ s; op; e ] -> inverse_of s op e
+    | _ -> (
+      match definitions name with
+      | Some definition -> is_structure name definition arg
+      | None -> stuck ("`" ^ name ^ "`"))
+  (* The string that this is, if it is known *)
+  and name_in v =
+    match now v with
+    | Cells items ->
+      let letter = function
+        | One c -> (match now c with Chr p -> Option.map (fun q -> Lexer.encode (Q.to_int q)) (to_constant p) | _ -> None)
+        | Rest _ -> None
+      in
+      let letters = List.map letter items in
+      if List.mem None letters then None else Some (String.concat "" (List.filter_map Fun.id letters))
+    | _ -> None
   and difference x y =
     match now x, now y with
     | Chr p, Chr q -> minus p q
@@ -1370,12 +1717,12 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
 
 (* Is b(v) `true` for every v with a(v) = true? Otherwise why this does not say so.
    [refute] is asked for each case, and what it says is checked. *)
-let check_by ?size ~steps ~wanted_sizes ~kinds ~laws ~recursive_ones read ~same ~recursive ~(refute : refute) a b =
+let check_by ?size ~steps ~wanted_sizes ~kinds ~laws ~recursive_ones ~definitions read ~same ~recursive ~(refute : refute) a b =
   let runs = ref 0 in
   let rec go path =
     incr runs;
     if !runs > max_runs || List.compare_length_with path max_choices > 0 || !steps > max_all_steps then stuck "too many cases";
-    match run ?size ~steps ~wanted_sizes ~kinds ~laws ~recursive_ones ~same ~recursive read (List.rev path) a b with
+    match run ?size ~steps ~wanted_sizes ~kinds ~laws ~recursive_ones ~definitions ~same ~recursive read (List.rev path) a b with
     | `Answer true -> ()
     | `Answer false -> stuck "it may be false"
     | `Cases (whole, cases) ->
@@ -1399,9 +1746,9 @@ let check_by ?size ~steps ~wanted_sizes ~kinds ~laws ~recursive_ones read ~same 
 (* First without induction. If that comes to a recursive function, or to a list
    that is not known, it is tried for each size. After that, all of this is done
    with the help of [facts]: laws that are proven, each with its type. *)
-let check read ~same ~recursive ~facts ~refute a b =
+let check read ~definitions ~same ~recursive ~facts ~refute a b =
   let steps = ref 0 and wanted_sizes = ref [] and kinds = ref [] and recursive_ones = ref [] in
-  let attempt ?size facts = check_by ?size ~steps ~wanted_sizes ~kinds ~laws:facts ~recursive_ones read ~same ~recursive ~refute a b in
+  let attempt ?size facts = check_by ?size ~steps ~wanted_sizes ~kinds ~laws:facts ~recursive_ones ~definitions read ~same ~recursive ~refute a b in
   let by facts size =
     let rec go () =
       let before = !kinds in

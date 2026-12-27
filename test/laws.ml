@@ -44,6 +44,14 @@ let shape (w : 'f Subtype.world) f : 'f Kernel_law.shape =
     | _, _, Some (entries, default) -> Map_of (entries, default)
     | _ -> match w.cells f with Some fs -> List fs | None -> Other "a map")
 
+(* What `Group` and so on mean, for the kernel *)
+let definitions name =
+  Option.map
+    (fun (_, laws) ->
+      { Kernel_law.parts = (fun ~split parts -> Structure.named name ~split parts);
+        laws = List.map (fun (law : Structure.law) -> (law.sets, law.test)) laws })
+    (List.assoc_opt name Structure.all)
+
 let poly = List.fold_left (fun p (m, q) -> Poly.add p (Poly.term m q)) Poly.zero
 
 (* The prover's reason why these conditions cannot hold *)
@@ -79,7 +87,8 @@ let find_reason ~whole conditions =
 let refute ~whole conditions = try find_reason ~whole conditions with Poly.Too_large -> None
 
 let shown = ref 0 and time = ref 0. and wrong = ref []
-(* With AXM_WHY="a list", the programs with such a law are printed. *)
+(* With AXM_WHY="a list", the programs with such a law are printed, and with
+   AXM_WHY=all those with any law that is not checked. *)
 let not_shown : (string, int) Hashtbl.t = Hashtbl.create 16
 
 (* ---- changed laws ---- *)
@@ -136,7 +145,7 @@ let try_changed : 'f. 'f Subtype.world -> 'f -> 'f -> unit =
     | None -> ()
     | Some b ->
       incr changed;
-      if Kernel_law.check (shape w) ~same:w.same ~recursive:(Subtype.recursive w) ~facts:(facts w) ~refute a b = Ok () then begin
+      if Kernel_law.check (shape w) ~definitions ~same:w.same ~recursive:(Subtype.recursive w) ~facts:(facts w) ~refute a b = Ok () then begin
         incr still_true;
         let is_false v =
           Subtype.total := Subtype.max_total - Trial.per_question;
@@ -162,12 +171,12 @@ let last_lines source =
 let law : 'f. 'f Subtype.world -> 'f -> 'f -> unit =
   fun w a b ->
   let start = Sys.time () in
-  (match Kernel_law.check (shape w) ~same:w.same ~recursive:(Subtype.recursive w) ~facts:(facts w) ~refute a b with
+  (match Kernel_law.check (shape w) ~definitions ~same:w.same ~recursive:(Subtype.recursive w) ~facts:(facts w) ~refute a b with
    | Ok () ->
      incr shown; if !shown mod 3 = 0 then try_changed w a b
    | Error why ->
      if String.starts_with ~prefix:"a wrong reason" why then wrong := (why ^ ", in:\n" ^ !Trial.source) :: !wrong;
-     if Sys.getenv_opt "AXM_WHY" = Some why then Printf.printf "%s, in: %s\n" why (last_lines !Trial.source);
+     if List.mem (Sys.getenv_opt "AXM_WHY") [ Some why; Some "all" ] then Printf.printf "%s, in: %s\n" why (last_lines !Trial.source);
      Trial.count not_shown why
    );
   time := !time +. (Sys.time () -. start)
@@ -184,7 +193,7 @@ let rec without_steps (e : Ast.t) : Ast.t =
    steps. Both are made at the same place, so their names have the same values. *)
 let theorem : 'f. 'f Subtype.world -> 'f -> 'f -> 'f -> unit =
   fun w a law statement ->
-  let is_true b = Kernel_law.check (shape w) ~same:w.same ~recursive:(Subtype.recursive w) ~facts:(facts w) ~refute a b = Ok () in
+  let is_true b = Kernel_law.check (shape w) ~definitions ~same:w.same ~recursive:(Subtype.recursive w) ~facts:(facts w) ~refute a b = Ok () in
   let says_the_same () =
     match w.code law, w.code statement with
     | Some (xs, p, _), Some (ys, q, _) -> xs = ys && without_steps p = without_steps q
@@ -209,7 +218,15 @@ let start () =
   Trial.start ();
   match !Subtype.trial with
   | None -> ()
-  | Some t -> Subtype.trial := Some { t with theorem; law = (fun w a b -> t.law w a b; if not !Trial.again && is_early () then law w a b) }
+  | Some t ->
+    let about_types w about parts a b is_false =
+      t.about_types w about parts a b is_false;
+      if is_early () then law w a b
+    and law w a b =
+      t.law w a b;
+      if not !Trial.again && is_early () then law w a b
+    in
+    Subtype.trial := Some { t with theorem; about_types; law }
 
 let report suite =
   let missing = Hashtbl.fold (fun k n l -> (n, k) :: l) not_shown [] |> List.sort (Fun.flip compare) in

@@ -3786,8 +3786,9 @@ type trial = {
   theorem : 'f. 'f world -> 'f -> 'f -> 'f -> unit;
       (* a theorem is made: its type, the law with its steps, and what it says *)
   answers : 'f. 'f world -> 'f -> unit;  (* it answers every value, see [is_type] *)
-  about_types : 'f. 'f world -> string -> 'f list -> (unit -> bool) -> unit;
-      (* a law about all types, what it is about, and whether there is a type for which it is false *)
+  about_types : 'f. 'f world -> string -> 'f list -> 'f -> 'f -> (unit -> bool) -> unit;
+      (* a law about all types: what it is about, its type and the law itself, and
+         whether there is a type for which it is false *)
 }
 
 let trial : trial option ref = ref None

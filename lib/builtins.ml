@@ -802,7 +802,7 @@ let structure ?(laws = []) ?(theorems = []) ctx name args =
           in
           if Symbolic.proven w sets test then begin
             Subtype.trying w (fun t ->
-                t.about_types w (name ^ law.about) (List.map snd parts) (fun () -> try_types () <> `Undecided));
+                t.about_types w (name ^ law.about) (List.map snd parts) (product sets) test (fun () -> try_types () <> `Undecided));
             `Proven
           end
           else try_types ()

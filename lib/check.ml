@@ -3934,8 +3934,8 @@ and structure ?(laws = []) ?(theorems = []) st name parts =
                 Option.value (attempt st (fun () -> inside e v)) ~default:`Undecided)
           in
           if aside st (fun () -> Symbolic.proven w sets test) then begin
-            Subtype.trying w (fun t ->
-                t.about_types w (name ^ law.about) (List.map snd parts) (fun () -> try_types () <> `Undecided));
+            Subtype.trying w (fun trial ->
+                trial.about_types w (name ^ law.about) (List.map snd parts) t test (fun () -> try_types () <> `Undecided));
             `Proven
           end
           else try_types ()

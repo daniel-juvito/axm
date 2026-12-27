@@ -290,8 +290,8 @@ let answers : 'f. 'f world -> 'f -> unit =
 let seen = Hashtbl.create 64
 let repeated = ref 0
 
-let types : 'f. 'f world -> string -> 'f list -> (unit -> bool) -> unit =
-  fun w about parts is_false ->
+let types : 'f. 'f world -> string -> 'f list -> 'f -> 'f -> (unit -> bool) -> unit =
+  fun w about parts _ _ is_false ->
   let places = List.filter_map (fun f -> Option.map (fun (_, (e : Ast.t), _) -> { e.pos with file = (if in_library e.pos.file then e.pos.file else "") }) (w.code f)) parts in
   let key = (about, places, List.map w.name parts) in
   count seen key;
