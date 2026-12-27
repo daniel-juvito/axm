@@ -102,7 +102,7 @@ What is not proven is a warning (section 8 of the spec). Limits so far:
 - [x] For all inside for all: laws about lists of `n` elements for every `n`, such as `Metric(Word(Char, n), hamming)`
 - [x] `proof(assumption, claim, steps)`, which gives a `Theorem` that other proofs can use (issue 91)
 - [x] One value as the step that proves `f ≠ g` (issue 91)
-- [ ] A small kernel that checks every proof again (issue 91). In the tests, it checks the arithmetic, and it runs laws about numbers, tuples and finite sets. Still to come: lists, maps, functions, induction, theorems, and laws about all structures
+- [ ] A small kernel that checks every proof again (issue 91). In the tests, it checks the arithmetic, and it runs laws about numbers, tuples, finite sets, maps, functions and quotients. Still to come: lists, induction, theorems, and laws about all structures
 
 ## Stage 5 — Production Runtime
 

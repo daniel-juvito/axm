@@ -63,6 +63,9 @@ type 'f world = {
       (* the function of these names with this body, in the same place as a function
          with code, where more names have a value *)
   product : 'f list -> 'f;  (* the type of the tuples of these types *)
+  entries : 'f -> ((Value.t * (unit -> 'f option)) list * (unit -> 'f option) option) option;
+      (* of a map: its keys, which can be compared, and what it gives for them and for all
+         others, or None where it has no value *)
   answer : 'f -> Value.t -> [ `Bool of bool | `Other | `Fails | `Unknown ];
       (* what calling it with this value gives; Unknown is for the checker *)
   assumed : ('f * 'f) list;  (* see [proves] *)

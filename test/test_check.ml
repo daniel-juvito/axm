@@ -5238,7 +5238,7 @@ let kernel_laws () =
   let m = Value.new_module "." in
   let value src = Eval.eval ctx (Interp.env_of m) (Parser.file "" src) in
   let w = Builtins.predicates ctx in
-  let answer refute t law = Kernel_law.check (Laws.shape w) ~refute (value t) (value law) in
+  let answer refute t law = Kernel_law.check (Laws.shape w) ~same:w.same ~refute (value t) (value law) in
   let nonsense ~whole:_ conditions = Some { Kernel.steps = []; finish = False (List.length conditions - 1) } in
   let law yes (t, law) =
     let name = Printf.sprintf "the kernel runs: %s, %s" t law in
@@ -5264,7 +5264,26 @@ let kernel_laws () =
       (i, "fn(n, or(n < 1, n > 0))"); (n, "fn(x, on(Number, fn(y, y = y))(x))"); (n, "fn(x, List(Number)([x, 1]))");
       (ii, "fn((n, m), Integer((n * m) + 1))"); ("{}", "fn(x, false)"); ("fn(x, and(Number(x), x < 0, x > 0))", "fn(x, false)");
       ("diff(Number, {0})", "fn(x, ((1 / x) * (1 / x)) > 0)"); (nn, "fn((x, y), or(not(y > 0), x = 0, (x * x * y) > 0))"); (n, "fn(x, x ≠ (x, 1))");
-      (n, "fn(x, claim(x = x, true))") ];
+      (n, "fn(x, claim(x = x, true))");
+      ("product({0, 1}, {0, 1})", "fn(p, map(((0, 0), 0), ((0, 1), 1), ((1, 0), 1), ((1, 1), 0))(p) = map(((0, 0), 0), (_, map(((1, 1), 0), (_, 1))(p)))(p))");
+      ("{1, 2}", "fn(x, map((1, 5), (2, 6))(x) = (x + 4))"); ("{1, 2}", "fn(x, map((1, x), (_, 7)) = map((1, x), (_, 5 + 2)))");
+      ("{{1}, {1, 2}}", "fn(s, s(1))"); ("{1, 2}", "fn(x, map((1, x)) ≠ map((1, x), (_, x)))");
+      ("Number", "fn(x, match(map((\"just\", fn(y, y + 1)), (_, 0)), just(x)) = (x + 1))");
+      ("Number", "fn(x, and(Tagged(just(x)), just(x) ≠ ok(x), just(x) = just(x), just(x) ≠ x))"); ("Number", "fn(x, tag(just(x)) = \"just\")");
+      ("{just(1), nothing}", "fn(m, or(m = just(1), tag(m) = \"nothing\"))"); ("Number", "fn(x, sub({1, 2}, fn(y, (y * x * x) > -1)))");
+      ("Number", "fn(x, sub(fn(y, and(Number(y), y > x)), fn(y, (y + 1) > x)))"); ("Number", "fn(x, inter(Number, fn(y, y > x))(x + 1))");
+      ("→({0, 1}, {0, 1})", "fn(f, or(f(0) = f(1), f(0) = f(f(0)), f(f(0)) = 0))"); ("→({0, 1}, {0, 1})", "fn(f, f(f(f(0))) = f(0))");
+      ("→({0, 1}, {0, 1})", "→({0, 1}, Number)"); ("product(→(Number, Number), →(Number, Integer))", "fn((f, g), →(Number, Number)(.(f, g)))");
+      ("→(Number, Number)", "fn(f, (f(1) + f(2)) = (f(2) + f(1)))"); ("Number", "fn(x, →(Number, Number)(fn(y, x + y)))");
+      ("Number", "fn(x, not(sub(inter(Number, fn(y, (x + y) = 0)), {})))");
+      ("{0, 1, 2}", "fn(x, not(sub(inter({0, 1, 2}, fn(y, mod(x + y, 3) = 0)), {})))");
+      ("diff(Number, {0})", "fn(x, not(sub(inter(Number, fn(y, (x * y) = 1)), {})))"); ("Number", "fn(x, (x + inverse(Number, +, 0)(x)) = 0)");
+      ("Integer", "fn(x, inverse(Integer, +, 0)(x) = -(0, x))"); ("Number", "fn(x, inverse(Number, +, 0)(inverse(Number, +, 0)(x)) = x)");
+      ("{0}", "let(Q => Integer / fn((a, b), mod(a - b, 3) = 0), fn(x, sub(Q, fn(c, or(c = class(Q)(0), c = class(Q)(1), c = class(Q)(2))))))");
+      ("Integer", "let(Q => Integer / fn((a, b), mod(a - b, 3) = 0), fn(n, class(Q)(n) = class(Q)(n + 3)))");
+      ("Integer", "let(Q => Integer / fn((a, b), mod(a - b, 3) = 0), fn(n, class(Q)(n)(n + 6)))");
+      ("{0}", "let(Q => Integer / fn((a, b), mod(a - b, 3) = 0), fn(x, sub(Q, fn(c, (lift(Q, fn(a, mod(a, 3)))(c) < 3)))))");
+      ("{65, 66}", "fn(n, char(n) = map((65, 'A'), (66, 'B'))(n))") ];
   List.iter (law false)
     [ (n, "fn(x, ((x * x) + (2 * x) + 1) > 0)"); (n, "fn(x, (2 * x) ≠ 1)"); (nn, "fn((x, y), ((x + y) * (x + y)) = ((x * x) + (y * y)))");
       (n, "fn(x, abs(x) > 0)"); (n, "fn(x, if(x < 0, x, x) = abs(x))"); (nn, "fn((x, y), or(x < y, x > y))");
@@ -5280,7 +5299,35 @@ let kernel_laws () =
       (n, "fn(x, (x, 1) = (1, x))"); (n, "fn(x, x)"); (n, "fn(x, and(true, x))"); (n, "fn((x, y), true)"); (n, "fn(x, and(true, (1 / 0) = x))");
       (n, "fn(x, on(Integer, fn(y, true))(x))"); (n, "fn(x, List(Integer)([x, 1]))"); (n, "fn(x, fn(f, f(f, x))(fn((f, y), f(f, y))) = x)"); ("diff(Number, {0})", "fn(x, (1 / x) = 1)"); (i, "fn(n, div(n, 2) = div(n, 3))");
       (i, "fn(n, div(n, 2) = div(n + 1, 2))"); ("fn(_, true)", "fn(x, or(Number(x), not(Char(x))))"); ("Char", "fn(c, code(c) < 1)");
-      (n, "fn(x, claim(x = 1, true))"); (n, "fn(x, product(Number, Integer)((x, x)))"); ("{1}", "map((1, false), (_, true))"); (n, "fn(x, Number((x, 1)))") ]
+      (n, "fn(x, claim(x = 1, true))"); (n, "fn(x, product(Number, Integer)((x, x)))"); ("{1}", "map((1, false), (_, true))"); (n, "fn(x, Number((x, 1)))");
+      ("product({0, 1}, {0, 1})", "fn(p, map(((0, 0), 0), ((0, 1), 1), ((1, 0), 1), ((1, 1), 0))(p) = 1)");
+      ("{1, 2}", "fn(x, map((1, 5), (2, 7))(x) = (x + 4))"); ("{1, 2, 3}", "fn(x, map((1, true), (2, x > 1))(x))");
+      ("{1, 2, 3}", "fn(x, map((1, x), (2, 6))(x) > 0)"); ("{1, 2}", "fn(x, map((1, x)) = map((1, 1)))");
+      ("Number", "fn(x, map((1, x)) ≠ map((1, 7)))"); ("fn(_, true)", "fn(x, x ≠ {1, 2})"); ("fn(_, true)", "fn(x, x ≠ just(1))");
+      ("{{1}, {1, 2}}", "fn(s, s(2))"); ("Number", "fn(x, match(map((\"just\", fn(y, y + 1)), (_, 0)), ok(x)) = (x + 1))");
+      ("Number", "fn(x, just(x) = just(1))"); ("Number", "fn(x, just(x) ≠ just(1))"); ("{just(1), nothing}", "fn(m, tag(m) = \"just\")");
+      ("Number", "fn(x, sub({1, 2}, fn(y, (y * x * x) > 0)))"); ("Number", "fn(x, sub(fn(y, and(Number(y), y > x)), fn(y, y > (x + 1))))");
+      ("Number", "fn(x, not(sub({1, 2}, fn(y, (y * x) > 0))))"); ("Number", "fn(x, inter(Number, fn(y, y > x))(x))");
+      ("→({0, 1}, {0, 1})", "fn(f, f(f(0)) = f(0))"); ("→({0, 1}, {0, 1})", "fn(f, f(f(0)) = 0)"); ("→({0, 1}, {0, 1})", "fn(f, f(0) = f(1))");
+      ("→({0, 1}, {0, 1})", "fn(f, f(2) = f(2))"); ("→({0, 1}, {0, 1})", "→({0, 1}, {0})");
+      ("fn(_, true)", "fn(f, or(→({0}, {0})(f), not(→({0}, {0, 1})(f))))");
+      ("product(→(Number, Number), →(Number, Integer))", "fn((f, g), →(Number, Integer)(.(f, g)))");
+      ("product(→(Number, Number), →(Number, Number))", "fn((f, g), .(f, g)(1) = .(g, f)(1))"); ("→(Number, Number)", "fn(f, f(1) = f(2))");
+      ("Number", "fn(x, →(Number, Integer)(fn(y, x + y)))"); ("Number", "fn(x, not(sub(inter(Number, fn(y, (x * y) = 1)), {})))");
+      ("Integer", "fn(x, not(sub(inter(Integer, fn(y, (2 * y) = x)), {})))"); ("Number", "fn(x, not(sub(inter(Number, fn(y, (y * y) = x)), {})))");
+      ("{0, 1, 2}", "fn(x, not(sub(inter({0, 1}, fn(y, mod(x + y, 3) = 0)), {})))");
+      ("Number", "fn(x, not(sub(inter(fn(y, y > 0), fn(y, (x + y) = 0)), {})))"); ("Number", "fn(x, inverse(Number, +, 0)(x) = x)");
+      ("Number", "fn(x, inverse(Integer, +, 0)(x) = -(0, x))");
+      ("{0}", "let(Q => Integer / fn((a, b), mod(a - b, 3) = 0), fn(x, sub(Q, fn(c, or(c = class(Q)(0), c = class(Q)(1))))))");
+      ("Integer", "let(Q => Integer / fn((a, b), mod(a - b, 3) = 0), fn(n, class(Q)(n) = class(Q)(n + 2)))");
+      ("Integer", "let(Q => Integer / fn((a, b), mod(a - b, 3) = 0), fn(n, class(Q)(n)(n + 5)))");
+      ("Number", "let(Q => Integer / fn((a, b), mod(a - b, 3) = 0), fn(n, class(Q)(n) = class(Q)(n + 3)))");
+      ("{0}", "let(Q => Integer / fn((a, b), mod(a - b, 3) = 0), fn(x, sub(Q, fn(c, (lift(Q, fn(a, mod(a, 3)))(c) < 2)))))");
+      ("{65, 66}", "fn(n, char(n) = 'A')"); ("{-1, 65}", "fn(n, char(n) = char(n))"); ("{1 / 2, 65}", "fn(n, char(n) = char(n))");
+      ("{1, 2}", "fn(x, not(map((1, false))(x)))"); ("{1}", "fn(x, map((1, x)) = map((1, x), (2, x)))");
+      ("{1}", "fn(x, map((1, x)) = map((1, x), (_, x)))"); ("Number", "fn(x, not(sub(inter(Number, fn(y, (x + y) = 0)), {1})))");
+      ("fn(_, true)", "fn(x, or(Number(x), x ≠ {1}))"); ("{1}", "fn(x, map((1, x), (1, 2))(x) > 0)");
+      ("Integer", "let(Q => Integer / fn((a, b), true), fn(n, class(Q)(n)(n / 2)))"); ("Integer", "fn(n, char(n) = char(n))") ]
 
 (* With names of groups as arguments, only those run. The slow ones come first, so
    that none of them is left alone at the end. *)

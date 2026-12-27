@@ -15,15 +15,25 @@ let shape (w : 'f Subtype.world) f : 'f Kernel_law.shape =
   | Some (`Start (x, op)), _, _ -> Fold (x, op)
   | Some (`Chain fs), _, _ -> Chain fs
   | Some (`On (a, f)), _, _ -> On (a, f)
-  | Some _, _, _ -> Unreadable
+  | Some (`Record ([ (s, get) ], None)), _, _ -> (match get () with Some x -> Tag_of (s, x) | None -> Other "a tag")
+  | Some (`Record _), _, _ -> (
+    match w.entries f with Some (entries, default) -> Map_of (entries, default) | None -> Other "a tag")
+  | Some (`Quotient (s, r, true)), _, _ -> Quotient (s, r)
+  | Some (`Quotient _), _, _ -> Other "a quotient that is not proven"
+  | Some (`Class_of q), _, _ -> Class_of q
+  | Some (`Class (q, x)), _, _ -> Class_with (q, x)
+  | Some (`Lift (a, f)), _, _ -> Lift (a, f)
+  | Some (`Inverse (s, op, e)), _, _ -> Inverse_in (s, op, e)
+  | Some (`Theorem _), _, _ -> Other "a theorem"
   | None, Some (params, body, outside), _ -> Function (params, body, outside)
   | None, None, name -> (
-    match w.view f, name with
-    | Elem t, _ -> List_type t
-    | Product ts, _ -> Product_type ts
-    | Table (entries, default), _ -> Set (entries, default)
-    | Prim name, _ | _, Some name -> Builtin name
-    | _ -> Unreadable)
+    match w.view f, name, w.entries f with
+    | Elem t, _, _ -> List_type t
+    | Product ts, _, _ -> Product_type ts
+    | Arrow (a, b), _, _ -> Arrow_type (a, b)
+    | Prim name, _, _ | _, Some name, _ -> Builtin name
+    | _, _, Some (entries, default) -> Map_of (entries, default)
+    | _ -> Other "a map")
 
 let poly = List.fold_left (fun p (m, q) -> Poly.add p (Poly.term m q)) Poly.zero
 
@@ -117,7 +127,7 @@ let try_changed : 'f. 'f Subtype.world -> 'f -> 'f -> unit =
     | None -> ()
     | Some b ->
       incr changed;
-      if Kernel_law.check (shape w) ~refute a b = Ok () then begin
+      if Kernel_law.check (shape w) ~same:w.same ~refute a b = Ok () then begin
         incr still_true;
         let is_false v =
           Subtype.total := Subtype.max_total - Trial.per_question;
@@ -129,14 +139,19 @@ let try_changed : 'f. 'f Subtype.world -> 'f -> 'f -> unit =
         | None -> ()
       end
 
+let last_lines source =
+  let lines = List.filter (( <> ) "") (List.map String.trim (String.split_on_char '\n' source)) in
+  let n = List.length lines in
+  String.concat " | " (List.filteri (fun i _ -> i >= n - 3) lines)
+
 let law : 'f. 'f Subtype.world -> 'f -> 'f -> unit =
   fun w a b ->
   let start = Sys.time () in
-  (match Kernel_law.check (shape w) ~refute a b with
+  (match Kernel_law.check (shape w) ~same:w.same ~refute a b with
    | Ok () -> incr shown; if !shown mod 3 = 0 then try_changed w a b
    | Error why ->
      if String.starts_with ~prefix:"a wrong reason" why then wrong := (why ^ ", in:\n" ^ !Trial.source) :: !wrong;
-     if Sys.getenv_opt "AXM_WHY" = Some why then Printf.printf "%s, in:\n%s\n" why !Trial.source;
+     if Sys.getenv_opt "AXM_WHY" = Some why then Printf.printf "%s, in: %s\n" why (last_lines !Trial.source);
      Trial.count not_shown why
    );
   time := !time +. (Sys.time () -. start)
