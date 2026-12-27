@@ -3935,8 +3935,9 @@ let real_laws () =
      ^ "\ntwo => plus(one, one)\n\
         [two = one, two = plus(two, zero), plus(one, negative(one)) = zero, times(two, zero) = zero, times(two, one) = plus(one, one), \
          times(two, real(fn(e, 1 / 2))) = one, times(two, times(two, two)) = times(times(two, two), two), \
-         times(two, plus(two, one)) = plus(times(two, two), two)]")
-    "[false, true, true, true, true, true, true, true]"
+         times(two, plus(two, one)) = plus(times(two, two), two), \
+         less(one, two), less(two, one), at_most(one, one), less(zero, real(fn(e, e))), at_most(zero, times(two, two))]")
+    "[false, true, true, true, true, true, true, true, true, false, true, false, true]"
 
 (* examples/lib/quantum.axm *)
 let quantum () =
