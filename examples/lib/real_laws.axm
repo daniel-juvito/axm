@@ -284,7 +284,7 @@ let(
   export(
     same, Regular, rational_regular, add_regular, negate_regular, rational_less, rational_differs,
     multiply_same, multiply_equal, multiply_regular,
-    tiny, Big, tiny_small, bound_big, Third, Product, is_product, product_point, settle,
+    tiny, Big, tiny_small, bound_big, Third, Product, is_product, product_point, settle, nonneg_at, left_size,
     Real, real, plus, negative, times, zero, one,
     plus_commutes, plus_associates, plus_zero, plus_negative, plus_rational,
     times_commutes, times_associates, times_distributes, times_one, times_zero,

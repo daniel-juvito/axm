@@ -10,7 +10,7 @@
 --
 -- What is proven: each theorem that ends in _near says about all fractions a, b,
 -- x and y that if a and b are near enough to x and y, the result is as near as it
--- was asked to be. Not proven yet: that `halvings` is enough. The type Real, where
+-- was asked to be. The type Real, where
 -- all functions for one real number are one value, and its laws are in
 -- real_laws.axm. That is another file, because it takes some seconds to prove them.
 let(
@@ -58,18 +58,17 @@ let(
   -- ---- square roots ----
 
   -- r with r * r ≤ q < (r + w) * (r + w), if that is so for lo and lo + w. The
-  -- width w is halved n times.
-  halve     => fn((q, lo, w, n), if(n = 0, lo, let(
+  -- width w is halved until it is at most e, or k times.
+  narrow    => fn((q, lo, w, e, k), if(or(not(e < w), k = 0), lo, let(
                  h => w / 2,
-                 if(q < ((lo + h) * (lo + h)), halve(q, lo, h, n - 1), halve(q, lo + h, h, n - 1))))),
-  width     => fn((w, n), if(n = 0, w, width(w / 2, n - 1))),
-  halvings  => fn((w, e), if(not(e < w), 0, 1 + halvings(w / 2, e))),    -- until w is at most e
-  root      => fn((q, e), halve(q, 0, q + 1, halvings(q + 1, e))),
+                 if(q < ((lo + h) * (lo + h)), narrow(q, lo, h, e, k - 1), narrow(q, lo + h, h, e, k - 1))))),
+  -- r with r * r ≤ q < (r + e) * (r + e)
+  root      => fn((q, e), narrow(q, 0, q + 1, e, div((q + 1) / e, 1))),
 
-  -- The square root of a real number that is not negative
-  sqrt      => fn(x, fn(e, let(
-                 a => x((e * e) / 4),
-                 root(if(a < 0, 0, a), e / 2)))),
+  -- The square root of a real number that is not negative. For other numbers it is 0.
+  floor0    => fn(a, if(a < 0, 0, a)),
+  root_at   => fn((x, e), root(floor0(x((e * e) / 4)), e / 2)),
+  sqrt      => fn(x, fn(e, root_at(x, e))),
 
   -- ---- comparing ----
 
@@ -113,11 +112,28 @@ let(
                      near(e)(1 / a, 1 / x),
                      (product_apart(a, x, b), positive(e, (a * x) - ((b * b) / 2)))),
 
-  -- The two bounds of a root, and that these make it near
-  halve_low     => proof((q => Number, lo => Number, w => Number, n => Nat, not(q < (lo * lo))),
-                     not(q < (halve(q, lo, w, n) * halve(q, lo, w, n)))),
-  halve_high    => proof((q => Number, lo => Number, w => Number, n => Nat, q < ((lo + w) * (lo + w))),
-                     q < ((halve(q, lo, w, n) + width(w, n)) * (halve(q, lo, w, n) + width(w, n)))),
+  -- What `narrow` keeps true. k halvings are enough if w is at most e * (k + 1), and
+  -- that is so for the k that `root` takes.
+  narrow_nonneg => proof((k => Nat, q => Nonneg, lo => Nonneg, w => Accuracy, e => Accuracy), Nonneg(narrow(q, lo, w, e, k))),
+  narrow_low    => proof((k => Nat, q => Nonneg, lo => Nonneg, w => Accuracy, e => Accuracy, not(q < (lo * lo))),
+                     not(q < (narrow(q, lo, w, e, k) * narrow(q, lo, w, e, k)))),
+  wider         => proof((q => Number, r => Nonneg, w => Accuracy, e => Accuracy, not(e < w), q < ((r + w) * (r + w))),
+                     q < ((r + e) * (r + e)),
+                     (positive(r, e - w), positive(e, e - w), positive(w, e - w))),
+  narrow_high   => proof((k => Nat, q => Nonneg, lo => Nonneg, w => Accuracy, e => Accuracy,
+                          not((e * (k + 1)) < w), q < ((lo + w) * (lo + w))),
+                     q < ((narrow(q, lo, w, e, k) + e) * (narrow(q, lo, w, e, k) + e)),
+                     (wider(q, lo, w, e), positive(e, k - 1))),
+  whole_part    => proof((a => Accuracy), and(Nat(div(a, 1)), a < (div(a, 1) + 1))),
+  enough        => proof((w => Accuracy, e => Accuracy), not((e * (div(w / e, 1) + 1)) < w),
+                     (Accuracy(w / e), whole_part(w / e), positive(e, (div(w / e, 1) + 1) - (w / e)))),
+  root_nonneg   => proof((q => Nonneg, e => Accuracy), Nonneg(root(q, e)),
+                     (whole_part((q + 1) / e), narrow_nonneg(div((q + 1) / e, 1), q, 0, q + 1, e))),
+  root_low      => proof((q => Nonneg, e => Accuracy), not(q < (root(q, e) * root(q, e))),
+                     (whole_part((q + 1) / e), narrow_low(div((q + 1) / e, 1), q, 0, q + 1, e))),
+  root_high     => proof((q => Nonneg, e => Accuracy), q < ((root(q, e) + e) * (root(q, e) + e)),
+                     (whole_part((q + 1) / e), enough(q + 1, e), positive(q, q), q < ((0 + (q + 1)) * (0 + (q + 1))),
+                      narrow_high(div((q + 1) / e, 1), q, 0, q + 1, e))),
   square_less   => proof((r => Nonneg, s => Nonneg, not(r < s)), not((r * r) < (s * s)),
                      (positive(r, r - s), positive(s, r - s))),
   root_less     => proof((r => Nonneg, s => Nonneg, (r * r) < (s * s)), r < s, square_less),
@@ -139,9 +155,9 @@ let(
                      x < y),
 
   export(
-    Accuracy, Approx, Nonneg, near, rational, limit, add, negate, subtract, size, bound, exact, multiply, inverse, root, sqrt,
+    Accuracy, Approx, Nonneg, near, rational, limit, add, negate, subtract, size, bound, exact, multiply, inverse, root, floor0, root_at, sqrt,
     equal_within, less_within,
-    add_near, negate_near, limit_near, size_near, positive, small, multiply_near, inverse_near, halve_low, halve_high, sqrt_near,
+    add_near, negate_near, limit_near, size_near, positive, small, multiply_near, inverse_near, root_nonneg, root_low, root_high, square_less, root_less, sqrt_near,
     equal_near, different, less_near
   )
 )

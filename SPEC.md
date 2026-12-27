@@ -1745,6 +1745,8 @@ claim(assumption((), Group(S, op, 0)), op(1, 2, 3))    =  23
 
 A step such as `goldbach(n + 1)` proves `two_primes((2 * n) + 2)` because both are about the same number. For that the checker does not have to follow `two_primes`. This holds for every Theorem, also for one about functions: if `group(p, z)` says `f(p)(1) = f(z)(1)`, the step `group(g(x), y)` proves `f(g(x))(1) = f(y)(1)`. If the Theorem has conditions, the other steps have to show them.
 
+The checker first compares the words. It puts the values in the place of the variables, and what a function gives in the place of its call. If the steps then say every part of the claim, nothing has to be computed. So for `run => fn(x, go(1, div(x, 1)))`, the step `ran(div(x, 1), 1)` proves `run(x) > 0` if `ran` says `go(x, n) > 0`, however long `go` runs.
+
 For a condition that belongs to one proof, use the assumption in `proof(assumption, claim, steps)`. It is part of what the theorem says.
 
 ### Laws with Several Variables

@@ -1932,7 +1932,11 @@ let check read ~definitions ~same ~recursive ~facts ~refute a b =
       attempt ~size facts = Ok () || (!kinds != before && go ())
     in
     let start with_ = kinds := with_; go () in
-    start [] || (!recursive_ones <> [] && List.exists (fun kind -> start (List.map (fun f -> (f, kind)) !recursive_ones)) [ `Whole; `Count; `Numbers ])
+    let some_kind fs = fs <> [] && List.exists (fun kind -> start (List.map (fun f -> (f, kind)) fs)) [ `Whole; `Count; `Numbers ] in
+    start []
+    || some_kind !recursive_ones
+    (* One of them can count the steps of another one. *)
+    || (match !recursive_ones with [] | [ _ ] -> false | fs -> List.exists (fun f -> some_kind [ f ]) fs)
   in
   match attempt [] with
   | Ok () -> Ok ()
