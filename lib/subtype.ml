@@ -4302,95 +4302,297 @@ let steps_of w law =
 
 let place (pos : Ast.pos) = Printf.sprintf "%d:%d" pos.line pos.col
 
+(* ---- the same words ----
+
+   A claim as it is written, where each variable stands for what is written for
+   it, and a function can be replaced by its body. If two of these are the same,
+   the values are, whatever they are. Nothing is computed, so nothing has to be
+   known about a function that calls itself. *)
+type 'f text =
+  | Var of string
+  | Is of 'f
+  | Word of Ast.node  (* a number, a character, a string or a Boolean *)
+  | App of 'f text * 'f text list
+  | Row of 'f text list
+  | Line of 'f text list
+  | Function_of of int * ('f text list -> 'f text)
+  | Choice of 'f text * ('f text * 'f text) list * 'f text option
+  | Class_with of 'f * 'f text  (* what is in this quotient the class of this *)
+  | If_all of 'f text list * 'f text  (* what a theorem says, under conditions *)
+  | Claimed of 'f text list * 'f text  (* claim(a, b, x) *)
+  | Other
+
+let vars_made = ref 0
+let new_var () = incr vars_made; Var (Printf.sprintf "%%%d" !vars_made)
+
+(* How often a function is replaced by its body, and how many theorems one after
+   another can show a condition. *)
+let max_opened = 8
+let max_shown = 4
+
+let rec read ((vars, outside) as scope) (e : Ast.t) =
+  let e = strip e in
+  match e.node with
+  | Name x when List.mem_assoc x vars -> List.assoc x vars
+  | Name _ | Op _ -> (match outside e with Some f -> Is f | None -> Other)
+  | Num _ | Bool _ | Str _ | Chr _ -> Word e.node
+  | Call (f, es) -> App (read scope f, List.map (read scope) es)
+  | Tuple es -> Row (List.map (read scope) es)
+  | List es -> Line (List.map (read scope) es)
+  (* All parameters have to be used, so that no argument gets lost: it could be an error. *)
+  | Fn (ps, body) when List.for_all (fun p -> mentions p body) ps ->
+    Function_of (List.length ps, fun ts -> read (List.combine ps ts @ vars, outside) body)
+  | Get ({ node = Map { pairs; default }; _ }, k) ->
+    Choice (read scope k, List.map (fun (k, v) -> (read scope k, read scope v)) pairs, Option.map (read scope) default)
+  | Let { items; body } ->
+    let claim = function Ast.Claim (_, e, { node = Bool true; _ }) -> Some (read scope e) | _ -> None in
+    let claims = List.map claim items in
+    if List.exists Option.is_none claims then Other else Claimed (List.map Option.get claims, read scope body)
+  | _ -> Other
+
+(* What a call gives, one function further *)
+let rec opened_once w = function
+  | App (Function_of (n, f), ts) when List.length ts = n -> Some (f ts)
+  | App (Is f, ts) -> (
+    match w.code f, w.constant f, ts with
+    | Some (ps, body, outside), _, _ when List.compare_lengths ps ts = 0 && List.for_all (fun p -> mentions p body) ps ->
+      Some (read (List.combine ps ts, outside) body)
+    | _, Some (`Class_of q), [ t ] -> Some (Class_with (q, t))
+    | _, Some (`On (_, g)), _ when (match w.constant g with Some (`Class_of _) -> true | _ -> false) -> opened_once w (App (Is g, ts))
+    | _, Some (`Lift (_, f) | `On (_, f)), _ -> lifted w f ts
+    | _ -> None)
+  | App ((App _ as f), ts) -> Option.map (fun f -> App (f, ts)) (opened_once w f)
+  | _ -> None
+
+(* A lifted function takes the members of the classes. It is proven to give the
+   same for all of them, and so are the claims in it. *)
+and lifted w f ts =
+  let rec member fuel t =
+    match t with
+    | Class_with (_, t) -> Some t
+    | _ when fuel = 0 -> None
+    | _ -> Option.bind (opened_once w t) (member (fuel - 1))
+  in
+  match w.constant f with
+  | Some (`Lift (_, f)) -> lifted w f ts
+  | _ -> (
+    let members = List.map (member max_opened) ts in
+    match w.code f with
+    | Some (ps, body, outside) when List.compare_lengths ps ts = 0 && List.for_all Option.is_some members ->
+      let rec without_claims = function Claimed (_, t) -> without_claims t | t -> t in
+      if List.for_all (fun p -> mentions p body) ps then
+        Some (without_claims (read (List.combine ps (List.map Option.get members), outside) body))
+      else None
+    | _ -> None)
+
+let same_text w a b =
+  let rec same fuel a b =
+    let all xs ys = List.compare_lengths xs ys = 0 && List.for_all2 (same fuel) xs ys in
+    match a, b with
+    | Var x, Var y -> x = y
+    | Is f, Is g -> w.same f g
+    | Word (Num p), Word (Num q) -> Q.equal p q
+    | Word a, Word b -> a = b
+    | Row xs, Row ys | Line xs, Line ys -> all xs ys
+    | Class_with (q, a), Class_with (r, b) when w.same q r && same fuel a b -> true
+    | Function_of (n, f), Function_of (m, g) ->
+      let xs = List.init n (fun _ -> new_var ()) in
+      n = m && same fuel (f xs) (g xs)
+    | Choice (k, pairs, default), Choice (k', pairs', default') ->
+      same fuel k k'
+      && all (List.map fst pairs) (List.map fst pairs')
+      && all (List.map snd pairs) (List.map snd pairs')
+      && all (Option.to_list default) (Option.to_list default')
+    | App (f, xs), App (g, ys) when same_function f g -> all xs ys
+    | (App _, _ | _, App _) when fuel > 0 -> (
+      match opened_once w a, opened_once w b with
+      | Some a', _ when same (fuel - 1) a' b -> true
+      | _, Some b' -> same (fuel - 1) a b'
+      | _ -> false)
+    | _ -> false
+  and same_function f g =
+    match f, g with
+    | Is f, Is g -> w.same f g
+    | Var x, Var y -> x = y
+    | App (f, xs), App (g, ys) ->
+      same_function f g && List.compare_lengths xs ys = 0 && List.for_all2 (same 0) xs ys
+    | _ -> false
+  in
+  same max_opened a b
+
+(* The call of a function without a body that this is, such as and(p, q) for a
+   condition with a name of its own *)
+let opened w t =
+  let rec go fuel t = match opened_once w t with Some t when fuel > 0 -> go (fuel - 1) t | _ -> t in
+  go max_opened t
+
+let all_of w t =
+  let rec go fuel t =
+    match opened w t with
+    | App (Is f, ts) when fuel > 0 && w.name f = Some "and" -> List.concat_map (go (fuel - 1)) ts
+    | _ -> [ t ]
+  in
+  go max_opened t
+
+(* The conditions, the steps and the claim *)
+let rec parts (e : Ast.t) =
+  match (strip e).node with
+  | Let { items; body } when Ast.names_of_let items = [] ->
+    let ps, shown, claim = parts body in
+    (ps, items @ shown, claim)
+  | Get ({ node = Map { pairs = [ ({ node = Bool true; _ }, body); ({ node = Bool false; _ }, { node = Bool true; _ }) ]; default = None }; _ }, p) ->
+    let ps, shown, claim = parts body in
+    (p :: ps, shown, claim)
+  | _ -> ([], [], strip e)
+
+(* That these are values of type a, or the parts of one *)
+let members_of w a = function
+  | [ e ] -> [ App (Is a, [ e ]) ]
+  | es -> (
+    match w.view a with
+    | Product ts when List.compare_lengths ts es = 0 -> List.map2 (fun t e -> App (Is t, [ e ])) ts es
+    | _ -> [ App (Is a, [ Row es ]) ])
+
+(* What the law says, where its variables stand for themselves *)
+let law_text (xs, _, outside) e = read (List.map (fun x -> (x, Var x)) xs, outside) e
+
+(* What is known where the law claims this step: the types of its variables, its
+   conditions and the steps before. *)
+let known_at w a law step =
+  match w.code law with
+  | None -> None
+  | Some ((xs, body, _) as code) ->
+    let rec go facts (e : Ast.t) =
+      match (strip e).node with
+      | Let { items; body } when Ast.names_of_let items = [] ->
+        let rec claims facts = function
+          | [] -> go facts body
+          | Ast.Claim (_, l, { node = Bool true; _ }) :: _ when l == step -> Some facts
+          | Ast.Claim (_, l, { node = Bool true; _ }) :: rest -> claims (law_text code l :: facts) rest
+          | _ :: rest -> claims facts rest
+        in
+        claims facts items
+      | Get ({ node = Map { pairs = [ ({ node = Bool true; _ }, body); ({ node = Bool false; _ }, _) ]; default = None }; _ }, p) ->
+        go (law_text code p :: facts) body
+      | _ -> None
+    in
+    Option.map (fun facts -> (facts, law_text code step)) (go (members_of w a (List.map (fun x -> Var x) xs)) body)
+
+(* Do these facts say p in the same words? A fact can be a theorem, whose
+   conditions are to be shown in the same way. What holds for all values of a
+   type is shown for one that nothing else is known about. *)
+let rec is_shown ?(fuel = max_shown) w facts p =
+  let is_shown = is_shown ~fuel:(fuel - 1) w in
+  let theorem t =
+    match opened w t with
+    | App (Is f, es) -> (match w.constant f with Some (`Theorem (a, says, assumed)) -> Some (a, says, assumed, es) | _ -> None)
+    | _ -> None
+  in
+  let shows q fact =
+    same_text w q fact
+    ||
+    match opened w fact with
+    | If_all (given, claim) when fuel > 0 -> List.exists (same_text w q) (all_of w claim) && List.for_all (is_shown facts) given
+    | _ -> (
+    match theorem fact with
+    | Some (_, says, _, es) when fuel > 0 -> (
+      match w.code says with
+      | Some (ys, body, there) when List.compare_lengths ys es = 0 ->
+        let given, _, claim = parts body in
+        let read = read (List.combine ys es, there) in
+        List.exists (same_text w q) (all_of w (read claim)) && List.for_all (fun p -> is_shown facts (read p)) given
+      | _ -> false)
+    | _ -> false)
+  in
+  (* sub(T, f), and functions(T, B)(f): the values, what is known about them, and
+     what is said about them *)
+  let for_each t =
+    match opened w t with
+    | App (Is g, [ t; f ]) when w.name g = Some "sub" -> (
+      match f, t with
+      | Function_of (n, _), App (Is g, ts) when n > 1 && w.name g = Some "product" && List.length ts = n -> Some (ts, fun xs -> App (f, xs))
+      | Function_of (n, _), _ when n > 1 -> None
+      | _ -> Some ([ t ], fun xs -> App (f, xs)))
+    | App (Is g, [ f ]) -> (
+      match w.view g with
+      | Arrow (a, b) -> Some ([ Is a ], fun xs -> App (Is b, [ App (f, xs) ]))
+      | _ -> None)
+    | _ -> None
+  in
+  let one q =
+    List.exists (fun fact -> List.exists (shows q) (all_of w fact)) facts
+    || (fuel > 0
+       &&
+       match for_each q, theorem q with
+       | Some (ts, says), _ ->
+         let xs = List.map (fun _ -> new_var ()) ts in
+         let about_xs fact =
+           List.filter_map
+             (fun part ->
+               match for_each part with
+               | Some (ts', says) when List.compare_lengths ts ts' = 0 && List.for_all2 (same_text w) ts ts' -> Some (says xs)
+               | _ -> None)
+             (all_of w fact)
+         in
+         is_shown (List.map2 (fun t x -> App (t, [ x ])) ts xs @ List.concat_map about_xs facts @ facts) (says xs)
+       (* A theorem is true for each value that it is about. *)
+       | None, Some (a, _, None, es) -> List.for_all (is_shown facts) (members_of w a es)
+       | None, _ -> (
+         match opened w q with
+         (* Two classes are equal if their members are related. *)
+         | App (Is g, [ a; b ]) when w.name g = Some "=" -> (
+           let rec class_ t =
+             match opened w t with
+             | Claimed (claims, t) -> Option.map (fun (more, c) -> (claims @ more, c)) (class_ t)
+             | Class_with (q, a) -> Some ([], (q, a))
+             | _ -> None
+           in
+           match class_ a, class_ b with
+           | Some (claims, (q, a)), Some (claims', (r, b)) when w.same q r -> (
+             match w.constant q with
+             | Some (`Quotient (t, rel, true)) ->
+               List.for_all (is_shown facts) (claims @ claims' @ [ App (Is t, [ a ]); App (Is t, [ b ]); App (Is rel, [ a; b ]) ])
+             | _ -> false)
+           | _ -> false)
+         | App (Is g, ts) when w.name g = Some "or" ->
+           let denied t = match opened w t with App (Is g, [ p ]) when w.name g = Some "not" -> Some p | _ -> None in
+           let given = List.filter_map denied ts in
+           given <> [] && List.exists (fun t -> denied t = None && is_shown (given @ facts) t) ts
+         | _ -> false))
+  in
+  List.for_all one (all_of w p)
+
+(* Do the steps before this one say it? *)
+let is_said w a law step = match known_at w a law step with Some (facts, p) -> is_shown w facts p | None -> false
+
 (* A step thm(e) can say the claim itself, about the same values written in
    another way: P(2 * (n + 1)) is P((2 * n) + 2). Then nothing has to be known
    about P, only that the values are equal. This gives what is left to prove, for
    each such step: the conditions of the theorem, and an equation for each pair
    of values. The step itself is proven already, so e is something that the
-   theorem is about. *)
-let instances w law steps =
+   theorem is about. Before that, it says if the steps say all of the claim
+   themselves, so that nothing is left to prove. *)
+let instances w a law steps =
   let exception Differs in
   let if_ p a b = node (Get (node (Map { pairs = [ (node (Bool true), a); (node (Bool false), b) ]; default = None }), p)) in
-  (* The conditions, the steps and the claim *)
-  let rec parts (e : Ast.t) =
-    match (strip e).node with
-    | Let { items; body } when Ast.names_of_let items = [] ->
-      let ps, shown, claim = parts body in
-      (ps, items @ shown, claim)
-    | Get ({ node = Map { pairs = [ ({ node = Bool true; _ }, body); ({ node = Bool false; _ }, { node = Bool true; _ }) ]; default = None }; _ }, p) ->
-      let ps, shown, claim = parts body in
-      (p :: ps, shown, claim)
-    | _ -> ([], [], strip e)
-  in
   let theorem outside f =
     match Option.bind (outside f) w.constant with Some (`Theorem (_, says, _)) -> Some says | _ -> None
   in
-  (* Is this the same text, if the variables of a theorem stand for the parts of e
-     in a step thm(e)? Then it is the same, whatever the values are. A scope has
-     what each variable stands for: nothing for those of the law. *)
-  let law_scope (xs, _, outside) = (List.map (fun x -> (x, None)) xs, outside) in
-  let step_scope (ys, _, there) es =
-    if List.compare_lengths ys es <> 0 then None else Some (List.map2 (fun y e -> (y, Some e)) ys es, there)
+  (* What a theorem says in a step thm(e), where its variables stand for the parts of e *)
+  let step_text code (ys, _, there) es =
+    if List.compare_lengths ys es <> 0 then None
+    else Some (read (List.map2 (fun y e -> (y, law_text code e)) ys es, there))
   in
-  let rec same_text law (a, ((vars, outside) as here)) (b, ((vars', outside') as there)) =
-    let a : Ast.t = strip a and b : Ast.t = strip b in
-    let all xs ys =
-      List.compare_lengths xs ys = 0 && List.for_all2 (fun x y -> same_text law (x, here) (y, there)) xs ys
-    in
-    let stands_for vars (e : Ast.t) = match e.node with Name x -> List.assoc_opt x vars | _ -> None in
-    match stands_for vars a, stands_for vars' b with
-    | Some (Some e), _ -> same_text law (e, law) (b, there)
-    | _, Some (Some e) -> same_text law (a, here) (e, law)
-    | Some None, Some None -> a.node = b.node
-    | Some None, None | None, Some None -> false
-    | None, None -> (
-      match a.node, b.node with
-      | (Name _ | Op _), (Name _ | Op _) -> (
-        match outside a, outside' b with Some f, Some g -> w.same f g | _ -> false)
-      | Num p, Num q -> Q.equal p q
-      | (Bool _ | Str _ | Chr _), _ -> a.node = b.node
-      | Tuple es, Tuple es' | List es, List es' -> all es es'
-      | Call (f, es), Call (g, es') -> same_text law (f, here) (g, there) && all es es'
-      | _ -> false)
-  in
-  let rec both outside (e : Ast.t) =
-    match (strip e).node with
-    | Call (f, es) when Option.bind (outside f) w.name = Some "and" -> List.concat_map (both outside) es
-    | _ -> [ e ]
-  in
-  (* Do the conditions of the law or its steps say this, in the same words? *)
-  let rec is_shown fuel ((_, body, outside) as code) (e, ((_, there) as scope)) =
+  let facts_of ((xs, body, _) as code) =
     let given, shown, _ = parts body in
-    let law = law_scope code in
-    let says outside scope e' p = List.exists (fun q -> same_text law p (q, scope)) (both outside e') in
-    let by p = function
-      | Ast.Claim (_, step, _) -> (
-        says outside law step p
-        ||
-        match (strip step).node with
-        | Call (f, es) when fuel > 0 && not (List.exists (fun x -> mentions x f) (List.map fst (fst law))) -> (
-          match Option.bind (theorem outside f) w.code with
-          | None -> false
-          | Some ((_, body', there) as code') -> (
-            match step_scope code' es with
-            | None -> false
-            | Some scope' ->
-              let given', _, claim' = parts body' in
-              says there scope' claim' p && List.for_all (fun q -> is_shown (fuel - 1) code (q, scope')) given'))
-        | _ -> false)
-      | _ -> false
-    in
-    List.for_all
-      (fun q ->
-        let p = (q, scope) in
-        List.exists (fun e' -> says outside law e' p) given || List.exists (by p) shown)
-      (both there e)
+    members_of w a (List.map (fun x -> Var x) xs)
+    @ List.map (law_text code) (given @ List.filter_map (function Ast.Claim (_, step, { node = Bool true; _ }) -> Some step | _ -> None) shown)
   in
   let same_claim ((xs, claim, outside) as code) (ys, claim', there) es =
     let pairs = ref [] in
     let as_given a b =
-      match step_scope (ys, claim', there) es with
-      | Some scope -> same_text (law_scope code) (a, law_scope code) (b, scope)
+      match step_text code (ys, claim', there) es with
+      | Some there -> same_text w (law_text code a) (there b)
       | None -> false
     in
     let is_bound names (e : Ast.t) = match e.node with Name x -> List.mem x names | _ -> false in
@@ -4432,19 +4634,26 @@ let instances w law steps =
     in
     match go claim claim' with () -> Some !pairs | exception Differs -> None
   in
-  let left (xs, body, outside) (_, step) =
+  let left facts ((xs, body, outside) as code) (_, step) =
     match (strip step).node with
     | Call (f, es) when not (List.exists (fun x -> mentions x f) xs) ->
       Option.bind (theorem outside f) @@ fun says ->
       Option.bind (w.code says) @@ fun (ys, body', there) ->
       let given, shown, claim = parts body and given', _, claim' = parts body' in
       let is_open p =
-        match step_scope (ys, body', there) es with
-        | Some scope -> not (is_shown 2 (xs, body, outside) (p, scope))
+        match step_text code (ys, body', there) es with
+        | Some there -> not (is_shown w facts (there p))
         | None -> true
       in
       let given' = List.filter is_open given' in
-      Option.bind (same_claim (xs, claim, outside) (ys, claim', there) es) @@ fun pairs ->
+      (* The claim can be a part of what the theorem says. *)
+      let rec conjuncts (e : Ast.t) =
+        match (strip e).node with
+        | Call (f, es) when Option.bind (there f) w.name = Some "and" -> List.concat_map conjuncts es
+        | _ -> [ e ]
+      in
+      let claims = match conjuncts claim' with [ _ ] -> [ claim' ] | parts -> claim' :: parts in
+      Option.bind (List.find_map (fun claim' -> same_claim (xs, claim, outside) (ys, claim', there) es) claims) @@ fun pairs ->
       (* What the theorem says about its variables is a function of them here. *)
       let values = ref [] in
       let at_step e =
@@ -4457,10 +4666,18 @@ let instances w law steps =
       (* The other steps can show the conditions. *)
       let others = List.filter (function Ast.Claim (_, l, _) -> l != step | _ -> false) shown in
       let all = if others = [] || given' = [] then all else node (Let { items = others; body = all }) in
-      w.derive law xs (List.fold_right (fun p rest -> if_ p rest (node (Bool true))) given all) !values
+      Option.map
+        (fun left -> (must <> [], left))
+        (w.derive law xs (List.fold_right (fun p rest -> if_ p rest (node (Bool true))) given all) !values)
     | _ -> None
   in
-  match w.code law with None -> [] | Some code -> List.filter_map (left code) steps
+  match w.code law with
+  | None -> (false, [])
+  | Some ((_, body, _) as code) ->
+    let _, _, claim = parts body in
+    let facts = facts_of code in
+    let ways = List.filter_map (left facts code) steps in
+    (List.exists (fun (is_open, _) -> not is_open) ways || is_shown w facts (law_text code claim), List.map snd ways)
 
 (* What `proof` asks. Each step of the law is proven first, and used after
    that. The law is false for a value for which a step is false. If a claim
@@ -4469,9 +4686,10 @@ let prove w a law =
   match steps_of w law with
   | [] -> (match decide w a law with `Not v -> `Not (v, None) | (`Proven | `Undecided) as r -> r)
   | steps ->
+    let instances = lazy (instances { w with steps = { shown = List.map snd steps; next = None } } a law steps) in
     let instance () =
       let w = { w with steps = { shown = List.map snd steps; next = None } } in
-      List.exists (fun left -> decide w a left = `Proven) (instances w law steps)
+      List.exists (fun left -> decide w a left = `Proven) (snd (Lazy.force instances))
     in
     let whole = law and whole_type = a in
     (* The steps are in the law itself, also if it is about classes. *)
@@ -4492,14 +4710,30 @@ let prove w a law =
     let failed v = ignore (answer law v); `Not (written v, !at) in
     let rec go shown = function
       | [] -> (
-        match decide_plain { w with steps = { shown; next = None } } a law with
-        | `Not v -> failed v
-        | `Undecided when instance () ->
+        let by_a_step () =
           trying w (fun t -> t.law { w with steps = { shown; next = None } } whole_type whole);
           `Proven
-        | (`Proven | `Undecided) as r -> r)
+        in
+        if fst (Lazy.force instances) then by_a_step ()
+        else
+          match decide_plain { w with steps = { shown; next = None } } a law with
+          | `Not v -> failed v
+          | `Undecided when instance () -> by_a_step ()
+          | (`Proven | `Undecided) as r -> r)
       | (pos, step) :: rest -> (
-        match decide_plain { w with steps = { shown; next = Some step } } a law with
+        let w = { w with steps = { shown; next = Some step } } in
+        let answer =
+          if is_said w whole_type whole step then `Proven
+          else
+            match decide_plain w a law with
+            (* Many laws and steps can hide the few that a step needs, and it often needs none. *)
+            | `Undecided when w.laws <> [] || shown <> [] -> (
+              match decide_plain { w with laws = [] } a law with
+              | `Undecided when shown <> [] -> decide_plain { w with laws = []; steps = { shown = []; next = Some step } } a law
+              | answer -> answer)
+            | answer -> answer
+        in
+        match answer with
         | `Proven -> go (step :: shown) rest
         | `Not v -> failed v
         | `Undecided ->
@@ -4710,11 +4944,49 @@ let same_type w a b =
 let same_theorem w (a, p) (b, q) =
   (w.same a b || same_type w a b = `Answer true) && same_statement w p q
 
+(* Do these theorems say the law in the same words, for the same variables? In a
+   law about classes, each variable is the class of something. *)
+let in_words w theorems a law =
+  let read' = read in
+  match w.code law with
+  | None -> false
+  | Some (xs, body, outside) ->
+    let given, _, claim = parts body in
+    let types = match xs, w.view a with _ :: _ :: _, Product ts when List.compare_lengths ts xs = 0 -> ts | _ -> [ a ] in
+    List.compare_lengths types xs = 0
+    &&
+    let value t x =
+      match w.constant t with
+      | Some (`Quotient (s, _, true)) -> (Class_with (t, Var x), s)
+      | _ -> (Var x, t)
+    in
+    let values = List.map2 value types xs in
+    let vars = List.map2 (fun x (v, _) -> (x, v)) xs values in
+    let read = read (vars, outside) in
+    let says (b, thm) =
+      let types' = match values, w.view b with _ :: _ :: _, Product ts -> ts | _ -> [ b ] in
+      match w.code thm with
+      | Some (ys, body, there)
+        when List.compare_lengths ys xs = 0 && List.compare_lengths types' values = 0
+             && List.for_all2 (fun t (_, s) -> w.same t s) types' values ->
+        let given, _, claim = parts body in
+        let read = read' (List.map2 (fun y x -> (y, Var x)) ys xs, there) in
+        Some (If_all (List.map read given, read claim))
+      | _ -> None
+    in
+    let known = List.filter_map says theorems in
+    let facts = List.map2 (fun x (_, s) -> App (Is s, [ Var x ])) xs values @ List.map read given @ known in
+    known <> [] && is_shown w facts (read claim)
+
 (* The same with what is proven before: each theorem is a type, and what holds
    for all its values. [ask] is the question if none of them says the same. *)
 let by_theorems w theorems a law ask =
   let about_a = List.filter (fun (b, _) -> w.same a b || same_type w a b = `Answer true) theorems in
   if List.exists (fun (_, thm) -> same_statement w thm law) about_a then `Proven
+  else if in_words w theorems a law then begin
+    trying w (fun t -> t.law w a law);
+    `Proven
+  end
   else
     let w = { w with laws = List.fold_left (fun laws thm -> with_law w thm laws) w.laws theorems } in
     match ask w with

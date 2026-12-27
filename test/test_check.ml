@@ -3920,6 +3920,36 @@ let every_value () =
   rejected (chain ", Positive(x)" "Sum(y)" "twice(x), sum(y)") "the law does not hold for";
   rejected (chain ", Positive(up(y))" "Sum(up(x))" "Approx(up(x)), Approx(up(y)), twice(up(y)), sum(up(x))") "";
   rejected (chain "" "Twice(x)" "sum(x), twice(x)") "the law does not hold for";
+  (* The claim can be a part of what a theorem says, or what a function gives, and
+     it can be shown by several steps. It does not matter how long a recursive
+     function runs. *)
+  let words claim steps =
+    Printf.sprintf
+      "let(%sNat => fn(n, and(Integer(n), not(n < 0))), Small => fn(r, and(r > 0, r < 9)), \
+       go => fn((x, n), if(n = 0, x, go((x + 1) / 2, n - 1))), \
+       ran => proof((n => Nat, x => Accuracy, x < 9), and(go(x, n) > 0, go(x, n) < 9)), \
+       whole => proof((a => Accuracy), Nat(div(a, 1))), \
+       run => fn(x, go(1, div(x, 1))), later => fn(x, fn(e, run(x + e))), \
+       ran_on => proof((x => Accuracy), and(run(x) > 0, run(x) < 9), (whole(x), ran(div(x, 1), 1))), \
+       proof((x => Accuracy, y => Accuracy), %s, (%s)))"
+      defs claim steps
+  in
+  passed (words "run(x) > 0" "whole(x), ran(div(x, 1), 1)") "Theorem";
+  passed (words "Small(run(x))" "ran_on(x)") "Theorem";
+  passed (words "and(run(y) < 9, run(x) > 0)" "ran_on(x), ran_on(y)") "Theorem";
+  passed (words "Positive(later(x))" "sub(Accuracy, fn(e, ran_on(x + e)))") "Theorem";
+  passed (words "Approx(later(x))" "sub(Accuracy, fn(e, Number(run(x + e))))") "Theorem";
+  rejected (words "run(x) > 1" "ran_on(x)") "";
+  rejected (words "run(y) < 1" "ran_on(x)") "";
+  rejected (words "sub(Accuracy, fn(e, later(x)(e) < 8))" "sub(Accuracy, fn(e, ran_on(x + e)))") "";
+  (* claim(f(x) = false, ...) does not say f(x). *)
+  let denied claim =
+    Printf.sprintf
+      "let(high => fn(x, x > 100), some => fn(x, x > 99), thm => proof((x => Number, high(x)), some(x)), \
+       proof((x => Number, not(high(x))), claim(%s, thm(x), some(x))))" claim
+  in
+  rejected (denied "=(high(x), false)") "";
+  rejected (denied "high(x)") "";
   (* What is proven about the members, for a law about their classes. A step in
      a function that is lifted says that its result is a member. *)
   let squares =
@@ -3985,6 +4015,11 @@ let real_inverse () =
      ^ "\n\
         [recip(fn(e, 2), 1)(1 / 10), recip(fn(e, 0 - 4), 1)(1 / 10), times_inverse = times_inverse, zero_or_away = times_inverse]")
     "[1/2, -1/4, true, false]"
+
+(* examples/lib/real_sqrt.axm *)
+let real_sqrt () =
+  let lib name = Filename.concat (Sys.getcwd ()) ("../examples/lib/" ^ name) in
+  passed (taking (lib "real_sqrt") ^ "\n[square_root_squared = square_root_squared, square_root_nonneg = square_root_squared]") "[true, false]"
 
 (* examples/lib/quantum.axm *)
 let quantum () =
@@ -6087,6 +6122,12 @@ let kernel_check () =
   in
   gives (squares ^ "proof((r => Nonneg, s => Nonneg, not(r < s)), not(((r * r) + 1) < (s * s)), more(r, s)))") ~plain:[] ~checked:[];
   gives (squares ^ "proof((r => Nonneg, s => Nonneg, (r * r) < (s * s)), r < (s + 1), less(r, s)))") ~plain:[] ~checked:[];
+  (* A function that counts the steps of another one: only its results are whole. *)
+  gives
+    "let(Nat => fn(n, and(Integer(n), not(n < 0))), Pos => fn(e, and(Number(e), e > 0)), \
+     width => fn((w, n), if(n = 0, w, width(w / 2, n - 1))), \
+     halvings => fn((w, k), if(or(not(1 < w), k = 0), 0, 1 + halvings(w / 2, k - 1))), \
+     proof((k => Nat, w => Pos, not((k + 1) < w)), not(1 < width(w, halvings(w, k)))))" ~plain:[] ~checked:[];
   (* What follows from an assumption is checked too. *)
   let slow = "let(Nat => fn(n, and(Integer(n), not(n < 0))), up => fn(n, if(n = 0, 0, (n * n * n) + up(n - 1))), to => fn(n, if(n = 0, 0, n + to(n - 1))), " in
   let note = "this is an assumption, not an axiom" in
@@ -6283,7 +6324,7 @@ let () =
       ("alphabets", alphabets); ("unknown_lists", unknown_lists);
       ("list_induction", list_induction); ("steps", steps); ("nested", nested); ("theorems", theorems); ("assumptions", assumptions); ("products", products); ("trials", trials); ("kernel", kernel); ("kernel_laws", kernel_laws); ("kernel_induction", kernel_induction); ("kernel_structures", kernel_structures); ("kernel_check", kernel_check);
       ("squares", squares); ("hypercomplex", hypercomplex); ("derivatives", derivatives);
-      ("geometry", geometry); ("quantum", quantum); ("reals", reals); ("real_laws", real_laws); ("real_inverse", real_inverse); ("every_function", every_function); ("every_value", every_value); ("series", series); ("linear", linear); ("algebraic", algebraic); ("long_loops", long_loops);
+      ("geometry", geometry); ("quantum", quantum); ("reals", reals); ("real_laws", real_laws); ("real_inverse", real_inverse); ("real_sqrt", real_sqrt); ("every_function", every_function); ("every_value", every_value); ("series", series); ("linear", linear); ("algebraic", algebraic); ("long_loops", long_loops);
       ("infinitesimals", infinitesimals);
       ("random_loops", fun () -> random_loops 250); ("deferred", deferred) ]);
   finish "check"
