@@ -108,7 +108,14 @@ let theorem : 'f. 'f Subtype.world -> ('f * 'f) list -> 'f -> 'f -> 'f -> unit =
   fun w steps a law statement ->
   let is_true b =
     check w a b = Ok ()
-    || List.exists (fun ((_, says) as step) -> is_accepted step && check w a (w.given says b) = Ok ()) steps
+    || List.exists
+         (fun ((about, says) as step) ->
+           is_accepted step
+           &&
+           match w.cover a with
+           | Some c when not (w.same a about) -> check w about (w.given says (c.onto b)) = Ok ()
+           | _ -> check w a (w.given says b) = Ok ())
+         steps
   in
   let says_the_same () =
     match w.code law, w.code statement with

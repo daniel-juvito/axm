@@ -1784,7 +1784,13 @@ proof((f => Functions, Positive(f)), f(1) > 1)                                  
 
 Such a condition is used for the values that the functions in the law are asked for, here `1`, `x + 1` and `2 * x`, at most 8 of them. If something would have to be more than 0 for the claim to fail, a quarter of it is tried as a value too. With that, two numbers that are at most `e` apart for every `e > 0` are equal. If a proof needs another value, name it as a variable of the law, or use a condition about that value.
 
-This is also how a quotient of functions is made. The real numbers in `examples/lib/real.axm` are the functions `x` with `x(e)` at most `e` away from one number, and two of these are the same real number if `x(d)` and `y(e)` are at most `d + e` apart for all `d` and `e`.
+This is also how a quotient of functions is made. The type `Real` in `examples/lib/real_laws.axm` has the functions `x` with `x(e)` at most `e` away from one number, and two of these are the same real number if `x(d)` and `y(e)` are at most `d + e` apart for all `d` and `e`.
+
+A Theorem about one value can be a step for all of them. With a Theorem `close` about `x`, `d` and `e`, this step says that it holds for every `d` and `e`:
+
+```
+sub(×(Accuracy, Accuracy), fn((d, e), close(x, d, e)))
+```
 
 A function that is in the type may do anything with values that are not in `A`. A law that depends on that is never passed.
 
@@ -2721,6 +2727,14 @@ lift(Z12, fn(x, mod(x, 5)))    -- ERROR: 0 and another member of its class give 
 ```
 
 Both duties, of `quotient` and of `lift`, have the answers of a claim (section 10). A relation or function that is found to be wrong is an error, and so is one that is not proven to be right. So equal classes always give equal results.
+
+If the checker does not find a proof for `lift(A, f)`, the program can give one before it, as a Theorem about the members: for two members of each quotient in `A`, in the order `x`, `x'`, `y`, `y'`, and with `r(x, x')` and `r(y, y')` as conditions. A claim in `f` can say that its result is a member. This is how the product of real numbers is made in `examples/lib/real_laws.axm`:
+
+```
+times  =>  lift(×(Real, Real), fn((x, y), claim(multiply_regular(x, y), real(multiply(x, y)))))
+```
+
+A Theorem about the members can also be a step in a proof about their classes.
 
 The fractions are pairs of whole numbers, where `(a, b)` and `(c, d)` are the same if `a * d = b * c`:
 
