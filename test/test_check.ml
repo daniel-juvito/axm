@@ -4054,6 +4054,27 @@ let real_complete () =
         [(root2 * root2) < 2, 2 < ((root2 + (1 / 100)) * (root2 + (1 / 100))), complete = complete, complete = least_upper_bound]")
     "[true, true, true, false]"
 
+(* examples/lib/real_exp.axm. The sums of the series for 1 and -1 *)
+let real_exp () =
+  Trial.max_heavy := 2;
+  let lib name = Filename.concat (Sys.getcwd ()) ("../examples/lib/" ^ name) in
+  passed
+    (taking (lib "real_exp")
+     ^ "\ne => exp(fn(d, 1))(1 / 1000)\n\
+        [2718 < (1000 * e), (1000 * e) < 2719, exp(fn(d, 0))(1), exponential_zero = exponential_zero, exponential_zero = exponential_is]")
+    "[true, true, 1, true, false]"
+
+(* examples/lib/induction.axm. What it gives is only true with P(0), and if each
+   P(k) gives the next one. *)
+let climbing () =
+  let lib = Filename.concat (Sys.getcwd ()) "../examples/lib/induction" in
+  let defs = taking lib ^ "\npower => fn(n, if(n = 0, 1, 2 * power(n - 1)))\n" in
+  let next = "next => proof((k => Nat, k < power(k)), (k + 1) < power(k + 1))\n" in
+  let up = next ^ "up => proof((n => {1}), Climbs(fn(k, k < power(k))), sub(Nat, fn(k, next(k))))\n" in
+  passed (defs ^ up ^ "proof((n => Nat), n < power(n), (up(1), climb(fn(k, k < power(k)), n)))") "Theorem";
+  rejected (defs ^ "proof((P => Prop, n => Nat, Climbs(P)), P(n), climb(P, n))") "the law does not hold";
+  rejected (defs ^ "proof((P => Prop, n => Nat, P(0)), P(n), climb(P, n))") ""
+
 (* examples/lib/quantum.axm *)
 let quantum () =
   let lib name = Filename.concat (Sys.getcwd ()) ("../examples/lib/" ^ name) in
@@ -6172,6 +6193,23 @@ let kernel_check () =
   gives (sets ^ "proof((T => Set, Has(T, 1)), Has(T, 0)))") ~plain:[] ~checked:[];
   gives (sets ^ "proof((T => Set, Has(T, 0)), Has(T, 1)))") ~plain:[ "rejected: " ] ~checked:[ "rejected: " ];
   gives (sets ^ "proof((T => Set, f => F, g => F, T(f)), T(g)))") ~plain:[ "rejected: " ] ~checked:[ "rejected: " ];
+  (* A function that is only about 0, 1, 2, ..., asked by a recursive one *)
+  let first =
+    "let(Nat => fn(n, and(Integer(n), not(n < 0))), Test => functions(Nat, {true, false}), \
+     first => fn((c, k, n), if(k = 0, n, if(c(n), n, first(c, k - 1, n + 1)))), "
+  in
+  gives (first ^ "is => proof((k => Nat, c => Test, n => Nat), not(first(c, k, n) < n)), proof((k => Nat, c => Test, n => Nat, c(n + k)), c(first(c, k, n)), is))") ~plain:[] ~checked:[];
+  gives (first ^ "proof((k => Nat, c => Test, n => Nat), c(first(c, k, n))))") ~plain:[ "rejected: " ] ~checked:[ "rejected: " ];
+  (* A step that is easy to prove without what is known about recursive functions *)
+  let terms =
+    "let(Nat => fn(n, and(Integer(n), not(n < 0))), Nonneg => fn(q, and(Number(q), not(q < 0))), \
+     term => fn((q, k), if(k = 0, 1, (term(q, k - 1) * q) / k)), series => fn((q, k), if(k = 0, 0, series(q, k - 1) + term(q, k - 1))), \
+     tn => proof((q => Number, k => Nat), Number(term(q, k))), sn => proof((q => Number, k => Nat), Number(series(q, k)), tn), "
+  in
+  gives
+    (terms ^ "proof((b => Nat, n => Nat, series(b, n) < term(b, n)), not(b < 0), (sn(b, n), tn(b, n), Nonneg(b))))") ~plain:[] ~checked:[];
+  gives
+    (terms ^ "proof((b => Nat, n => Nat, series(b, n) < term(b, n)), 0 < b, (sn(b, n), tn(b, n), 0 < b)))") ~plain:[ "rejected: " ] ~checked:[ "rejected: " ];
   (* What follows from an assumption is checked too. *)
   let slow = "let(Nat => fn(n, and(Integer(n), not(n < 0))), up => fn(n, if(n = 0, 0, (n * n * n) + up(n - 1))), to => fn(n, if(n = 0, 0, n + to(n - 1))), " in
   let note = "this is an assumption, not an axiom" in
@@ -6368,7 +6406,7 @@ let () =
       ("alphabets", alphabets); ("unknown_lists", unknown_lists);
       ("list_induction", list_induction); ("steps", steps); ("nested", nested); ("theorems", theorems); ("assumptions", assumptions); ("products", products); ("trials", trials); ("kernel", kernel); ("kernel_laws", kernel_laws); ("kernel_induction", kernel_induction); ("kernel_structures", kernel_structures); ("kernel_check", kernel_check);
       ("squares", squares); ("hypercomplex", hypercomplex); ("derivatives", derivatives);
-      ("geometry", geometry); ("quantum", quantum); ("reals", reals); ("real_laws", real_laws); ("real_inverse", real_inverse); ("real_sqrt", real_sqrt); ("real_complete", real_complete); ("every_function", every_function); ("every_value", every_value); ("series", series); ("linear", linear); ("algebraic", algebraic); ("long_loops", long_loops);
+      ("geometry", geometry); ("quantum", quantum); ("reals", reals); ("real_laws", real_laws); ("real_inverse", real_inverse); ("real_sqrt", real_sqrt); ("real_complete", real_complete); ("real_exp", real_exp); ("climbing", climbing); ("every_function", every_function); ("every_value", every_value); ("series", series); ("linear", linear); ("algebraic", algebraic); ("long_loops", long_loops);
       ("infinitesimals", infinitesimals);
       ("random_loops", fun () -> random_loops 250); ("deferred", deferred) ]);
   finish "check"

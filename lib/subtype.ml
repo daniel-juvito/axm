@@ -1096,6 +1096,7 @@ and 'f proving =
 (* How often a run follows a recursive function without getting below n. *)
 let max_unfolds = 12
 let max_instances = 12
+let not_asked = ref false  (* did an unknown function get something that may not be in its domain? *)
 let used_up = ref false  (* was there another use of a proven law, after that many? *)
 
 let last_rest = ref 0
@@ -1953,7 +1954,7 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
       | _ -> List.fold_left (fun acc a -> apply op (Parts [ acc; a ])) x (items arg))
     | (Poly _ | Letter _ | Truth _ | Parts _) when is_function arg -> Start (f, arg)
     | Unknown f -> (
-      is_member f.from arg;
+      (try is_member f.from arg with No_answer -> not_asked := true; raise No_answer);
       match List.find_opt (fun (n, x, _) -> n = f.number && same_arg x arg) !answers with
       | Some (_, _, y) -> y
       | None ->
@@ -2200,13 +2201,16 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
       | Some k -> Each k
       | None -> Each (List.fold_left (fun k item -> join w k (kind item)) Nothing items))
     | _ -> raise No_answer
-  and given_of t =
+  (* [count]: say of a number that it is one of 0, 1, 2, ... if that is so *)
+  and given_of ?(count = false) t =
+    let given_of t = given_of ~count t in
     match t with
     | Known _ -> Always t
     | Lambda (ps, body, scope) ->
       let used = List.filter (fun (x, _) -> mentions x body) scope.vars in
       Function (ps, body, List.map (fun (x, t) -> (x, given_of t)) used, scope.outside)
     | Chain ts -> Composed (List.map given_of ts)
+    | Poly _ when count && closed t = None && fits t Count -> Any_of Count
     | t -> if closed t <> None then Always t else Any_of (kind_of t)
   and generic = function
     | Any_of k -> some_of k
@@ -2290,9 +2294,22 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
         else
           match List.map given_of args with
           | givens ->
+            (* That the others are never below 0 can be needed for a function that is
+               only about 0, 1, 2, ... To ask that is work too, so not before. *)
+            let with_counts j =
+              List.mapi (fun k (arg, given) -> if j = k then given else given_of ~count:true arg) (List.combine args givens)
+            in
             let rec look j = function
               | [] -> None
-              | a :: rest -> (match at givens j a with Some k -> Some k | None -> look (j + 1) rest)
+              | a :: rest -> (
+                match at givens j a with
+                | None when !not_asked -> (
+                  let counts = with_counts j in
+                  match if List.for_all2 (same_given w) givens counts then None else at counts j a with
+                  | None -> look (j + 1) rest
+                  | r -> r)
+                | None -> look (j + 1) rest
+                | r -> r)
             in
             look 0 args
           | exception No_answer -> None
@@ -3719,6 +3736,7 @@ let facts_of w laws = List.filter_map (fun (about, law) -> fact w about law) law
 
 (* The same by induction on one of the numbers, or on the length of a list. *)
 let induction_for w a b form =
+  not_asked := false;
   match limited (fun () -> numbered form) with
   | exception No_answer -> `Undecided
   | arg, types ->
@@ -4679,6 +4697,25 @@ let instances w a law steps =
     let ways = List.filter_map (left facts code) steps in
     (List.exists (fun (is_open, _) -> not is_open) ways || is_shown w facts (law_text code claim), List.map snd ways)
 
+(* This step as a law of its own, without the other steps and without the conditions
+   that are about recursive functions. To follow these takes much work, and a step
+   such as k + 1 > 0 often does not need them, or that the values of a theorem are of
+   its types. *)
+let alone w law step =
+  match w.code law with
+  | None -> None
+  | Some (xs, body, outside) ->
+    let given, _, _ = parts body in
+    let follows (e : Ast.t) =
+      let used = List.filter (fun x -> not (List.mem x xs)) (names_in e) in
+      List.exists
+        (fun x -> match outside (name_of x) with Some f -> List.exists (recursive w) (f :: reached w f) | None -> false)
+        used
+    in
+    let simple = List.filter (fun p -> not (follows p)) given in
+    let if_ p a b = node (Get (node (Map { pairs = [ (node (Bool true), a); (node (Bool false), b) ]; default = None }), p)) in
+    w.derive law xs (List.fold_right (fun p rest -> if_ p rest (node (Bool true))) simple step) []
+
 (* What `proof` asks. Each step of the law is proven first, and used after
    that. The law is false for a value for which a step is false. If a claim
    shows that, `Not has the place of it. *)
@@ -4724,6 +4761,12 @@ let prove w a law =
         let w = { w with steps = { shown; next = Some step } } in
         let answer =
           if is_said w whole_type whole step then `Proven
+          else if
+            (* [next] is not in this law: the kernel gets the whole law, with its steps. *)
+            match alone w law step with
+            | Some law -> decide_plain { w with laws = []; steps = { shown = []; next = Some step } } a law = `Proven
+            | None -> false
+          then `Proven
           else
             match decide_plain w a law with
             (* Many laws and steps can hide the few that a step needs, and it often needs none. *)
