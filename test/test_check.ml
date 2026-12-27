@@ -669,10 +669,24 @@ let claims_together () =
   warned "f => fn(a, claim(=(a, 1), not(=(a, 1)), a))" both "";
   warned "f => fn(a, claim(<(0, a), =(a, 1), =(a, 3), a))" ":27 cannot both be true" "";
   warned "f => fn((a, b), claim(=(a, b), =(a, 1), =(b, 2), a))" all "";
+  (* Texts and lists, which narrowing alone does not pin down *)
+  warned "f => fn(s, claim(=(s, \"x\"), =(s, \"y\"), s))" both "";
+  warned "f => fn(s, claim(s = [1, 2], s = [1, 3], s))" both "";
+  warned "f => fn((s, t), claim(=(s, t), =(s, \"x\"), =(t, \"y\"), s))" all "";
+  (* A claim(...) inside another, in the same function *)
+  warned "f => fn(a, claim(=(a, 1), claim(=(a, 2), a)))" both "";
+  warned "f => fn(a, claim(3 < a, claim(a < 2, a)))" both "";
+  warned "f => fn(s, claim(s = \"x\", claim(s = \"y\", s)))" both "";
+  warned "f => fn(a, let(b => 2, claim(=(a, 1), claim(=(a, b), a))))" both "";
   (* What can be true together passes, and a call decides as before. *)
   passed "f => fn(a, claim(<(0, a), <(a, 10), a))\nf(5)" "5";
   passed "f => fn((a, b), claim(=(a, b), =(a, 1), a))\nf(1, 1)" "1";
   passed "f => fn(a, claim(=(a, 1), a))\nf(1)" "1";
+  passed "f => fn(s, claim(s = \"x\", s = ['x'], s))\nf(\"x\")" "\"x\"";
+  passed "f => fn(a, claim(0 < a, claim(a < 10, a)))\nf(5)" "5";
+  (* A name bound in between may mean something else, so that claim is left alone. *)
+  passed "f => fn(a, claim(=(a, 1), let(a => 2, claim(=(a, 2), a))))\nf(1)" "2";
+  passed "f => fn(s, claim(=(s, \"x\"), Tagged(s), s))\nforce(f(defer(\"x\")))" "\"x\"";
   (* A deferred value is forced by =, but Tagged looks at it as it is: defer(1)
      makes both true. *)
   passed "f => fn(a, claim(=(a, 1), Tagged(a), a))\nforce(f(defer(1)))" "1";
