@@ -71,6 +71,10 @@ let same_type : (ctx -> t -> t -> [ `Answer of bool | `Not_types | `Undecided ])
   ref (fun _ _ _ -> assert false)
 
 (* Two quotients. This is filled in there too. *)
+(* What is claimed holds for the members of a type. This fails if none of these
+   claims is about all these values. *)
+let in_claim : (ctx -> [ `Fold | `Chain | `Sum ] -> claim list -> t list -> unit) ref =
+  ref (fun _ _ _ _ -> assert false)
 let same_quotient : (ctx -> t -> t -> bool) ref = ref (fun _ _ _ -> assert false)
 
 (* A function with a parameter written defer(x) gives a value where another one
@@ -595,8 +599,8 @@ and fold_closure ctx c arg =
   let relations, operations = List.partition (fun (a : claim) -> a.relation) c.folds in
   match items (pure ctx arg) with
   | _ when relations <> [] && operations <> [] -> fail ctx "%s %s" (describe (Closure c)) Ast.two_meanings
-  | args when relations <> [] -> chain ctx (Closure c) args
-  | x :: rest -> fold_from ctx x (Closure c) rest
+  | args when relations <> [] -> !in_claim ctx `Chain relations args; chain ctx (Closure c) args
+  | x :: rest as args -> !in_claim ctx `Fold operations args; fold_from ctx x (Closure c) rest
   | [] -> assert false
 
 (* r(a, b, c) is r(a, b) and r(b, c), for a transitive relation. *)

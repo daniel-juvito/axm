@@ -51,7 +51,8 @@ and closure = {
 
 (* Semigroup(T, f) = true, or Monoid(T, f, e) = true with an identity, or
    Transitive(T, f) = true for a [relation]. *)
-and claim = { at : Ast.pos; operation : string; relation : bool; neutral : thunk option }
+(* [on] is the type of the structure. *)
+and claim = { at : Ast.pos; operation : string; on : thunk; relation : bool; neutral : thunk option }
 
 and builtin = {
   name : string;
@@ -129,6 +130,7 @@ and ctx = {
   mutable waiting : int;  (* see Eval.max_waiting *)
   mutable stack : thunk list;
   mutable laws : (t * t) list;  (* proven by `proof`, see Subtype.with_law *)
+  mutable theorems : (t * t) list;  (* everything that `proof` has proven *)
 }
 
 (* The functions that Subtype tries: fn(x, m(x)), where the default of m is an

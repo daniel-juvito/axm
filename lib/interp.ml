@@ -149,8 +149,8 @@ let marked ~bound ~claim ~mark stmts =
   let own x = List.filter_map (fun (y, c) -> if x = y then Some c else None) claims in
   (List.map snd claims, List.map (fun x -> (x, mark (own x) x)) names)
 
-let claim_of ctx env (at, { Structure.operation; relation; identity; _ }) =
-  { at; operation; relation; neutral = Option.map (suspend_expr ctx env) identity }
+let claim_of ctx env (at, { Structure.operation; type_; relation; identity; _ }) =
+  { at; operation; on = suspend_expr ctx env type_; relation; neutral = Option.map (suspend_expr ctx env) identity }
 
 (* Bind the names of statements in the module of env, without evaluating them,
    so bindings may refer to each other in any order. *)
@@ -311,14 +311,14 @@ let evaluate ctx env checks =
     (fun (pos, l, r, what) ->
       match Structure.claimed ~bound:(is_bound env) l r with
       | Some (name, args) -> (
-        (* Neither proven nor broken: the checker has given a warning. *)
         let arity = Structure.arity name in
         let arg = pack (List.map (eval ctx env) args) in
         ctx.pos <- l.pos;
         let args = unpack ctx (fun () -> "`" ^ name ^ "`") arity arg in
-        match Builtins.structure ctx name (List.map (strict ctx) args) with
+        match Builtins.structure ~laws:ctx.laws ~proven:(lazy ctx.theorems) ctx name (List.map (strict ctx) args) with
         | `Broken why -> Ast.fail_at l.pos "the claim %s is false: %s" name why
-        | `Proven | `Open _ -> ())
+        | `Open laws -> Ast.fail_at l.pos "%s" (Structure.open_claim name laws)
+        | `Proven -> ())
       | None -> (
         let l = strict ctx (eval ctx env l) in
         let r = strict ctx (eval ctx env r) in
@@ -433,7 +433,7 @@ let () =
 let create rt =
   Builtins.register ();
   { rt; modules = Hashtbl.create 8; pos = Ast.no_pos; own = ""; site = Ast.no_pos; depth = 0; waiting = 0;
-    stack = []; laws = [] }
+    stack = []; laws = []; theorems = [] }
 
 let guard ctx f =
   let failed pos msg =

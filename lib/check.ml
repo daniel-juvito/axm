@@ -65,6 +65,7 @@ and claim = {
   operation : string;
   on : string;
   relation : bool;
+  type_ : thunk;  (* what T is *)
   neutral : thunk option;
   mutable proven_for : v option;
 }
@@ -169,6 +170,7 @@ type state_ = {
   mutable thunks : thunk list;  (* created, perhaps never forced *)
   suspended : (Ast.pos, int) Hashtbl.t;
   mutable laws : (v * v) list;  (* proven by `proof`, see Subtype.with_law *)
+  mutable theorems : (v * v) list;  (* everything that `proof` has proven *)
   mutable members : (v * v) list;  (* structures that are proven, see restrict *)
   generic : (Ast.pos, unit) Hashtbl.t;  (* bodies checked for any argument *)
   inlined : (Ast.pos, inlined) Hashtbl.t;
@@ -226,7 +228,7 @@ let apart st f =
       st.quiet <- before.quiet; st.asking <- before.asking; st.assumed <- before.assumed;
       st.warnings <- before.warnings; st.folded <- before.folded;
       st.fns <- before.fns; st.thunks <- before.thunks;
-      st.laws <- before.laws; st.members <- before.members)
+      st.laws <- before.laws; st.theorems <- before.theorems; st.members <- before.members)
 
 (* Something here is not known, so an earlier error is possible... *)
 let unsure st = st.may_fail <- true
@@ -522,6 +524,7 @@ and same_folds x y =
   || List.equal
        (fun a b ->
          a.at = b.at && a.operation = b.operation && a.on = b.on
+         && same_thunk a.type_ b.type_
          && Option.equal same_thunk a.neutral b.neutral
          && Option.equal same a.proven_for b.proven_for)
        x y
@@ -2307,6 +2310,7 @@ and apply st f arg =
             let relations, operations = List.partition (fun (a : claim) -> a.relation) c.folds in
             if relations <> [] && operations <> [] then
               fail st "%s %s" (describe (Fn c)) Ast.two_meanings;
+            in_claim st (if relations <> [] then `Chain else `Fold) c.folds args;
             judge_later st `Call c.folds args;
             if relations <> [] then chain st (Fn c) args
             else List.fold_left (fun acc a -> enter_fn st c [ acc; a ]) x rest
@@ -2367,6 +2371,25 @@ and chain st r args =
     | _ -> assert false
   in
   go args
+
+(* As in Builtins, for what is certain. *)
+and in_claim st how claims args =
+  let pos = st.pos in
+  let has a =
+    let answer =
+      each st (strict st (force st a.type_)) (fun t ->
+          match as_type st a.operation t with
+          | None -> unsure st; Bool None
+          | Some t ->
+            let all = List.map (fun v -> boolean st a.operation (strict st (apply st t v))) args in
+            Bool (if List.mem (Some false) all then Some false else if List.mem None all then None else Some true))
+    in
+    match answer with Bool b -> b | _ -> None
+  in
+  let found = List.map has claims in
+  st.pos <- pos;
+  if List.for_all (( = ) (Some false)) found then fail st "%s" (Structure.outside_claim how (List.length args))
+  else if not (List.mem (Some true) found) then unsure st
 
 (* A fold is only as good as the claims about its operation. *)
 and judge_later st how claims args =
@@ -2953,16 +2976,14 @@ and lift st a f =
       let duty = (Builtin { name = "lift"; arg = None }, Tuple [ a; f ]) in
       let pos = st.pos in
       if not (List.exists (fun (b, w) -> same (fst duty) b && same (snd duty) w) st.members) then begin
-        match aside st (fun () -> Subtype.decide (predicates st) domain law) with
+        let escape = st.may_escape in
+        let w = { (predicates st) with laws = st.laws } in
+        match aside st (fun () -> Subtype.by_proven w (lazy st.theorems) [] domain law (fun w -> Subtype.decide w domain law)) with
         | `Proven -> st.members <- duty :: List.filteri (fun i _ -> i < 30) st.members
         | `Not v -> fail_at st pos "%s" (hole (Structure.not_lifted shape v))
         | `Undecided ->
           if !Value.asking then (give_up st; raise Diverges);
-          unsure st;
-          if not st.assumed then
-            warn st
-              (issue st pos
-                 "`lift`: it is not proven that this function gives the same result for equal classes; if not, the result depends on how the class was made")
+          not_shown st pos ~escape ~known:true [ domain; law ] Structure.lift_not_proven
       end;
       st.pos <- pos;
       let f = Builtin { name = "lift"; arg = Some (Tuple [ a; f ]) } in
@@ -3009,7 +3030,7 @@ and restrict st a v = fst (restricted st a v)
 
 (* Also whether it is certain to be in a. *)
 and restricted st a v =
-  let pos = st.pos and why = ref "" and open_ = ref "" in
+  let pos = st.pos and why = ref "" and open_ = ref "" and escape = st.may_escape in
   let undecided () = unsure st; Bool None in
   let is_in () =
     match a with
@@ -3017,7 +3038,7 @@ and restricted st a v =
       each st (pure st v) (fun v ->
           let args = unpack st (fun () -> "`" ^ name ^ "`") (Structure.arity name) v in
           named st name (List.map (strict st) args) (fun parts ->
-              match structure st name parts with
+              match structure ~laws:st.laws ~proven:(lazy st.theorems) st name parts with
               | `Proven -> Bool (Some true)
               | `Broken text -> why := ": " ^ text; Bool (Some false)
               | `Open laws -> open_ := ": " ^ laws; undecided ()))
@@ -3045,12 +3066,13 @@ and restricted st a v =
       fail st "%s is not in the domain %s%s" (describe v) (show `Done a) (hole !why)
     | _ -> (
       if !Value.asking then (give_up st; raise Diverges);
-      unsure st;
-      if not st.assumed then
-        warn st
-          (issue st pos
-             (Printf.sprintf "%s is not proven to be in the domain %s%s" (describe v) (show `Done a)
-                !open_));
+      let text = Structure.not_in_domain (describe v) (show `Done a) !open_ in
+      (match a with
+       | Builtin { name; arg = None } when List.mem_assoc name Structure.all ->
+         not_shown st pos ~escape ~known:true (match v with Tuple vs -> vs | v -> [ v ]) text
+       | _ ->
+         unsure st;
+         if not st.assumed then warn st (issue st pos text));
       match a with
       | Builtin { name; arg = None } when List.mem_assoc name Structure.all -> (v, false)
       | _ -> (
@@ -3715,7 +3737,9 @@ and run_builtin st name args =
       let r = fold ~see:(fun v -> seen := v :: !seen) st op e xs in
       let after = st.pos in
       st.pos <- pos;
-      judge_later st `Sum (List.filter (fun a -> a.neutral <> None) c.folds) (e :: List.rev !seen);
+      let claims = List.filter (fun a -> a.neutral <> None) c.folds and args = List.rev !seen in
+      in_claim st `Sum claims args;
+      judge_later st `Sum claims (e :: args);
       st.pos <- after;
       r
     | _ -> fail st "`sum` needs a monoid, and %s is not one" (describe op))
@@ -3884,7 +3908,7 @@ and is_elements st = function
   | _ -> false
 
 (* As in Builtins, but the parts have their names already: see [named]. *)
-and structure ?(laws = []) ?(theorems = []) st name parts =
+and structure ?(laws = []) ?(theorems = []) ?(proven = lazy []) st name parts =
   let types =
     List.filter_map
       (fun (x, v) -> if Structure.is_set x then Some (x, as_type st name v) else None)
@@ -3947,7 +3971,7 @@ and structure ?(laws = []) ?(theorems = []) st name parts =
         else
           aside st (fun () ->
               let w = { (predicates st) with laws } in
-              Subtype.by_theorems w theorems t test (fun w -> Subtype.decide w t test))
+              Subtype.by_proven w proven theorems t test (fun w -> Subtype.decide w t test))
       | _ -> assert false
   and inside e v =
     aside st (fun () ->
@@ -3968,6 +3992,24 @@ and named st name args f =
     spread st (List.map snd parts) (fun vs -> f (List.map2 (fun (x, _) v -> (x, v)) parts vs))
   in
   spread st args case
+
+(* Something had to be proven about these values, and is not. That is an error,
+   but only a warning if something in it is not known before the program runs. *)
+and not_shown st pos ~escape ~known fs text =
+  let rec is_known = function
+    | Fn _ | Op _ | Builtin _ | Composite _ | Seed _ | Deferred _ -> true
+    | Tuple vs | List (vs, End) -> List.for_all is_known vs
+    | Map m | Theory m ->
+      List.for_all
+        (function (k, { state = Done v; _ }) -> is_known k && is_known v | k, _ -> is_known k)
+        (m.entries @ match m.default with Some t -> [ (unit, t) ] | None -> [])
+    | v -> exact st v <> None
+  in
+  let certain = known && not st.assumed && aside st (fun () -> Subtype.all_known (predicates st) ~is_known fs) in
+  st.may_escape <- escape;
+  unsure st;
+  if certain then fail_at st pos "%s" text
+  else if not st.assumed then warn st (issue st pos text)
 
 (* Follow Builtins.prove. A gap in the proof is an error, but only a warning if
    something in it is not known before the program runs. *)
@@ -3992,24 +4034,10 @@ and prove st set law statement about facts =
     found
   in
   let w = { (predicates st) with laws = st.laws } in
-  let rec is_known = function
-    | Fn _ | Op _ | Builtin _ | Composite _ | Seed _ | Deferred _ -> true
-    | Tuple vs | List (vs, End) -> List.for_all is_known vs
-    | Map m | Theory m ->
-      List.for_all
-        (function (k, { state = Done v; _ }) -> is_known k && is_known v | k, _ -> is_known k)
-        (m.entries @ match m.default with Some t -> [ (unit, t) ] | None -> [])
-    | v -> exact st v <> None
-  in
   (* What the prover computes on the way may have no end. The proof does. *)
   let escape = st.may_escape in
   let gap fs what =
-    let text = Structure.not_proven what in
-    let certain = !known && not st.assumed && aside st (fun () -> Subtype.all_known w ~is_known fs) in
-    st.may_escape <- escape;
-    unsure st;
-    if certain then fail_at st pos "%s" text
-    else if not st.assumed then warn st (issue st pos text)
+    not_shown st pos ~escape ~known:!known fs (Structure.not_proven what)
   in
   match set with
   | None -> ignore (theorems ()); Subtype.progress := None; known := false; gap [] ""; Kind "function"
@@ -4058,7 +4086,10 @@ and prove st set law statement about facts =
       | _ -> plain ()
     in
     st.pos <- pos;
-    if proven then aside st (fun () -> st.laws <- Subtype.with_theorem w (set, law, statement) st.laws);
+    if proven then begin
+      aside st (fun () -> st.laws <- Subtype.with_theorem w (set, law, statement) st.laws);
+      if not (List.exists (fun (a, thm) -> same a set && same thm statement) st.theorems) then st.theorems <- (set, statement) :: st.theorems
+    end;
     (* What is to say about these functions is said by now. The claims in them
        hold for what is assumed, and not for any value, as `unreached` asks. *)
     List.iter (function Fn c -> Hashtbl.replace st.generic c.body.pos () | _ -> ()) [ law; statement ];
@@ -4139,9 +4170,9 @@ let mark m x =
 
 let is_bound env x = List.mem_assoc x env.vars || find_binding env.modul x <> None
 
-let claim_of st env (at, { Structure.operation; on; relation; identity }) =
+let claim_of st env (at, { Structure.operation; on; type_; relation; identity }) =
   let suspended (e : Ast.t) = suspend_code st e.pos (fun () -> eval st env e) in
-  { at; operation; on; relation; neutral = Option.map suspended identity; proven_for = None }
+  { at; operation; on; type_ = suspended type_; relation; neutral = Option.map suspended identity; proven_for = None }
 
 let bind_names st env ~site stmts =
   let m = env.modul in
@@ -4214,13 +4245,13 @@ let check_claim st env pos name args =
   let args = List.map (strict st) (unpack st (fun () -> "`" ^ name ^ "`") arity arg) in
   let mine f = List.iter (fun a -> if a.at = pos then f a) env.modul.claims in
   let cases = ref 0 in
+  let escape = st.may_escape in
   let judge parts =
     incr cases;
-    (match structure ~laws:st.laws st name parts with
+    (match structure ~laws:st.laws ~proven:(lazy st.theorems) st name parts with
      | `Broken why -> fail_at st pos "the claim %s is false: %s" name (hole why)
      | `Open laws ->
-       unsure st;
-       warn st (issue st pos (Printf.sprintf "the claim %s is not proven: %s" name laws))
+       not_shown st pos ~escape ~known:true (List.map snd parts) (Structure.open_claim name laws)
      | `Proven -> mine (fun a -> a.proven_for <- as_type st name (List.assoc a.on parts)));
     unit
   in
@@ -4427,7 +4458,7 @@ let create ~effects_may_err =
     own = ""; site = Ast.no_pos;
     steps = 0; spare = max_spare; level = 0; lowest = max_int; stack = []; active = []; edges = []; finished = [];
     finished_size = 0; may_fail = false; may_escape = false; quiet = 0; asking = false; assumed = false;
-    warnings = []; folded = []; fns = []; thunks = []; laws = []; members = []; inlined = Hashtbl.create 16; opened = 0; generic = Hashtbl.create 64; suspended = Hashtbl.create 64;
+    warnings = []; folded = []; fns = []; thunks = []; laws = []; theorems = []; members = []; inlined = Hashtbl.create 16; opened = 0; generic = Hashtbl.create 64; suspended = Hashtbl.create 64;
     effects_may_err }
 
 (* Start on new work with a clean slate, whatever interrupted the last. *)

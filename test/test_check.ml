@@ -81,6 +81,55 @@ let passed ?files src result =
   check ("passed: " ^ src) (v = Passed && r = Ok result) (fun () ->
       shown v ^ "\n     interpreter: " ^ show r)
 
+(* A law that the program uses has to be proven, by the checker or by the
+   program (issue 99). *)
+let obligations () =
+  let defs =
+    "S => diff(Number, {-1})\nNonZero => diff(Number, {0})\nop => fn((x, y), x + y + (x * y))\n\
+     total => on(Group, fn((T, f, e), fn(xs, fold(f, e, xs))))\n"
+  and closed =
+    "product => proof((a => NonZero, b => NonZero), (a * b) ≠ 0)\n\
+     closed => proof((x => S, y => S), op(x, y) ≠ -1, product(x + 1, y + 1))\n"
+  in
+  let gap = ": the operation stays in the set" in
+  let both_ways src want why =
+    passed (defs ^ closed ^ src) want;
+    rejected (defs ^ src) why
+  in
+  both_ways "claim(Group(S, op, 0), op(1, 2, 3))" "23" ("the claim Group is not proven" ^ gap);
+  both_ways "claim(Group(S, op, 0))\nop(1, 2, 3)" "23" ("the claim Group is not proven" ^ gap);
+  both_ways "claim(Monoid(S, op, 0), sum(op, [1, 2, 3]))" "23" ("the claim Monoid is not proven" ^ gap);
+  both_ways "total(S, op, 0)([1, 2, 3])" "23" ("is not proven to be in the domain Group" ^ gap);
+  both_ways "inverse(S, op, 0)(1)" "-1/2" ("is not proven to be in the domain Group" ^ gap);
+  (* A theorem proves only what it says, and nothing that is false. *)
+  rejected (defs ^ closed ^ "claim(Group(Number, op, 0), 1)") "the claim Group is false";
+  rejected (defs ^ closed ^ "claim(Group(S, op, 1), 1)") "the claim Group is false";
+  rejected (defs ^ "one => proof((x => S), op(x, 0) ≠ -1)\nclaim(Group(S, op, 0), 1)") ("the claim Group is not proven" ^ gap);
+  (* Names come before claims. *)
+  passed (defs ^ "claim(Group(S, op, 0))\n" ^ closed ^ "op(1, 2, 3)") "23";
+  rejected (defs ^ "claim(Group(S, op, 0), let(" ^ String.concat ", " (List.filter (( <> ) "") (String.split_on_char '\n' closed)) ^ ", op(1, 2, 3)))")
+    ("the claim Group is not proven" ^ gap);
+  (* What the program gives to `proof` is still named there. *)
+  rejected (defs ^ closed ^ "proof((), Group(S, op, 0))") "this proof has a gap";
+  passed (defs ^ closed ^ "proof((), Group(S, op, 0), closed)") "Theorem";
+  (* The values that are folded *)
+  rejected (defs ^ closed ^ "claim(Group(S, op, 0))\nop(1, -1, 3)") "3 arguments are folded, but they are not in the type of the claim";
+  rejected (defs ^ closed ^ "claim(Group(S, op, 0))\nsum(op, [1, -1])") "the elements are not in the type of the claim";
+  let nat = "Nat => fn(x, and(Integer(x), not(x < 0)))\nadd => fn((x, y), x + y)\n" in
+  passed (nat ^ "claim(Monoid(Nat, add, 0), add(1, 2, 3))") "6";
+  rejected (nat ^ "claim(Monoid(Nat, add, 0), add(1, -2, 3))") "they are not in the type of the claim";
+  (* The relation of a quotient, and the function that is lifted *)
+  rejected "r => fn((a, b), (1 / a) = (1 / b))\nNumber / r" "";
+  let classes = "cong => fn((a, b), ((a - b) mod 4) = 0)\nZ4 => Integer / cong\nslow => fn(n, if(n = 0, 0, slow(n - 1)))\n" in
+  rejected (classes ^ "lift(Z4, fn(x, slow(abs(x))))(class(Z4)(3))") "`lift`: it is not proven that this function gives the same result for equal classes";
+  passed (classes ^ "lift(Z4, fn(x, x mod 2))(class(Z4)(3))") "1";
+  (* Known only when it runs: a warning, and an error when it gets there. *)
+  let later body = Printf.sprintf "async(read(\"in\"), fn(s, log(%s)))" body in
+  warned (defs ^ closed ^ "claim(Group(S, op, 0))\n" ^ later "op(len(s) - 1, 2, 3)") "they are not proven to be in the type of the claim" "";
+  passed (defs ^ closed ^ "claim(Group(S, op, 0))\n" ^ later "op(len(s), 2, 3)") "";
+  (* A division is still a warning: that is about a value, and no law. *)
+  warned (later "1 / len(s)") "" ""
+
 let fixtures () =
   (* The line between rejected and warned: the bad value is never looked up,
      so the program works. *)
@@ -382,8 +431,8 @@ let infix () =
   passed "f => fn((x, y), x + y + (x * y))\nclaim(Monoid(Number, f, 0), 1 f 2 f 3)" "23";
   passed "on(Monoid, fn((S, op, e), fn((a, b), a op b op e)))(Number, +, 0)(4, 5)" "9";
   passed "total => fn(n, if(=(n, 0), 0, n + total(n + -1)))\ntotal(10)" "55";
-  (* Not proven to be associative, so there is a warning, as for f(1, 2, 3). *)
-  warned "f => fn((x, y), fold(fn((l, c), [c] ++ l), y, fold(fn((l, c), [c] ++ l), [], x)))\nclaim(Semigroup(List(Number), f), [1] f [2] f [3])" "the claim Semigroup is not proven" "[1, 2, 3]";
+  (* Not proven to be associative, so this is rejected, as for f(1, 2, 3). *)
+  rejected "f => fn((x, y), fold(fn((l, c), [c] ++ l), y, fold(fn((l, c), [c] ++ l), [], x)))\nclaim(Semigroup(List(Number), f), [1] f [2] f [3])" "the claim Semigroup is not proven";
   rejected "1 + true" "`+` expects Number, got Boolean true";
   passed "[7 mod 5, 8 - 3]" "[2, 5]";
   passed "f => fn((op, a), a op a)\nf(-, 3)" "0";
@@ -401,10 +450,10 @@ let infix () =
   passed "le => fn((x, y), not(x > y))\nclaim(Transitive(Number, le), 1 le 2 le 2 le 5)" "true";
   passed "cong => fn((x, y), ((x - y) mod 3) = 0)\nclaim(Transitive(Integer, cong), 1 cong 4 cong 7)" "true";
   passed "Six => {1, 2, 3, 6}\ndivides => fn((x, y), (y mod x) = 0)\nclaim(Transitive(Six, divides), 1 divides 2 divides 6)" "true";
-  warned "Six => {1, 2, 3, 6}\ndivides => fn((x, y), (y mod x) = 0)\nclaim(Transitive(Six, divides), 1 divides 4 divides 8)"
-    "3 arguments are in a chain, but they are not proven to be in the type of the claim" "true";
-  warned "P => fn(n, and(Integer(n), n > 0))\ndivides => fn((x, y), (y mod x) = 0)\nclaim(Transitive(P, divides), 2 divides 4 divides 12)"
-    "`divides` is not proven to be transitive" "true";
+  rejected "Six => {1, 2, 3, 6}\ndivides => fn((x, y), (y mod x) = 0)\nclaim(Transitive(Six, divides), 1 divides 4 divides 8)"
+    "3 arguments are in a chain, but they are not in the type of the claim";
+  rejected "P => fn(n, and(Integer(n), n > 0))\ndivides => fn((x, y), (y mod x) = 0)\nclaim(Transitive(P, divides), 2 divides 4 divides 12)"
+    "the claim Transitive is not proven";
   rejected "near => fn((x, y), abs(x - y) < 2)\nclaim(Transitive(Number, near), 1 near 2 near 3)" "the claim Transitive is false";
   rejected "eq => fn((x, y), x = y)\nB => {true, false}\nclaim(Semigroup(B, eq), Transitive(B, eq), false eq true eq false)" "both associative and transitive";
   passed "[Transitive(Number, <), Transitive(Number, =), Transitive(Number, ≠)]" "[true, true, false]";
@@ -423,10 +472,10 @@ let infix () =
      Equivalence(×(Integer, diff(Integer, {0})), kernel(fn((a, b), a / b))), kernel(len)([1, 2], [5, 6]))") "true";
   passed (kernel ^ "claim(Equivalence(List(Number), kernel(fn(xs, fold(+, 0, xs)))), 1)") "1";
   (* Without an answer for a list with 0 *)
-  warned (kernel ^ "claim(Equivalence(List(Number), kernel(fn(xs, fold(fn((a, x), a / x), 1, xs)))), 1)")
-    "the claim Equivalence is not proven: reflexivity, symmetry, transitivity" "1";
+  rejected (kernel ^ "claim(Equivalence(List(Number), kernel(fn(xs, fold(fn((a, x), a / x), 1, xs)))), 1)")
+    "the claim Equivalence is not proven: reflexivity, symmetry, transitivity";
   (* 1/x has no answer for 0, so this is not reflexive there. *)
-  warned (kernel ^ "claim(Equivalence(Number, kernel(fn(x, 1 / x))), 1)") "the claim Equivalence is not proven" "1";
+  rejected (kernel ^ "claim(Equivalence(Number, kernel(fn(x, 1 / x))), 1)") "the claim Equivalence is not proven";
   passed (kernel ^ "claim(Equivalence(diff(Number, {0}), kernel(fn(x, 1 / x))), 1)") "1";
   (* Fractions as pairs *)
   passed "frac => fn((p, q), let((a, b) => p, (c, d) => q, (a * d) = (b * c)))\nclaim(Equivalence(×(Integer, diff(Integer, {0})), frac), 1)" "1";
@@ -1652,7 +1701,7 @@ let functions () =
   in
   let is src want = passed (defs ^ src) (string_of_bool want) in
   let wrong src why = rejected (defs ^ src) why in
-  let open_ src what = warned (defs ^ src) what "" in
+  let open_ src what = rejected (defs ^ src) what in
   (* Members *)
   is "ff(not)" true;
   is "ff(id)" true;
@@ -1736,7 +1785,7 @@ let axm () =
   in
   let is claim = passed (defs ^ claim) "true"; passed (defs ^ "claim(" ^ claim ^ ")") "" in
   let wrong claim why = passed (defs ^ claim) "false"; rejected (defs ^ "claim(" ^ claim ^ ")") why in
-  let open_ claim what = warned (defs ^ "claim(" ^ claim ^ ")") ("is not proven: " ^ what) "" in
+  let open_ claim what = rejected (defs ^ "claim(" ^ claim ^ ")") ("is not proven: " ^ what) in
   let functor_ f = "Functor(Axm, Axm, " ^ f ^ ")" and natural f = "NatTrans(Axm, Axm, " ^ f ^ ")" in
   is "Category(Axm)";
   List.iter
@@ -1849,7 +1898,7 @@ let categories () =
     let ok = match v, r with Rejected i, Error m -> contains i.text why && m = Check.message i | _ -> false in
     check ("wrong claim: " ^ src) ok (fun () -> shown v ^ "\n     interpreter: " ^ show r)
   in
-  let open_ cat what = warned (defs ^ "claim(Category(" ^ cat ^ "))") ("the claim Category is not proven: " ^ what) "" in
+  let open_ cat what = rejected (defs ^ "claim(Category(" ^ cat ^ "))") ("the claim Category is not proven: " ^ what) in
   is "{1, 2, 3}, under, only, top" true;
   is "{}, under, only, top" true;
   is "one(Number, +, 0)" true;
@@ -1927,8 +1976,8 @@ let categories () =
   rejected (defs ^ "claim(Functor(Add, Mul, i))") "`Functor` takes 4 argument(s), got 3";
   rejected (defs ^ "claim(Functor(Add, Mul, 1, i))") "`Functor` expects a function, got Number 1";
   rejected (defs ^ "claim(NatTrans(Add, Add, i, i, i))") "the first functor of `NatTrans` takes 2 argument(s), got 1";
-  warned (defs ^ "claim(Functor(Add, ({1}, fn((a, b), fn(f, =(f, neg))), ., fn(a, id)), fn(a, 1), fn(x, neg)))")
-    "the claim Functor is not proven: the identities in the second category are morphisms" "";
+  rejected (defs ^ "claim(Functor(Add, ({1}, fn((a, b), fn(f, =(f, neg))), ., fn(a, id)), fn(a, 1), fn(x, neg)))")
+    "the claim Functor is not proven: the identities in the second category are morphisms";
   (* A set that depends on something unknown is one of several sets. *)
   passed "f => fn(a, sub({1, 2}, fn(b, has(if(>(a, b), {}, {3}), 3))))\nsub({0, 1}, f)" "true";
   passed "f => fn(a, sub({1, 2}, fn(b, sub(if(>(a, b), {}, {3}), Number))))\nsub({0, 1, 2}, f)" "true"
@@ -1973,9 +2022,10 @@ let claims () =
   no "claim(Semigroup(Number, fn((x, y), x(-)(y))), 1)" "the claim Semigroup is false";
   no "claim(=(max(1, 3), 1), 5)" "unification of 3 and 1 fails";
   no "claim(5, 1)" "unification of 5 and true fails";
-  open_ "claim(Semigroup(Z, max), max(1, 9, 2))" "not proven to be in the type of the claim" "9";
+  no "claim(Semigroup(Z, max), max(1, 9, 2))" "they are not in the type of the claim";
   let known = "the claim Semigroup is not proven" in
-  open_ "f => fn((T, op), claim(Semigroup(T, op), op(1, 3, 2)))\nf(Z, max)" known "3";
+  ok "f => fn((T, op), claim(Semigroup(T, op), op(1, 3, 2)))\nf(Z, max)" "3";
+  no "f => fn((T, op), claim(Semigroup(T, op), op(1, 3, 2)))\nf(Z, fn((x, y), x(-)(y)))" "the claim Semigroup is false";
   open_ "f => fn((op, n), if(=(n, 0), op(1, 3, 2), claim(Semigroup(Z, op), f(op, n(-)(1)))))\nf(max, 40)" known "3";
   open_ "f => fn((op, n), if(=(n, 0), 0, if(=(n, 1), op(1, 3, 2), claim(Semigroup(Z, op), f(op, n(-)(1))))))\n[f(max, 0), f(max, 3000)]" known "[0, 3]";
   let complex = "C => ×(Number, Number)\nm => fn((p, q), t(fst(p), snd(p), fst(q), snd(q)))\nt => fn((a, b, c, d), (a(*)(c)(-)(b(*)(d)), a(*)(d)(+)(b(*)(c))))\n" in
@@ -2022,8 +2072,8 @@ let claims () =
   let pairs = "plus => fn((p, q), (fst(p)(+)(fst(q)), snd(p)(+)(snd(q))))\nclaim(Field(C, plus, (0, 0), m, (1, 0)))" in
   ok (complex ^ pairs) "";
   (* a + b√2 is a field too, but only because no fraction is the root of 2. *)
-  open_ ("C => ×(Number, Number)\nm => fn((p, q), t(fst(p), snd(p), fst(q), snd(q)))\nt => fn((a, b, c, d), (a(*)(c)(+)(*(2, b, d)), a(*)(d)(+)(b(*)(c))))\n" ^ pairs)
-    "the claim Field is not proven: inverses of the multiplication" "";
+  no ("C => ×(Number, Number)\nm => fn((p, q), t(fst(p), snd(p), fst(q), snd(q)))\nt => fn((a, b, c, d), (a(*)(c)(+)(*(2, b, d)), a(*)(d)(+)(b(*)(c))))\n" ^ pairs)
+    "the claim Field is not proven: inverses of the multiplication";
   (* Broken: the error says which law, and for what. *)
   let wrong src why =
     let src = prelude ^ "\n" ^ defs ^ src in
@@ -2077,14 +2127,13 @@ let claims () =
   no "claim(Monoid(Z, max, 0))\nclaim(Monoid({1, 2}, max, 1))\nmax()" "has more than one identity";
   no "claim(Monoid(Z, max, max()))" "circular dependency without a base case";
   no "claim(Monoid(Z, max, 0))\nsum(max, 3)" "expects a List, got Number 3";
-  open_ "claim(Monoid(Z, max, 0))\nsum(max, [1, 9])"
-    "`sum` needs a monoid, but the elements are not proven to be in the type of the claim" "9";
+  no "claim(Monoid(Z, max, 0))\nsum(max, [1, 9])" "`sum` needs a monoid, but the elements are not in the type of the claim";
   (* The type of the claim is not known here, so it is proven for no type. *)
   open_ "steps => fn(n, if(=(n, 0), 0, steps(n(-)(1))(+)(1)))\nT => if(steps(300)(=)(300), {0, 1}, {0, 1, 9})\n\
-         claim(Semigroup(T, max))\nmax(1, 9, 0)"
-    "3 arguments are folded, but `max` is not proven to be associative" "9";
-  open_ "claim(Monoid({0, 1}, max, 0))\nclaim(Semigroup(Number, max))\nsum(max, [1, 9])"
-    "`sum` needs a monoid, but the elements are not proven to be in the type of the claim" "9";
+         claim(Semigroup(T, max))\nmax(1, 0, 0)"
+    "3 arguments are folded, but `max` is not proven to be associative" "1";
+  no "claim(Monoid({0, 1}, max, 0))\nclaim(Semigroup(Number, max))\nsum(max, [1, 9])"
+    "`sum` needs a monoid, but the elements are not in the type of the claim";
   no "claim(Ring(Number, 1, 0, *, 1))" "`Ring` expects a function, got Number 1";
   no "claim(Ring(Number, +, 0))" "`Ring` takes 5 argument(s), got 3";
   let words = "S => {(0, 1), (1, 0), (0, 0), (1, 1)}\nf => fn((p, q), p)\n" in
@@ -2093,15 +2142,14 @@ let claims () =
   no "claim(Semigroup(Z, 3))" "`Semigroup` expects a function, got Number 3";
   no "claim(Semigroup(Z))" "`Semigroup` takes 2 argument(s), got 1";
   no "claim(=(Semigroup(Z, max), false))" "unification of true and false fails";
-  (* Open: the program runs, with a warning at the claim and at the fold. *)
+  (* Open: rejected, as a false claim is. *)
   ok "claim(Semigroup(Number, max))\nmax(1, 3, 2)" "3";
   ok "P => fn(x, x(>)(0))\n[Magma(P, +), Monoid(P, +, 0), Magma(P, -)]" "[true, false, false]";
   let g = "g => fn((x, y), if(=(x(*)(x), 2), 0, if(x(>)(y), x, y)))\nclaim(Semigroup(Number, g))\n" in
-  open_ "g => fn((x, y), if(=(x(*)(x), 2), 0, if(x(>)(y), x, y)))\nclaim(Monoid(fn(x, and(Number(x), not(<(x, 0)))), g, 0))\nsum(g, [1, 5])"
-    "`sum` needs a monoid, but `g` is not proven to be one" "5";
-  open_ (g ^ "g(1, 3, 2)") "the claim Semigroup is not proven: associativity" "3";
-  open_ (g ^ "g(1, 3, 2)") "3 arguments are folded, but `g` is not proven to be associative" "3";
-  open_ "claim(Semigroup(Z, max))\nmax(1, 9, 2)" "they are not proven to be in the type of the claim" "9";
+  no "g => fn((x, y), if(=(x(*)(x), 2), 0, if(x(>)(y), x, y)))\nclaim(Monoid(fn(x, and(Number(x), not(<(x, 0)))), g, 0))\nsum(g, [1, 5])"
+    "the claim Monoid is not proven: associativity, the identity is neutral";
+  no (g ^ "g(1, 3, 2)") "the claim Semigroup is not proven: associativity; a `proof` of that, before this claim, can help";
+  no "claim(Semigroup(Z, max))\nmax(1, 9, 2)" "3 arguments are folded, but they are not in the type of the claim";
   open_ "claim(Semigroup(Z, max))\nasync(read(\"in\"), fn(s, log(max(len(s), 1, 2))))" "they are not proven to be in the type" "";
   ok "claim(Semigroup(Z, max))\nasync(read(\"in\"), fn(s, log(max(mod(len(s), 2), 1, 2))))" "";
   let r, _ = run (defs ^ "Semigroup(Number, fn((x, y), if(=(x(*)(x), 2), y(*)(2), x)))") in
@@ -2249,10 +2297,11 @@ let restrictions () =
   no "total(Number, +)([1])" "`Monoid` takes 3 argument(s), got 2";
   no "total(3, +, 0)([1])" "`Monoid` expects a type or a set, got Number 3";
   let undecided = "is not proven to be in the domain Monoid: associativity, the identity is neutral" in
-  open_ "total(D)([(\"a\", \"b\"), (\"c\", \"d\")])" undecided "(\"ac\", \"bd\")";
-  (* The question is asked again when the value is needed. *)
-  open_ "u => total(D)([])\nproof(x => {1, 2}, =(u, u))\nu" undecided "Theorem;([], [])";
-  open_ "MM => map((1, on(Monoid, fn((S, op, e), true))(D)))\n[MM(2), MM(1)]" undecided "[false, true]";
+  no "total(D)([(\"a\", \"b\"), (\"c\", \"d\")])" undecided;
+  no "u => total(D)([])\nproof(x => {1, 2}, =(u, u))\nu" undecided;
+  no "MM => map((1, on(Monoid, fn((S, op, e), true))(D)))\nMM(1)" undecided;
+  (* Not a set: whether the value is true is not known. *)
+  no "MM => map((1, on(Monoid, fn((S, op, e), true))(D)))\n[MM(2), MM(1)]" "key 2 is not in the domain of the map";
   (* Nothing is proven from a structure that cannot be decided. *)
   let open_domain = "strange => on(fn(x, Monoid(D)), id)\n" in
   open_ (open_domain ^ "strange(1)") "Number 1 is not proven to be in the domain fn(x, ...)" "1";
@@ -2296,10 +2345,10 @@ let inverses () =
   no "solve(Number, +, 0, *, 1)(3, 0)" "Number 0 is not in the domain";
   no "solve(Integer, +, 0, *, 1)(3, 1)" "is not in the domain Field: there is no inverse of the multiplication for Number 2";
   (* A group that is not proven, and an inverse that is not found *)
-  open_ "inverse(diff(V, {(0, 0)}), cmul, (1, 0))((3, 4))" "is not proven to be in the domain Group" "(3/25, -4/25)";
+  no "inverse(diff(V, {(0, 0)}), cmul, (1, 0))((3, 4))" "is not proven to be in the domain Group: the operation stays in the set";
   let r, _ = run (defs ^ "inverse(×(Number, Bits), fn((p, q), (fst(p)(+)(fst(q)), xor(snd(p), snd(q)))), (0, false))((3, true))") in
   check "an inverse that is not found"
-    (match r with Error m -> contains m "<repl>:10:1: cannot decide what the inverse of tuple (3, true) is" | _ -> false)
+    (match r with Error m -> contains m "is not proven to be in the domain Group: inverses" | _ -> false)
     (fun () -> show r);
   (* An argument that is not known *)
   ok (later "1(/)(inverse(NZ, *, 1)(len(s)(+)(1)))") "";
@@ -2333,7 +2382,7 @@ let between_sets () =
     passed (defs ^ src) "false";
     rejected (defs ^ "claim(" ^ src ^ ")") why
   in
-  let open_ src what = warned (defs ^ "claim(" ^ src ^ ")") what "" in
+  let open_ src what = rejected (defs ^ "claim(" ^ src ^ ")") what in
   holds "iso(Number, Number, double, half)";
   holds "iso(×(Number, Integer), ×(Integer, Number), swap, swap)";
   holds "iso(Two, Bits, map((0, false), (1, true)), map((false, 0), (true, 1)))";
@@ -2347,7 +2396,7 @@ let between_sets () =
   wrong "iso(Integer, Integer, double, half)" "g does not give a member of A for Number 1";
   wrong "injective(Integer, {0, 1, 2}, fn(x, mod(x, 3)))" "f gives the same for both parts of tuple (0, 3)";
   wrong "surjective(Two, Two, fn(x, 0), id)" "f does not undo g for Number 1";
-  (* What cannot be decided: a warning as a claim, and an error as a value *)
+  (* What cannot be decided is an error, as a claim and as a value. *)
   open_ "injective(Number, Number, fn(x, x(*)(x)(*)(x)))" "the claim injective is not proven: different members give different results";
   let undecided src what =
     let _, r, _ = both src in
@@ -2383,7 +2432,7 @@ let characters () =
   let open_ t law = rejected (defs ^ proof t law) "this proof has a gap" in
   let no t law why = rejected (defs ^ proof t law) ("the law does not hold for " ^ why) in
   let claim c = passed (defs ^ "claim(" ^ c ^ ")") "" in
-  let warns c = warned (defs ^ "claim(" ^ c ^ ")") "is not proven" "" in
+  let warns c = rejected (defs ^ "claim(" ^ c ^ ")") "is not proven" in
   claim "iso(Char, Code, code, char)";
   claim "iso(Code, Char, char, code)";
   claim "iso(Upper, Lower, fn(c, char(code(c)(+)(32))), fn(c, char(code(c)(-)(32))))";
@@ -4293,7 +4342,7 @@ let list_induction () =
   passed (defs ^ "claim(NatTrans(Axm, Axm, (List, fmap), (List, fn(f, fn(xs, lmap(f, xs)))), fn(a, id)))") "";
   passed (defs ^ "claim(NatTrans(Axm, Axm, (List, fmap), (List, fmap), fn(a, same)))") "";
   rejected (defs ^ "claim(Functor(Axm, Axm, List, twice))") "fmap does not keep the identity";
-  warned (defs ^ "claim(NatTrans(Axm, Axm, (List, fmap), (List, fmap), fn(a, rev)))") "naturality" "";
+  rejected (defs ^ "claim(NatTrans(Axm, Axm, (List, fmap), (List, fmap), fn(a, rev)))") "naturality";
   (* Generated: what is proven holds for the lists that are tried here. *)
   Random.init 59;
   let pick l = List.nth l (Random.int (List.length l)) in
@@ -4360,7 +4409,7 @@ let quotients () =
     "cong => fn(n, fn((x, y), mod(x - y, n) = 0))\nZ12 => Integer / cong(12)\nhour => class(Z12)\n\
      plus => lift(×(Z12, Z12), fn((a, b), hour(a + b)))\ntimes => lift(×(Z12, Z12), fn((a, b), hour(a * b)))\n" ^ body
   in
-  let ok body = passed (clock body) and no body = rejected (clock body) and maybe body = warned (clock body) in
+  let ok body = passed (clock body) and no body = rejected (clock body) in
   ok "(hour(17) = hour(5), hour(17) = hour(6), hour(-7) = hour(5))" "(true, false, true)";
   ok "((hour(9) plus hour(5)) = hour(2), (hour(9) times hour(5)) = hour(9))" "(true, true)";
   ok "(hour(5)(17), hour(5)(6), hour(5)(\"a\"), hour(5)(1 / 2), hour(5)(hour(5)))" "(true, false, false, false, false)";
@@ -4422,10 +4471,10 @@ let quotients () =
   ok "lift(Z12, fn(x, hour(x) plus hour(1)))(hour(12)) = hour(1)" "true";
   no "lift(Integer, neg)" "`lift` expects a quotient, or a product with a quotient in it, got function Integer";
   no "lift(Z12, 5)" "`lift` expects a function, got Number 5";
-  (* It is not found that this is wrong. Then the answer depends on the member. *)
-  let first body = warned (ratio "(a / b) = (c / d)" body) "`lift`: it is not proven that this function gives the same result" in
-  first "let(up => lift(Ratio, fst), (up(ratio(2, 4)), up(ratio(1, 2))))" "(2, 1)";
-  maybe "lift(Z12, fn(x, let(f => fn(n, if(n = 0, 0, f(n - 1))), f(abs(x)))))(hour(3))" "`lift`: it is not proven" "0";
+  (* It is wrong, but that is not found. *)
+  let first body = rejected (ratio "(a / b) = (c / d)" body) "`lift`: it is not proven that this function gives the same result" in
+  first "let(up => lift(Ratio, fst), (up(ratio(2, 4)), up(ratio(1, 2))))";
+  no "lift(Z12, fn(x, let(f => fn(n, if(n = 0, 0, f(n - 1))), f(abs(x)))))(hour(3))" "`lift`: it is not proven";
   (* Finite sets *)
   passed "Q => {0, 1, 2, 3} / fn((x, y), mod(x - y, 2) = 0)\n\n(class(Q)(0) = class(Q)(2), lift(Q, fn(x, (x * 2) - (x * 2)))(class(Q)(3)))"
     "(true, 0)";
@@ -4467,7 +4516,7 @@ let quotients () =
     "[true, true]";
   passed "R => Number / fn((a, b), Integer(a - b))\nt => class(R)\nadd => lift(×(R, R), fn((a, b), t(a + b)))\ninverse(R, add, t(0))(t(1 / 3)) = t(2 / 3)" "true";
   (* It is wrong, but that is not found. *)
-  warned "R => Number / fn((a, b), Integer(a - b))\nt => class(R)\nlift(×(R, R), fn((a, b), t(a * b)))(t(0), t(1 / 2)) = t(0)" "it is not proven that this function" "true";
+  rejected "R => Number / fn((a, b), Integer(a - b))\nt => class(R)\nlift(×(R, R), fn((a, b), t(a * b)))(t(0), t(1 / 2)) = t(0)" "it is not proven that this function";
   (* Laws about members *)
   ok "proof(x => Integer, hour(x) = hour(x + 12))" "Theorem";
   no "proof(x => Integer, hour(x) = hour(x + 6))" "the law does not hold for";
@@ -4556,7 +4605,7 @@ let products () =
   rejected (ratio "claim(Group(Ratio, times, one), 1)") "the claim Group is false: there is no inverse for";
   rejected (ratio ~product:"ratio(a * c, 2 * b * d)" "claim(Monoid(Ratio, times, one), 1)") "the identity is not neutral";
   (* It is not found that this one is wrong. *)
-  warned (ratio ~product:"ratio(a + c, b * d)" "1") "it is not proven that this function gives the same result" "1";
+  rejected (ratio ~product:"ratio(a + c, b * d)" "1") "it is not proven that this function gives the same result";
   rejected (ratio "lift(Ratio, fn((a, b), a + b))") "different results";
   (* The solution has to be made of members: 1 / 3 is no whole number. *)
   let whole body =
@@ -5700,7 +5749,7 @@ let () =
     (parts 6 "random" (fun part -> random ~part 30_000)
     @ parts 2 "random_library" (fun part -> random ~library:true ~part 6_000)
     @ [ ("random_deferred", random ~own:true 1_500); ("recursive_types", recursive_types); ("induction", induction); ("lemmas", lemmas);
-      ("fixtures", fixtures); ("infix", infix); ("ranges", ranges); ("proofs", proofs);
+      ("fixtures", fixtures); ("obligations", obligations); ("infix", infix); ("ranges", ranges); ("proofs", proofs);
       ("contradictions", contradictions); ("infinities", infinities); ("subtypes", subtypes);
       ("laws_of_types", laws_of_types); ("membership", membership); ("polynomials", polynomials);
       ("comparisons", comparisons); ("integers", integers); ("solutions", solutions); ("claims", claims);

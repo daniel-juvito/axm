@@ -10,6 +10,21 @@ let not_proven what =
   if what <> "" then "this proof has a gap: " ^ what
   else "this proof has a gap" ^ match !Subtype.progress with Some s -> ": " ^ s | None -> ""
 
+let open_claim name laws =
+  Printf.sprintf "the claim %s is not proven: %s; a `proof` of that, before this claim, can help" name laws
+
+(* Why f(x, y, z) or sum(f, xs) means nothing, if f is claimed to be associative
+   or transitive on a type that does not have all of x, y and z. *)
+let outside_claim how count =
+  match how with
+  | `Sum -> "`sum` needs a monoid, but the elements are not in the type of the claim"
+  | `Chain -> Printf.sprintf "%d arguments are in a chain, but they are not in the type of the claim" count
+  | `Fold -> Printf.sprintf "%d arguments are folded, but they are not in the type of the claim" count
+
+let not_in_domain v domain laws = Printf.sprintf "%s is not proven to be in the domain %s%s" v domain laws
+
+let lift_not_proven = "`lift`: it is not proven that this function gives the same result for equal classes"
+
 let false_step = "a step of this proof is false"
 let no_step v = "a step of a proof is a claim or a Theorem, got " ^ v
 
@@ -574,7 +589,7 @@ let claimed ~bound (l : Ast.t) (r : Ast.t) =
 
 (* A function that a claim allows to take more than two arguments: on which set
    of the structure, whether it is a relation, and what its identity is. *)
-type fold = { operation : string; on : string; relation : bool; identity : Ast.t option }
+type fold = { operation : string; on : string; type_ : Ast.t; relation : bool; identity : Ast.t option }
 
 let folds ~bound l r =
   match claimed ~bound l r with
@@ -596,7 +611,7 @@ let folds ~bound l r =
           let fold on e =
             match e with
             | { Ast.node = Name operation; _ } ->
-              fun id -> Some { operation; on; relation = x = "rel"; identity = List.assoc_opt id named }
+              fun id -> Some { operation; on; type_ = List.assoc on named; relation = x = "rel"; identity = List.assoc_opt id named }
             | _ -> fun _ -> None
           in
           match x with
