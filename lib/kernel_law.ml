@@ -979,8 +979,16 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
     | Some_function i ->
       let a, b, given = Hashtbl.find functions i in
       in_domain a arg;
-      (* If it is not known that two members are the same, the results may differ. *)
-      (match List.find_opt (fun (x, _) -> same_value arg x || (not (has_member arg || has_member x) && equal arg x)) !given with
+      (* If it is not known that two members, or two functions, are the same, the
+         results may differ. *)
+      let rec has_function v =
+        match now v with
+        | Some_function _ | Lambda _ | After _ | Start _ -> true
+        | Parts vs -> List.exists has_function vs
+        | _ -> false
+      in
+      let compared x = not (has_member arg || has_member x || has_function arg || has_function x) in
+      (match List.find_opt (fun (x, _) -> same_value arg x || (compared x && equal arg x)) !given with
        | Some (_, y) -> y
        | None when !wanted <> None -> stuck "a function of a value that is looked for"
        | None when not (!may_ask arg) -> stuck "a new value of a function"
@@ -1431,7 +1439,13 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
       Fun.protect ~finally:(fun () -> in_type := before) (fun () ->
           proving (fun () -> with_gap (fun () -> truth (apply t arg)) || (use_hypotheses (); false)))
     in
-    if not yes then stuck "an argument outside the domain"
+    if not yes then begin
+      (* It can be the result of a recursive function, of which it is not known yet
+         that it is a number. *)
+      let rec look v = match now v with Parts vs -> List.iter look vs | Any i -> ignore (needs i `Number) | _ -> () in
+      look arg;
+      stuck "an argument outside the domain"
+    end
   (* If this is false, a part of how much it fails by is one of the gaps. *)
   and with_gap is_true =
     let before = !signs in

@@ -3956,6 +3956,15 @@ let every_value () =
   rejected (words "run(x) > 1" "ran_on(x)") "";
   rejected (words "run(y) < 1" "ran_on(x)") "";
   rejected (words "sub(Accuracy, fn(e, later(x)(e) < 8))" "sub(Accuracy, fn(e, ran_on(x + e)))") "";
+  (* A law about classes, from what is proven about their members *)
+  let turns claim =
+    Printf.sprintf
+      "let(Mod => Integer / fn((a, b), mod(a - b, 5) = 0), in => class(Mod), Marks => functions(Mod, {true, false}), \
+       member => proof((S => Marks, n => Integer, S(in(n))), or(S(in(n)), n = 0)), \
+       proof((S => Marks, x => Mod, S(x)), %s, member))" claim
+  in
+  passed (turns "or(S(x), x = in(0))") "Theorem";
+  rejected (turns "S(in(0))") "";
   (* claim(f(x) = false, ...) does not say f(x). *)
   let denied claim =
     Printf.sprintf
@@ -4034,6 +4043,16 @@ let real_inverse () =
 let real_sqrt () =
   let lib name = Filename.concat (Sys.getcwd ()) ("../examples/lib/" ^ name) in
   passed (taking (lib "real_sqrt") ^ "\n[square_root_squared = square_root_squared, square_root_nonneg = square_root_squared]") "[true, false]"
+
+(* examples/lib/real_complete.axm. The least upper bound of the fractions with a
+   square below 2 is the root of 2. *)
+let real_complete () =
+  let lib name = Filename.concat (Sys.getcwd ()) ("../examples/lib/" ^ name) in
+  passed
+    (taking (lib "real_complete")
+     ^ "\nroot2 => sup(fn(q, or(q < 0, (q * q) < 2)), 0, 2)(1 / 100)\n\
+        [(root2 * root2) < 2, 2 < ((root2 + (1 / 100)) * (root2 + (1 / 100))), complete = complete, complete = least_upper_bound]")
+    "[true, true, true, false]"
 
 (* examples/lib/quantum.axm *)
 let quantum () =
@@ -6142,6 +6161,17 @@ let kernel_check () =
      width => fn((w, n), if(n = 0, w, width(w / 2, n - 1))), \
      halvings => fn((w, k), if(or(not(1 < w), k = 0), 0, 1 + halvings(w / 2, k - 1))), \
      proof((k => Nat, w => Pos, not((k + 1) < w)), not(1 < width(w, halvings(w, k)))))" ~plain:[] ~checked:[];
+  (* A result of a recursive function, and a function, as the argument of an unknown one *)
+  let sets =
+    "let(Nat => fn(n, and(Integer(n), not(n < 0))), Test => functions(Number, {true, false}), F => functions(Number, Number), Set => functions(F, {true, false}), \
+     go => fn((c, x, n), if(n = 0, x, go(c, if(c(x + n), x + n, x), n - 1))), \
+     Has => fn((T, p), sub(F, fn(f, or(not(T(f)), p < f(0))))), "
+  in
+  gives (sets ^ "proof((n => Nat, c => Test, x => Number, c(x)), c(go(c, x, n))))") ~plain:[] ~checked:[];
+  gives (sets ^ "proof((T => Set, f => F, Has(T, 1), T(f)), 0 < f(0)))") ~plain:[] ~checked:[];
+  gives (sets ^ "proof((T => Set, Has(T, 1)), Has(T, 0)))") ~plain:[] ~checked:[];
+  gives (sets ^ "proof((T => Set, Has(T, 0)), Has(T, 1)))") ~plain:[ "rejected: " ] ~checked:[ "rejected: " ];
+  gives (sets ^ "proof((T => Set, f => F, g => F, T(f)), T(g)))") ~plain:[ "rejected: " ] ~checked:[ "rejected: " ];
   (* What follows from an assumption is checked too. *)
   let slow = "let(Nat => fn(n, and(Integer(n), not(n < 0))), up => fn(n, if(n = 0, 0, (n * n * n) + up(n - 1))), to => fn(n, if(n = 0, 0, n + to(n - 1))), " in
   let note = "this is an assumption, not an axiom" in
@@ -6338,7 +6368,7 @@ let () =
       ("alphabets", alphabets); ("unknown_lists", unknown_lists);
       ("list_induction", list_induction); ("steps", steps); ("nested", nested); ("theorems", theorems); ("assumptions", assumptions); ("products", products); ("trials", trials); ("kernel", kernel); ("kernel_laws", kernel_laws); ("kernel_induction", kernel_induction); ("kernel_structures", kernel_structures); ("kernel_check", kernel_check);
       ("squares", squares); ("hypercomplex", hypercomplex); ("derivatives", derivatives);
-      ("geometry", geometry); ("quantum", quantum); ("reals", reals); ("real_laws", real_laws); ("real_inverse", real_inverse); ("real_sqrt", real_sqrt); ("every_function", every_function); ("every_value", every_value); ("series", series); ("linear", linear); ("algebraic", algebraic); ("long_loops", long_loops);
+      ("geometry", geometry); ("quantum", quantum); ("reals", reals); ("real_laws", real_laws); ("real_inverse", real_inverse); ("real_sqrt", real_sqrt); ("real_complete", real_complete); ("every_function", every_function); ("every_value", every_value); ("series", series); ("linear", linear); ("algebraic", algebraic); ("long_loops", long_loops);
       ("infinitesimals", infinitesimals);
       ("random_loops", fun () -> random_loops 250); ("deferred", deferred) ]);
   finish "check"
