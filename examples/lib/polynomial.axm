@@ -1,0 +1,80 @@
+-- Polynomials with fractions as coefficients: a + bx + cx² is the list [a, b, c].
+-- There is no 0 at the end of the list, so 0 is [], and two polynomials are equal
+-- if their lists are. Every function here gives such a list, if it gets such lists.
+-- `trim` makes one out of any list.
+--
+--   [1, 1] times [-1, 1]              [-1, 0, 1]        (1 + x)(x - 1) = x² - 1
+--   divide([-1, 0, 1], [1, 1])        ([-1, 1], [])     no remainder
+--   common([-1, 0, 1], [1, 2, 1])     [1, 1]            both can be divided by x + 1
+--
+-- series.axm has infinite sums as well, where `=` cannot be used.
+let(
+  Numbers  => List(Number),
+
+  -- ---- lists that may end in 0 ----
+
+  add    => fn((p, q), if(p = [], q, if(q = [], p,
+              [head(p) + head(q)] ++ add(tail(p), tail(q))))),
+  scale  => fn((c, p), if(p = [], [], [c * head(p)] ++ scale(c, tail(p)))),
+  mul    => fn((p, q), if(p = [], [], add(scale(head(p), q), [0] ++ mul(tail(p), q)))),
+  trim   => fn(p, if(p = [], [], let(
+              rest => trim(tail(p)),
+              if((rest = []) and (head(p) = 0), [], [head(p)] ++ rest)))),
+
+  -- ---- polynomials ----
+
+  Polynomial  => fn(p, and(Numbers(p), trim(p) = p)),
+
+  -- The value where x is this number
+  value     => fn((p, x), if(p = [], 0, head(p) + (x * value(tail(p), x)))),
+
+  plus      => fn((p, q), trim(add(p, q))),
+  minus     => fn((p, q), trim(add(p, scale(-1, q)))),
+  times     => fn((p, q), trim(mul(p, q))),
+  multiple  => fn((c, p), trim(scale(c, p))),
+
+  -- The coefficient of the highest power of x, and of the lowest that is there.
+  -- Both are 0 if the polynomial is 0.
+  leading   => fn(p, if(p = [], 0, if(tail(p) = [], head(p), leading(tail(p))))),
+  lowest    => fn(p, if(p = [], 0, if(head(p) = 0, lowest(tail(p)), head(p)))),
+  -- x^n p
+  shift     => fn((n, p), if(n = 0, p, [0] ++ shift(n - 1, p))),
+
+  -- (d, r) with p = dq + r, where r is shorter than q. For q = 0 it is a division
+  -- by zero.
+  divide    => fn((p, q), divide_on(q, 1 / leading(q), [], p)),
+  divide_on => fn((q, c, d, r), if(len(r) < len(q), (d, r), let(
+                 part => shift(len(r) - len(q), [c * leading(r)]),
+                 divide_on(q, c, d plus part, r minus (part times q))))),
+
+  -- The longest polynomial that divides both, by Euclid, with 1 as its leading
+  -- coefficient. It is 0 if both are.
+  common    => fn((p, q), if(q = [],
+                 if(p = [], [], multiple(1 / leading(p), p)),
+                 common(q, snd(divide(p, q))))),
+
+  -- ---- why this is right ----
+
+  -- The value of the result is the result for the values, at every x and for
+  -- polynomials of any length.
+  trim_value   => proof((p => Numbers, x => Number), value(trim(p), x) = value(p, x)),
+  scale_value  => proof((c => Number, p => Numbers, x => Number), value(scale(c, p), x) = (c * value(p, x))),
+  add_value    => proof((p => Numbers, q => Numbers, x => Number), value(add(p, q), x) = (value(p, x) + value(q, x))),
+
+  -- For products this is one step of the induction: if `m` is right as the product
+  -- of p and q, then what `mul` makes of it is right for one coefficient more. The
+  -- checker does not yet put these steps together to a law about `mul`.
+  mul_step     => proof((a => Number, p => Numbers, q => Numbers, m => Numbers, x => Number,
+                         value(m, x) = (value(p, x) * value(q, x))),
+                    value(add(scale(a, q), [0] ++ m), x) = (value([a] ++ p, x) * value(q, x)),
+                    (add_value(scale(a, q), [0] ++ m, x), scale_value(a, q, x))),
+
+  add_commutes    => proof((p => Numbers, q => Numbers), add(p, q) = add(q, p)),
+  add_associates  => proof((p => Numbers, q => Numbers, r => Numbers), add(add(p, q), r) = add(p, add(q, r))),
+  trim_once       => proof((p => Numbers), trim(trim(p)) = trim(p)),
+
+  export(
+    Polynomial, trim, value, plus, minus, times, multiple, leading, lowest, shift, divide, common,
+    trim_value, scale_value, add_value, mul_step, add_commutes, add_associates, trim_once
+  )
+)
