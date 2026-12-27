@@ -79,6 +79,13 @@ let substitute i e (p : t) =
     (fun m x acc -> add acc (mul (term (List.remove_assoc i m) x) (power e (exponent i m))))
     p zero
 
+(* The q in p = q * (variable i - e) + substitute i e p *)
+let quotient i e (p : t) =
+  let rec powers n =  (* (x^n - e^n) / (x - e) *)
+    if n = 0 then zero else add (mul e (powers (n - 1))) (power (variable i) (n - 1))
+  in
+  M.fold (fun m x acc -> add acc (mul (term (List.remove_assoc i m) x) (powers (exponent i m)))) p zero
+
 (* The polynomial with 1/e in place of variable i, times e^n, and n, which is
    the degree in that variable. *)
 let clear i e (p : t) =
@@ -105,7 +112,7 @@ let linear_in i (p : t) =
   else Some (M.fold (fun m q acc -> add acc (term (List.remove_assoc i m) q)) a zero, b)
 
 (* p as a sum of squares c * l^2 with each c > 0, and a constant k. The result
-   has each l, which is linear, and k. This completes the square for one
+   has each c and l, which is linear, and k. This completes the square for one
    variable after the other. If p has degree 2 and is never below some number,
    this finds the squares, and k is the least value of p. Otherwise the result
    is None. *)
@@ -124,7 +131,7 @@ let squares (p : t) =
           | _ -> acc
         in
         let l = M.fold half p (variable i) in
-        go (l :: ls) (sub p (scale c (mul l l)))
+        go ((c, l) :: ls) (sub p (scale c (mul l l)))
   in
   let degree m = List.fold_left (fun d (_, n) -> d + n) 0 m in
   let degrees = M.fold (fun m _ d -> max d (degree m)) p 0 in

@@ -1,6 +1,6 @@
 open Axm
 
-let () = Trial.start ()
+let () = Trial.start (); Records.start ()
 
 let failures = ref 0
 let total = ref 0
@@ -12,10 +12,12 @@ let check name ok detail =
     Printf.printf "FAIL %s\n     %s\n" name (detail ())
   end
 
-(* What Trial found in this process. *)
+(* What Trial and Records found in this process. *)
 let conclude name =
   Trial.report name;
-  List.iteri (fun i w -> if i < 20 then check "proven" false (fun () -> w)) (List.rev !Trial.wrong)
+  Records.report name;
+  List.iteri (fun i w -> if i < 20 then check "proven" false (fun () -> w)) (List.rev !Trial.wrong);
+  List.iteri (fun i w -> if i < 20 then check "reason" false (fun () -> w)) (List.rev !Records.wrong)
 
 let finish suite =
   conclude suite;
