@@ -1767,7 +1767,7 @@ A proof has to start somewhere. This is all that the kernel (section 8) takes as
 
 A program cannot add to this list. That would make it easy to prove something false. What a program wants to assume goes into the assumption of a `proof`, and then it stays part of the `Theorem`.
 
-These rules are inside the kernel, because every proof needs them. There is no other axiom yet. If a later part of axm needs one, such as the completeness of the real numbers, it comes with axm itself and has to be imported, and a `Theorem` says which of them it uses.
+These rules are inside the kernel, because every proof needs them. There is no other axiom yet. If a later part of axm needs one, such as the completeness of the real numbers, it comes with axm itself and has to be imported, and a `Theorem` says which of them it uses. A new axiom is only added by a pull request to the repository of axm, so the list stays short and everyone can see where each one comes from.
 
 These parts of axm have to be right for that as well: the kernel itself (`lib/kernel.ml` and `lib/kernel_law.ml`), what reads the program for it (`lib/proven.ml` and the evaluation of the checker), the definitions of the structures (`lib/structure.ml`), the parser, and the exact arithmetic of the library GMP. The part that looks for proofs does not. If it is wrong, the kernel does not follow, and `axm check` says so. When a program runs without `axm check`, the kernel is not asked, and the search has to be right too. The tests compare both with the interpreter, for many values.
 
