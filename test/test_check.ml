@@ -3864,7 +3864,20 @@ let every_value () =
   passed (real "plus(plus(x, y), z) = plus(x, plus(y, z))") "Theorem";
   rejected (real "plus(x, y) = plus(x, z)") "this proof has a gap";
   rejected (Printf.sprintf "let(%sReal => Regular / same, lift(Real, fn(x, x(1))))" defs) "gives the same result for equal classes";
-  rejected (Printf.sprintf "let(%sApprox / same)" defs) "reflexivity"
+  rejected (Printf.sprintf "let(%sApprox / same)" defs) "reflexivity";
+  (* A theorem for all values, as a step *)
+  let near_enough = "close => proof((x => Regular, d => Accuracy, e => Accuracy), near(d + e)(x(d), x(e / 2) + 0), (0 < (e / 2))), " in
+  let by claim = Printf.sprintf "let(%s%sproof((x => Regular), %s, (sub(×(Accuracy, Accuracy), fn((d, e), close(x, d, e))))))" defs near_enough claim in
+  passed (by "same(x, fn(e, x(e / 2)))") "Theorem";
+  rejected (by "same(x, fn(e, x(e / 2) + 1))") "";
+  (* What is proven about the members, for a law about their classes. A step in
+     a function that is lifted says that its result is a member. *)
+  let squares =
+    "Pair => ×(Number, Number), like => fn((p, q), and(fst(p) = fst(q), 0 = 0)), P => Pair / like, \
+     fine => proof((p => Pair), Pair((fst(p), 0))), "
+  in
+  passed (Printf.sprintf "let(%sf => lift(P, fn(p, claim(fine(p), class(P)((fst(p), 0))))), proof((x => P), f(f(x)) = f(x)))" squares) "Theorem";
+  rejected (Printf.sprintf "let(%slift(P, fn(p, claim(fine(p), snd(p)))))" squares) "`lift`"
 
 (* examples/lib/real.axm, and what its theorems need from the prover. The library
    is proven again for each program that takes it, so these are few. *)
@@ -3894,9 +3907,6 @@ let reals () =
   let sum near_enough steps =
     Printf.sprintf "%sproof((a => Number, b => Number, x => Number, y => Number, near(1)(a, x), near(1)(b, y)), near(%s)(a + b, x + y)%s)" defs near_enough steps
   in
-  passed
-    (defs ^ "let(one => real(rational(1)), [plus(one, one) = real(rational(2)), one = zero, plus(one, negative(one)) = zero, one = real(fn(e, 1 + e))])")
-    "[true, false, true, true]";
   passed (sum "2" ", add_near(a, b, x, y, 2)") "Theorem";
   rejected (sum "1" "") "the law does not hold for";
   (* An inequality between products, together with another one *)
@@ -3904,6 +3914,16 @@ let reals () =
   holds "proof((p => Number, q => Number, a => Number, b => Number, not(p < (q * a)), not((q * a) < (q * b))), not(p < (q * b)))";
   holds "proof((a => Number, b => Number, x => Number, not(((a * x) - (a * b)) < 0), not((a * b) < (b * b))), not((a * x) < (b * b)))";
   rejected "proof((p => Number, q => Number, a => Number, b => Number, not(p < (q * a)), not((q * a) < (q * b))), p > (q * b))" "the law does not hold for"
+
+(* examples/lib/real_laws.axm. It takes some seconds to prove, so this is one program. *)
+let real_laws () =
+  let lib = Filename.concat (Sys.getcwd ()) "../examples/lib/real_laws" in
+  passed
+    (taking lib
+     ^ "\ntwo => plus(one, one)\n\
+        [two = one, two = plus(two, zero), plus(one, negative(one)) = zero, times(two, zero) = zero, times(two, one) = plus(one, one), \
+         times(two, real(fn(e, 1 / 2))) = one]")
+    "[false, true, true, true, true, true]"
 
 (* examples/lib/quantum.axm *)
 let quantum () =
@@ -5144,6 +5164,8 @@ let assumptions () =
   (* The claims next to it *)
   let p = "P => fn(x, ≠(x(*)(x)(*)(x), 27000000))\n" in
   rejected (p ^ "claim(assumption(x => Number, P(x)), =(P(300), false), 1)") "this assumption is false: the law does not hold for Number 300";
+  (* A function that claims it does not hide it from a proof. *)
+  rejected (square ^ "g => fn(n, claim(square(n), n))\nproof(n => Nat, g(n) = n)") gap;
   (* How it is written *)
   rejected "assumption(x => Number, x = x, x = x)" "`assumption` takes conditions and a claim";
   rejected "assumption => 1" "`assumption` is reserved";
@@ -6110,6 +6132,6 @@ let () =
       ("alphabets", alphabets); ("unknown_lists", unknown_lists);
       ("list_induction", list_induction); ("steps", steps); ("nested", nested); ("theorems", theorems); ("assumptions", assumptions); ("products", products); ("trials", trials); ("kernel", kernel); ("kernel_laws", kernel_laws); ("kernel_induction", kernel_induction); ("kernel_structures", kernel_structures); ("kernel_check", kernel_check);
       ("squares", squares); ("hypercomplex", hypercomplex); ("derivatives", derivatives); ("infinitesimals", infinitesimals);
-      ("geometry", geometry); ("quantum", quantum); ("reals", reals); ("every_function", every_function); ("every_value", every_value); ("series", series); ("linear", linear); ("long_loops", long_loops);
+      ("geometry", geometry); ("quantum", quantum); ("reals", reals); ("real_laws", real_laws); ("every_function", every_function); ("every_value", every_value); ("series", series); ("linear", linear); ("long_loops", long_loops);
       ("random_loops", fun () -> random_loops 250); ("deferred", deferred) ]);
   finish "check"

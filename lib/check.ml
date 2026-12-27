@@ -3572,7 +3572,7 @@ and predicates st : v Subtype.world =
           Some (`Quotient (s, r, proven))
         | Builtin { name = "class"; arg = Some (Tuple [ q; x ]) } -> Some (`Class (q, x))
         | Builtin { name = "theorem"; arg = Some (Tuple (set :: statement :: _)) } as thm ->
-          Some (`Theorem (set, statement, fun () -> st.used <- assumptions thm @ st.used))
+          Some (`Theorem (set, statement, match assumptions thm with [] -> None | thms -> Some (fun () -> st.used <- thms @ st.used)))
         | Builtin { name = "class"; arg = Some q } -> Some (`Class_of q)
         | Builtin { name = "lift"; arg = Some (Tuple [ a; f ]) } -> Some (`Lift (a, f))
         | List ([], End) -> Some `Empty

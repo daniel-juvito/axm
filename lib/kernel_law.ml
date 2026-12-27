@@ -163,6 +163,7 @@ let max_steps = 20_000  (* of one run *)
 let max_choices = 100  (* in one run *)
 let max_all_steps = 1_000_000  (* of all runs for one law *)
 let max_values = 8  (* for which a hypothesis is used *)
+let max_cancelled = 20  (* terms, for one division *)
 let max_tried = 100  (* values, where one has to be found *)
 let max_calls = 20  (* of one function inside itself *)
 
@@ -228,6 +229,7 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
   let may_ask = ref (fun _ -> true) in
   (* Is this law true for every value of this type? *)
   let hypotheses : (f value * f value * bool) list ref = ref [] in
+  let examples = ref [] in  (* for which laws like these are not true *)
   let gaps = ref [] in  (* parts of how much something fails by *)
   let lists : (int, f part) Hashtbl.t = Hashtbl.create 8 in
   (* What a recursive function gave, or what it gives where the law is taken to
@@ -256,6 +258,24 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
     let term m c = mul (add_term (List.remove_assoc i m) c M.empty) (power (n - degree i m)) in
     (M.fold (fun m c sum -> add sum (term m c)) p M.empty, n)
   in
+  (* The same number without variable i, the inverse of q, if q can be cancelled.
+     i * q is 1, so p - c * (i * q - 1) is p, whatever c is. *)
+  let cancel (q, i) p =
+    let total m = List.fold_left (fun n (_, k) -> n + k) 0 m in
+    let largest p =
+      M.fold (fun m c found -> match found with Some (n, _) when total n > total m -> found | _ -> Some (m, c)) p None
+    in
+    let one_less = minus (mul (variable i) q) (constant Q.one) in
+    let rec go n p =
+      match largest (M.filter (fun m _ -> degree i m > 0) p), largest q with
+      | None, _ -> Some p
+      | Some (m, a), Some (top, c) when n > 0 && List.for_all (fun (j, k) -> degree j m >= k) ((i, 1) :: top) ->
+        let rest = List.filter_map (fun (j, k) -> match k - degree j ((i, 1) :: top) with 0 -> None | k -> Some (j, k)) m in
+        go (n - 1) (minus p (mul (add_term rest (Q.div a c) M.empty) one_less))
+      | _ -> None
+    in
+    go max_cancelled p
+  in
   (* -1, 0 or 1 *)
   let rec sign p =
     spend ();
@@ -269,10 +289,13 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
         let follows s = learn [ (if s = 0 then (Zero, p) else if s < 0 then negative p else positive p) ]; s in
         let s =
           match List.find_opt (fun (_, i) -> Set.mem i (variables p)) !inverses with
-          | Some ((q, _) as inverse) ->
-            let p', n = clear inverse p in
-            let s = sign p' in
-            follows (if n mod 2 = 0 then s else s * sign q)
+          | Some ((q, _) as inverse) -> (
+            match cancel inverse p with
+            | Some p' -> follows (sign p')
+            | None ->
+              let p', n = clear inverse p in
+              let s = sign p' in
+              follows (if n mod 2 = 0 then s else s * sign q))
           | None -> (
             match factors p with
             | (i, n) :: more, rest when more <> [] || n > 1 || to_constant rest = None ->
@@ -889,7 +912,10 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
         let claim = function
           | Ast.Claim (_, l, r) ->
             let l = eval scope l in
-            if not (equal l (eval scope r)) then stuck "a claim that may be false"
+            if not (with_gap (fun () -> equal l (eval scope r))) then begin
+              use_hypotheses ();
+              stuck "a claim that may be false"
+            end
           | _ -> stuck "a let"
         in
         List.iter claim items;
@@ -1008,6 +1034,7 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
           (is_kind i (unique ()) (fun () ->
                Hashtbl.replace functions n (a, b, ref []);
                Some_function n))
+      | Some_function i when (let a', b', _ = Hashtbl.find functions i in same_value a a' && same_value b b') -> Truth true
       | (Lambda _ | Known _ | Some_function _ | After _ | Map _ | Operation _ | Restricted _) as f -> for_all a (fun x -> truth (apply b (apply f x))); Truth true
       | _ -> stuck "a value as a function")
     | Known f -> (
@@ -1391,7 +1418,7 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
   and for_all t is_true =
     separately (fun () ->
         let x = anything () in
-        if is_member t x && not (with_gap (fun () -> is_true x)) then begin
+        if is_member t x && not (examples := x :: !examples; with_gap (fun () -> is_true x)) then begin
           use_hypotheses ();
           stuck "it may be false inside"
         end)
@@ -1419,15 +1446,16 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
     yes
   (* sub(t, law): in one case it is true. In the other there is a value of type
      t for which the law is not true. *)
+  and known_for_all t law = List.find_opt (fun (t', law', _) -> same_value t t' && same_value law law') !hypotheses
   and is_true_for_all t law =
-    match List.find_opt (fun (t', law', _) -> same_value t t' && same_value law law') !hypotheses with
+    match known_for_all t law with
     | Some (_, _, yes) -> yes
     | None ->
       let yes = choose [ []; [] ] = 0 in
       hypotheses := (t, law, yes) :: !hypotheses;
       if not (yes || !in_type || !assuming) then begin
         let x = anything () in
-        if not (is_member t x) || with_gap (fun () -> truth (apply law x)) then raise No_such_value
+        if not (is_member t x) || (examples := x :: !examples; with_gap (fun () -> truth (apply law x))) then raise No_such_value
       end;
       yes
   (* Uses the hypotheses that are true for values that functions were asked for,
@@ -1439,7 +1467,8 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
     if true_ones <> [] && not !trying then begin
       let add_new xs x = if List.exists (same_value x) xs then xs else xs @ [ x ] in
       let given () = Hashtbl.fold (fun _ (_, _, given) xs -> List.rev_map fst !given @ xs) functions [] in
-      let asked = List.fold_left add_new [] (List.concat_map items (given ())) in
+      let examples = List.fold_left add_new [] (List.concat_map items !examples) in
+      let asked = List.fold_left add_new examples (List.concat_map items (given ())) in
       let asked = List.filteri (fun i _ -> i < max_values) asked in
       let attempt f = try Some (f ()) with Stuck _ -> None in
       let use values is_wanted (t, law, _) =
@@ -1459,12 +1488,18 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
         (* One by one, because fewer conditions are easier to refute *)
         List.iter
           (fun hypothesis ->
-            match use values is_wanted hypothesis with [] -> () | facts -> ignore (choose [ facts ]))
+            let is_new (r, p) =
+              (match to_constant p with Some q -> Q.sign q > 0 || (r = Negative && Q.sign q = 0) | None -> true)
+              && not (List.exists (fun (r', q) -> r = r' && same_poly p q) !facts)
+            in
+            match List.filter is_new (use values is_wanted hypothesis) with [] -> () | facts -> ignore (choose [ facts ]))
           true_ones
       in
       trying := true;
       may_ask := (fun _ -> false);
-      all asked (fun _ -> true);
+      (* The examples alone are often enough. *)
+      if examples <> [] then all examples (fun _ -> true);
+      all asked (fun xs -> not (List.for_all (fun x -> List.memq x examples) xs));
       may_ask := (fun x -> List.exists (same_value x) gaps);
       (* A gap can be equal to another value in this case, so this is about where it comes from. *)
       let is_gap x = List.memq x gaps in
@@ -1484,6 +1519,7 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
       | Lambda (ps, body, scope) -> from_body yes ps body scope arg
       | Known g as f -> (
         match read g with
+        | Theorem (t, law) when yes && truth (apply (known t) arg) -> from_call yes (known law) arg
         | Function (ps, body, outside) when not (recursive g) -> from_body yes ps body { vars = []; outside; is_ours = false } arg
         | _ -> value yes (apply f arg))
       | f -> value yes (apply f arg)
@@ -1721,7 +1757,7 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
       | Common (t :: conditions), Map ([], None) ->
         ignore (find_value t (List.map (fun c y -> truth (apply c y)) conditions));
         Truth false
-      | a, b when not !trying -> Truth (is_true_for_all a b)
+      | a, b when not !trying || known_for_all a b <> None -> Truth (is_true_for_all a b)
       | a, b -> for_all a (fun x -> truth (apply b x)); Truth true)
     | ("just" | "ok" | "err" | "left" | "right"), v, _ -> Tag (name, v)
     | "tag", Tag (s, _), _ -> text s
