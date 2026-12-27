@@ -113,7 +113,7 @@ set      = "set" "(" [ args ] ")" ;           (* same as { ... } *)
 - `export(x, y)` gives a Theory, with the names `x` and `y` as texts. It takes only names, each once. **[D17]**
 - `import("m" => M(f, g), body)` is a `let` with the value of the file as `M`, and `f => M("f")` and `g => M("g")`. A file is always written with `=>`, so a pair as the body needs brackets: `import("m" => M, (a => b))`. **[D14]**
 - The files of an `import` are read before the program runs. `open(expr)` is an effect, whatever the path is. **[D14]**
-- `fn let claim proof map set defer if get import export open true false _` are reserved and cannot be bound. **[D12]**
+- `fn let claim proof assumption map set defer if get import export open true false _` are reserved and cannot be bound. **[D12]**
 
 ## Decisions
 
@@ -138,6 +138,7 @@ set      = "set" "(" [ args ] ")" ;           (* same as { ... } *)
 | D17 | **Decided.** `export(x, y)` takes names and gives a Theory, a kind of value of its own. | It says what a library is for, and writes each name once. A name that is not there is always an error. | `map("x" => x, "y" => y)`, which has each name twice, and is a set if all values are `true`. `module(x, y)`; `Module` is already a structure of algebra. |
 | D18 | **Decided.** `proof((x => T, p), claim, steps)` has the three parts of a proof, and its value is a `Theorem`. | It reads as mathematics: let `x` be in `T` with `p`; then the claim, because of the steps. | `proof(T, fn(x, assume(p, claim(step, body))))`, which needs three forms. The claim first; then its variables come before the place where they are bound. |
 | D19 | **Decided.** A parameter whose argument may never be needed is written `defer(x)` in the `fn`. The call does not show it, and messages show the function as `fn((c, defer(a)), ...)`. `if` stays a special form, because it is how a program decides. | A program can have its own functions that work like `and` and `or`, and their calls stay short. | `defer(...)` around the argument in every call. Then one that is forgotten makes a recursive function run forever, and the checker does not know in it what the other arguments say. |
+| D20 | **Decided.** `assumption((x => T, p), claim)` is written as `proof` is, without steps. | It is the same kind of statement, so what is assumed today can become a `proof` by changing one word. | `axiom`; axioms are part of axm, and a program cannot add one. A `claim` that is only a warning if it is not proven; then a mistake looks like something that is assumed. |
 
 ## Notation in the spec that is not accepted
 

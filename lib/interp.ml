@@ -213,11 +213,11 @@ let declare ctx m stmts =
     (fun resolve -> List.iter (resolve_stmt resolve) stmts) ();
   checks
 
-(* The lines proof(...) of a session, which are claims too. *)
+(* The lines proof(...) and assumption(...) of a session, which are claims too. *)
 let proofs exprs =
   let is_proof (e : Ast.t) =
     match (Subtype.strip e).node with
-    | Call ({ node = Op "theorem"; _ }, _) -> true
+    | Call ({ node = Op ("theorem" | "assumption"); _ }, _) -> true
     | _ -> false
   in
   List.filter is_proof exprs
@@ -433,7 +433,7 @@ let () =
 let create rt =
   Builtins.register ();
   { rt; modules = Hashtbl.create 8; pos = Ast.no_pos; own = ""; site = Ast.no_pos; depth = 0; waiting = 0;
-    stack = []; laws = []; theorems = [] }
+    stack = []; laws = []; theorems = []; used = [] }
 
 let guard ctx f =
   let failed pos msg =
