@@ -1068,6 +1068,8 @@ let examples () =
   check "graph.axm" (r = (Ok (), "log graph.axm: every claim holds")) (show r);
   let r = go "derivative.axm" in
   check "derivative.axm" (r = (Ok (), "log derivative.axm: every claim holds")) (show r);
+  let r = go "infinitesimal.axm" in
+  check "infinitesimal.axm" (r = (Ok (), "log infinitesimal.axm: every claim holds")) (show r);
   let r = go "geometry.axm" in
   check "geometry.axm" (r = (Ok (), "log geometry.axm: every claim holds")) (show r);
   let r = go "quantum.axm" in
@@ -1176,6 +1178,101 @@ let derivatives () =
       (p "whole({0, 1, 2, 3, 4}, fn((x, y), mod(x(+)(y), 5)), 0, fn((x, y), mod(x(*)(y), 5)), 1)(%d)" n)
       (string_of_int (((n mod 5) + 5) mod 5))
   done
+
+(* examples/lib/polynomial.axm and infinitesimal.axm. Random expressions in ε are
+   also worked out here with a small number in the place of ε. It is so small that
+   the sign of the result is the one for ε. *)
+let infinitesimals () =
+  Random.init 41;
+  let p = Printf.sprintf in
+  let rt, _ = recorder [] in
+  let s = Interp.session (Interp.create rt) in
+  let eval = Interp.eval_source s in
+  let is src want =
+    let r = eval src in
+    check src (r = Ok [ want ]) (fun () -> match r with Ok l -> String.concat ";" l | Error e -> e)
+  in
+  let fails src why =
+    check (src ^ " is an error")
+      (match eval src with Error e -> contains e why | Ok _ -> false)
+      (fun () -> match eval src with Ok l -> String.concat ";" l | Error e -> e)
+  in
+  let import name lib = check (name ^ ": import") (Result.is_ok (eval (taking ~name ("../examples/lib/" ^ lib)))) (fun () -> "it fails") in
+  import "Infinitesimals" "infinitesimal";
+  check "polynomial: import" (Result.is_ok (eval "import(\"../examples/lib/polynomial\" => P)")) (fun () -> "it fails");
+  let number q = p "(%s / %s)" (Z.to_string (Q.num q)) (Z.to_string (Q.den q)) in
+
+  (* Polynomials: a common factor is found, and division gives the rest. *)
+  let list () = List.init (Random.int 5) (fun _ -> Random.int 9 - 4) in
+  let text l = "P(\"trim\")([" ^ String.concat ", " (List.map string_of_int l) ^ "])" in
+  for _ = 1 to 60 do
+    let a = text (list ()) and b = text (list ()) and g = text (list () @ [ 1 ]) in
+    let times x y = p "P(\"times\")(%s, %s)" x y in
+    is (p "let((d, r) => P(\"divide\")(%s, %s), and((P(\"plus\")(%s, r)) = %s, len(r) < len(%s)))" a g (times "d" g) a g) "true";
+    is
+      (p "let(c => P(\"common\")(%s, %s), or(c = [], and(P(\"leading\")(c) = 1, snd(P(\"divide\")(c, %s)) = [], \
+          snd(P(\"divide\")(%s, c)) = [], snd(P(\"divide\")(%s, c)) = [])))"
+         (times a g) (times b g) g (times a g) (times b g))
+      "true"
+  done;
+  fails "P(\"divide\")([1], [])" "division by zero";
+
+  (* Random expressions *)
+  let small = Q.inv (Q.of_bigint (Z.pow (Z.of_int 10) 200)) in
+  let rec term d =
+    if d = 0 then
+      if Random.bool () then ("epsilon", small)
+      else let q = Q.of_ints (Random.int 9 - 4) (1 + Random.int 3) in (p "embed(%s)" (number q), q)
+    else
+      let a, x = term (d - 1) and b, y = term (Random.int d) in
+      match Random.int 4 with
+      | 0 -> (p "(%s plus %s)" a b, Q.add x y)
+      | 1 -> (p "(%s minus %s)" a b, Q.sub x y)
+      | 3 when not (Q.equal y Q.zero) -> (p "(%s times reciprocal(%s))" a b, Q.div x y)
+      | _ -> (p "(%s times %s)" a b, Q.mul x y)
+  in
+  let at v = p "let((p, q) => %s, P(\"value\")(p, %s) / P(\"value\")(q, %s))" v (number small) (number small) in
+  let finite = ref 0 and infinite = ref 0 in
+  for _ = 1 to 150 do
+    let a, x = term (Random.int 4) and b, y = term (Random.int 4) and c, _ = term 2 in
+    is (p "Hyper(%s)" a) "true";
+    is (p "(%s) = %s" (at a) (number x)) "true";
+    is (p "[%s less %s, %s = %s]" a b a b) (p "[%b, %b]" (Q.lt x y) (Q.equal x y));
+    is (p "(%s times (%s plus %s)) = ((%s times %s) plus (%s times %s))" a b c a b a c) "true";
+    is (p "((%s plus %s) plus %s) = (%s plus (%s plus %s))" a b c a b c) "true";
+    is (p "((%s times %s) times %s) = (%s times (%s times %s))" a b c a b c) "true";
+    (* The standard part is so near that nothing else can be meant. *)
+    let bound = Q.of_bigint (Z.pow (Z.of_int 10) 50) in
+    if Q.lt (Q.abs x) bound then begin
+      incr finite;
+      is (p "match(map(\"just\" => fn(s, abs(s - %s) < (1 / %s)), \"nothing\" => fn((), false)), standard(%s))"
+            (number x) (Q.to_string bound) a) "true"
+    end
+    else begin incr infinite; is (p "standard(%s) = nothing" a) "true" end
+  done;
+  check "finite and infinite numbers" (!finite > 50 && !infinite > 10) (fun () -> p "%d and %d" !finite !infinite);
+  fails "reciprocal(zero)" "division by zero";
+  is "[Hyper(([1], [])), Hyper(([2], [2])), Hyper(([1, 0], [1])), Hyper(([0, 1], [0, 1])), Hyper(5), Hyper(epsilon)]"
+    "[false, false, false, false, false, true]";
+
+  (* Slopes of random polynomials *)
+  let at coefficients x = List.fold_right (fun c acc -> Q.add (Q.of_int c) (Q.mul acc x)) coefficients Q.zero in
+  for _ = 1 to 40 do
+    let f = List.init (2 + Random.int 4) (fun _ -> Random.int 13 - 6) in
+    let x = Q.of_ints (Random.int 21 - 10) (1 + Random.int 5) in
+    let body = List.fold_right (fun c acc -> p "(embed(%d) plus (v times %s))" c acc) f "zero" in
+    let slope = at (List.tl (List.mapi (fun i c -> i * c) f)) x and here = at f x in
+    is (p "slope(fn(v, %s))(%s) = just(%s)" body (number x) (number slope)) "true";
+    (* |f|, which has a corner where f is 0 with a slope that is not *)
+    let want =
+      if not (Q.equal here Q.zero) then p "just(%s)" (number (if Q.sign here < 0 then Q.neg slope else slope))
+      else if Q.equal slope Q.zero then "just(0)" else "nothing"
+    in
+    is (p "slope(fn(v, size(%s)))(%s) = %s" body (number x) want) "true"
+  done;
+  is "slope(size)(0) = nothing" "true";
+  is "slope(fn(v, v times size(v)))(0) = just(0)" "true";
+  is "slope(fn(v, if(v less zero, zero, one)))(0) = nothing" "true"
 
 (* examples/lib/series.axm against polynomials multiplied and divided here, and
    products over all n against the counts by divisors. *)
@@ -1373,5 +1470,5 @@ Or => fn((a, defer(b)), If(a, true, b))
 let () =
   values (); equality (); waiting (); errors (); grammar (); infix (); effects (); effect_laws (); loop_memory (); long_loops (); deep_recursion (); laws (); modules ();
   random_lets ();
-  sessions (); examples (); bernoulli (); derivatives (); series (); substitution (); random ();
+  sessions (); examples (); bernoulli (); derivatives (); infinitesimals (); series (); substitution (); random ();
   finish "interp"

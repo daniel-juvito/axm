@@ -3956,8 +3956,9 @@ let real_laws () =
      ^ "\ntwo => plus(one, one)\n\
         [two = one, two = plus(two, zero), plus(one, negative(one)) = zero, times(two, zero) = zero, times(two, one) = plus(one, one), \
          times(two, real(fn(e, 1 / 2))) = one, times(two, times(two, two)) = times(times(two, two), two), \
-         times(two, plus(two, one)) = plus(times(two, two), two)]")
-    "[false, true, true, true, true, true, true, true]"
+         times(two, plus(two, one)) = plus(times(two, two), two), \
+         less(one, two), less(two, one), at_most(one, one), less(zero, real(fn(e, e))), at_most(zero, times(two, two))]")
+    "[false, true, true, true, true, true, true, true, true, false, true, false, true]"
 
 (* examples/lib/quantum.axm *)
 let quantum () =
@@ -4183,6 +4184,25 @@ let linear () =
     in
     check src ok (fun () -> match r with Ok s | Error s -> s)
   done
+
+(* examples/lib/infinitesimal.axm: laws for all fractions, and what is no law. *)
+let infinitesimals () =
+  let lib = Filename.concat (Sys.getcwd ()) "../examples/lib/infinitesimal" in
+  let defs = taking lib ^ "\nsquare => fn(v, v times v)\n" in
+  let wrong src = rejected (defs ^ src) "the law does not hold for" in
+  (* In one program, because each import checks the laws of the library again. *)
+  passed
+    (defs
+    ^ "claim(\
+         proof((a => Number, b => Number), (embed(a) minus embed(b)) = embed(a - b)),\
+         proof(a => Number, near(embed(a) plus epsilon, embed(a))),\
+         proof(x => Number, near(steepness(epsilon)(fn(v, v times square(v)))(x), embed(3 * x * x))),\
+         epsilon less one)")
+    "true";
+  wrong "proof(a => Number, epsilon less embed(a))";
+  wrong "proof(a => Number, near(embed(a) plus one, embed(a)))";
+  wrong "proof(x => Number, near(steepness(epsilon)(square)(x), embed(3 * x)))";
+  wrong "proof(x => Number, near(steepness(epsilon)(size)(x), one))"
 
 (* examples/lib/series.axm: laws for all polynomials of a few coefficients, and
    the claims of examples/string_theory.axm with something wrong in them. *)
@@ -5253,6 +5273,17 @@ let assumptions () =
   rejected (group ^ "claim(Group(S, op, 0), op(1, 2, 3))") "the claim Group is not proven";
   rejected (group ^ "monoid => proof((), Monoid(S, op, 0), group)\nclaim(Monoid(S, op, 0), sum(op, [1, 2, 3]))") "the claim Monoid is not proven";
   rejected (group ^ "inverse(S, op, 0)(1)") "is not proven to be in the domain Group";
+  (* Written in the claim itself, an assumption gives what it says, with its warning. *)
+  let assumed = defs ^ "claim(assumption((), Group(S, op, 0)), " in
+  warned (assumed ^ "op(1, 2, 3))") note "23";
+  warned (assumed ^ "1 op 2 op 3)") note "23";
+  warned (assumed ^ "sum(op, [1, 2, 3]))") note "23";
+  warned (assumed ^ "op())") note "0";
+  warned (defs ^ "claim(assumption((), Group(S, op, 0)))\nop(1, 2, 3)") note "23";
+  rejected (assumed ^ "op(1, -1, 2))") "";
+  rejected "minus => fn((x, y), x - y)\nclaim(assumption((), Semigroup(Number, minus)), minus(10, 3, 2))" "this assumption is false";
+  (* Only there: outside, the function takes two arguments. *)
+  rejected (defs ^ "claim(assumption((), Group(S, op, 0)), 1)\nop(1, 2, 3)") "";
   (* It cannot be a step where the checker reads a function. *)
   rejected (square ^ Printf.sprintf "proof(n => Nat, sub(Nat, fn(n, claim(square(n), %s))))" later) "";
   (* The claims next to it *)
@@ -6227,5 +6258,6 @@ let () =
       ("list_induction", list_induction); ("steps", steps); ("nested", nested); ("theorems", theorems); ("assumptions", assumptions); ("products", products); ("trials", trials); ("kernel", kernel); ("kernel_laws", kernel_laws); ("kernel_induction", kernel_induction); ("kernel_structures", kernel_structures); ("kernel_check", kernel_check);
       ("squares", squares); ("hypercomplex", hypercomplex); ("derivatives", derivatives);
       ("geometry", geometry); ("quantum", quantum); ("reals", reals); ("real_laws", real_laws); ("every_function", every_function); ("every_value", every_value); ("series", series); ("linear", linear); ("algebraic", algebraic); ("long_loops", long_loops);
+      ("infinitesimals", infinitesimals);
       ("random_loops", fun () -> random_loops 250); ("deferred", deferred) ]);
   finish "check"

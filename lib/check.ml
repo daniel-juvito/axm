@@ -148,6 +148,7 @@ type state_ = {
   mutable site : Ast.pos;
   mutable steps : int;
   mutable spare : int;  (* steps left for questions about types *)
+  mutable for_proofs : int;  (* the same for what `proof` asks *)
   mutable level : int;
   mutable lowest : int;  (* the outermost unfinished work consulted *)
   mutable stack : thunk list;
@@ -181,6 +182,7 @@ type state_ = {
 
 let max_steps = 300_000
 let max_spare = 3_000_000
+let max_for_proofs = 30_000_000
 let max_search = 1_000_000  (* to find a value that shows that a claim is false *)
 let max_unroll = 40  (* nested calls of one function followed exactly *)
 let max_walk = 2_000  (* cells of one list *)
@@ -210,6 +212,16 @@ let aside st f =
   st.steps <- st.steps + spare - used;
   r
 
+(* Each proof may take as many steps as all other questions of a program together,
+   so that a library with many proofs leaves enough for the programs that use it. *)
+let for_a_proof st f =
+  let before = st.spare in
+  let limit = min max_spare st.for_proofs in
+  st.spare <- limit;
+  Fun.protect (fun () -> aside st f) ~finally:(fun () ->
+      st.for_proofs <- st.for_proofs - (limit - st.spare);
+      st.spare <- before)
+
 (* What the tests ask about a proof, see Subtype.trying. It has the steps of a
    program of its own, and leaves nothing behind. *)
 let apart st f =
@@ -221,7 +233,7 @@ let apart st f =
     (fun () -> try f before.pos with Tired | Stack_overflow -> ())
     ~finally:(fun () ->
       st.pos <- before.pos; st.own <- before.own; st.site <- before.site;
-      st.steps <- before.steps; st.spare <- before.spare;
+      st.steps <- before.steps; st.spare <- before.spare; st.for_proofs <- before.for_proofs;
       st.level <- before.level; st.lowest <- before.lowest;
       st.stack <- before.stack; st.active <- before.active; st.edges <- before.edges;
       st.finished <- before.finished; st.finished_size <- before.finished_size;
@@ -4139,7 +4151,7 @@ and prove st set law statement about facts =
       let ask law based =
         st.used <- [];
         let answer =
-          aside st (fun () ->
+          for_a_proof st (fun () ->
               Subtype.by_theorems (world based) (List.filter_map says others @ List.concat_map as_laws based) set statement (fun w ->
                   Subtype.prove w set law))
         in
@@ -4429,7 +4441,9 @@ let declare st m stmts =
     (fun resolve -> List.iter (Interp.resolve_stmt resolve) stmts) ();
   todo
 
-let check_claim st env pos name args =
+(* [assumed]: the claim is an assumption, which says by itself what it is. What
+   it is about is known from here on, as for a claim that is proven. *)
+let check_claim ?(assumed = false) st env pos name args =
   let arity = Structure.arity name in
   let arg = pack (eval_all st env args) in
   st.pos <- pos;
@@ -4439,11 +4453,14 @@ let check_claim st env pos name args =
   let escape = st.may_escape in
   let judge parts =
     incr cases;
+    let mark () = mine (fun a -> a.proven_for <- as_type st name (List.assoc a.on parts)) in
+    if assumed then mark ()
+    else
     (match structure ~laws:(fun () -> st.laws) ~learn:(learn st) ~proven:(lazy st.theorems) st name parts with
      | `Broken why -> fail_at st pos "the claim %s is false: %s" name (hole why)
      | `Open laws ->
        not_shown st pos ~escape ~known:true (List.map snd parts) (Structure.open_claim name laws)
-     | `Proven -> mine (fun a -> a.proven_for <- as_type st name (List.assoc a.on parts)));
+     | `Proven -> mark ());
     unit
   in
   ignore (named st name args judge);
@@ -4626,6 +4643,7 @@ let evaluate st env todo =
       match Structure.claimed ~bound:(is_bound env) l r with
       | Some (name, args) -> check_claim st env l.pos name args
       | None -> (
+        let assumed = Structure.assumed_claim ~bound:(is_bound env) l r and at = l.pos in
         let lv = strict st (eval st env l) in
         let rv = strict st (eval st env r) in
         st.pos <- pos;
@@ -4635,7 +4653,7 @@ let evaluate st env todo =
             raise (Fail { i with text = what ^ i.text; stem = what ^ i.stem })
         in
         match same with
-        | Some true -> ()
+        | Some true -> Option.iter (fun (name, args) -> check_claim ~assumed:true st env at name args) assumed
         | None ->
           unsure st;
           if what = "" then begin
@@ -4732,7 +4750,7 @@ let nothing : Value.runtime =
 let create ~effects_may_err =
   { ctx = Interp.create nothing; modules = Hashtbl.create 8; pos = Ast.no_pos;
     own = ""; site = Ast.no_pos;
-    steps = 0; spare = max_spare; level = 0; lowest = max_int; stack = []; active = []; edges = []; finished = [];
+    steps = 0; spare = max_spare; for_proofs = max_for_proofs; level = 0; lowest = max_int; stack = []; active = []; edges = []; finished = [];
     finished_size = 0; may_fail = false; may_escape = false; quiet = 0; asking = false; assumed = false;
     warnings = []; folded = []; fns = []; thunks = []; laws = []; theorems = []; used = []; members = []; inlined = Hashtbl.create 16; opened = 0; generic = Hashtbl.create 64; suspended = Hashtbl.create 64;
     effects_may_err }
@@ -4742,6 +4760,7 @@ let reset st =
   st.site <- Ast.no_pos;
   st.steps <- 0;
   st.spare <- max_spare;
+  st.for_proofs <- max_for_proofs;
   st.level <- 0;
   st.lowest <- max_int;
   st.stack <- [];
