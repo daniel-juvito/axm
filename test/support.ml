@@ -227,7 +227,7 @@ let library_of src =
   let sort (imports, entries, claims, names) s =
     let claim c = (imports, entries, c :: claims, names) in
     match Parser.session "" s with
-    | Expr { node = Call ({ node = Op "theorem"; _ }, _); _ } :: _ -> claim s
+    | Expr { node = Call ({ node = Op ("theorem" | "assumption"); _ }, _); _ } :: _ -> claim s
     | [] | Expr _ :: _ -> raise Exit
     | Claim _ :: _ -> claim (claimed s)
     | items when is_import s -> (s :: imports, entries, claims, names @ List.concat_map own items)

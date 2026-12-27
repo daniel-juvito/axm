@@ -26,6 +26,29 @@ let not_in_domain v domain laws = Printf.sprintf "%s is not proven to be in the 
 let lift_not_proven = "`lift`: it is not proven that this function gives the same result for equal classes"
 
 let false_step = "a step of this proof is false"
+let false_assumption why = "this assumption is false" ^ if why = "" then "" else ": " ^ why
+let assumed = "this is an assumption, not an axiom: nothing proves it"
+let not_a_theorem v = "`assumptions` expects a Theorem, got " ^ v
+
+(* How a Theorem is written *)
+let theorem_name ~assumed count =
+  if assumed then "Assumption"
+  else if count = 0 then "Theorem"
+  else Printf.sprintf "Theorem with %d assumption%s" count (if count = 1 then "" else "s")
+
+(* What a proof does with the theorems that need assumptions: those that it can
+   do without are left out. [ask] tries it with some of them. The result is the
+   ones that are left, and the answer with these. *)
+let least ask theorems =
+  let rec go kept proven = function
+    | [] -> (kept, match proven with Some answer -> answer | None -> ask kept)
+    | thm :: rest -> (
+      match ask (kept @ rest) with
+      | `Proven as answer -> go kept (Some answer) rest
+      | _ -> go (kept @ [ thm ]) None rest)
+  in
+  go [] None theorems
+
 let no_step v = "a step of a proof is a claim or a Theorem, got " ^ v
 
 
