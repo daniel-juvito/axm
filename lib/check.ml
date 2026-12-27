@@ -3549,6 +3549,15 @@ and predicates st : v Subtype.world =
           | _ -> Other
           | exception Exit -> Other)
         | _ -> Other);
+    entries = (function
+        | Map { entries; default; _ } ->
+          let get t () = quietly (fun () -> force st t) in
+          let entry (k, t) =
+            ignore (quietly (fun () -> settle st k));
+            match exact st k with Some k -> (Value.of_key k, get t) | None -> raise Exit
+          in
+          (match (List.map entry entries, Option.map get default) with r -> Some r | exception Exit -> None)
+        | _ -> None);
     answer = (fun f v ->
         let run () =
           match strict st (apply st f (describe_value v)) with

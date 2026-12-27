@@ -323,6 +323,15 @@ let predicates ctx : t Subtype.world =
           | _ -> Other
           | exception Exit -> Other)
         | _ -> Other);
+    entries = (function
+        | Map { entries; default; _ } ->
+          let get t () = Subtype.quietly ctx (fun () -> force ctx t) in
+          let entry (k, t) =
+            ignore (Subtype.quietly ctx (fun () -> settle ctx "sub" k));
+            if Subtype.comparable k then (of_key k, get t) else raise Exit
+          in
+          (match (List.map entry entries, Option.map get default) with r -> Some r | exception Exit -> None)
+        | _ -> None);
     answer = (fun f v ->
         Subtype.about v (fun () ->
             match Subtype.attempt ctx (fun () -> strict ctx (apply ctx f v)) with

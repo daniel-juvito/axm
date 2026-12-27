@@ -28,8 +28,15 @@ type 'f shape =
   | On of 'f * 'f  (* on(a, f) *)
   | List_type of 'f
   | Product_type of 'f list
-  | Set of (Value.t * bool) list * bool  (* the answers, and the one for all other values *)
-  | Unreadable
+  | Arrow_type of 'f * 'f
+  | Map_of of (Value.t * (unit -> 'f option)) list * (unit -> 'f option) option  (* and for all other keys; None is no value *)
+  | Tag_of of string * 'f  (* just(x), ... *)
+  | Inverse_in of 'f * 'f * 'f  (* inverse(S, op, e), in a group *)
+  | Quotient of 'f * 'f  (* S / r, for an equivalence relation r *)
+  | Class_of of 'f  (* the function that gives the class in this quotient *)
+  | Class_with of 'f * 'f  (* the class of this value in this quotient *)
+  | Lift of 'f * 'f  (* lift(a, f) *)
+  | Other of string  (* what it is, for the report *)
 
 (* Why this set of conditions cannot hold *)
 type refute = whole:(int -> bool) -> (relation * poly) list -> proof option
@@ -46,6 +53,15 @@ type 'f value =
   | Known of 'f
   | Lambda of string list * Ast.t * 'f scope
   | Start of 'f value * 'f value
+  | After of 'f value list  (* one after the other, the last one first *)
+  | Map of ('f value * (unit -> 'f value)) list * (unit -> 'f value) option
+  | Tag of string * 'f value
+  | Class of 'f * 'f value
+  | Lists of 'f value  (* types *)
+  | Tuples of 'f value list
+  | Functions of 'f value * 'f value
+  | Common of 'f value list  (* inter(A, B, ...) *)
+  | Some_function of int  (* see [functions] *)
 
 and 'f scope = { vars : (string * 'f value) list; outside : Ast.t -> 'f option }
 
@@ -67,6 +83,9 @@ and kind =
   | Of_size of int  (* a tuple *)
   | True_or_false of bool
   | Exactly of Q.t
+  | Tagged of string
+  | List_of_size of int
+  | Unique of int  (* a new number each time: nothing follows if it is not of this kind *)
 
 let same_kind a b = match a, b with Exactly p, Exactly q -> Q.equal p q | _ -> a = b
 
@@ -80,7 +99,7 @@ let negative p = (Negative, p)
 let positive p = (Negative, scale Q.minus_one p)
 
 (* One run. [path] says which case to take, for each time that there are some. *)
-let run (type f) (read : f -> f shape) path (a : f) (b : f) =
+let run (type f) ~same (read : f -> f shape) path (a : f) (b : f) =
   let path = ref path and facts = ref [] and steps = ref 0 and calls = ref [] in
   let count = ref 0 and whole = ref Set.empty in
   let things : (int, f thing) Hashtbl.t = Hashtbl.create 8 in
@@ -92,6 +111,7 @@ let run (type f) (read : f -> f shape) path (a : f) (b : f) =
     if is_whole then whole := Set.add i !whole;
     variable i
   in
+  let unique () = let i = !count in incr count; Unique i in
   let state () = { facts = Facts.empty; count = 0; used = Set.empty; whole = !whole } in
   let learn more = facts := more @ !facts in
   let choose cases =
@@ -102,6 +122,11 @@ let run (type f) (read : f -> f shape) path (a : f) (b : f) =
       learn (List.nth cases n);
       n
   in
+  (* A function that nothing is known about, but its type. It gives the same for
+     the same argument. *)
+  let functions : (int, f value * f value * (f value * f value) list ref) Hashtbl.t = Hashtbl.create 8 in
+  (* While a value is looked for: the variables for it, and what must be 0. *)
+  let wanted = ref None in
   let same_poly = equal in
   let degree i m = Option.value (List.assoc_opt i m) ~default:0 in
   (* p times the n-th power of what variable i is the inverse of, without i *)
@@ -149,12 +174,19 @@ let run (type f) (read : f -> f shape) path (a : f) (b : f) =
     let without m = List.filter_map (fun (i, n) -> match n - degree i common with 0 -> None | n -> Some (i, n)) m in
     (common, M.fold (fun m q p -> add_term (without m) q p) p M.empty)
   in
-  let is_zero p = sign p = 0 in
-  let is_negative p = sign p < 0 in
+  let is_wanted p =
+    match !wanted with Some (unknown, _) -> not (Set.disjoint unknown (variables p)) | None -> false
+  in
+  let is_zero p =
+    match !wanted with
+    | Some (unknown, zeros) when is_wanted p -> wanted := Some (unknown, p :: zeros); true
+    | _ -> sign p = 0
+  in
+  let is_negative p = if is_wanted p then stuck "an order for a value that is looked for" else sign p < 0 in
   let is_integer p =
     match to_constant p with
     | Some q -> is_whole q
-    | None when Kernel.whole (state ()) p -> true
+    | None when is_wanted p || Kernel.whole (state ()) p -> true
     | None -> (
       match List.find_opt (fun (p', _) -> same_poly p p') !wholes with
       | Some (_, yes) -> yes
@@ -221,7 +253,7 @@ let run (type f) (read : f -> f shape) path (a : f) (b : f) =
         false
       end
   in
-  let known f =
+  let rec known f =
     let rec go f =
       match read f with
       | Number q -> Num (constant q)
@@ -230,11 +262,19 @@ let run (type f) (read : f -> f shape) path (a : f) (b : f) =
       | Tuple fs -> Parts (List.map go fs)
       | List fs -> Cells (List.map go fs)
       | Fold (x, op) -> Start (go x, go op)
+      (* A type or a map can be inside itself, so [now] reads the parts later. *)
+      | List_type t -> Lists (Known t)
+      | Product_type ts -> Tuples (List.map (fun t -> Known t) ts)
+      | Arrow_type (a, b) -> Functions (Known a, Known b)
+      | Map_of (entries, default) ->
+        let get v () = match v () with Some v -> go v | None -> stuck "a key without a value" in
+        Map (List.map (fun (k, v) -> (of_value k, get v)) entries, Option.map get default)
+      | Tag_of (s, x) -> Tag (s, Known x)
+      | Class_with (q, x) -> Class (q, Known x)
       | _ -> Known f
     in
     go f
-  in
-  let rec of_value : Value.t -> f value = function
+  and of_value : Value.t -> f value = function
     | Num q -> Num (constant q)
     | Char c -> Chr (constant (Q.of_int c))
     | Bool b -> Truth b
@@ -242,15 +282,22 @@ let run (type f) (read : f -> f shape) path (a : f) (b : f) =
     | Nil -> Cells []
     | Cons { head; rest } -> (
       match of_value rest with Cells vs -> Cells (of_value head :: vs) | _ -> stuck "a value")
+    | Map { entries = [ (Sym s, { state = Done v; _ }) ]; default = None; _ } -> Tag (s, of_value v)
+    | Map m ->
+      let get ({ state; _ } : Value.thunk) () = match state with Done v -> of_value v | _ -> stuck "a value" in
+      Map (List.map (fun (k, v) -> (of_value k, get v)) m.entries, Option.map get m.default)
+    | Sym s -> of_value (Value.of_string s)
     | _ -> stuck "a value"
   in
+  let now v = match now v with Known f -> known f | v -> v in
+  let text s = of_value (Value.of_string s) in
   let items v = match now v with Parts vs -> vs | v -> [ v ] in
   let pack = function [ v ] -> v | vs -> Parts vs in
   let number v = match now v with Num p -> p | _ -> stuck "not known to be a number" in
   let truth v = match now v with Truth b -> b | _ -> stuck "not known to be a Boolean" in
   let is_function = function
-    | Lambda _ -> true
-    | Known f -> (match read f with Function _ | Builtin _ | Chain _ | On _ -> true | _ -> false)
+    | Lambda _ | Some_function _ | After _ -> true
+    | Known f -> (match read f with Function _ | Builtin _ | Chain _ | On _ | Inverse_in _ | Lift _ | Class_of _ -> true | _ -> false)
     | _ -> false
   in
   let new_number () = Num (fresh ()) and new_integer () = Num (fresh ~is_whole:true ()) in
@@ -265,8 +312,24 @@ let run (type f) (read : f -> f shape) path (a : f) (b : f) =
     | Num p, Num q | Chr p, Chr q -> is_zero (minus p q)
     | Truth a, Truth b -> a = b
     | Parts a, Parts b | Cells a, Cells b -> List.compare_lengths a b = 0 && List.for_all2 equal a b
-    | (Num _ | Chr _ | Truth _ | Parts _ | Cells _), (Num _ | Chr _ | Truth _ | Parts _ | Cells _) -> false
-    | Any i, ((Num _ | Chr _ | Truth _ | Parts _) as v) | ((Num _ | Chr _ | Truth _ | Parts _) as v), Any i -> like i v && equal (Any i) v
+    | Tag (s, a), Tag (t, b) -> s = t && equal a b
+    | Class (p, a), Class (q, b) when same p q -> (
+      match read p with
+      | Quotient (_, r) -> if !wanted = None then truth (apply (known r) (Parts [ a; b ])) else equal a b
+      | _ -> stuck "a class")
+    | (Num _ | Chr _ | Truth _ | Parts _ | Cells _ | Tag _), (Num _ | Chr _ | Truth _ | Parts _ | Cells _ | Tag _) -> false
+    | Class _, (Num _ | Chr _ | Truth _ | Parts _ | Cells _ | Tag _) | (Num _ | Chr _ | Truth _ | Parts _ | Cells _ | Tag _), Class _ -> false
+    | Any i, ((Num _ | Chr _ | Truth _ | Parts _ | Cells _ | Tag _) as v)
+    | ((Num _ | Chr _ | Truth _ | Parts _ | Cells _ | Tag _) as v), Any i -> like i v && equal (Any i) v
+    | ((Map _ | Tag _) as a), ((Map _ | Tag _) as b) ->
+      let parts = function Tag (s, v) -> ([ (text s, fun () -> v) ], None) | Map (entries, default) -> (entries, default) | _ -> assert false in
+      let (a, x), (b, y) = (parts a, parts b) in
+      let is_in b (k, v) = match List.find_opt (fun (l, _) -> equal k l) b with Some (_, w) -> equal (v ()) (w ()) | None -> false in
+      List.compare_lengths a b = 0 && List.for_all (is_in b) a
+      && (match x, y with None, None -> true | Some v, Some w -> equal (v ()) (w ()) | _ -> false)
+    | Map _, (Num _ | Chr _ | Truth _ | Parts _ | Cells _) | (Num _ | Chr _ | Truth _ | Parts _ | Cells _), Map _ -> false
+    | Any i, (Map _ as v) | (Map _ as v), Any i when !wanted = None ->
+      is_kind i (unique ()) (fun () -> v)
     | _ -> stuck "`=` of something else"
   (* Is it of the same kind as this value? *)
   and like i = function
@@ -277,13 +340,14 @@ let run (type f) (read : f -> f shape) path (a : f) (b : f) =
     | Chr _ -> is_kind i (Of "Char") new_character
     | Truth b -> is_kind i (True_or_false b) (fun () -> Truth b)
     | Parts vs -> is_tuple i (List.length vs)
-    | _ -> stuck "a list"
+    | Cells vs -> is_kind i (List_of_size (List.length vs)) (fun () -> Cells (List.map (fun _ -> anything ()) vs))
+    | Tag (s, _) -> is_tagged i s
+    | _ -> stuck "a value"
+  and is_tagged i s = is_kind i (Tagged s) (fun () -> Tag (s, anything ()))
   and is_tuple i n =
     is_kind i (Of_size n) (fun () -> Parts (List.init n (fun _ -> anything ())))
-  in
-  let mentions scope e = List.exists (fun (x, _) -> Ast.mentions x e) scope.vars in
-  let rec strip (e : Ast.t) = match e.node with Paren e | Infix (_, e) | Defers (_, e) -> strip e | _ -> e in
-  let rec eval scope (e : Ast.t) =
+  and mentions scope e = List.exists (fun (x, _) -> Ast.mentions x e) scope.vars
+  and eval scope (e : Ast.t) =
     spend ();
     if not (mentions scope e) then match scope.outside e with Some f -> known f | None -> stuck "a part that has no value"
     else
@@ -293,9 +357,7 @@ let run (type f) (read : f -> f shape) path (a : f) (b : f) =
       | Tuple es -> pack (List.map (eval scope) es)
       | List es -> Cells (List.map (eval scope) es)
       | Fn (ps, body) -> Lambda (ps, body, scope)
-      | Get ({ node = Map { pairs; default }; _ }, k) -> branch scope pairs default (eval scope k)
       | Get (m, k) -> let m = eval scope m in apply m (eval scope k)
-      | Call ({ node = Map { pairs; default }; _ }, [ k ]) -> branch scope pairs default (eval scope k)
       | Call (f, es) -> (
         let f = eval scope f in
         let es = match es with [ { node = Tuple es; _ } ] -> es | es -> es in
@@ -313,27 +375,27 @@ let run (type f) (read : f -> f shape) path (a : f) (b : f) =
         in
         List.iter claim items;
         eval scope body
-      | Map _ -> stuck "a map"
+      | Map { pairs = [ ({ node = Str s; _ }, v) ]; default = None } -> Tag (s, eval scope v)
+      | Map { pairs; default } ->
+        let later e () = eval scope e in
+        let key (k : Ast.t) = if mentions scope k then stuck "a key" else eval scope k in
+        let entries = List.map (fun (k, v) -> (key k, later v)) pairs in
+        let rec differ = function
+          | [] -> ()
+          | (k, _) :: rest -> if List.exists (fun (l, _) -> equal k l) rest then stuck "a key" else differ rest
+        in
+        differ entries;
+        Map (entries, Option.map later default)
       | Defer _ -> stuck "defer"
       | _ -> stuck "an expression"
-  (* A map that is written in place, as `if` is. All its keys differ. *)
-  and branch scope pairs default given =
-    let key ((k : Ast.t), v) =
-      match (strip k).node with
-      | Num _ | Chr _ | Bool _ -> ((strip k).node, v)
-      | _ -> stuck "a key"
-    in
-    let pairs = List.map key pairs in
-    if List.length (List.sort_uniq compare (List.map fst pairs)) < List.length pairs then stuck "a key";
-    let is : Ast.node -> bool = function
-      | Num q -> equal given (Num (constant q))
-      | Chr c -> equal given (Chr (constant (Q.of_int c)))
-      | Bool b -> equal given (Truth b)
-      | _ -> assert false
-    in
-    match List.find_opt (fun (k, _) -> is k) pairs, default with
-    | Some (_, v), _ | None, Some v -> eval scope v
-    | None, None -> stuck "a map without this key"
+  (* A map without a default is a set if all its values are true, and then it
+     gives false for everything else. *)
+  and look_up entries default k =
+    match List.find_opt (fun (k', _) -> equal k k') entries, default with
+    | Some (_, v), _ | None, Some v -> v ()
+    | None, None ->
+      if List.for_all (fun (_, v) -> match now (v ()) with Truth b -> b | _ -> false) entries then Truth false
+      else stuck "a map without this key"
   and enter ps body scope arg =
     let args = match ps with [ _ ] -> [ arg ] | _ -> tuple (List.length ps) arg in
     if List.compare_lengths ps args <> 0 then stuck "the number of arguments";
@@ -360,35 +422,194 @@ let run (type f) (read : f -> f shape) path (a : f) (b : f) =
         apply op (pack (x :: args))
       | _ -> List.fold_left (fun x y -> apply op (Parts [ x; y ])) x args)
     | (Num _ | Chr _ | Truth _ | Parts _) as x when is_function (now arg) -> Start (x, arg)
+    | Map (entries, default) -> look_up entries default arg
+    | Tag (s, v) -> look_up [ (text s, fun () -> v) ] None arg
+    | Class (q, x) -> (
+      match read q with
+      | Quotient (s, r) -> Truth (truth (apply (known s) arg) && truth (apply (known r) (Parts [ x; arg ])))
+      | _ -> stuck "a class")
+    | Some_function i ->
+      let a, b, given = Hashtbl.find functions i in
+      if not (truth (apply a arg)) then stuck "an argument outside the domain";
+      (match List.find_opt (fun (x, _) -> equal arg x) !given with
+       | Some (_, y) -> y
+       | None when !wanted <> None -> stuck "a function of a value that is looked for"
+       | None ->
+         let y = anything () in
+         if not (truth (apply b y)) then raise No_such_value;
+         given := (arg, y) :: !given;
+         y)
+    | After fs -> List.fold_right apply fs arg
+    | Common ts -> Truth (List.for_all (fun t -> truth (apply t arg)) ts)
+    | Tuples ts -> (
+      let n = List.length ts in
+      let has parts = List.for_all2 (fun t v -> truth (apply t v)) ts parts in
+      match now arg with
+      | Parts vs -> Truth (List.length vs = n && has vs)
+      | Any i -> Truth (is_tuple i n && has (items (Any i)))
+      | v when is_plain v -> Truth false
+      | _ -> stuck "a function in a type")
+    | Lists t -> (
+      match now arg with
+      | Cells vs -> Truth (List.for_all (fun v -> truth (apply t v)) vs)
+      | Any _ -> stuck "a list"
+      | v when is_plain v -> Truth false
+      | _ -> stuck "a function in a type")
+    | Functions (a, b) -> (
+      match now arg with
+      | Any i ->
+        let n = Hashtbl.length functions in
+        Truth
+          (is_kind i (unique ()) (fun () ->
+               Hashtbl.replace functions n (a, b, ref []);
+               Some_function n))
+      | (Lambda _ | Known _ | Some_function _ | After _ | Map _) as f -> for_all a (fun x -> truth (apply b (apply f x))); Truth true
+      | _ -> stuck "a value as a function")
     | Known f -> (
       match read f with
       | Function (ps, body, outside) -> enter ps body { vars = []; outside } arg
-      | Chain fs -> List.fold_left (fun x f -> apply (Known f) x) arg fs
+      | Chain fs -> List.fold_left (fun x f -> apply (known f) x) arg fs
       | On (a, f) ->
-        if not (truth (apply (Known a) arg)) then stuck "an argument outside the domain";
-        apply (Known f) arg
-      | Product_type ts -> (
-        let n = List.length ts in
-        let has parts = List.for_all2 (fun t v -> truth (apply (Known t) v)) ts parts in
+        if not (truth (apply (known a) arg)) then stuck "an argument outside the domain";
+        apply (known f) arg
+      | Inverse_in (s, op, e) ->
+        if not (truth (apply (known s) arg)) then stuck "an argument outside the domain";
+        find_value (known s) [ (fun y -> equal (apply (known op) (Parts [ arg; y ])) (known e)) ]
+      | Quotient (s, _) -> (
         match now arg with
-        | Parts vs -> Truth (List.length vs = n && has vs)
-        | Any i -> Truth (is_tuple i n && has (items (Any i)))
-        | Num _ | Chr _ | Truth _ | Cells _ -> Truth false
-        | _ -> stuck "a function in a type")
-      | List_type t -> (
-        match now arg with
-        | Cells vs -> Truth (List.for_all (fun v -> truth (apply (Known t) v)) vs)
-        | Num _ | Chr _ | Truth _ | Parts _ -> Truth false
-        | _ -> stuck "a list")
-      | Set (entries, default) ->
-        let rec look = function
-          | [] -> default
-          | (v, yes) :: rest -> if equal arg (of_value v) then yes else look rest
-        in
-        Truth (look entries)
+        | Class (q, _) when same f q -> Truth true
+        | Any i ->
+          Truth
+            (is_kind i (unique ()) (fun () ->
+                 let x = anything () in
+                 if not (truth (apply (known s) x)) then raise No_such_value;
+                 Class (f, x)))
+        | Num _ | Chr _ | Truth _ | Parts _ | Cells _ | Tag _ -> Truth false
+        | _ -> stuck "a class")
+      | Class_of q ->
+        (match read q with
+         | Quotient (s, _) when truth (apply (known s) arg) -> Class (q, arg)
+         | _ -> stuck "an argument outside the domain")
+      | Lift (a, f) ->
+        if not (truth (apply (known a) arg)) then stuck "an argument outside the domain";
+        apply (known f) (representative (known a) arg)
       | Builtin name -> builtin name arg
-      | _ -> stuck "something that is not read")
+      | Other what -> stuck what
+      | _ -> stuck "a value as a function")
     | _ -> stuck "a call of something unknown"
+  (* What the function in lift(a, f) gets *)
+  and representative a arg =
+    match now a, now arg with
+    | Known q, Class (p, x) when same p q -> x
+    | Known q, _ when (match read q with Quotient _ -> true | _ -> false) -> stuck "a class"
+    | Tuples ts, Parts vs when List.compare_lengths ts vs = 0 -> Parts (List.map2 representative ts vs)
+    | Tuples _, _ -> stuck "a class"
+    | _, v -> v
+  and is_plain = function Map _ | Num _ | Chr _ | Truth _ | Parts _ | Cells _ | Tag _ | Class _ -> true | _ -> false
+  (* This is true for all values of type t, or there is no answer. The rest of the
+     run is done for every case of x, also for those that are not of type t. *)
+  and for_all t is_true =
+    let x = anything () in
+    if truth (apply t x) && not (is_true x) then stuck "it may be false inside"
+  (* A value of type t for which all of this is true. How it is found does not
+     matter, because it is tried. *)
+  and find_value t conditions =
+    let suits y = truth (apply t y) && List.for_all (fun is_true -> is_true y) conditions in
+    let shapes = Hashtbl.fold (fun _ thing vs -> match thing with Is v -> v :: vs | Not _ -> vs) things [] in
+    let rec first = function
+      | [] -> None
+      | make :: more -> (
+        match make () with
+        | Some y when suits y -> Some y
+        | _ | (exception Stuck _) -> first more)
+    in
+    let solutions = List.map (fun shape () -> solved shape conditions) (shape t :: shapes) in
+    let members = List.map (fun y () -> Some y) (members t) in
+    let classes =
+      match now t with
+      | Known f when (match read f with Quotient _ -> true | _ -> false) ->
+        List.init 12 (fun n () -> Some (Class (f, Num (constant (Q.of_int n)))))
+      | _ -> []
+    in
+    match first (if members = [] then solutions @ classes else members) with
+    | Some y -> y
+    | None -> stuck "a value that is not found"
+  (* What a value of type t looks like, with numbers to be found *)
+  and shape t =
+    match now t with
+    | Tuples ts -> Parts (List.map shape ts)
+    | Common (t :: _) -> shape t
+    | Known f -> (match read f with Quotient (s, _) -> Class (f, shape (known s)) | _ -> Num M.empty)
+    | _ -> Num M.empty
+  (* Some values that may be of type t: all of a finite set. No answer depends on
+     these being the right ones. *)
+  and members t =
+    match now t with
+    | Map (entries, _) -> List.map fst entries
+    | Tuples ts when List.fold_left (fun n t -> n * List.length (members t)) 1 ts <= 100 ->
+      let all = List.fold_right (fun t rest -> List.concat_map (fun v -> List.map (fun vs -> v :: vs) rest) (members t)) ts [ [] ] in
+      List.map (fun vs -> Parts vs) all
+    | Common ts -> (match List.filter (( <> ) []) (List.map members ts) with [] -> [] | vs :: _ -> vs)
+    | Known f -> (match read f with Quotient (s, _) -> List.map (fun v -> Class (f, v)) (members (known s)) | _ -> [])
+    | _ -> []
+  (* A value of this shape for which the conditions may be true. They are run once
+     with unknown numbers, where every polynomial with such a number that is asked
+     about is taken to be 0. That gives equations, which are solved one by one. *)
+  and solved shape conditions =
+    if !wanted <> None then stuck "a value inside another";
+    let unknown = ref Set.empty in
+    let rec copy v =
+      match now v with
+      | Num _ ->
+        unknown := Set.add !count !unknown;
+        Num (fresh ())
+      | Parts vs -> Parts (List.map copy vs)
+      | Tag (s, v) -> Tag (s, copy v)
+      | Class (q, v) -> Class (q, copy v)
+      | v -> v
+    in
+    let y = copy shape in
+    wanted := Some (!unknown, []);
+    let holds = match List.for_all (fun is_true -> is_true y) conditions with yes -> yes | exception (Stuck _ | No_such_value) -> false in
+    let zeros = match !wanted with Some (_, zeros) -> List.rev zeros | None -> [] in
+    wanted := None;
+    if not holds then None
+    else begin
+      let put i e p =
+        M.fold (fun m q sum ->
+            let rec power n = if n = 0 then constant Q.one else mul e (power (n - 1)) in
+            add sum (mul (add_term (List.remove_assoc i m) q M.empty) (power (degree i m))))
+          p M.empty
+      in
+      (* p = a * (variable i) + b *)
+      let linear i p =
+        let a, b = M.partition (fun m _ -> degree i m > 0) p in
+        let a = M.fold (fun m q a -> add_term (List.remove_assoc i m) q a) a M.empty in
+        if M.exists (fun m _ -> degree i m > 1) p || not (Set.disjoint !unknown (variables a)) then None else Some (a, b)
+      in
+      let rec solve values = function
+        | [] -> values
+        | p :: rest -> (
+          let can i = match linear i p with Some (a, b) when not (is_zero a) -> Some (i, a, b) | _ -> None in
+          match List.find_map can (Set.elements (Set.inter !unknown (variables p))) with
+          | None -> solve values rest
+          | Some (i, a, b) ->
+            let e = mul (scale Q.minus_one b) (inverse a) in
+            solve ((i, e) :: List.map (fun (j, p) -> (j, put i e p)) values) (List.map (put i e) rest))
+      in
+      let values = solve [] zeros in
+      let rec fill v =
+        match v with
+        | Num p ->
+          let p = List.fold_left (fun p (i, e) -> put i e p) p values in
+          Num (Set.fold (fun i p -> put i M.empty p) !unknown p)
+        | Parts vs -> Parts (List.map fill vs)
+        | Tag (s, v) -> Tag (s, fill v)
+        | Class (q, v) -> Class (q, fill v)
+        | v -> v
+      in
+      Some (fill y)
+    end
   and builtin name arg =
     let one = constant Q.one in
     match name, now arg, items arg with
@@ -397,7 +618,29 @@ let run (type f) (read : f -> f shape) path (a : f) (b : f) =
     | "Char", Any i, _ -> Truth (is_kind i (Of "Char") new_character)
     | "Number", Num _, _ | "Char", Chr _, _ -> Truth true
     | "Integer", Num p, _ -> Truth (is_integer p)
-    | ("Number" | "Integer" | "Char"), (Num _ | Chr _ | Truth _ | Parts _ | Cells _), _ -> Truth false
+    | "Tagged", Tag _, _ -> Truth true
+    | ("Number" | "Integer" | "Char"), (Tag _ | Class _ | Map _), _
+    | ("Number" | "Integer" | "Char" | "Tagged"), (Num _ | Chr _ | Truth _ | Parts _ | Cells _), _ -> Truth false
+    | "product", _, (_ :: _ :: _ as ts) -> Tuples ts
+    | "List", t, _ -> Lists t
+    | ".", _, (_ :: _ :: _ as fs) ->
+      let fs = List.map now fs in
+      if List.for_all (function Map _ -> true | f -> is_function f) fs then After fs else stuck "not known to be a function"
+    | "functions", _, [ a; b ] -> Functions (a, b)
+    | "inter", _, (_ :: _ as ts) -> Common ts
+    | "sub", _, [ a; b ] -> (
+      match now a, now b with
+      | Common (t :: conditions), Map ([], None) ->
+        ignore (find_value t (List.map (fun c y -> truth (apply c y)) conditions));
+        Truth false
+      | a, b -> for_all a (fun x -> truth (apply b x)); Truth true)
+    | ("just" | "ok" | "err" | "left" | "right"), v, _ -> Tag (name, v)
+    | "tag", Tag (s, _), _ -> text s
+    | "char", Num p, _ ->
+      let below n = is_negative (minus p (constant (Q.of_int n))) in
+      if is_integer p && not (below 0) && (below 0xd800 || (not (below 0xe000) && below 0x110000)) then Chr p
+      else stuck "a character that does not exist"
+    | "match", _, [ m; r ] -> (match now r with Tag (s, v) -> apply (apply m (text s)) v | _ -> stuck "not known to be tagged")
     | "id", v, _ -> v
     | "+", _, vs -> Num (List.fold_left (fun sum v -> add sum (number v)) M.empty vs)
     | "*", _, vs -> Num (List.fold_left (fun product v -> mul product (number v)) one vs)
@@ -440,7 +683,7 @@ let run (type f) (read : f -> f shape) path (a : f) (b : f) =
     | _ -> stuck "not known to be a number"
   in
   let v = anything () in
-  let answer () = if truth (apply (Known a) v) then truth (apply (Known b) v) else true in
+  let answer () = if truth (apply (known a) v) then truth (apply (known b) v) else true in
   match answer () with
   | yes -> `Answer yes
   | exception No_such_value -> `Answer true
@@ -460,12 +703,12 @@ let run (type f) (read : f -> f shape) path (a : f) (b : f) =
 
 (* Is b(v) `true` for every v with a(v) = true? Otherwise why this does not say so.
    [refute] is asked for each case, and what it says is checked. *)
-let check read ~(refute : refute) a b =
+let check read ~same ~(refute : refute) a b =
   let runs = ref 0 in
   let rec go path =
     incr runs;
     if !runs > max_runs then stuck "too many cases";
-    match run read (List.rev path) a b with
+    match run ~same read (List.rev path) a b with
     | `Answer true -> ()
     | `Answer false -> stuck "it may be false"
     | `Cases (whole, cases) ->
