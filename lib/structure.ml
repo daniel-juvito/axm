@@ -610,12 +610,28 @@ let claimed ~bound (l : Ast.t) (r : Ast.t) =
     Some (s, args)
   | _ -> None
 
+(* claim(assumption((), Semigroup(T, op)), body): the same, but only assumed.
+   The parser makes Theorem(assumption(set, law, statement, about, steps)) = true
+   of it, and [about] has the structure and its parts. *)
+let assumed ~bound (l : Ast.t) (r : Ast.t) =
+  match (Subtype.strip l).node, (Subtype.strip r).node with
+  | Call ({ node = Op "Theorem"; _ }, [ thm ]), Bool true -> (
+    match (Subtype.strip thm).node with
+    | Call ({ node = Op "assumption"; _ }, [ _; _; _; about; _ ]) -> (
+      match (Subtype.strip about).node with
+      | Tuple [ { node = Name s; _ }; { node = Fn ([], { node = Tuple args; _ }); _ } ]
+        when List.mem_assoc s all && not (bound s) ->
+        Some (s, args)
+      | _ -> None)
+    | _ -> None)
+  | _ -> None
+
 (* A function that a claim allows to take more than two arguments: on which set
    of the structure, whether it is a relation, and what its identity is. *)
 type fold = { operation : string; on : string; type_ : Ast.t; relation : bool; identity : Ast.t option }
 
 let folds ~bound l r =
-  match claimed ~bound l r with
+  match match claimed ~bound l r with None -> assumed ~bound l r | found -> found with
   | None | Some ("Magma", _) -> []
   | Some (name, args) -> (
     let split _ n (e : Ast.t) =

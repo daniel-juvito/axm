@@ -4429,7 +4429,9 @@ let declare st m stmts =
     (fun resolve -> List.iter (Interp.resolve_stmt resolve) stmts) ();
   todo
 
-let check_claim st env pos name args =
+(* [assumed]: the claim is an assumption, which says by itself what it is. What
+   it is about is known from here on, as for a claim that is proven. *)
+let check_claim ?(assumed = false) st env pos name args =
   let arity = Structure.arity name in
   let arg = pack (eval_all st env args) in
   st.pos <- pos;
@@ -4439,11 +4441,14 @@ let check_claim st env pos name args =
   let escape = st.may_escape in
   let judge parts =
     incr cases;
+    let mark () = mine (fun a -> a.proven_for <- as_type st name (List.assoc a.on parts)) in
+    if assumed then mark ()
+    else
     (match structure ~laws:(fun () -> st.laws) ~learn:(learn st) ~proven:(lazy st.theorems) st name parts with
      | `Broken why -> fail_at st pos "the claim %s is false: %s" name (hole why)
      | `Open laws ->
        not_shown st pos ~escape ~known:true (List.map snd parts) (Structure.open_claim name laws)
-     | `Proven -> mine (fun a -> a.proven_for <- as_type st name (List.assoc a.on parts)));
+     | `Proven -> mark ());
     unit
   in
   ignore (named st name args judge);
@@ -4547,6 +4552,7 @@ let evaluate st env todo =
       match Structure.claimed ~bound:(is_bound env) l r with
       | Some (name, args) -> check_claim st env l.pos name args
       | None -> (
+        let assumed = Structure.assumed ~bound:(is_bound env) l r and at = l.pos in
         let l = strict st (eval st env l) in
         let r = strict st (eval st env r) in
         st.pos <- pos;
@@ -4556,7 +4562,7 @@ let evaluate st env todo =
             raise (Fail { i with text = what ^ i.text; stem = what ^ i.stem })
         in
         match same with
-        | Some true -> ()
+        | Some true -> Option.iter (fun (name, args) -> check_claim ~assumed:true st env at name args) assumed
         | None -> unsure st
         | Some false ->
           force_all st r;

@@ -5232,6 +5232,17 @@ let assumptions () =
   rejected (group ^ "claim(Group(S, op, 0), op(1, 2, 3))") "the claim Group is not proven";
   rejected (group ^ "monoid => proof((), Monoid(S, op, 0), group)\nclaim(Monoid(S, op, 0), sum(op, [1, 2, 3]))") "the claim Monoid is not proven";
   rejected (group ^ "inverse(S, op, 0)(1)") "is not proven to be in the domain Group";
+  (* Written in the claim itself, an assumption gives what it says, with its warning. *)
+  let assumed = defs ^ "claim(assumption((), Group(S, op, 0)), " in
+  warned (assumed ^ "op(1, 2, 3))") note "23";
+  warned (assumed ^ "1 op 2 op 3)") note "23";
+  warned (assumed ^ "sum(op, [1, 2, 3]))") note "23";
+  warned (assumed ^ "op())") note "0";
+  warned (defs ^ "claim(assumption((), Group(S, op, 0)))\nop(1, 2, 3)") note "23";
+  rejected (assumed ^ "op(1, -1, 2))") "";
+  rejected "minus => fn((x, y), x - y)\nclaim(assumption((), Semigroup(Number, minus)), minus(10, 3, 2))" "this assumption is false";
+  (* Only there: outside, the function takes two arguments. *)
+  rejected (defs ^ "claim(assumption((), Group(S, op, 0)), 1)\nop(1, 2, 3)") "";
   (* It cannot be a step where the checker reads a function. *)
   rejected (square ^ Printf.sprintf "proof(n => Nat, sub(Nat, fn(n, claim(square(n), %s))))" later) "";
   (* The claims next to it *)
