@@ -4277,6 +4277,20 @@ let induction () =
   (* twos(0) never ends, and twos(1 / 2) is not known to. *)
   rejected (halving ^ law "Nat" "fn(n, twos(n) = twos(n))") "this proof has a gap";
   rejected (halving ^ law "Number" "fn(n, twos(n) = twos(n))") "this proof has a gap";
+  (* That a result is 0 or more is found without a law for it, so a call can
+     stand in the argument of another one. *)
+  let nested = "bits => fn(n, if(n < 1, 0, mod(n, 2) + bits(div(n, 2))))\nodd_part => fn(n, if(n < 1, 0, if(mod(n, 2) = 0, odd_part(div(n, 2)), n)))\n\
+                exact => fn(n, if(n < 1, 0, if(mod(n, 2) = 0, 1 + exact(div(n, 2)), 0)))\ndown => fn(n, if(n < 1, 0, down(n - 1) - 1))\n" in
+  let ok_nested s = passed (defs ^ nested ^ s) "Theorem" in
+  ok_nested "proof((n => Nat, mod(n, 8) = 5), Nat(bits(n)))";
+  ok_nested "proof((n => Pos, mod(n, 2) = 0), exact(n) > 0)";
+  ok_nested "proof(n => Nat, (pow2(exact(n)) * odd_part(n)) = n)";
+  ok_nested
+    "let(positive => proof(n => Nat, Nat(odd_part(bits(div(n, 8))) + bits(div(n, 2)))), \
+     same => proof((x => Nat, y => Nat, x = y), exact(x) = exact(y)), \
+     sum => fn(n, odd_part(bits(div(n, 8))) + bits(div(n, 2))), \
+     proof(n => Nat, exact(sum(n)) = exact(sum(n)), (positive(n), same(sum(n), sum(n)))))";
+  rejected (defs ^ nested ^ "proof(n => Nat, down(n) > -1)") "the law does not hold for";
   rejected ("lost_half => fn(n, lost_half(n / 2) + 1)\n" ^ law "Pos" "fn(n, lost_half(2 * n) = lost_half(2 * n))") "this proof has a gap";
   ok "Nat" "fn(n, (2 * sum_to(n)) = (n * (n + 1)))";
   ok "Nat" "fn(n, (6 * squares(n)) = (n * (n + 1) * ((2 * n) + 1)))";

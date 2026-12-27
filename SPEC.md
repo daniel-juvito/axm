@@ -1521,6 +1521,8 @@ proof(xs => Numbers, rev(xs) = xs)                                              
 
 The functions in the law must have a result for all these numbers and lists. The checker proves that too, in the same way. Otherwise `lost => fn(n, lost(n) + 1)` would prove `lost(n) = (lost(n) + 1)`.
 
+The checker also finds out if all results are whole numbers, and if they are 0 or more. So a call can stand in the argument of another one, as in `v2(v2(n))` for a `v2` that only ends if its argument is not negative, without a law such as `v2(n) > -1` before it.
+
 If the induction does not succeed, that says nothing about the law. The error says how far it came:
 
 ```

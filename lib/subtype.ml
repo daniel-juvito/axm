@@ -961,6 +961,7 @@ let ask_all w a b =
    only end it too early. *)
 type 'f kind =
   | Nothing  (* there are no such values *)
+  | Count  (* 0, 1, 2, ... *)
   | Whole
   | Fraction
   | Character
@@ -1352,11 +1353,11 @@ let rec plain w : _ kind -> _ kind = function
     (match of_form (form w t) with k -> k | exception No_answer -> k)
   | Each k -> Each (plain w k)
   | Both ks -> Both (List.map (plain w) ks)
-  | (Nothing | Whole | Fraction | Character | Boolean) as k -> k
+  | (Nothing | Count | Whole | Fraction | Character | Boolean) as k -> k
 
 let rec wider w k =
   match plain w k with
-  | Whole -> Fraction
+  | Count | Whole -> Fraction
   | Each k -> Each (wider w k)
   | Both ks -> Both (List.map (wider w) ks)
   | k -> k
@@ -1366,7 +1367,7 @@ let rec within w a b =
   match a, b with
   | Nothing, _ -> true
   | Of a, Of b -> w.same a b || proves w depth a b
-  | Whole, (Whole | Fraction) | Fraction, Fraction | Character, Character | Boolean, Boolean -> true
+  | Count, (Count | Whole | Fraction) | Whole, (Whole | Fraction) | Fraction, Fraction | Character, Character | Boolean, Boolean -> true
   | Each a, Each b -> within w a b
   | Both a, Both b -> List.compare_lengths a b = 0 && List.for_all2 (within w) a b
   | Of _, _ -> (match plain w a with Of _ -> false | a -> within w a b)
@@ -1666,7 +1667,7 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
       | Of e -> List.iter simple (some (forms w e))
       | Each k -> check fuel k
       | Both ks -> List.iter (check fuel) ks
-      | Nothing | Whole | Fraction | Character | Boolean -> ()
+      | Nothing | Count | Whole | Fraction | Character | Boolean -> ()
     in
     check 4 r.elements
   (* Is this unknown list empty, or what are its first element and the rest? *)
@@ -1693,6 +1694,7 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
   (* Some value of this kind. *)
   and some_of = function
     | Nothing -> raise Ruled_out
+    | Count -> Poly (Poly.variable (some (member `Count [ Range.at_least 0 ])))
     | Whole -> Poly (Poly.variable (some (member `Count [ Range.between ~whole:true None None ])))
     | Fraction -> Poly (Poly.variable (some (unknown ())))
     | Character -> Letter (Poly.variable (some (member `Count Range.scalar_values)))
@@ -2047,6 +2049,7 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
   (* Is it certainly a value of this kind? *)
   and fits t k =
     match t, k with
+    | Poly p, Count -> whole p && surely_negative (rewritten (Poly.sub (Poly.neg p) (Poly.constant Q.one)))
     | Poly p, Whole -> whole p
     | Poly _, Fraction | Letter _, Character | Truth _, Boolean -> true
     | Parts ts, Both ks -> List.compare_lengths ts ks = 0 && List.for_all2 fits ts ks
@@ -3169,7 +3172,7 @@ let lemmas w law low =
         let choices = if List.for_all2 (same_given w) more givens then [ givens ] else [ givens; more ] in
         let low = if is_list then Q.zero else low in
         let lows = if Q.equal low Q.one then [ low ] else [ low; Q.one ] in
-        let simple = [ Whole; Fraction; Boolean ] in
+        let simple = [ Count; Whole; Fraction; Boolean ] in
         let prove givens low kind =
           let from = Range.between ~whole:true (Some (low, false)) None in
           run (f :: busy) from (Result (f, j, givens, low, kind))
