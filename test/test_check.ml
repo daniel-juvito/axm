@@ -3971,6 +3971,85 @@ let quantum () =
     (machine ", let(r => plus(up, down), sum_in(two_qubits)(p, q) = tensor(r, r))");
   wrong "×(Pairs, Pairs)" (machine "")
 
+(* examples/lib/algebraic.axm *)
+let algebraic () =
+  let p = Printf.sprintf in
+  let lib name = Filename.concat (Sys.getcwd ()) ("../examples/lib/" ^ name) in
+  let defs =
+    taking (lib "algebraic")
+    ^ "\nQ2 => adjoin(rationals, 2)\nQ23 => adjoin(Q2, (3, 0))\nQ235 => adjoin(Q23, ((5, 0), (0, 0)))\n"
+  in
+  let is src want = passed (defs ^ src) want and no src want = rejected (defs ^ src) want in
+  let values =
+    [ ("lmap(fn(x, root(rationals)(x) = nothing), [2, 1/2, 8, 4/3, -1, -4])", "[true, true, true, true, true, true]");
+      ("lmap(fn((x, r), root(rationals)(x) = just(r)), [(0, 0), (1, 1), (4/9, 2/3), (50/2, 5)])", "[true, true, true, true]");
+      ("let(n => 123456789012345678901234567890, [root(rationals)(n * n) = just(n), root(rationals)((n * n) + 1) = nothing])", "[true, true]");
+      ("[lift(Q2, (3, 0))((1, 2)), number_in(Q23)(1/2)]", "[((1, 2), (0, 0)), ((1/2, 0), (0, 0))]");
+      ("let((F, up, r) => with_root(rationals, 9), [r, up(2)])", "[3, 2]");
+      ("let((F, up, r) => with_root(rationals, 7), [r, up(2), times(F)(r, r)])", "[(0, 1), (2, 0), (7, 0)]");
+      ("[root(Q2)((1/2, 0)) = just((0, 1/2)), root(Q23)(((6, 0), (0, 0))) = just(((0, 0), (0, 1)))]", "[true, true]");
+      ("[root(Q2)((0, 0)) = just((0, 0)), root(Q2)((3, -2)) = just((-1, 1)), root(Q2)((-3, 2)) = nothing]", "[true, true, true]");
+      ("lmap(floor(rationals), [0, 1, 3/2, -1, -3/2, 1024, -1024, 1023])", "[0, 1, 1, -1, -2, 1024, -1024, 1023]");
+      ("lmap(floor(Q2), [(0, 1), (0, -1), (0, 1000), (0, -1000)])", "[1, -2, 1414, -1415]");
+      ("let(one => number_in(Q23)(1), x => (one, one), root(Q235)(times(Q235)(x, x)) = just(x))", "true") ]
+  in
+  let tuple parts = "(" ^ String.concat ", " parts ^ ")" in
+  is (tuple (List.map fst values)) (tuple (List.map snd values));
+  (* What can be added. *)
+  no "adjoin(rationals, 9/4)" "is not in the domain";
+  no "adjoin(rationals, -2)" "is not in the domain";
+  no "adjoin(rationals, 0)" "is not in the domain";
+  no "adjoin(Q2, (3, 2))" "is not in the domain";
+  no "adjoin(Q2, 3)" "is not in the domain";
+  no "over(Q2)((1, 0), (0, 0))" "is not in the domain";
+  no "with_root(rationals, -9)" "is not in the domain";
+  (* near(F)(x, e) is a real number of lib/real.axm. *)
+  is
+    (p "import(\"%s\" => R, R(\"equal_within\")(1 / 1000000)(fn(e, near(Q2)((1, 1), e)), R(\"add\")(R(\"rational\")(1), R(\"sqrt\")(R(\"rational\")(2)))))"
+       (lib "real"))
+    "true";
+  (* False laws are rejected. *)
+  let wrong src = rejected (defs ^ src) "the law does not hold for" in
+  wrong "proof((x => ×(Number, Number)), times(Q2)(x, x) = (1, 0))";
+  wrong "proof((x => ×(Number, Number), y => ×(Number, Number)), minus(Q2)(x, y) = minus(Q2)(y, x))";
+  (* Random numbers a + b√2 + c√3 + d√6, computed here without the library. *)
+  Random.init 85;
+  let small () = Q.of_ints (Random.int 13 - 6) (1 + Random.int 3) in
+  let number () = Array.init 4 (fun _ -> small ()) in
+  let times x y =
+    let q = Q.of_int in
+    let r = Array.make 4 Q.zero in
+    let square = [| 1; 2; 3; 6 |] in
+    for i = 0 to 3 do
+      for j = 0 to 3 do
+        (* √2 √6 = 2√3, and so on: what both have in common comes out. *)
+        let k = i lxor j in
+        r.(k) <- Q.add r.(k) (Q.mul (q square.(i land j)) (Q.mul x.(i) y.(j)))
+      done
+    done;
+    r
+  in
+  let float x = Q.to_float x.(0) +. (Q.to_float x.(1) *. sqrt 2.) +. (Q.to_float x.(2) *. sqrt 3.) +. (Q.to_float x.(3) *. sqrt 6.) in
+  let text x = let t i = Q.to_string x.(i) in p "((%s, %s), (%s, %s))" (t 0) (t 1) (t 2) (t 3) in
+  let session = Interp.session (Interp.create (fst (recorder []))) in
+  ignore (Interp.eval_source session defs);
+  for _ = 1 to 150 do
+    let x = number () and y = number () in
+    let apart = abs_float (float x -. float y) > 1e-9 and nonzero = abs_float (float x) > 1e-9 in
+    let size = if float x < 0. then Array.map Q.neg x else x in
+    let claims =
+      [ p "times(Q23)(%s, %s) = %s" (text x) (text y) (text (times x y));
+        p "root(Q23)(%s) = just(%s)" (text (times x x)) (text size) ]
+      @ (if apart then [ p "less(Q23)(%s, %s) = %b" (text x) (text y) (float x < float y) ] else [])
+      @ if nonzero then [ p "times(Q23)(%s, over(Q23)(%s, %s)) = %s" (text x) (text y) (text x) (text y) ] else []
+    in
+    List.iter
+      (fun src ->
+        let r = Interp.eval_source session src in
+        check src (r = Ok [ "true" ]) (fun () -> match r with Ok s -> String.concat " " s | Error e -> e))
+      claims
+  done
+
 (* examples/lib/linear.axm *)
 let linear () =
   let p = Printf.sprintf in
@@ -6113,6 +6192,6 @@ let () =
       ("alphabets", alphabets); ("unknown_lists", unknown_lists);
       ("list_induction", list_induction); ("steps", steps); ("nested", nested); ("theorems", theorems); ("assumptions", assumptions); ("products", products); ("trials", trials); ("kernel", kernel); ("kernel_laws", kernel_laws); ("kernel_induction", kernel_induction); ("kernel_structures", kernel_structures); ("kernel_check", kernel_check);
       ("squares", squares); ("hypercomplex", hypercomplex); ("derivatives", derivatives);
-      ("geometry", geometry); ("quantum", quantum); ("reals", reals); ("real_laws", real_laws); ("every_function", every_function); ("every_value", every_value); ("series", series); ("linear", linear); ("long_loops", long_loops);
+      ("geometry", geometry); ("quantum", quantum); ("reals", reals); ("real_laws", real_laws); ("every_function", every_function); ("every_value", every_value); ("series", series); ("linear", linear); ("algebraic", algebraic); ("long_loops", long_loops);
       ("random_loops", fun () -> random_loops 250); ("deferred", deferred) ]);
   finish "check"
