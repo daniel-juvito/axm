@@ -113,6 +113,7 @@ CI runs the build, the tests and the examples on every pull request and on every
 | `examples/lib/real_sqrt.axm` | `√x` in `Real`: it is not below 0, and `√x * √x = x` for every `x` that is not below 0, as theorems |
 | `examples/lib/real_complete.axm` | `Real` is complete: every bounded set has a least upper bound, as a theorem |
 | `examples/lib/real_exp.axm` | `exp` in `Real`: its value is a real number, the same for every way to write `x`, and `exp(0) = 1`, as theorems. The series for fractions is in `examples/lib/exp_series.axm` |
+| `examples/lib/exp_add.axm` | `exp(x + y) = exp(x) * exp(y)` for all real numbers, as a theorem. What it needs for fractions is in `examples/lib/exp_sum.axm` |
 | `examples/lib/induction.axm` | Induction as a theorem, for proofs that are too long for the checker to do by itself |
 | `examples/lib/statistics.axm` | Exact probability and statistics, with dice and Bayes in `examples/statistics.axm` |
 | `examples/lib/distributions.axm` | The binomial, hypergeometric and geometric distributions, with coins, cards and dice in `examples/distributions.axm` |

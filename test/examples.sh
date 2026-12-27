@@ -43,9 +43,15 @@ not_followed() {
   esac
 }
 
+# As many libraries are checked at the same time as there are processors.
+results=$(mktemp -d) || exit 1
+trap 'rm -r "$results"' EXIT
+printf '%s\n' examples/lib/*.axm |
+  xargs -P "$(getconf _NPROCESSORS_ONLN)" -I{} sh -c '"$1" check "$2" > "$3/$(basename "$2")" 2>&1 || true' sh "$axm" {} "$results"
+
 # A library must pass the checker without any other warning.
 for file in examples/lib/*.axm; do
-  out=$("$axm" check "$file" 2>&1)
+  out=$(cat "$results/$(basename "$file")")
   count=$(printf '%s\n' "$out" | grep -c "the kernel cannot follow the proof yet")
   rest=$(printf '%s\n' "$out" | grep -v "the kernel cannot follow the proof yet")
   if [ "$count" -eq "$(not_followed "$file")" ] && { [ "$rest" = "passed" ] || { [ -z "$rest" ] && [ "$count" -gt 0 ]; }; }; then
