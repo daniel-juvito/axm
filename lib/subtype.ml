@@ -3556,11 +3556,12 @@ let induction_for w a b form =
     (* What does not help can also be in the way. *)
     let near = Option.map (fun laws -> lazy (facts_of w laws)) near in
     let proven_by () = proven_with facts || (match near with Some facts -> proven_with (Lazy.force facts) | None -> false) in
-    (* Another way gets its own work, a part of what there is for all together. *)
+    (* Another way gets its own work. What it takes does not count for what comes
+       after it, such as the search for a value for which the law is false. *)
     let again way =
       let spent = !total in
       total := min spent (max_total / 10);
-      Fun.protect ~finally:(fun () -> total := max !total spent) way
+      Fun.protect ~finally:(fun () -> total := spent) way
     in
     let with_flag flag value way =
       let before = !flag in
