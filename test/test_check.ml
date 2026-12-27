@@ -5065,6 +5065,94 @@ let lemmas () =
       p "%d proven, %d of them only after others" !proven !only_after)
 
 (* proof((x => T, p), claim, steps), and the Theorem that it gives *)
+(* What is assumed needs no proof, but every theorem that uses it says so. *)
+let assumptions () =
+  let nat = "Nat => fn(n, and(Integer(n), not(n < 0)))\n" in
+  let sums =
+    nat ^ "sum_to => fn(n, if(n = 0, 0, n + sum_to(n - 1)))\ncubes => fn(n, if(n = 0, 0, (n * n * n) + cubes(n - 1)))\n"
+  in
+  let square = sums ^ "square => assumption(n => Nat, cubes(n) = (sum_to(n) * sum_to(n)))\n" in
+  let later = "(cubes(n) + 1) = ((sum_to(n) * sum_to(n)) + 1)" in
+  let note = "this is an assumption, not an axiom: nothing proves it" and gap = "this proof has a gap" in
+  let one = "Theorem with 1 assumption" in
+  warned (square ^ "square") note "Assumption";
+  warned (square ^ "Theorem(square)") note "true";
+  warned (square ^ "square(3)") note "true";
+  warned (square ^ "assumptions(square) = [square]") note "true";
+  (* A value shows that it is false, or there is a proof. *)
+  rejected (sums ^ "assumption(n => Nat, (3 * sum_to(n)) = (n * (n + 1)))") "this assumption is false: the law does not hold for Number 1";
+  rejected "assumption((n => Integer, n > 1), n ≠ 4)" "this assumption is false: the law does not hold for Number 4";
+  rejected "assumption((), 1 = 2)" "this assumption is false";
+  rejected "assumption((), Group(Number, *, 1))" "this assumption is false: ";
+  passed (sums ^ "assumption(n => Nat, (2 * sum_to(n)) = (n * (n + 1)))") "Theorem";
+  passed "assumption((), Group(Number, +, 0))" "Theorem";
+  passed "assumptions(assumption(n => Integer, (n + n) = (2 * n)))" "[]";
+  (* So a proof does not become weaker by an assumption that was not needed. *)
+  passed (sums ^ "sums => assumption(n => Nat, (2 * sum_to(n)) = (n * (n + 1)))\nproof(n => Nat, cubes(n) = (sum_to(n) * sum_to(n)))") "Theorem";
+  (* It is used only where it is named, and so is what follows from it. *)
+  let named = Printf.sprintf "proof(n => Nat, %s, square)" later in
+  rejected (square ^ Printf.sprintf "proof(n => Nat, %s)" later) gap;
+  warned (square ^ named) note one;
+  warned (square ^ Printf.sprintf "proof(n => Nat, %s, square(n))" later) note one;
+  rejected (square ^ Printf.sprintf "next => %s\nproof(n => Nat, %s)" named later) gap;
+  rejected (square ^ Printf.sprintf "next => %s\nproof(n => Nat, %s)" named "cubes(n) = (sum_to(n) * sum_to(n))") gap;
+  warned (square ^ Printf.sprintf "next => %s\nassumptions(proof(n => Nat, %s, next)) = [square]" named "((2 * cubes(n)) + 2) = ((2 * (sum_to(n) * sum_to(n))) + 2)") note "true";
+  (* Also if a step is a function that gives the theorem *)
+  warned (square ^ Printf.sprintf "pick => fn(n, square)\nassumptions(proof(n => Nat, %s, let(t => square, t)(n)))" later) note "[Assumption]";
+  (* What does not need it says nothing about it. *)
+  let spare = "this proof does not need the assumption on line " in
+  warned (square ^ "proof(n => Nat, (n + 1) > 0, square)") spare "Theorem";
+  warned (square ^ "proof(n => Nat, (n + 1) > 0, square(n))") spare "Theorem";
+  warned (square ^ "assumptions(proof((), (355 / 113) > 3, square))") spare "[]";
+  (* A theorem that needs an assumption is not the same as one that does not. *)
+  let proven = "proof(n => Nat, cubes(n) = (sum_to(n) * sum_to(n)), (2 * sum_to(n)) = (n * (n + 1)))" in
+  warned (square ^ proven ^ " = square") note "false";
+  warned (square ^ "square = square") note "true";
+  warned (square ^ "proof(n => Nat, cubes(n) = (sum_to(n) * sum_to(n)), square) = square") "" "true";
+  (* The function does not have to be one that the checker can follow. *)
+  let goldbach =
+    "Big => fn(n, and(Integer(n), n > 1))\nfound => fn((n, d), if(d < 2, false, or(mod(n, d) = 0, found(n, d - 1))))\n\
+     prime => fn(n, and(n > 1, not(found(n, n - 1))))\npair => fn((n, k), if(k < 2, false, or(and(prime(k), prime(n - k)), pair(n, k - 1))))\n\
+     two_primes => fn(n, pair(n, n - 2))\ngoldbach => assumption(n => Big, two_primes(2 * n))\n"
+  in
+  warned (goldbach ^ "proof(n => Big, two_primes((2 * n) + 2), goldbach(n + 1))") note one;
+  warned (square ^ goldbach ^ Printf.sprintf "assumptions(proof(n => Nat, %s, (goldbach, square))) = [square]" later) spare "true";
+  warned (goldbach ^ "proof((n => Big, n > 7), two_primes((2 * n) - 4), goldbach(n - 2))") note one;
+  rejected (goldbach ^ "proof(n => Big, two_primes((2 * n) + 2))") gap;
+  rejected (goldbach ^ "proof(n => Big, two_primes((2 * n) + 2), goldbach(n))") gap;
+  rejected (goldbach ^ "proof(n => Big, two_primes((2 * n) + 4), goldbach(n + 1))") gap;
+  rejected (goldbach ^ "proof(n => Big, two_primes((2 * n) - 2), goldbach(n - 1))") "";
+  rejected (goldbach ^ "proof(n => Big, prime((2 * n) + 2), goldbach(n + 1))") "";
+  rejected (goldbach ^ "proof(n => Big, pair((2 * n) + 2, 2 * n), goldbach(n + 1))") gap;
+  let even = goldbach ^ "all => assumption((n => Big, k => Big, n = (2 * k)), two_primes(n))\n" in
+  warned (even ^ "proof(n => Big, two_primes((2 * n) + 2), all((2 * n) + 2, n + 1))") note one;
+  rejected (even ^ "proof(n => Big, two_primes((2 * n) + 2), all((2 * n) + 2, n))") gap;
+  (* The laws of a structure *)
+  let defs = "S => diff(Number, {-1})\nop => fn((x, y), x + y + (x * y))\n" in
+  let closed = defs ^ "closed => assumption((x => S, y => S), op(x, y) ≠ -1)\n"
+  and group = defs ^ "group => assumption((), Group(S, op, 0))\n" in
+  warned (closed ^ "proof((), Group(S, op, 0), closed)") note one;
+  rejected (closed ^ "proof((), Group(S, op, 0))") gap;
+  warned (group ^ "proof((), Monoid(S, op, 0), group)") note one;
+  warned (group ^ "proof((x => S, y => S), op(x, y) ≠ -1, group)") note one;
+  (* A claim has to be proven, and an assumption is no proof. *)
+  rejected (closed ^ "claim(Group(S, op, 0), op(1, 2, 3))") "the claim Group is not proven";
+  rejected (group ^ "claim(Group(S, op, 0), op(1, 2, 3))") "the claim Group is not proven";
+  rejected (group ^ "monoid => proof((), Monoid(S, op, 0), group)\nclaim(Monoid(S, op, 0), sum(op, [1, 2, 3]))") "the claim Monoid is not proven";
+  rejected (group ^ "inverse(S, op, 0)(1)") "is not proven to be in the domain Group";
+  (* It cannot be a step where the checker reads a function. *)
+  rejected (square ^ Printf.sprintf "proof(n => Nat, sub(Nat, fn(n, claim(square(n), %s))))" later) "";
+  (* The claims next to it *)
+  let p = "P => fn(x, ≠(x(*)(x)(*)(x), 27000000))\n" in
+  rejected (p ^ "claim(assumption(x => Number, P(x)), =(P(300), false), 1)") "this assumption is false: the law does not hold for Number 300";
+  (* A function that claims it does not hide it from a proof. *)
+  rejected (square ^ "g => fn(n, claim(square(n), n))\nproof(n => Nat, g(n) = n)") gap;
+  (* How it is written *)
+  rejected "assumption(x => Number, x = x, x = x)" "`assumption` takes conditions and a claim";
+  rejected "assumption => 1" "`assumption` is reserved";
+  rejected "assumption(Number, fn(x, x = x))" "as in assumption(x => Number, f(x))";
+  rejected "assumptions(1)" "`assumptions` expects a Theorem, got Number 1"
+
 let theorems () =
   let defs =
     "S => diff(Number, {-1})\nNZ => diff(Number, {0})\nop => fn((x, y), x + y + (x * y))\n\
@@ -5829,6 +5917,13 @@ let kernel_check () =
   in
   gives (squares ^ "proof((r => Nonneg, s => Nonneg, not(r < s)), not(((r * r) + 1) < (s * s)), more(r, s)))") ~plain:[] ~checked:[];
   gives (squares ^ "proof((r => Nonneg, s => Nonneg, (r * r) < (s * s)), r < (s + 1), less(r, s)))") ~plain:[] ~checked:[];
+  (* What follows from an assumption is checked too. *)
+  let slow = "let(Nat => fn(n, and(Integer(n), not(n < 0))), up => fn(n, if(n = 0, 0, (n * n * n) + up(n - 1))), to => fn(n, if(n = 0, 0, n + to(n - 1))), " in
+  let note = "this is an assumption, not an axiom" in
+  gives (slow ^ "law => assumption(n => Nat, up(n) = (to(n) * to(n))), next => proof(n => Nat, (up(n) + 1) = ((to(n) * to(n)) + 1), law), proof(n => Nat, (up(n) + 2) = ((to(n) * to(n)) + 2), next(n)))")
+    ~plain:[ note ] ~checked:[ note ];
+  let search = "let(Big => fn(n, and(Integer(n), n > 1)), has => fn((n, d), if(d < 2, false, or(mod(n, d) = 0, has(n, d - 1)))), " in
+  gives (search ^ "odd => assumption(n => Big, not(has((n * n * n * n * n * n) + 1091, 7))), proof(n => Big, has((n * n) + 1, n + 1) = has(1 + (n * n), 1 + n)))") ~plain:[ "rejected: this assumption is false" ] ~checked:[ "rejected: " ];
   gives "claim(Functor(Axm, Axm, List, fn(f, fn(xs, lmap(f, xs)))), 1)" ~plain:[] ~checked:[];
   gives (pascal ^ "1))") ~plain:[] ~checked:[ hidden ];
   (* Next to other warnings, in the order of the program *)
@@ -6016,7 +6111,7 @@ let () =
       ("random_subtypes", random_subtypes); ("laws", laws);
       ("endings", endings); ("sessions", sessions); ("subgroups", subgroups); ("metrics", metrics);
       ("alphabets", alphabets); ("unknown_lists", unknown_lists);
-      ("list_induction", list_induction); ("steps", steps); ("nested", nested); ("theorems", theorems); ("products", products); ("trials", trials); ("kernel", kernel); ("kernel_laws", kernel_laws); ("kernel_induction", kernel_induction); ("kernel_structures", kernel_structures); ("kernel_check", kernel_check);
+      ("list_induction", list_induction); ("steps", steps); ("nested", nested); ("theorems", theorems); ("assumptions", assumptions); ("products", products); ("trials", trials); ("kernel", kernel); ("kernel_laws", kernel_laws); ("kernel_induction", kernel_induction); ("kernel_structures", kernel_structures); ("kernel_check", kernel_check);
       ("squares", squares); ("hypercomplex", hypercomplex); ("derivatives", derivatives);
       ("geometry", geometry); ("quantum", quantum); ("reals", reals); ("real_laws", real_laws); ("every_function", every_function); ("every_value", every_value); ("series", series); ("linear", linear); ("long_loops", long_loops);
       ("random_loops", fun () -> random_loops 250); ("deferred", deferred) ]);
