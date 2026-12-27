@@ -613,7 +613,7 @@ let claimed ~bound (l : Ast.t) (r : Ast.t) =
 (* claim(assumption((), Semigroup(T, op)), body): the same, but only assumed.
    The parser makes Theorem(assumption(set, law, statement, about, steps)) = true
    of it, and [about] has the structure and its parts. *)
-let assumed ~bound (l : Ast.t) (r : Ast.t) =
+let assumed_claim ~bound (l : Ast.t) (r : Ast.t) =
   match (Subtype.strip l).node, (Subtype.strip r).node with
   | Call ({ node = Op "Theorem"; _ }, [ thm ]), Bool true -> (
     match (Subtype.strip thm).node with
@@ -631,7 +631,7 @@ let assumed ~bound (l : Ast.t) (r : Ast.t) =
 type fold = { operation : string; on : string; type_ : Ast.t; relation : bool; identity : Ast.t option }
 
 let folds ~bound l r =
-  match match claimed ~bound l r with None -> assumed ~bound l r | found -> found with
+  match match claimed ~bound l r with None -> assumed_claim ~bound l r | found -> found with
   | None | Some ("Magma", _) -> []
   | Some (name, args) -> (
     let split _ n (e : Ast.t) =

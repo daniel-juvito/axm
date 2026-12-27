@@ -4552,7 +4552,7 @@ let evaluate st env todo =
       match Structure.claimed ~bound:(is_bound env) l r with
       | Some (name, args) -> check_claim st env l.pos name args
       | None -> (
-        let assumed = Structure.assumed ~bound:(is_bound env) l r and at = l.pos in
+        let assumed = Structure.assumed_claim ~bound:(is_bound env) l r and at = l.pos in
         let l = strict st (eval st env l) in
         let r = strict st (eval st env r) in
         st.pos <- pos;
