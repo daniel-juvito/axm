@@ -66,6 +66,7 @@ type 'f world = {
   entries : 'f -> ((Value.t * (unit -> 'f option)) list * (unit -> 'f option) option) option;
       (* of a map: its keys, which can be compared, and what it gives for them and for all
          others, or None where it has no value *)
+  cells : 'f -> 'f list option;  (* all elements of a list, also if they are not computed yet *)
   answer : 'f -> Value.t -> [ `Bool of bool | `Other | `Fails | `Unknown ];
       (* what calling it with this value gives; Unknown is for the checker *)
   assumed : ('f * 'f) list;  (* see [proves] *)
@@ -3782,6 +3783,8 @@ let mentioning m f =
 type trial = {
   at : Ast.pos -> unit;  (* where the program is; it is called before the others *)
   law : 'f. 'f world -> 'f -> 'f -> unit;  (* every a is a b *)
+  theorem : 'f. 'f world -> 'f -> 'f -> 'f -> unit;
+      (* a theorem is made: its type, the law with its steps, and what it says *)
   answers : 'f. 'f world -> 'f -> unit;  (* it answers every value, see [is_type] *)
   about_types : 'f. 'f world -> string -> 'f list -> (unit -> bool) -> unit;
       (* a law about all types, what it is about, and whether there is a type for which it is false *)
@@ -3790,7 +3793,7 @@ type trial = {
 let trial : trial option ref = ref None
 
 (* Run this next to the program: afterwards everything is as it was. *)
-let trying w f =
+let trying ?(at = true) w f =
   match !trial with
   | None -> ()
   | Some t ->
@@ -3801,11 +3804,16 @@ let trying w f =
     mentioned := none;
     asked_inside := 1;  (* what is asked now is inside this question *)
     Fun.protect
-      (fun () -> w.apart (fun pos -> t.at pos; f t))
+      (fun () -> w.apart (fun pos -> if at then t.at pos; f t))
       ~finally:(fun () ->
         let a, b, c, d, e, g, h = before in
         total := a; work := b; nested := c; progress := d; preferred := e; mentioned := g; asked_inside := h;
         trial := Some t)
+
+(* What is proven, with this theorem. *)
+let with_theorem w (a, law, statement) laws =
+  trying ~at:false w (fun t -> t.theorem w a law statement);
+  with_law w (a, statement) laws
 
 let decide_plain w a b =
   let { values; search } = !mentioned in

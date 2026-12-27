@@ -323,6 +323,7 @@ let start () =
     Some
       { at;
         law = (fun w a b -> if not !again then law w a b);
+        theorem = (fun _ _ _ _ -> ());
         answers = (fun w t -> if not !again then answers w t);
         about_types = types }
 

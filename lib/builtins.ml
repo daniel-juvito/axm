@@ -323,6 +323,14 @@ let predicates ctx : t Subtype.world =
           | _ -> Other
           | exception Exit -> Other)
         | _ -> Other);
+    cells = (fun l ->
+        let rec cells n acc l =
+          match strict ctx l with
+          | Nil -> Some (List.rev acc)
+          | Cons c when n < 1_000 -> cells (n + 1) (c.head :: acc) c.rest
+          | _ -> None
+        in
+        Option.join (Subtype.quietly ctx (fun () -> cells 0 [] l)));
     entries = (function
         | Map { entries; default; _ } ->
           let get t () = Subtype.quietly ctx (fun () -> force ctx t) in
@@ -869,7 +877,7 @@ let prove ctx set law statement about facts =
      | _ -> plain ())
    | _ -> plain ());
   ctx.pos <- pos;
-  ctx.laws <- Subtype.with_law w (set, statement) ctx.laws;
+  ctx.laws <- Subtype.with_theorem w (set, law, statement) ctx.laws;
   theorem set statement
 
 let theorem_form =
