@@ -101,6 +101,7 @@ CI runs the build, the tests and the examples on every pull request and on every
 | `test/records.ml` | Gives the kernel every such reason while the other tests run, and wrong ones that it must reject |
 | `test/laws.ml` | Gives the kernel every law that counts as proven while the other tests run, and changed ones. Counts those that it cannot follow yet |
 | `test/examples.sh` | Runs every program in `examples/` with the real binary, and checks `examples/lib/` |
+| `examples/lib/real.axm` | Real numbers such as √2, as exact as is asked for, with sums, products, roots and limits. `examples/real.axm` uses them |
 | `examples/lib/statistics.axm` | Exact probability and statistics, with dice and Bayes in `examples/statistics.axm` |
 | `examples/lib/distributions.axm` | The binomial, hypergeometric and geometric distributions, with coins, cards and dice in `examples/distributions.axm` |
 | `examples/permutation_test.axm` | Whether two groups differ or it is chance, with `permutation_test` of `examples/lib/statistics.axm` |

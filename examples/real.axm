@@ -1,0 +1,27 @@
+-- Real numbers that are no fractions, as exact as is asked for.
+import("lib/real.axm" => R(rational, add, subtract, multiply, inverse, sqrt, limit, equal_within, less_within),
+let(
+  root2  => sqrt(rational(2)),
+  root3  => sqrt(rational(3)),
+  tiny   => 1 / 1000000000000,
+
+  -- (1 + √5) / 2
+  golden => multiply(rational(1 / 2), add(rational(1), sqrt(rational(5)))),
+
+  -- 1 + 1/1! + 1/2! + ..., until the rest is less than e
+  terms  => fn((term, n, e), if(term < (e / 2), 0, term + terms(term / (n + 1), n + 1, e))),
+  euler  => limit(fn(e, rational(terms(1, 0, e)))),
+
+  [ root2(1 / 1000),                                                -- a fraction near √2
+    equal_within(tiny)(multiply(root2, root2), rational(2)),
+    equal_within(tiny)(multiply(root2, root3), sqrt(rational(6))),
+    equal_within(tiny)(root2, rational(141421356 / 100000000)),      -- they are different
+    less_within(tiny)(root2, root3),
+    equal_within(tiny)(multiply(golden, golden), add(golden, rational(1))),
+    equal_within(tiny)(sqrt(sqrt(rational(16))), rational(2)),
+    match(map("just" => fn(x, equal_within(tiny)(multiply(x, root2), rational(1))), "nothing" => fn((), false)),
+          inverse(1 / 10)(root2)),
+    match(map("just" => fn(x, true), "nothing" => fn((), false)),
+          inverse(tiny)(subtract(multiply(root2, root2), rational(2)))),
+    euler(1 / 1000000) ]
+))

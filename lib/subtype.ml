@@ -2928,9 +2928,11 @@ let by_cases ?result ?(assume = true) ?simpler ?induction w ?(letter_of = fun _ 
       | Some (q, odd) ->
         let s = product ((fun () -> sign_by_factors q) :: List.map (fun e () -> sign e) odd) in
         (* What this says about the inverses themselves counts too. *)
-        known := fst (List.find (fun (_, s') -> s' = s) (options p)) @ !known;
-        if not (possible !known) then raise Ruled_out;
+        learn p s;
         s
+    and learn p s =
+      known := fst (List.find (fun (_, s') -> s' = s) (options p)) @ !known;
+      if not (possible !known) then raise Ruled_out
     (* The sign of a product follows from the signs of its factors. *)
     and product = function
       | [] -> 1
@@ -2954,7 +2956,12 @@ let by_cases ?result ?(assume = true) ?simpler ?induction w ?(letter_of = fun _ 
              || (match variables with [ (_, 1) ] -> Poly.to_constant rest <> None | _ -> false) ->
         if surely_zero p then Some false
         else Some (choose Linear.[ ([ (Negative, p) ], true); ([ (Not_positive, Poly.neg p) ], false) ])
-      | `Negative, _ -> Some (sign_by_factors p < 0)
+      (* The sign of p itself, together with other products, can say more than
+         the signs of its factors. *)
+      | `Negative, _ ->
+        let s = sign_by_factors p in
+        learn p s;
+        Some (s < 0)
       (* A product is zero if one of its factors is. *)
       | `Zero, ([], _) -> Some (sign p = 0)
       | `Zero, (variables, rest) ->
@@ -3835,8 +3842,9 @@ let mentioning m f =
 type trial = {
   at : Ast.pos -> unit;  (* where the program is; it is called before the others *)
   law : 'f. 'f world -> 'f -> 'f -> unit;  (* every a is a b *)
-  theorem : 'f. 'f world -> 'f -> 'f -> 'f -> unit;
-      (* a theorem is made: its type, the law with its steps, and what it says *)
+  theorem : 'f. 'f world -> ('f * 'f) list -> 'f -> 'f -> 'f -> unit;
+      (* a theorem is made: the steps that are theorems about the same type, its
+         type, the law with its steps, and what it says *)
   answers : 'f. 'f world -> 'f -> unit;  (* it answers every value, see [is_type] *)
   about_types : 'f. 'f world -> string -> 'f list -> 'f -> 'f -> (unit -> bool) -> unit;
       (* a law about all types: what it is about, its type and the law itself, and
@@ -3864,8 +3872,9 @@ let trying ?(at = true) w f =
         trial := Some t)
 
 (* What is proven, with this theorem. *)
-let with_theorem w (a, law, statement) laws =
-  trying ~at:false w (fun t -> t.theorem w a law statement);
+let with_theorem ?(steps = []) w (a, law, statement) laws =
+  let steps = List.filter (fun (b, _) -> w.same a b) steps in
+  trying ~at:false w (fun t -> t.theorem w steps a law statement);
   with_law w (a, statement) laws
 
 let decide_plain w a b =

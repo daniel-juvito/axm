@@ -899,7 +899,9 @@ let prove ctx set law statement about facts =
      | _ -> plain ())
    | _ -> plain ());
   ctx.pos <- pos;
-  ctx.laws <- Subtype.with_theorem w (set, law, statement) ctx.laws;
+  let steps = List.filter_map (fun v -> match strict ctx v with Builtin { made = Theorem_of t; _ } -> Some (t.set, t.statement) | _ -> None) facts in
+  ctx.pos <- pos;
+  ctx.laws <- Subtype.with_theorem ~steps w (set, law, statement) ctx.laws;
   if not (List.exists (fun (a, thm) -> w.same a set && w.same thm statement) ctx.theorems) then ctx.theorems <- (set, statement) :: ctx.theorems;
   theorem set statement
 

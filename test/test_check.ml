@@ -3779,6 +3779,42 @@ let geometry () =
   holds "×(Line, Point, Point, Point)" (areas "mirror(w)" "neg");
   wrong three "fn((p, q, r), let(m => mirror((0, 1, 0)), area(m(p), m(q), m(r)) = area(p, q, r)))"
 
+(* examples/lib/real.axm, and what its theorems need from the prover. The library
+   is proven again for each program that takes it, so these are few. *)
+let reals () =
+  let lib = Filename.concat (Sys.getcwd ()) "../examples/lib/real" in
+  let defs = taking lib ^ "\ntiny => 1 / 1000000000000\nroot2 => sqrt(rational(2))\n" in
+  let inverse x = Printf.sprintf "match(map(\"just\" => fn(y, y(1 / 1000)), \"nothing\" => fn((), \"too near 0\")), inverse(1 / 10)(%s))" x in
+  let values =
+    [ (* The square shows that a root is as near as it was asked to be. *)
+      ("let(r => root2(1 / 1000), h => 1 / 1000, and(((r - h) * (r - h)) < 2, 2 < ((r + h) * (r + h))))", "true");
+      ("[root(2, 1), root(0, 1)]", "[3/4, 0]");
+      ("rational(1 / 3)(tiny)", "1/3");
+      ("equal_within(tiny)(multiply(root2, root2), rational(2))", "true");
+      ("equal_within(tiny)(root2, rational(1414 / 1000))", "false");
+      ("[less_within(tiny)(rational(1), root2), less_within(tiny)(root2, rational(1)), less_within(tiny)(root2, root2)]", "[true, false, false]");
+      ("[less_within(1)(rational(1), rational(5 / 4)), equal_within(1)(rational(1), rational(5 / 4))]", "[false, true]");
+      ("equal_within(tiny)(subtract(root2, root2), rational(0))", "true");
+      ("limit(fn(e, rational(3 + (e / 2))))(1)", "13/4");
+      (inverse "rational(4)", "1/4");
+      (inverse "rational(-4)", "-1/4");
+      (inverse "rational(1 / 20)", "\"too near 0\"");
+      ("equal_within(tiny)(sqrt(rational(-4)), rational(0))", "true") ]
+  in
+  let tuple parts = "(" ^ String.concat ", " parts ^ ")" in
+  passed (defs ^ tuple (List.map fst values)) (tuple (List.map snd values));
+  (* The theorems are steps too, and say no more than is true. *)
+  let sum near_enough steps =
+    Printf.sprintf "%sproof((a => Number, b => Number, x => Number, y => Number, near(1)(a, x), near(1)(b, y)), near(%s)(a + b, x + y)%s)" defs near_enough steps
+  in
+  passed (sum "2" ", add_near(a, b, x, y, 2)") "Theorem";
+  rejected (sum "1" "") "the law does not hold for";
+  (* An inequality between products, together with another one *)
+  let holds src = passed src "Theorem" in
+  holds "proof((p => Number, q => Number, a => Number, b => Number, not(p < (q * a)), not((q * a) < (q * b))), not(p < (q * b)))";
+  holds "proof((a => Number, b => Number, x => Number, not(((a * x) - (a * b)) < 0), not((a * b) < (b * b))), not((a * x) < (b * b)))";
+  rejected "proof((p => Number, q => Number, a => Number, b => Number, not(p < (q * a)), not((q * a) < (q * b))), p > (q * b))" "the law does not hold for"
+
 (* examples/lib/quantum.axm *)
 let quantum () =
   let lib name = Filename.concat (Sys.getcwd ()) ("../examples/lib/" ^ name) in
@@ -5643,6 +5679,16 @@ let kernel_check () =
   in
   gives "claim(proof(x => Number, (x + x) = (2 * x)), 1)" ~plain:[] ~checked:[];
   gives "claim(Group(Number, +, 0), 1)" ~plain:[] ~checked:[];
+  (* A theorem with conditions that needs a step, and one that needs another
+     theorem, are steps themselves. *)
+  let squares =
+    "let(Nonneg => fn(q, and(Number(q), not(q < 0))), \
+     positive => proof((u => Nonneg, v => Nonneg), not((u * v) < 0)), \
+     more => proof((r => Nonneg, s => Nonneg, not(r < s)), not((r * r) < (s * s)), (positive(r, r - s), positive(s, r - s))), \
+     less => proof((r => Nonneg, s => Nonneg, (r * r) < (s * s)), r < s, more), "
+  in
+  gives (squares ^ "proof((r => Nonneg, s => Nonneg, not(r < s)), not(((r * r) + 1) < (s * s)), more(r, s)))") ~plain:[] ~checked:[];
+  gives (squares ^ "proof((r => Nonneg, s => Nonneg, (r * r) < (s * s)), r < (s + 1), less(r, s)))") ~plain:[] ~checked:[];
   gives "claim(Functor(Axm, Axm, List, fn(f, fn(xs, lmap(f, xs)))), 1)" ~plain:[] ~checked:[];
   gives (pascal ^ "1))") ~plain:[] ~checked:[ hidden ];
   (* Next to other warnings, in the order of the program *)
@@ -5832,6 +5878,6 @@ let () =
       ("alphabets", alphabets); ("unknown_lists", unknown_lists);
       ("list_induction", list_induction); ("steps", steps); ("nested", nested); ("theorems", theorems); ("products", products); ("trials", trials); ("kernel", kernel); ("kernel_laws", kernel_laws); ("kernel_induction", kernel_induction); ("kernel_structures", kernel_structures); ("kernel_check", kernel_check);
       ("squares", squares); ("hypercomplex", hypercomplex); ("derivatives", derivatives);
-      ("geometry", geometry); ("quantum", quantum); ("series", series); ("linear", linear); ("long_loops", long_loops);
+      ("geometry", geometry); ("quantum", quantum); ("reals", reals); ("series", series); ("linear", linear); ("long_loops", long_loops);
       ("random_loops", fun () -> random_loops 250); ("deferred", deferred) ]);
   finish "check"

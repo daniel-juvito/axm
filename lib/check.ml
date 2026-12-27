@@ -4091,7 +4091,8 @@ and prove st set law statement about facts =
     in
     st.pos <- pos;
     if proven then begin
-      aside st (fun () -> st.laws <- Subtype.with_theorem w (set, law, statement) st.laws);
+      let step v = match strict st v with Builtin { name = "theorem"; arg = Some (Tuple [ t; says ]) } -> Some (t, says) | _ -> None in
+      aside st (fun () -> st.laws <- Subtype.with_theorem ~steps:(List.filter_map step facts) w (set, law, statement) st.laws);
       if not (List.exists (fun (a, thm) -> same a set && same thm statement) st.theorems) then st.theorems <- (set, statement) :: st.theorems
     end;
     (* What is to say about these functions is said by now. The claims in them
