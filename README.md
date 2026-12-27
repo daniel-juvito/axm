@@ -58,6 +58,8 @@ CI runs the build, the tests and the examples on every pull request and on every
 
 `examples/lib/derivative.axm` computes exact derivatives with dual numbers, for functions that are written for every ring: `derivative(f)`, `rational_derivative(f)` for functions that also divide, and Newton's method. `examples/derivative.axm` shows it.
 
+`examples/lib/infinitesimal.axm` has numbers with an ε that is more than 0 and less than every positive fraction, with exact sums, products, inverses and `<`. The slope of a function is then what its definition says, and corners such as that of `|x|` at 0, and jumps, are found. `examples/infinitesimal.axm` shows it. It is built on `examples/lib/polynomial.axm`, which has polynomials with division and the greatest common divisor.
+
 `examples/lib/geometry.axm` has points, lines, circles, triangles and moves of the plane, all exact: midpoints, bisectors, tangents, the circle through three points, mirrors and turns. It works with squares of distances, because `Number` has no roots. `examples/geometry.axm` shows it, and proves theorems such as those of Pythagoras, Thales and Euler for all points.
 
 `examples/lib/quantum.axm` has the quantum mechanics of qubits, with exact complex numbers: `ket(y)` and `bra(x)` as maps, `braket(x, y)` for `<x|y>`, the Pauli matrices, probabilities, and entangled pairs. States do not need length 1, so no roots are needed. `examples/quantum.axm` shows it, and proves for all states that `[X, Y] = 2iZ` and that a qubit cannot be copied.
