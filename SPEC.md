@@ -378,8 +378,10 @@ What `op(x, y, z)` does depends on the claim:
 |-------|---------------|
 | none | rejected: `op` takes two arguments |
 | has a counterexample | the claim itself is rejected |
-| not proven | the fold `op(op(x, y), z)`, with a warning |
-| proven | the fold `op(op(x, y), z)`, passed if `x`, `y` and `z` are proven to be in `T`, and otherwise a warning |
+| not proven | the claim itself is rejected |
+| proven | the fold `op(op(x, y), z)`. `x`, `y` and `z` must be in `T`: values that are not are an error |
+
+A claim that the checker cannot prove by itself needs a proof from the program, written before it (section 10). Only what depends on something that is not known before the program runs, such as the text of a file, gives a warning instead. It is an error when the program gets there and it is not so.
 
 For a claim `Transitive(T, op)` it is the same, with `and(op(x, y), op(y, z))` in place of the fold. A function that is claimed to be both has two meanings with three arguments, so there that is an error. Equality of Booleans is an example: `=(=(false, true), false)` is `true`, but the three values are not equal.
 
@@ -600,7 +602,7 @@ inverted(4)     =  1/4
 inverted(0)     -- ERROR: Number 0 is not in the domain
 ```
 
-If it cannot be decided whether `x` is in `A`, the checker gives a warning and the program goes on with `f(x)`.
+If it cannot be decided whether `x` is in `A`, the checker gives a warning and the program goes on with `f(x)`. A structure such as `Group` in place of `A` is stricter: what is not proven to be one is an error (section 15).
 
 ### Arity 2 → 2
 
@@ -1141,7 +1143,7 @@ get(map(([], 0), (_, head(s))), s)       -- passed: s is not [] in this branch
 1(/)(0)                              -- rejected
 ```
 
-What is not proven is a warning, not a rejection, because the program may work. The proof is asked for where a call is reached, with the values it gets there. `fn((x, y), x(/)(y))` alone gives no warning; a call that may pass zero does.
+There are two kinds of needs in this table. That something is a structure, that `r` is an equivalence relation and that `f` can be lifted are laws. A law must be proven, by the checker or by a `proof` in the program (section 10), and without a proof the program is rejected. The others are about one value, as in a division. What is not proven there is a warning, not a rejection, because the program may work. The proof is asked for where a call is reached, with the values it gets there. `fn((x, y), x(/)(y))` alone gives no warning; a call that may pass zero does.
 
 Inside `f`, the checker uses that the argument of `on(A, f)` is in `A`. So `on(Positive, fn(x, 1(/)(x)))` never divides by zero, and a call that may pass 0 gets one warning, at the call.
 
@@ -1315,7 +1317,22 @@ The value of a proof is a `Theorem`. It is not `true`: that would not say what i
 
 A `proof` among the claims of a library is checked when the library is imported, like the other claims. If it is rejected, so is the program that imports it.
 
-A claim about a structure (section 15), such as `claim(Group(S, op, e), body)`, has three answers: rejected with a counterexample, passed if it is proven, and otherwise a warning.
+A claim about a structure (section 15), such as `claim(Group(S, op, e), body)`, has the same answers: passed if it is proven, rejected with a counterexample, and rejected as well if there is neither. The same holds wherever a program uses that something is a structure: in `op(x, y, z)` and `sum` (section 3), in a function that asks for a structure, such as `on(Group, f)`, and in `S / r` and `lift` (section 15). So a program never uses a law that is not proven.
+
+The checker cannot prove everything that is true. Then the program gives the proof, before the claim:
+
+```
+S        => diff(Number, {-1})
+NonZero  => diff(Number, {0})
+op       => fn((x, y), x + y + (x * y))
+
+product  => proof((a => NonZero, b => NonZero), (a * b) ≠ 0)
+closed   => proof((x => S, y => S), op(x, y) ≠ -1, product(x + 1, y + 1))
+
+claim(Group(S, op, 0), op(1, 2, 3))    =  23
+```
+
+Without `closed` this claim is rejected: "the claim Group is not proven: the operation stays in the set". Every theorem that is proven before a claim helps it. It does not have to be named there.
 
 There are six ways to prove a law:
 
@@ -2411,7 +2428,7 @@ Equivalence(List(Number), kernel(len))    =  true
 kernel(len)([1, 2], [5, 6])    =  true
 ```
 
-`f` needs a result that `=` can compare for every member of `S`. If the checker cannot follow `f`, as with a `fold` over a list of any length, the claim is a warning.
+`f` needs a result that `=` can compare for every member of `S`. If the checker cannot follow `f`, as with a `fold` over a list of any length, the claim is rejected, unless the program proves it first.
 
 Being a Field is a condition on the scalars of a vector space. A vector space itself is not a field: it has no multiplication of two vectors.
 
@@ -2434,7 +2451,7 @@ Module       => fn((G, R, scale), and(Abelian(G), Ring(R), scaling(G)(R)(scale))
 VectorSpace  => fn((G, R, scale), and(Module(G, R, scale), Field(R)))
 ```
 
-These ten are built in, and mean the same as these definitions. The answer is a Boolean, or an error if it cannot be decided. In a `claim` they have three answers (section 10):
+These ten are built in, and mean the same as these definitions. The answer is a Boolean, or an error if it cannot be decided. In a `claim` a law that cannot be decided is rejected too (section 10):
 
 ```
 Abelian(Bool, xor, false)  =  true     -- passed
@@ -2539,7 +2556,7 @@ total(additive(Number, +, 0, *, 1))([1, 2, 3])        =  6
 total(multiplicative(Number, +, 0, *, 1))([2, 3, 4])  =  24
 ```
 
-The structure is checked where the algorithm is applied to it, with the three answers of a claim. If its laws are proven, the call passes. If there is a counterexample, it is rejected. Otherwise there is a warning, and the program runs.
+The structure is checked where the algorithm is applied to it, with the answers of a claim (section 10). If its laws are proven, the call passes. If there is a counterexample or no proof, it is rejected. A `proof` before the call can help.
 
 The lists over a type, with `cat` and `[]`, are a monoid. This is known to the checker, also for elements that `=` cannot compare: `Monoid(List(T), cat, [])` is `true` for every type `T`.
 
@@ -2624,7 +2641,7 @@ This is only a function on classes if it does not matter which member is taken: 
 lift(Z12, fn(x, mod(x, 5)))    -- ERROR: 0 and another member of its class give different results
 ```
 
-Both duties, of `quotient` and of `lift`, have the three answers of a claim (section 10). A relation or function that is found to be wrong is an error. What is not proven is a warning, and the program goes on. If `f` then does depend on the member, so does the result, and equal classes may give different results.
+Both duties, of `quotient` and of `lift`, have the answers of a claim (section 10). A relation or function that is found to be wrong is an error, and so is one that is not proven to be right. So equal classes always give equal results.
 
 The fractions are pairs of whole numbers, where `(a, b)` and `(c, d)` are the same if `a * d = b * c`:
 
@@ -2778,7 +2795,7 @@ sum(max, [])             =  0
 sort  => fn((T, xs), ...)
 ```
 
-The built-in `sum` rejects an operation that is not a monoid. An ordinary function is one if it is claimed to be (section 3), and the sum starts from the identity of the claim. If the claim is not proven, or the elements are not proven to be in its type, there is a warning.
+The built-in `sum` rejects an operation that is not a monoid. An ordinary function is one if it is claimed to be (section 3), and the sum starts from the identity of the claim. The elements must be in the type of the claim.
 
 ---
 
@@ -2811,7 +2828,7 @@ Category  => fn((Obj, Hom, comp, id), and(
       =(comp(comp(f, g), h), comp(f, comp(g, h)))))))))
 ```
 
-A claim `Category(Obj, Hom, comp, id)` has three answers (section 10). If the type of the objects is finite, every combination of objects is checked, and the laws for their morphisms are proven as for any other structure. With infinitely many objects the claim is rejected if a counterexample is found, and is a warning otherwise.
+A claim `Category(Obj, Hom, comp, id)` has the answers of section 10. If the type of the objects is finite, every combination of objects is checked, and the laws for their morphisms are proven as for any other structure. With infinitely many objects such a claim is not proven, so it is rejected, with a counterexample if there is one.
 
 An order is a category with at most one morphism between two objects. That every object has an identity says that the order is reflexive, and that morphisms compose says that it is transitive:
 
@@ -2880,11 +2897,11 @@ A law about all types and all functions cannot be checked one by one. It is run 
 .(f, .(g, h))(x)    -- gives f(g(h(x)))
 ```
 
-If a law looks into an unknown value, with `match` for example, it is run again for every form that the type of the value allows. If this does not prove the law, it is tried on the types `{0, 1}` and `{false, true}`, and the claim is rejected if it is false for these. Otherwise it is a warning.
+If a law looks into an unknown value, with `match` for example, it is run again for every form that the type of the value allows. If this does not prove the law, it is tried on the types `{0, 1}` and `{false, true}`, and the error shows a counterexample if it is false for these. A claim that is not proven is rejected in any case.
 
 An unknown list is `[]`, or an element and the rest. For `lmap(f, xs)` with an unknown `xs` that is not needed: two such lists over the same `xs` are equal if they give the same for every element. So `lmap(id, xs)` is `xs`, and `lmap(f, lmap(g, xs))` is `lmap(.(f, g), xs)`. Functions that call themselves, `fold`, `filter`, `cat` and `len` are not understood, because a law about them needs a proof by induction.
 
-For other categories with infinite types, a claim about `→(A, B)` is rejected if a counterexample is found, and is a warning otherwise.
+For other categories with infinite types, a claim about `→(A, B)` is not proven, so it is rejected.
 
 ### Injective, Surjective, Isomorphic
 
@@ -2906,7 +2923,7 @@ surjective  => fn((A, B, f, g), and(→(A, B)(f), →(B, A)(g),
 iso         => fn((A, B, f, g), and(surjective(A, B, f, g), surjective(B, A, g, f)))
 ```
 
-If `A` or `B` is of the form `→(C, D)`, its members are compared by their results, as above. A claim has three answers (section 10). With `double => fn(x, x(*)(2))` and `half => fn(x, x(/)(2))`:
+If `A` or `B` is of the form `→(C, D)`, its members are compared by their results, as above. With `double => fn(x, x(*)(2))` and `half => fn(x, x(/)(2))`:
 
 ```
 injective(Integer, Integer, double)         =  true
@@ -3005,7 +3022,7 @@ fmap_rec  => fn(f, fn(xs, if(xs = [], [], [f(head(xs))] ++ fmap_rec(f)(tail(xs))
 Functor(Axm, Axm, List, fmap_rec)  =  true
 ```
 
-`Effect` has such a function as well. It is not called a functor here, because two effects cannot be compared, so its laws can be neither proven nor broken, and the claim gives a warning:
+`Effect` has such a function as well. It is not called a functor here, because two effects cannot be compared, so its laws can be neither proven nor broken, and the claim is rejected:
 
 ```
 fmap_Effect  => fn(f, fn(e, match(map(

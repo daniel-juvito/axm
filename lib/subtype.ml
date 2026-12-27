@@ -4115,6 +4115,20 @@ let by_theorems w theorems a law ask =
       else (progress := before; `Undecided)
     | r -> r
 
+(* The same for something that has to hold, with what the program has proven
+   before. That is only asked if there is no answer without it. *)
+let by_proven w proven theorems a law ask =
+  match by_theorems w theorems a law ask with
+  | `Undecided -> (
+    let before = !progress in
+    match List.filter (fun (b, _) -> w.same a b) (Lazy.force proven) with
+    | [] -> `Undecided
+    | found ->
+      let r = by_theorems w (theorems @ found) a law ask in
+      if r = `Undecided then progress := before;
+      r)
+  | r -> r
+
 (* Is there nothing in these laws of which the value is not known? [is_known]
    says it for one value. *)
 let all_known w ~is_known fs =

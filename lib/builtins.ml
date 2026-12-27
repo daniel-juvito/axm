@@ -623,7 +623,12 @@ let fold ctx op acc xs =
 let sum ctx op xs =
   match op with
   | Operator { monoid = true; identity; _ } -> fold ctx op (identity ()) xs
-  | Closure c when has_identity c -> fold ctx op (claimed_identity ctx c) xs
+  | Closure c when has_identity c ->
+    let pos = ctx.pos in
+    let r = fold ctx op (claimed_identity ctx c) xs in
+    ctx.pos <- pos;
+    !in_claim ctx `Sum (List.filter (fun (a : claim) -> a.neutral <> None) c.folds) (slice ctx "sum" xs);
+    r
   | _ -> fail ctx "`sum` needs a monoid, and %s is not one" (describe op)
 
 (* match = fn((m, r), m(tag(r))(r(tag(r)))) *)
@@ -767,7 +772,7 @@ let is_elements ctx = function
   | _ -> false
 
 (* Do these parts follow the laws of this structure? *)
-let structure ?(laws = []) ?(theorems = []) ctx name args =
+let structure ?(laws = []) ?(theorems = []) ?(proven = lazy []) ctx name args =
   let pos = ctx.pos in
   let split what n v = List.map (strict ctx) (unpack ctx (fun () -> what) n v) in
   let parts =
@@ -813,12 +818,23 @@ let structure ?(laws = []) ?(theorems = []) ctx name args =
         end
         else
           let set = product sets in
-          Subtype.by_theorems { (predicates ctx) with laws } theorems set test (fun w -> Subtype.decide w set test))
+          Subtype.by_proven { (predicates ctx) with laws } proven theorems set test (fun w -> Subtype.decide w set test))
   in
   ctx.pos <- pos;
   answer
 
 (* ---- theorems ---- *)
+
+let () =
+  in_claim := fun ctx how claims args ->
+    let pos = ctx.pos in
+    let has (a : claim) =
+      let t = as_type ctx a.operation (force ctx a.on) in
+      List.for_all (fun v -> boolean ctx a.operation (strict ctx (apply ctx t v))) args
+    in
+    let ok = List.exists has claims in
+    ctx.pos <- pos;
+    if not ok then fail ctx "%s" (Structure.outside_claim how (List.length args))
 
 (* The value of proof((x => T, p), q, steps), see Parser.proof_form. Nothing else
    makes one. Called with values of its set, it gives what it says about them. *)
@@ -878,6 +894,7 @@ let prove ctx set law statement about facts =
    | _ -> plain ());
   ctx.pos <- pos;
   ctx.laws <- Subtype.with_theorem w (set, law, statement) ctx.laws;
+  if not (List.exists (fun (a, thm) -> w.same a set && w.same thm statement) ctx.theorems) then ctx.theorems <- (set, statement) :: ctx.theorems;
   theorem set statement
 
 let theorem_form =
@@ -913,12 +930,14 @@ let or_unknown ctx f =
   ctx.site <- site;
   answer
 
-(* A check that a value is in this domain. It fails for one that is not. What
-   cannot be decided does not stop the program: the checker gives a warning. The
-   answer is whether it is decided. *)
+(* A check that a value is in this domain. It fails for one that is not. If this
+   cannot be decided, the program goes on, and the checker gives a warning. But
+   that something is a structure has to be proven. The answer is whether it is
+   decided. *)
 let must_be_in domain =
   let show = show (fun t -> match t.state with Done v -> Some v | _ -> None) in
   let known = ref [] in
+  let is_structure = match domain with Builtin { made = Itself; name; _ } -> List.mem_assoc name Structure.all | _ -> false in
   (* An algorithm that calls itself passes the same structure on. *)
   let rec identical ctx a b =
     a == b
@@ -929,14 +948,14 @@ let must_be_in domain =
   in
   let is_in ctx v =
     match domain with
-    | Builtin { made = Itself; name; arity; _ } when List.mem_assoc name Structure.all -> (
+    | Builtin { name; arity; _ } when is_structure -> (
       let args = unpack ctx (fun () -> "`" ^ name ^ "`") arity v in
-      match structure ctx name (List.map (strict ctx) args) with
+      match structure ~laws:ctx.laws ~proven:(lazy ctx.theorems) ctx name (List.map (strict ctx) args) with
       | `Proven ->
         known := v :: List.filteri (fun i _ -> i < 7) !known;
         `Yes
       | `Broken why -> `No (": " ^ why)
-      | `Open _ -> `Unknown)
+      | `Open laws -> `Open (": " ^ laws))
     | _ -> if boolean ctx "on" (strict ctx (apply ctx (as_type ctx "on" domain) v)) then `Yes else `No ""
   in
   fun ctx v ->
@@ -945,10 +964,11 @@ let must_be_in domain =
       match or_unknown ctx (fun () -> is_in ctx v) with
       | `Yes -> true
       | `No why -> fail ctx "%s is not in the domain %s%s" (describe v) (show domain) why
-      | `Unknown ->
-        if !asking then
-          fail ctx "cannot decide whether %s is in the domain %s" (describe v) (show domain);
-        false
+      | (`Unknown | `Open _) when !asking ->
+        fail ctx "cannot decide whether %s is in the domain %s" (describe v) (show domain)
+      | `Open laws -> fail ctx "%s" (Structure.not_in_domain (describe v) (show domain) laws)
+      | `Unknown when is_structure -> fail ctx "%s" (Structure.not_in_domain (describe v) (show domain) "")
+      | `Unknown -> false
     end
 
 (* on(A, f) is f for the members of A, and an error for anything else. *)
@@ -1097,12 +1117,15 @@ let lift =
       Closure { params; body; env = { modul = Subtype.no_module; vars = ("f", f) :: rels }; folds = [] }
     | _ -> assert false
   in
-  (match or_unknown ctx (fun () -> (Subtype.decide (predicates ctx) (product types) law
+  let types = product types in
+  let ask () = Subtype.by_proven { (predicates ctx) with laws = ctx.laws } (lazy ctx.theorems) [] types law (fun w -> Subtype.decide w types law) in
+  (match or_unknown ctx (fun () -> (ask ()
                                     :> [ `Proven | `Not of t | `Undecided | `Unknown ])) with
    | `Proven -> ()
    | `Not v -> fail ctx "%s" (Structure.not_lifted shape v)
    | `Undecided | `Unknown ->
-     if !asking then fail ctx "cannot decide whether equal classes give the same result");
+     if !asking then fail ctx "cannot decide whether equal classes give the same result";
+     fail ctx "%s" Structure.lift_not_proven);
   let name = show_call "lift" [ a; f ] in
   restrict ~name a
     (Builtin

@@ -55,7 +55,7 @@ Limits of this stage:
 - [x] Refinement types — `inter(Number, Positive)`, and `union`, `diff` and `comp` on types
 - [x] Finite sets as types, on either side of `sub` and `<` (issue 32)
 
-What is not proven is a warning (section 8 of the spec). Limits so far:
+What is not proven is a warning, or an error if it is a law (section 8 of the spec). Limits so far:
 
 - Proofs come from conditions on one value: its bounds, whether it is whole, a few numbers it cannot be, and the length of a list. A condition that compares two unknown values, such as `a(<)(b)`, proves nothing.
 - Recursion is proven to end from the arguments of direct calls. A bound that is itself an unknown argument, as in counting `i` up to `n`, recursion into the elements of a nested list, and a function that is passed on and called elsewhere are not covered. Nothing is said about recursion that is not proven to end.
@@ -102,6 +102,7 @@ What is not proven is a warning (section 8 of the spec). Limits so far:
 - [x] For all inside for all: laws about lists of `n` elements for every `n`, such as `Metric(Word(Char, n), hamming)`
 - [x] `proof(assumption, claim, steps)`, which gives a `Theorem` that other proofs can use (issue 91)
 - [x] One value as the step that proves `f ≠ g` (issue 91)
+- [x] A claimed law that is not proven is rejected, as if it does not compile, and theorems of the program help its claims (issue 99)
 - [ ] A small kernel that checks every proof again (issue 91). In the tests, it checks the arithmetic, and it runs laws about numbers, tuples, lists, finite sets, maps, functions, quotients, all structures of a kind (such as every group) and all types, also with induction and with theorems that it checked before. It follows 99% of what counts as proven in the tests. `axm check` uses it too, and warns about a proof that it cannot follow. Once axm is released, such a proof is rejected, so the kernel first has to follow the ones that are left
 
 ## Stage 5 — Production Runtime

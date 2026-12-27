@@ -34,7 +34,7 @@ dune exec bin/main.exe check examples/tour.axm    # only check it, with the kern
 
 `dune test` runs the groups of `test/test_check.ml` at the same time, one for each processor. To run only some of them, name them: `cd test && ../_build/default/test/test_check.exe laws steps`. CI runs the slow groups in a job of their own; they are listed in `.github/workflows/ci.yml`.
 
-A file is checked before it runs. A program that certainly fails is rejected; code that may fail gives a warning and the program still runs. A division, `head` or `get` that is not proven safe is such a warning.
+A file is checked before it runs. A program that certainly fails is rejected; code that may fail gives a warning and the program still runs. A division, `head` or `get` that is not proven safe is such a warning. A law that the program claims, such as `claim(Group(S, op, e))`, must be proven, by the checker or by a `proof` in the program. Otherwise the program is rejected.
 
 `axm check` also gives everything that counts as proven to the kernel, a separate part that checks proofs. A proof that the kernel cannot follow yet is a warning. This takes longer, so running a file does not do it.
 
