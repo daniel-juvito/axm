@@ -66,6 +66,7 @@ What is not proven is a warning, or an error if it is a law (section 8 of the sp
 - [x] `product(A, B, ...)`, the type of tuples, also written `×`
 - [x] `proof(x => T, law(x))` — rejected with a counterexample or a gap, passed when proven (issue 19 in `SPEC-ISSUES.md`)
 - [x] A law that contradicts a claim next to it is rejected (issue 51)
+- [x] Claims about the parameters of a function that no value makes true together give a warning (issue 51)
 - [x] Proof by checking every member of a finite type
 - [x] Proof of equations between polynomials, such as distributivity on `Number`
 - [x] Proof by linear arithmetic on `Number`, such as `Semigroup(Number, max)`

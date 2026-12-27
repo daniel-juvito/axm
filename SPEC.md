@@ -773,6 +773,14 @@ let(
 - A claim is an expression that has to be `true`. For an equality it is `=(a, b)`. `proof(x => T, law(x))` can stand there too.
 - What is claimed about a function holds in the body, and in the other claims next to it. There `max` may take more than two arguments (section 3). Outside `claim` it may not.
 - In a session, `claim(a)` without a body holds for all lines after it. There it marks only functions that the session itself defines.
+- The claims of one `claim` are checked together. If they are about values that are not known, such as the parameters of a function, and no value makes all of them true, that is a warning: the function fails whenever it is called, but it may never be called. The warning says which claims contradict each other. A claim that is never true on its own gets the warning too. Not every such contradiction is found, and when none is found the claims may still contradict each other:
+
+```
+f  =>  fn(a, claim(a = 1, a = 2, a))          -- warning: the two claims cannot both be true
+g  =>  fn(a, claim(3 < a, a < 2, a))          -- warning as well
+h  =>  fn(a, claim(0 < a, a < 10, a))         -- no warning: a = 5 makes both true
+f(1)                                          -- ERROR: unification of 1 and 2 fails
+```
 - A comparison that may be `false` is an ordinary value, and needs no `claim`:
 
 ```
