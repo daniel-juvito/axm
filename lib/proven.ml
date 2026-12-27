@@ -8,6 +8,9 @@ let is_accepted (t, law) =
   match List.find_opt (fun (t', law', _) -> t' == Obj.repr t && law' == Obj.repr law) !theorems with
   | Some (_, _, yes) -> (try Lazy.force yes with Lazy.Undefined -> false (* its proof uses itself *))
   | None -> false
+let add a statement accepted =
+  theorems := (Obj.repr a, Obj.repr statement, accepted) :: List.filteri (fun i _ -> i < Subtype.max_laws) !theorems
+
 let facts w law () =
   let all = List.filter is_accepted (Subtype.relevant w law) in
   let near = Subtype.nearest w law all in
@@ -33,7 +36,7 @@ let shape (w : 'f Subtype.world) f : 'f Kernel_law.shape =
   | Some (`Class (q, x)), _, _ -> Class_with (q, x)
   | Some (`Lift (a, f)), _, _ -> Lift (a, f)
   | Some (`Inverse (s, op, e)), _, _ -> Inverse_in (s, op, e)
-  | Some (`Theorem (t, law)), _, _ -> if is_accepted (t, law) then Theorem (t, law) else Other "a theorem that the kernel did not check"
+  | Some (`Theorem (t, law, _)), _, _ -> if is_accepted (t, law) then Theorem (t, law) else Other "a theorem that the kernel did not check"
   | None, Some (params, body, outside), _ -> Function (params, body, outside)
   | None, None, name -> (
     match w.view f, name, w.entries f with
@@ -108,15 +111,21 @@ let theorem : 'f. 'f Subtype.world -> ('f * 'f) list -> 'f -> 'f -> 'f -> unit =
   fun w steps a law statement ->
   let is_true b =
     check w a b = Ok ()
-    || List.exists (fun ((_, says) as step) -> is_accepted step && check w a (w.given says b) = Ok ()) steps
+    || List.exists
+         (fun ((about, says) as step) ->
+           is_accepted step
+           &&
+           match w.cover a with
+           | Some c when not (w.same a about) -> check w about (w.given says (c.onto b)) = Ok ()
+           | _ -> check w a (w.given says b) = Ok ())
+         steps
   in
   let says_the_same () =
     match w.code law, w.code statement with
     | Some (xs, p, _), Some (ys, q, _) -> xs = ys && without_steps p = without_steps q
     | _ -> false
   in
-  let accepted = lazy (is_true statement || (says_the_same () && is_true law)) in
-  theorems := (Obj.repr a, Obj.repr statement, accepted) :: List.filteri (fun i _ -> i < Subtype.max_laws) !theorems
+  add a statement (lazy (is_true statement || (says_the_same () && is_true law)))
 
 (* What `axm check` does with every law that counts as proven: [report] gets the
    place in the program, and why the kernel does not follow the proof. *)
@@ -129,7 +138,7 @@ let trial report : Subtype.trial =
     | Error why -> report !place why
     | exception Stack_overflow -> report !place "the proof is too deep"
   in
-  { at = (fun pos -> place := pos); law; theorem; answers = (fun _ _ -> ()); about_types = (fun w _ _ a b _ -> law w a b) }
+  { at = (fun pos -> place := pos); law; theorem; assume = (fun _ a statement -> add a statement (lazy true)); answers = (fun _ _ -> ()); about_types = (fun w _ _ a b _ -> law w a b) }
 
 (* Run f with this. *)
 let checked report f =

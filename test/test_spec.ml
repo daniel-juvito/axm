@@ -780,6 +780,14 @@ let () =
   fails ~defs:far "proof(x => Number, P(x))\nP(300) = false" "the law does not hold for Number 300";
   fails ~defs:far "P(300) = false\nproof(x => Number, P(x))" "the law does not hold for Number 300";
   holds "proof((x => Number, y => Number, z => Number), =(x(*)(y(+)(z)), x(*)(y)(+)(x(*)(z))))";
+  let goldbach =
+    "divides => fn((n, d), if(d < 2, false, or(mod(n, d) = 0, divides(n, d - 1))))\nprime => fn(n, and(n > 1, not(divides(n, n - 1))))\n\
+     pair => fn((n, k), if(k < 2, false, or(and(prime(k), prime(n - k)), pair(n, k - 1))))\ntwo_primes => fn(n, pair(n, n - 2))\n\
+     Big => fn(n, and(Integer(n), n > 1))\ngoldbach => assumption(n => Big, two_primes(2 * n))\n\
+     next => proof(n => Big, two_primes((2 * n) + 2), goldbach(n + 1))"
+  in
+  holds ~defs:goldbach "assumptions(next) = [goldbach]";
+  holds "assumptions(proof(n => Integer, (n + n) = (2 * n))) = []";
   rejects ~defs:square "proof((x => Number, y => Number), =(square(x(+)(y)), square(x)(+)(square(y))))"
     "the law does not hold for tuple (1, 2)";
   holds "Monoid(Number, *, 1)       =  true";

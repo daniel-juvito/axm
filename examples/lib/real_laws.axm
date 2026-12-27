@@ -1,0 +1,111 @@
+-- The type Real, and the laws of its sums and products.
+--
+-- The functions in real.axm are for computing. Many of them stand for the same real
+-- number, and a Real is all of these together. So `=` is right for it, and laws such
+-- as plus(x, y) = plus(y, x) are theorems about all real numbers.
+--
+-- Not proven yet: that products are associative and distribute over sums, that every
+-- other number than 0 has an inverse, and the order.
+import("real.axm" => R(Accuracy, Approx, Nonneg, near, rational, add, negate, bound, exact, multiply, size_near, positive, small),
+let(
+  -- Numbers that are at most d and e away from one number are at most d + e
+  -- apart. So this is true if x and y stand for the same real number.
+  same     => fn((x, y), sub(×(Accuracy, Accuracy), fn((d, e), near(d + e)(x(d), y(e))))),
+  -- All x(e) are near one number.
+  Regular  => fn(x, and(Approx(x), same(x, x))),
+
+  rational_regular   => proof((q => Number), Regular(rational(q))),
+  add_regular        => proof((x => Regular, y => Regular), Regular(add(x, y))),
+  negate_regular     => proof((x => Regular), Regular(negate(x))),
+  -- A fraction is not two real numbers.
+  rational_less      => proof((q => Number, r => Number, same(rational(q), rational(r))), not(q < r)),
+  rational_differs   => proof((q => Number, r => Number, same(rational(q), rational(r))), q = r,
+                          (rational_less(q, r), rational_less(r, q))),
+
+  -- a * b and p * q, where a is near p and b is near q. The difference is
+  -- a * (b - q) + q * (a - p).
+  products_near => proof((a => Number, b => Number, p => Number, q => Number, d => Accuracy, k => Accuracy,
+                          m => Accuracy, n => Accuracy, A => Nonneg, Q => Nonneg,
+                          near(d + k)(a, p), near(d + k)(b, q), near(A)(a, 0), near(Q)(q, 0),
+                          not(m < (A + Q)), not(n < (A + Q))),
+                     near((d * m) + (k * n))(a * b, p * q),
+                     (small(a, b - q, A, d + k), small(q, a - p, Q, d + k),
+                      positive(d, m - (A + Q)), positive(k, n - (A + Q)))),
+  -- The same with a size for each that is seen from x, y, u and v
+  sizes_near    => proof((a => Number, b => Number, p => Number, q => Number,
+                          x => Number, y => Number, u => Number, v => Number, d => Accuracy, k => Accuracy,
+                          d < (1 / 3), k < (1 / 3), near(d + k)(a, p), near(d + k)(b, q),
+                          near(1 + d)(a, x), near(1 + d)(a, u), near(1 + k)(q, y), near(1 + k)(q, v)),
+                     near((d * ((x * x) + (y * y) + 5)) + (k * ((u * u) + (v * v) + 5)))(a * b, p * q),
+                     (size_near(a, x, d), size_near(a, u, d), size_near(q, y, k), size_near(q, v, k),
+                      products_near(a, b, p, q, d, k, (x * x) + (y * y) + 5, (u * u) + (v * v) + 5, abs(a), abs(q)))),
+
+  small_ratio    => proof((t => Accuracy, m => Number, t < 1, m > 3), (t / m) < (1 / 3)),
+  exact_positive => proof((x => Approx, y => Approx, e => Accuracy), Accuracy(exact(x, y, e))),
+  exact_small    => proof((x => Approx, y => Approx, e => Accuracy), exact(x, y, e) < (1 / 3),
+                      (small_ratio(e / (1 + e), bound(x, y)))),
+  exact_enough   => proof((x => Approx, y => Approx, e => Accuracy), not(e < (exact(x, y, e) * bound(x, y)))),
+  exact_less     => proof((x => Approx, y => Approx, e => Accuracy), exact(x, y, e) < e,
+                      (exact_positive(x, y, e), exact_enough(x, y, e), positive(exact(x, y, e), bound(x, y) - 2))),
+
+  -- Other functions for the same two numbers give the same product.
+  values_near    => proof((x => Regular, y => Regular, u => Regular, v => Regular, d => Accuracy, k => Accuracy,
+                           d < (1 / 3), k < (1 / 3), same(x, u), same(y, v)),
+                      near((d * bound(x, y)) + (k * bound(u, v)))(x(d) * y(d), u(k) * v(k)),
+                      (near(d + k)(x(d), u(k)), near(d + k)(y(d), v(k)),
+                       near(1 + d)(x(d), x(1)), near(1 + d)(x(d), u(1)), near(1 + k)(v(k), y(1)), near(1 + k)(v(k), v(1)),
+                       sizes_near(x(d), y(d), u(k), v(k), x(1), y(1), u(1), v(1), d, k))),
+  multiply_same  => proof((x => Regular, y => Regular, u => Regular, v => Regular, e => Accuracy, f => Accuracy,
+                           same(x, u), same(y, v)),
+                      near(e + f)(multiply(x, y)(e), multiply(u, v)(f)),
+                      (exact_positive(x, y, e), exact_positive(u, v, f), exact_small(x, y, e), exact_small(u, v, f),
+                       values_near(x, y, u, v, exact(x, y, e), exact(u, v, f)),
+                       exact_enough(x, y, e), exact_enough(u, v, f))),
+  multiply_equal => proof((x => Regular, u => Regular, y => Regular, v => Regular, same(x, u), same(y, v)),
+                      same(multiply(x, y), multiply(u, v)),
+                      (sub(×(Accuracy, Accuracy), fn((e, f), multiply_same(x, y, u, v, e, f))))),
+  multiply_regular => proof((x => Regular, y => Regular), Regular(multiply(x, y)),
+                      (sub(×(Accuracy, Accuracy), fn((e, f), multiply_same(x, y, x, y, e, f))))),
+
+  -- Products the other way around, with 1 and with 0
+  turned_near    => proof((x => Regular, y => Regular, e => Accuracy, f => Accuracy),
+                      near(e + f)(multiply(x, y)(e), multiply(y, x)(f)), (multiply_same(x, y, x, y, e, f))),
+  turned_same    => proof((x => Regular, y => Regular), same(multiply(x, y), multiply(y, x)),
+                      (sub(×(Accuracy, Accuracy), fn((e, f), turned_near(x, y, e, f))))),
+  one_near       => proof((x => Regular, e => Accuracy, f => Accuracy),
+                      near(e + f)(multiply(x, rational(1))(e), x(f)),
+                      (exact_positive(x, rational(1), e), exact_less(x, rational(1), e))),
+  one_same       => proof((x => Regular), same(multiply(x, rational(1)), x),
+                      (sub(×(Accuracy, Accuracy), fn((e, f), one_near(x, e, f))))),
+  zero_same      => proof((x => Regular), same(multiply(x, rational(0)), rational(0))),
+
+  -- A Real is all functions that stand for the same number, so `=` is right for
+  -- it, and can be proven. It says nothing about how to compute a number: for that
+  -- there are the functions.
+  Real      => Regular / same,
+  real      => class(Real),
+  plus      => lift(×(Real, Real), fn((x, y), real(add(x, y)))),
+  negative  => lift(Real, fn(x, real(negate(x)))),
+  -- The claim says that the product is Regular.
+  times     => lift(×(Real, Real), fn((x, y), claim(multiply_regular(x, y), real(multiply(x, y))))),
+  zero      => real(rational(0)),
+  one       => real(rational(1)),
+
+  plus_commutes      => proof((x => Real, y => Real), plus(x, y) = plus(y, x)),
+  plus_associates    => proof((x => Real, y => Real, z => Real), plus(plus(x, y), z) = plus(x, plus(y, z))),
+  plus_zero          => proof((x => Real), plus(x, zero) = x),
+  plus_negative      => proof((x => Real), plus(x, negative(x)) = zero),
+  times_commutes     => proof((x => Real, y => Real), times(x, y) = times(y, x), turned_same),
+  times_one          => proof((x => Real), times(x, one) = x, one_same),
+  times_zero         => proof((x => Real), times(x, zero) = zero, zero_same),
+  -- Fractions are real numbers with the same sums.
+  plus_rational      => proof((q => Number, r => Number), plus(real(rational(q)), real(rational(r))) = real(rational(q + r))),
+
+  export(
+    same, Regular, rational_regular, add_regular, negate_regular, rational_less, rational_differs,
+    multiply_same, multiply_equal, multiply_regular,
+    Real, real, plus, negative, times, zero, one,
+    plus_commutes, plus_associates, plus_zero, plus_negative, plus_rational,
+    times_commutes, times_one, times_zero
+  )
+))

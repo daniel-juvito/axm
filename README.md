@@ -46,6 +46,8 @@ CI runs the build, the tests and the examples on every pull request and on every
 
 `examples/theorem.axm` proves that an operation of its own makes a group, with a theorem as a step.
 
+`examples/assumption.axm` assumes something that nobody has proven, and shows which theorems depend on it.
+
 `examples/lib/theorems.axm` has theorems that are ready to use, each with its proof: about sums and reversed lists, sums from 1 to `n`, powers and factorials. A program that imports a function from it can use what is proven about that function. `examples/theorems.axm` proves other laws with them.
 
 `examples/lib/combinatorics.axm` counts and lists choices, `examples/lib/graph.axm` searches finite graphs, and `examples/lib/matrix.axm` multiplies matrices over any semiring. `examples/combinatorics.axm` and `examples/graph.axm` show them.
@@ -103,7 +105,8 @@ CI runs the build, the tests and the examples on every pull request and on every
 | `test/records.ml` | Gives the kernel every such reason while the other tests run, and wrong ones that it must reject |
 | `test/laws.ml` | Gives the kernel every law that counts as proven while the other tests run, and changed ones. Counts those that it cannot follow yet |
 | `test/examples.sh` | Runs every program in `examples/` with the real binary, and checks `examples/lib/` |
-| `examples/lib/real.axm` | Real numbers such as √2, as exact as is asked for, with sums, products, roots and limits, and the type `Real` with the laws of sums. `examples/real.axm` uses them |
+| `examples/lib/real.axm` | Real numbers such as √2, as exact as is asked for, with sums, products, roots and limits. `examples/real.axm` uses them |
+| `examples/lib/real_laws.axm` | The type `Real`, with laws of sums and products as theorems |
 | `examples/lib/statistics.axm` | Exact probability and statistics, with dice and Bayes in `examples/statistics.axm` |
 | `examples/lib/distributions.axm` | The binomial, hypergeometric and geometric distributions, with coins, cards and dice in `examples/distributions.axm` |
 | `examples/permutation_test.axm` | Whether two groups differ or it is chance, with `permutation_test` of `examples/lib/statistics.axm` |

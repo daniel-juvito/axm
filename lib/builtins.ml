@@ -130,6 +130,11 @@ let class_value q x =
         run = (fun ctx -> function [ y ] -> apply ctx has y | _ -> assert false) }
   | _ -> assert false
 
+(* What a theorem needs. An assumption needs itself. *)
+let assumptions = function
+  | Builtin { made = Theorem_of t; _ } as thm -> if t.assumed then [ thm ] else t.rests_on
+  | _ -> []
+
 (* Type predicates as Subtype sees them. *)
 let predicates ctx : t Subtype.world =
   let builtin = Hashtbl.find Eval.builtins in
@@ -269,7 +274,7 @@ let predicates ctx : t Subtype.world =
         | Builtin { made = Restricted r; _ } -> Some (`On (r.domain, r.inside))
         | Builtin { made = Inverse_of { set; op; e; proven = true }; _ } -> Some (`Inverse (set, op, e))
         | Builtin { made = Quotient_of { set; rel; proven }; _ } -> Some (`Quotient (set, rel, proven))
-        | Builtin { made = Theorem_of { set; statement }; _ } -> Some (`Theorem (set, statement))
+        | Builtin { made = Theorem_of t; _ } as thm -> Some (`Theorem (t.set, t.statement, match assumptions thm with [] -> None | thms -> Some (fun () -> ctx.used <- thms @ ctx.used)))
         | Builtin { made = Class_maker q; _ } -> Some (`Class_of q)
         | Builtin { made = Class_of { quotient; member }; _ } -> Some (`Class (quotient, member))
         | Builtin { made = Lifted { domain; inside }; _ } -> Some (`Lift (domain, inside))
@@ -363,7 +368,16 @@ let strict_subtype ctx a b =
 let same_type ctx a b =
   match a, b with
   | Builtin { made = Theorem_of s; _ }, Builtin { made = Theorem_of t; _ } ->
-    `Answer (Subtype.same_theorem (predicates ctx) (s.set, s.statement) (t.set, t.statement))
+    let w = predicates ctx in
+    let same (s : theorem) (t : theorem) = Subtype.same_theorem w (s.set, s.statement) (t.set, t.statement) in
+    let is_in vs = function
+      | Builtin { made = Theorem_of s; _ } ->
+        List.exists (function Builtin { made = Theorem_of t; _ } -> same s t | _ -> false) vs
+      | _ -> false
+    in
+    (* That something follows from an assumption does not say that it is true. *)
+    let xs = assumptions a and ys = assumptions b in
+    `Answer (same s t && List.for_all (is_in ys) xs && List.for_all (is_in xs) ys)
   | _ when is_theorem a || is_theorem b -> `Answer false
   | _ -> Subtype.same_type (predicates ctx) a b
 
@@ -774,8 +788,13 @@ let is_elements ctx = function
 (* A law of a structure that is claimed helps with the laws after it. *)
 let learn ctx w set law = ctx.laws <- Subtype.with_theorem w (set, law, law) ctx.laws
 
-(* Do these parts follow the laws of this structure? *)
-let structure ?(laws = fun () -> []) ?(learn = fun _ _ _ -> ()) ?(theorems = []) ?(proven = lazy []) ctx name args =
+(* These theorems that need assumptions, as laws *)
+let as_laws = function
+  | Builtin { made = Theorem_of t; _ } -> (t.set, t.statement) :: t.parts
+  | _ -> []
+
+(* Do these parts follow the laws of this structure? [each] gets every law. *)
+let structure ?(each = fun _ _ -> ()) ?(laws = fun () -> []) ?(learn = fun _ _ _ -> ()) ?(theorems = []) ?(proven = lazy []) ctx name args =
   let pos = ctx.pos in
   let split what n v = List.map (strict ctx) (unpack ctx (fun () -> what) n v) in
   let parts =
@@ -801,6 +820,7 @@ let structure ?(laws = fun () -> []) ?(learn = fun _ _ _ -> ()) ?(theorems = [])
     Structure.check name ~inside (fun law ->
         let sets = List.map (fun x -> List.assoc x parts) law.sets in
         let test = eval ctx env law.test in
+        each (product sets) test;
         if List.exists is_objects sets then
           let w = predicates ctx in
           let try_types () =
@@ -842,39 +862,106 @@ let () =
     ctx.pos <- pos;
     if not ok then fail ctx "%s" (Structure.outside_claim how (List.length args))
 
-(* The value of proof((x => T, p), q, steps), see Parser.proof_form. Nothing else
-   makes one. Called with values of its set, it gives what it says about them. *)
-let theorem set statement =
+(* What [structure] says if it may also use these theorems, which need
+   assumptions. What it learns on the way is kept only if there are none. *)
+let structure_by ctx ~theorems ~proven based name args =
+  let assumed = List.concat_map as_laws based in
+  let parts = ref [] in
+  let answer =
+    let each set law = parts := (set, law) :: !parts in
+    if based = [] then
+      structure ~each ~laws:(fun () -> ctx.laws) ~learn:(learn ctx) ~theorems ~proven ctx name args
+    else begin
+      let w = predicates ctx and theorems = theorems @ assumed in
+      let laws = ref (List.fold_left (fun laws law -> Subtype.with_law w law laws) ctx.laws assumed) in
+      let learn w set law = laws := Subtype.with_theorem ~steps:theorems w (set, law, law) !laws in
+      structure ~each ~laws:(fun () -> !laws) ~learn ~theorems ~proven ctx name args
+    end
+  in
+  (answer, List.rev !parts)
+
+(* The value of proof((x => T, p), q, steps), see Parser.proof_form. Only this
+   and assumption(...) make one. Called with values of its set, it gives what it
+   says about them. *)
+let theorem thm =
   let run ctx = function
     | [ v ] ->
-      if not (boolean ctx "Theorem" (strict ctx (apply ctx set v))) then
+      if not (boolean ctx "Theorem" (strict ctx (apply ctx thm.set v))) then
         fail ctx "this theorem is not about %s" (describe v);
-      strict ctx (apply ctx statement v)
+      strict ctx (apply ctx thm.statement v)
     | _ -> assert false
   in
-  Builtin { name = "Theorem"; arity = 1; strict = false; made = Theorem_of { set; statement }; run }
+  let name = Structure.theorem_name ~assumed:thm.assumed (List.length thm.rests_on) in
+  Builtin { name; arity = 1; strict = false; made = Theorem_of thm; run }
+
+(* The structure that a claim is about, with its parts *)
+let about_structure ctx about =
+  match about with
+  | Tuple [ f; parts ] -> (
+    match strict ctx f with
+    | Builtin { name; made = Itself; _ } when List.mem_assoc name Structure.all ->
+      let args = unpack ctx (fun () -> "`" ^ name ^ "`") (Structure.arity name) (apply ctx parts unit) in
+      Some (name, List.map (strict ctx) args)
+    | _ -> None)
+  | _ -> None
+
+(* What a proof inside this one uses is not used by this one. *)
+let apart ctx f =
+  let before = ctx.used in
+  Fun.protect f ~finally:(fun () -> ctx.used <- before)
 
 let prove ctx set law statement about facts =
+  apart ctx @@ fun () ->
   let pos = ctx.pos in
   let set = as_type ctx "proof" set in
   let facts = slice ctx "proof" facts in
-  let theorems () =
-    List.filter_map
+  let find_theorems () =
+    List.filter
       (fun v ->
         match strict ctx v with
-        | Builtin { made = Theorem_of t; _ } -> Some (t.set, t.statement)
-        | Bool true -> None
+        | v when is_theorem v -> true
+        | Bool true -> false
         | Bool false -> Ast.fail_at pos "%s" Structure.false_step
         | v -> Ast.fail_at pos "%s" (Structure.no_step (describe v)))
       facts
+    |> List.map (strict ctx)
   in
-  let w = { (predicates ctx) with laws = ctx.laws } in
+  let says = List.filter_map (function Builtin { made = Theorem_of t; _ } -> Some (t.set, t.statement) | _ -> None) in
+  let world based =
+    let w = predicates ctx in
+    { w with laws = List.fold_left (fun laws law -> Subtype.with_law w law laws) ctx.laws (List.concat_map as_laws based) }
+  in
+  (* The proof, with some of the theorems that need assumptions, and the ones
+     that the steps thm(x) in it need. *)
+  let used = ref [] and parts = ref [] in
+  let tracking f =
+    ctx.used <- [];
+    let r = f () in
+    used := ctx.used;
+    r
+  in
   let plain () =
-    match Subtype.by_theorems w (theorems ()) set statement (fun w -> Subtype.prove w set law) with
-    | `Proven -> ()
-    | `Not (Tuple [], None) -> Ast.fail_at pos "the claim is false"
-    | `Not (v, claim) -> Ast.fail_at pos "%s" (Subtype.false_law (Structure.describe v) claim)
-    | `Undecided -> Ast.fail_at pos "%s" (Structure.not_proven "")
+    let based, others = List.partition (fun thm -> assumptions thm <> []) (find_theorems ()) in
+    let ask law based =
+      tracking (fun () ->
+          match
+            Subtype.by_theorems (world based) (says others @ List.concat_map as_laws based) set statement (fun w ->
+                Subtype.prove w set law)
+          with
+          | `Proven -> `Proven
+          | `Not (Tuple [], None) -> `Failed "the claim is false"
+          | `Not (v, claim) -> `Failed (Subtype.false_law (Structure.describe v) claim)
+          | `Undecided -> `Failed (Structure.not_proven ""))
+    in
+    let kept, answer = Structure.least (ask law) based in
+    (* Perhaps the claim needs no step thm(x) with an assumption. *)
+    let needed = !used in
+    let without = if needed = [] then answer else ask statement kept in
+    (match without, answer with
+     | `Proven, _ -> ()
+     | _, `Proven -> used := needed
+     | _, `Failed why -> Ast.fail_at pos "%s" why);
+    kept
   in
   let differ a b x =
     let result f = strict ctx (apply ctx f x) in
@@ -882,34 +969,86 @@ let prove ctx set law statement about facts =
     if equal ctx r (result b) then
       Ast.fail_at pos "%s" (Structure.no_difference ~at:(describe x) ~result:(describe r))
   in
-  (match about with
-   | Tuple [ f; parts ] -> (
-     match strict ctx f with
-     | Builtin { name = "≠"; _ } when Structure.is_value (fun v -> is_theorem (strict ctx v)) facts -> (
-       match List.map (strict ctx) (unpack ctx (fun () -> "`≠`") 2 (apply ctx parts unit)) with
-       | [ a; b ] when is_function a && is_function b ->
-         differ a b (match facts with [ x ] -> x | xs -> Tuple xs)
-       | _ -> plain ())
-     | Builtin { name; made = Itself; _ } when List.mem_assoc name Structure.all -> (
-       let args = unpack ctx (fun () -> "`" ^ name ^ "`") (Structure.arity name) (apply ctx parts unit) in
-       match structure ~laws:(fun () -> ctx.laws) ~learn:(learn ctx) ~theorems:(theorems ()) ctx name (List.map (strict ctx) args) with
-       | `Proven -> ()
-       | `Broken why -> Ast.fail_at pos "the claim %s is false: %s" name why
-       | `Open laws -> Ast.fail_at pos "%s" (Structure.not_proven laws))
-     | _ -> plain ())
-   | _ -> plain ());
+  let kept =
+    match about with
+    | Tuple [ f; values ] when (match strict ctx f with
+        | Builtin { name = "≠"; _ } -> Structure.is_value (fun v -> is_theorem (strict ctx v)) facts
+        | _ -> false) -> (
+      match List.map (strict ctx) (unpack ctx (fun () -> "`≠`") 2 (apply ctx values unit)) with
+      | [ a; b ] when is_function a && is_function b ->
+        differ a b (match facts with [ x ] -> x | xs -> Tuple xs);
+        []
+      | _ -> plain ())
+    | _ -> (
+      match about_structure ctx about with
+      | None -> plain ()
+      | Some (name, args) ->
+        let based, others = List.partition (fun thm -> assumptions thm <> []) (find_theorems ()) in
+        let ask based =
+          let answer, laws = structure_by ctx ~theorems:(says others) ~proven:(lazy []) based name args in
+          parts := laws;
+          answer
+        in
+        let kept, answer = Structure.least ask based in
+        (match answer with
+         | `Proven -> ()
+         | `Broken why -> Ast.fail_at pos "the claim %s is false: %s" name why
+         | `Open laws -> Ast.fail_at pos "%s" (Structure.not_proven laws));
+        kept)
+  in
+  let rests_on =
+    List.fold_left (fun all v -> if List.memq v all then all else all @ [ v ]) [] (List.concat_map assumptions kept @ List.rev !used)
+  in
   ctx.pos <- pos;
-  let steps = List.filter_map (fun v -> match strict ctx v with Builtin { made = Theorem_of t; _ } -> Some (t.set, t.statement) | _ -> None) facts in
+  let steps = says (List.map (strict ctx) facts) @ List.concat_map as_laws kept in
   ctx.pos <- pos;
-  ctx.laws <- Subtype.with_theorem ~steps w (set, law, statement) ctx.laws;
-  if not (List.exists (fun (a, thm) -> w.same a set && w.same thm statement) ctx.theorems) then ctx.theorems <- (set, statement) :: ctx.theorems;
-  theorem set statement
+  let w = world kept in
+  let laws = Subtype.with_theorem ~steps w (set, law, statement) ctx.laws in
+  if rests_on = [] then begin
+    ctx.laws <- laws;
+    if not (List.exists (fun (a, thm) -> w.same a set && w.same thm statement) ctx.theorems) then ctx.theorems <- (set, statement) :: ctx.theorems
+  end;
+  theorem { set; statement; assumed = false; rests_on; parts = (if rests_on = [] then [] else !parts) }
 
-let theorem_form =
-  Builtin
-    (fn "theorem" 5 (fun ctx -> function
-       | [ set; law; statement; about; facts ] -> prove ctx set law statement about facts
-       | _ -> assert false))
+(* assumption((x => T, p), q): a theorem that needs no proof. If there is one, it
+   is like any other. It is an error if a value shows that it is false. *)
+let assume ctx set law statement about =
+  apart ctx @@ fun () ->
+  let pos = ctx.pos in
+  let set = as_type ctx "assumption" set in
+  let wrong why = Ast.fail_at pos "%s" (Structure.false_assumption why) in
+  let parts =
+    match about_structure ctx about with
+    | Some (name, args) -> (
+      match structure_by ctx ~theorems:[] ~proven:(lazy ctx.theorems) [] name args with
+      | `Broken why, _ -> wrong why
+      | `Proven, _ -> None
+      | `Open _, parts -> Some parts)
+    | None -> (
+      match Subtype.prove { (predicates ctx) with laws = ctx.laws } set law with
+      | `Not (Tuple [], None) -> wrong ""
+      | `Not (v, claim) -> wrong (Subtype.false_law (Structure.describe v) claim)
+      | `Proven -> None
+      | `Undecided -> Some [])
+  in
+  ctx.pos <- pos;
+  match parts with
+  | None -> prove ctx set law statement about Nil
+  | Some parts ->
+    let w = predicates ctx in
+    List.iter (Subtype.assuming w) ((set, statement) :: parts);
+    theorem { set; statement; assumed = true; rests_on = []; parts }
+
+let theorem_forms =
+  [ fn "theorem" 5 (fun ctx -> function
+      | [ set; law; statement; about; facts ] -> prove ctx set law statement about facts
+      | _ -> assert false);
+    fn "assumption" 5 (fun ctx -> function
+      | [ set; law; statement; about; _ ] -> assume ctx set law statement about
+      | _ -> assert false);
+    fn1 "assumptions" (fun ctx v ->
+        if not (is_theorem v) then fail ctx "%s" (Structure.not_a_theorem (describe v));
+        of_list (assumptions v)) ]
 
 let structures =
   List.map
@@ -1266,7 +1405,7 @@ let register () =
     (* Only the laws use this one. A program cannot write it. *)
     Hashtbl.replace symbols (fst same) (snd same);
     (* What the parser makes of a proof and of a claim about one *)
-    Hashtbl.replace symbols "theorem" theorem_form;
+    List.iter (fun b -> Hashtbl.replace (if b.name = "assumptions" then builtins else symbols) b.name (Builtin b)) theorem_forms;
     Hashtbl.replace symbols "Theorem" (Hashtbl.find builtins "Theorem");
     List.iter
       (fun t ->

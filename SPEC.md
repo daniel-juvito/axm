@@ -1682,10 +1682,48 @@ import("lib/theorems.axm" => Theorems(Nat, sum_to),
 
 These theorems are not axioms. Each has a proof in the library, and it is checked with every import.
 
-- Only `proof` makes one. `Theorem(x)` asks whether `x` is one, as `Theory(x)` does for a Theory.
+- Only `proof` and `assumption` make one. `Theorem(x)` asks whether `x` is one, as `Theory(x)` does for a Theory.
 - It keeps its assumption. A theorem that assumes something impossible says nothing: `proof((n => Integer, n < n), 1 = 2)` is a `Theorem`, but it cannot show that `1 = 2`.
 - Two theorems are equal if they say the same. The names of the variables and the steps do not matter. `(n + n) = (2 * n)` and `(2 * n) = (n + n)` are not the same.
 - `=` and claims do not look for theorems. What a program gives does not depend on the proofs in it.
+
+### Assumptions
+
+What nobody has proven can be assumed. `assumption(conditions, claim)` is written as `proof` is, but without steps:
+
+```
+Big       => fn(n, and(Integer(n), n > 1))
+goldbach  => assumption(n => Big, two_primes(2 * n))
+-- warning: this is an assumption, not an axiom: nothing proves it
+```
+
+| The checker finds | What happens |
+|---|---|
+| a proof | it is a theorem like any other, without a warning |
+| a counterexample | rejected: `this assumption is false: the law does not hold for Number 4` |
+| neither | accepted, with the warning |
+
+The value is a `Theorem`, written `Assumption` when it is printed, so it can be a step of a proof. The theorem that comes out of it keeps the assumption, also if there are other theorems between them. It is printed as `Theorem with 1 assumption`, and `assumptions` gives the list:
+
+```
+next  => proof(n => Big, two_primes((2 * n) + 2), goldbach(n + 1))
+
+assumptions(next)                                      =  [goldbach]
+assumptions(proof(n => Integer, (n + n) = (2 * n)))    =  []
+```
+
+- An assumption, and a theorem that needs one, is only used where a proof names it as a step. What is proven without assumptions still helps by itself. So no proof depends on an assumption without showing it.
+- An assumption that a proof names but does not need is left out of the list, and the checker says so: `this proof does not need the assumption on line 2`. If `P` is an open problem, `proof((), (355 / 113) > 3, P)` is a full proof, and not one that depends on `P`.
+- The list goes with the theorem through `export` and `import`. A program that imports a library with an assumption gets the warning too, with the place in the library.
+- A theorem that needs an assumption does not equal one that does not, also if they say the same.
+- An assumption about a structure, such as `assumption((), Group(S, op, e))`, gives all its laws to the proofs that name it.
+- A `claim` is as strict as before: it has to be proven, and an assumption does not count as a proof of it. So `op(x, y, z)` and `sum` never rest on something that is only assumed.
+- Two assumptions can contradict each other, and then they prove anything. The checker only finds that if one of them has a counterexample. The list still shows that such a theorem is not proven.
+- The kernel (section 8) checks that the rest follows from what is assumed.
+
+A step such as `goldbach(n + 1)` proves `two_primes((2 * n) + 2)` because both are about the same number. For that the checker does not have to follow `two_primes`.
+
+For a condition that belongs to one proof, use the assumption in `proof(assumption, claim, steps)`. It is part of what the theorem says.
 
 ### Laws with Several Variables
 
@@ -1784,7 +1822,13 @@ proof((f => Functions, Positive(f)), f(1) > 1)                                  
 
 Such a condition is used for the values that the functions in the law are asked for, here `1`, `x + 1` and `2 * x`, at most 8 of them. If something would have to be more than 0 for the claim to fail, a quarter of it is tried as a value too. With that, two numbers that are at most `e` apart for every `e > 0` are equal. If a proof needs another value, name it as a variable of the law, or use a condition about that value.
 
-This is also how a quotient of functions is made. The real numbers in `examples/lib/real.axm` are the functions `x` with `x(e)` at most `e` away from one number, and two of these are the same real number if `x(d)` and `y(e)` are at most `d + e` apart for all `d` and `e`.
+This is also how a quotient of functions is made. The type `Real` in `examples/lib/real_laws.axm` has the functions `x` with `x(e)` at most `e` away from one number, and two of these are the same real number if `x(d)` and `y(e)` are at most `d + e` apart for all `d` and `e`.
+
+A Theorem about one value can be a step for all of them. With a Theorem `close` about `x`, `d` and `e`, this step says that it holds for every `d` and `e`:
+
+```
+sub(×(Accuracy, Accuracy), fn((d, e), close(x, d, e)))
+```
 
 A function that is in the type may do anything with values that are not in `A`. A law that depends on that is never passed.
 
@@ -1803,7 +1847,7 @@ A proof has to start somewhere. This is all that the kernel (section 8) takes as
 | **Unknown structures.** Two members of an unknown group are equal if the laws of a group make them equal, and the same for the other structures of section 15. | These laws are the definition of the structure |
 | **Unknown types.** A type answers every value with `true` or `false`. | This is what a type is (section 8) |
 
-A program cannot add to this list. That would make it easy to prove something false. What a program wants to assume goes into the assumption of a `proof`, and then it stays part of the `Theorem`.
+A program cannot add to this list. That would make it easy to prove something false. What a program wants to assume goes into the assumption of a `proof`, and then it stays part of the `Theorem`, or into an `assumption`, which gives a warning and is listed in every `Theorem` that uses it.
 
 These rules are inside the kernel, because every proof needs them. There is no other axiom yet. If a later part of axm needs one, it comes with axm itself and has to be imported, and a `Theorem` says which of them it uses. A new axiom is only added by a pull request to the repository of axm, so the list stays short and everyone can see where each one comes from.
 
@@ -2721,6 +2765,14 @@ lift(Z12, fn(x, mod(x, 5)))    -- ERROR: 0 and another member of its class give 
 ```
 
 Both duties, of `quotient` and of `lift`, have the answers of a claim (section 10). A relation or function that is found to be wrong is an error, and so is one that is not proven to be right. So equal classes always give equal results.
+
+If the checker does not find a proof for `lift(A, f)`, the program can give one before it, as a Theorem about the members: for two members of each quotient in `A`, in the order `x`, `x'`, `y`, `y'`, and with `r(x, x')` and `r(y, y')` as conditions. A claim in `f` can say that its result is a member. This is how the product of real numbers is made in `examples/lib/real_laws.axm`:
+
+```
+times  =>  lift(×(Real, Real), fn((x, y), claim(multiply_regular(x, y), real(multiply(x, y)))))
+```
+
+A Theorem about the members can also be a step in a proof about their classes.
 
 The fractions are pairs of whole numbers, where `(a, b)` and `(c, d)` are the same if `a * d = b * c`:
 
