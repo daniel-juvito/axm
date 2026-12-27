@@ -4,8 +4,8 @@
 -- number, and a Real is all of these together. So `=` is right for it, and laws such
 -- as plus(x, y) = plus(y, x) are theorems about all real numbers.
 --
--- Not proven yet: that products are associative and distribute over sums, that every
--- other number than 0 has an inverse, and the order.
+-- These are the laws of a commutative ring. Not proven yet: that every other number
+-- than 0 has an inverse, and the order.
 import("real.axm" => R(Accuracy, Approx, Nonneg, near, rational, add, negate, bound, exact, multiply, size_near, positive, small),
 let(
   -- Numbers that are at most d and e away from one number are at most d + e
@@ -79,6 +79,129 @@ let(
                       (sub(×(Accuracy, Accuracy), fn((e, f), one_near(x, e, f))))),
   zero_same      => proof((x => Regular), same(multiply(x, rational(0)), rational(0))),
 
+  -- ---- products of three numbers ----
+
+  -- a is at most d away from the real number x
+  At        => fn((x, d, a), sub(Accuracy, fn(k, near(d + k)(a, x(k))))),
+  at_self   => proof((x => Regular, d => Accuracy), At(x, d, x(d))),
+  at_more   => proof((x => Approx, d => Accuracy, m => Accuracy, a => Number, At(x, d, a), not(m < d)), At(x, m, a)),
+  -- If a is near x and b is near y, then a * b is near x * y.
+  times_point => proof((x => Regular, y => Regular, a => Number, b => Number, d => Accuracy, k => Accuracy, d < (1 / 3), k < (1 / 3), At(x, d, a), At(y, d, b)),
+                   near((d * bound(x, y)) + (k * bound(x, y)))(a * b, x(k) * y(k)),
+                   (near(d + k)(a, x(k)), near(d + k)(b, y(k)), near(1 + d)(a, x(1)), near(1 + k)(y(k), y(1)),
+                    sizes_near(a, b, x(k), y(k), x(1), y(1), x(1), y(1), d, k))),
+  times_near => proof((x => Regular, y => Regular, a => Number, b => Number, d => Accuracy, e => Accuracy, d < (1 / 3), At(x, d, a), At(y, d, b)),
+                   near((d * bound(x, y)) + e)(a * b, multiply(x, y)(e)),
+                   (exact_positive(x, y, e), exact_small(x, y, e), times_point(x, y, a, b, d, exact(x, y, e)), exact_enough(x, y, e))),
+  times_at  => proof((x => Regular, y => Regular, a => Number, b => Number, d => Accuracy, d < (1 / 3), At(x, d, a), At(y, d, b)),
+                   At(multiply(x, y), d * bound(x, y), a * b),
+                   (sub(Accuracy, fn(e, times_near(x, y, a, b, d, e))))),
+
+  -- tiny(t, c) * c is less than t and less than 1. The sizes that are multiplied
+  -- by it are more than 4.
+  tiny      => fn((t, c), (t / (1 + t)) / c),
+  Big       => fn(c, and(Number(c), c > 4)),
+  tiny_small => proof((t => Accuracy, c => Big), and(tiny(t, c) > 0, (tiny(t, c) * c) < 1, (tiny(t, c) * c) < t)),
+  shrink    => proof((d => Accuracy, b => Big, c => Big, m => Big, n => Big, (d * ((b * c) + (m * n))) < 1),
+                  and((d * b) < (1 / 3), (d * m) < (1 / 3), d < (1 / 3)),
+                  (positive(d, b - 4), positive(d, m - 4), positive(d * b, c - 4), positive(d * m, n - 4))),
+  bound_big => proof((x => Approx, y => Approx), Big(bound(x, y))),
+
+  -- p is a function for x * y. What follows is about p, and not about multiply(x, y),
+  -- so that no proof has to look into two products at once.
+  Third     => fn(d, and(Accuracy(d), d < (1 / 3))),
+  Product   => fn((p, x, y), sub(×(Third, Accuracy), fn((d, k), near((d * bound(x, y)) + k)(x(d) * y(d), p(k))))),
+  product_near => proof((x => Regular, y => Regular, d => Third, k => Accuracy), near((d * bound(x, y)) + k)(x(d) * y(d), multiply(x, y)(k)),
+                    (at_self(x, d), at_self(y, d), times_near(x, y, x(d), y(d), d, k))),
+  is_product => proof((x => Regular, y => Regular), Product(multiply(x, y), x, y),
+                    (sub(×(Third, Accuracy), fn((d, k), product_near(x, y, d, k))))),
+  product_at => proof((p => Approx, x => Approx, y => Approx, d => Third, Product(p, x, y)), At(p, d * bound(x, y), x(d) * y(d))),
+  product_point => proof((p => Approx, x => Approx, y => Approx, d => Third, k => Accuracy, Product(p, x, y)), near((d * bound(x, y)) + k)(x(d) * y(d), p(k))),
+  -- Numbers that are at most r + t apart for every t are at most r apart.
+  settle    => proof((a => Number, b => Number, r => Number, sub(Accuracy, fn(t, near(r + t)(a, b)))), near(r)(a, b)),
+
+  -- (x * y) * z and x * (y * z), where p is x * y and q is y * z. For every small d
+  -- both are near x(d) * y(d) * z(d), so they are nearer to each other than any t.
+  one_side  => proof((p => Regular, z => Regular, x => Regular, y => Regular, d => Third, e => Accuracy, Product(p, x, y), (d * bound(x, y)) < (1 / 3)),
+                  near((d * bound(x, y) * bound(p, z)) + e)(x(d) * y(d) * z(d), multiply(p, z)(e)),
+                  (bound_big(x, y), positive(d, bound(x, y) - 4), product_at(p, x, y, d), at_self(z, d), at_more(z, d, d * bound(x, y), z(d)),
+                   times_near(p, z, x(d) * y(d), z(d), d * bound(x, y), e))),
+  other_side => proof((q => Regular, x => Regular, y => Regular, z => Regular, d => Third, e => Accuracy, Product(q, y, z), (d * bound(y, z)) < (1 / 3)),
+                  near((d * bound(y, z) * bound(x, q)) + e)(x(d) * y(d) * z(d), multiply(x, q)(e)),
+                  (bound_big(y, z), positive(d, bound(y, z) - 4), product_at(q, y, z, d), at_self(x, d), at_more(x, d, d * bound(y, z), x(d)),
+                   times_near(x, q, x(d), y(d) * z(d), d * bound(y, z), e))),
+  between   => proof((s => Number, a => Number, b => Number, d => Accuracy, k => Number, l => Number, m => Number, n => Number, e => Accuracy, f => Accuracy, t => Accuracy,
+                      near((d * k * l) + e)(s, a), near((d * m * n) + f)(s, b), (d * ((k * l) + (m * n))) < t),
+                  near(e + f + t)(a, b)),
+  group_near => proof((x => Regular, y => Regular, z => Regular, p => Regular, q => Regular, d => Accuracy, t => Accuracy, e => Accuracy, f => Accuracy,
+                      Product(p, x, y), Product(q, y, z),
+                      (d * ((bound(x, y) * bound(p, z)) + (bound(y, z) * bound(x, q)))) < 1,
+                      (d * ((bound(x, y) * bound(p, z)) + (bound(y, z) * bound(x, q)))) < t),
+                  near(e + f + t)(multiply(p, z)(e), multiply(x, q)(f)),
+                  (bound_big(x, y), bound_big(p, z), bound_big(y, z), bound_big(x, q),
+                   shrink(d, bound(x, y), bound(p, z), bound(y, z), bound(x, q)),
+                   one_side(p, z, x, y, d, e), other_side(q, x, y, z, d, f),
+                   between(x(d) * y(d) * z(d), multiply(p, z)(e), multiply(x, q)(f), d, bound(x, y), bound(p, z), bound(y, z), bound(x, q), e, f, t))),
+  total     => fn((x, y, z, p, q), (bound(x, y) * bound(p, z)) + (bound(y, z) * bound(x, q))),
+  total_big => proof((x => Approx, y => Approx, z => Approx, p => Approx, q => Approx), Big(total(x, y, z, p, q)),
+                  (bound_big(x, y), bound_big(p, z), bound_big(y, z), bound_big(x, q),
+                   positive(bound(x, y) - 4, bound(p, z) - 4), positive(bound(y, z) - 4, bound(x, q) - 4))),
+  group_within => proof((x => Regular, y => Regular, z => Regular, p => Regular, q => Regular, t => Accuracy, e => Accuracy, f => Accuracy,
+                      Product(p, x, y), Product(q, y, z)),
+                  near(e + f + t)(multiply(p, z)(e), multiply(x, q)(f)),
+                  (total_big(x, y, z, p, q), tiny_small(t, total(x, y, z, p, q)),
+                   group_near(x, y, z, p, q, tiny(t, total(x, y, z, p, q)), t, e, f))),
+  group_same => proof((x => Regular, y => Regular, z => Regular, p => Regular, q => Regular, e => Accuracy, f => Accuracy, Product(p, x, y), Product(q, y, z)),
+                  near(e + f)(multiply(p, z)(e), multiply(x, q)(f)),
+                  (sub(Accuracy, fn(t, group_within(x, y, z, p, q, t, e, f))),
+                   settle(multiply(p, z)(e), multiply(x, q)(f), e + f))),
+  group_equal => proof((x => Regular, y => Regular, z => Regular, p => Regular, q => Regular, Product(p, x, y), Product(q, y, z)),
+                  same(multiply(p, z), multiply(x, q)),
+                  (sub(×(Accuracy, Accuracy), fn((e, f), group_same(x, y, z, p, q, e, f))))),
+  grouped_same => proof((x => Regular, y => Regular, z => Regular),
+                  same(multiply(multiply(x, y), z), multiply(x, multiply(y, z))),
+                  (multiply_regular(x, y), multiply_regular(y, z), is_product(x, y), is_product(y, z), group_equal(x, y, z, multiply(x, y), multiply(y, z)))),
+
+  -- x * (y + z) and (x * y) + (x * z), where s is y + z, p is x * y and q is x * z
+  Sum       => fn((s, y, z), sub(×(Third, Accuracy), fn((d, k), near((2 * d) + k)(y(d) + z(d), s(k))))),
+  is_sum    => proof((y => Regular, z => Regular), Sum(add(y, z), y, z)),
+  sum_at    => proof((s => Approx, y => Approx, z => Approx, d => Third, Sum(s, y, z)), At(s, 2 * d, y(d) + z(d))),
+  spread_side => proof((x => Regular, s => Regular, y => Regular, z => Regular, d => Third, e => Accuracy, Sum(s, y, z), (2 * d) < (1 / 3)),
+                  near((2 * d * bound(x, s)) + e)(x(d) * (y(d) + z(d)), multiply(x, s)(e)),
+                  (sum_at(s, y, z, d), at_self(x, d), at_more(x, d, 2 * d, x(d)), times_near(x, s, x(d), y(d) + z(d), 2 * d, e))),
+  spread_near => proof((x => Regular, s => Regular, y => Regular, z => Regular, p => Regular, q => Regular, d => Third, e => Accuracy, f => Accuracy,
+                      Sum(s, y, z), Product(p, x, y), Product(q, x, z), (2 * d) < (1 / 3)),
+                  near(e + f + (d * ((2 * bound(x, s)) + bound(x, y) + bound(x, z))))(multiply(x, s)(e), add(p, q)(f)),
+                  (spread_side(x, s, y, z, d, e), product_point(p, x, y, d, f / 2), product_point(q, x, z, d, f / 2))),
+  spread_total => fn((x, y, z, s), (2 * bound(x, s)) + bound(x, y) + bound(x, z)),
+  spread_small => proof((d => Accuracy, a => Big, b => Big, c => Big, (d * ((2 * a) + b + c)) < 1), and((2 * d) < (1 / 3), d < (1 / 3)),
+                  (positive(d, a - 4), positive(d, b - 4), positive(d, c - 4))),
+  spread_within => proof((x => Regular, s => Regular, y => Regular, z => Regular, p => Regular, q => Regular, t => Accuracy, e => Accuracy, f => Accuracy,
+                      Sum(s, y, z), Product(p, x, y), Product(q, x, z)),
+                  near(e + f + t)(multiply(x, s)(e), add(p, q)(f)),
+                  (bound_big(x, s), bound_big(x, y), bound_big(x, z), tiny_small(t, spread_total(x, y, z, s)),
+                   spread_small(tiny(t, spread_total(x, y, z, s)), bound(x, s), bound(x, y), bound(x, z)),
+                   spread_near(x, s, y, z, p, q, tiny(t, spread_total(x, y, z, s)), e, f))),
+  spread_same => proof((x => Regular, s => Regular, y => Regular, z => Regular, p => Regular, q => Regular, e => Accuracy, f => Accuracy,
+                      Sum(s, y, z), Product(p, x, y), Product(q, x, z)),
+                  near(e + f)(multiply(x, s)(e), add(p, q)(f)),
+                  (sub(Accuracy, fn(t, spread_within(x, s, y, z, p, q, t, e, f))), settle(multiply(x, s)(e), add(p, q)(f), e + f))),
+  spread_equal => proof((x => Regular, s => Regular, y => Regular, z => Regular, p => Regular, q => Regular,
+                      Sum(s, y, z), Product(p, x, y), Product(q, x, z)),
+                  same(multiply(x, s), add(p, q)),
+                  (sub(×(Accuracy, Accuracy), fn((e, f), spread_same(x, s, y, z, p, q, e, f))))),
+  spread_out => proof((x => Regular, y => Regular, z => Regular),
+                  same(multiply(x, add(y, z)), add(multiply(x, y), multiply(x, z))),
+                  (add_regular(y, z), multiply_regular(x, y), multiply_regular(x, z), is_sum(y, z), is_product(x, y), is_product(x, z),
+                   spread_equal(x, add(y, z), y, z, multiply(x, y), multiply(x, z)))),
+
+  -- For Real it also has to be known that the second one is a real number.
+  spread_regular => proof((x => Regular, y => Regular, z => Regular), Regular(add(multiply(x, y), multiply(x, z))),
+                  (multiply_regular(x, y), multiply_regular(x, z), add_regular(multiply(x, y), multiply(x, z)))),
+  spread_real => proof((x => Regular, y => Regular, z => Regular),
+                  and(Regular(add(multiply(x, y), multiply(x, z))), same(multiply(x, add(y, z)), add(multiply(x, y), multiply(x, z)))),
+                  (spread_regular(x, y, z), spread_out(x, y, z))),
+
   -- A Real is all functions that stand for the same number, so `=` is right for
   -- it, and can be proven. It says nothing about how to compute a number: for that
   -- there are the functions.
@@ -96,6 +219,8 @@ let(
   plus_zero          => proof((x => Real), plus(x, zero) = x),
   plus_negative      => proof((x => Real), plus(x, negative(x)) = zero),
   times_commutes     => proof((x => Real, y => Real), times(x, y) = times(y, x), turned_same),
+  times_associates   => proof((x => Real, y => Real, z => Real), times(times(x, y), z) = times(x, times(y, z)), grouped_same),
+  times_distributes  => proof((x => Real, y => Real, z => Real), times(x, plus(y, z)) = plus(times(x, y), times(x, z)), spread_real),
   times_one          => proof((x => Real), times(x, one) = x, one_same),
   times_zero         => proof((x => Real), times(x, zero) = zero, zero_same),
   -- Fractions are real numbers with the same sums.
@@ -106,6 +231,6 @@ let(
     multiply_same, multiply_equal, multiply_regular,
     Real, real, plus, negative, times, zero, one,
     plus_commutes, plus_associates, plus_zero, plus_negative, plus_rational,
-    times_commutes, times_one, times_zero
+    times_commutes, times_associates, times_distributes, times_one, times_zero
   )
 ))
