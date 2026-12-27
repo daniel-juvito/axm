@@ -192,6 +192,6 @@ let(
   term_of_zero => proof((k => Nat, not(k < 1)), term(0, k) = 0, term_number),
   series_of_zero => proof((k => Nat), series(0, k + 1) = 1, term_of_zero),
 
-  export(term, series, term_number, term_nonneg, series_number, series_nonneg, below, series_apart, tail, width, width_is, width_top, length, length_is, length_low,
+  export(term, series, term_number, term_nonneg, series_number, series_nonneg, below, series_apart, series_near, tail, width, width_is, width_top, length, length_is, length_low,
     series_within, series_of_zero)
 )))

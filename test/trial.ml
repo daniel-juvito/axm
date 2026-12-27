@@ -339,11 +339,14 @@ let per_place = 20
 let places : (Ast.pos, int) Hashtbl.t = Hashtbl.create 64
 let again = ref false
 
+(* The libraries that another group tries, for a group that is about what is built on them. *)
+let elsewhere : string list ref = ref []
+
 let at (pos : Ast.pos) =
   again := false;
   if in_library pos.file then begin
     count places pos;
-    again := Hashtbl.find places pos > per_place;
+    again := Hashtbl.find places pos > per_place || List.mem (Filename.basename pos.file) !elsewhere;
     if !again then incr repeated
   end
 

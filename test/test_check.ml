@@ -4064,6 +4064,26 @@ let real_exp () =
         [2718 < (1000 * e), (1000 * e) < 2719, exp(fn(d, 0))(1), exponential_zero = exponential_zero, exponential_zero = exponential_is]")
     "[true, true, 1, true, false]"
 
+(* examples/lib/exp_sum.axm. The groups `reals` and `real_exp` try the laws of the
+   libraries that it imports. *)
+let exp_sum () =
+  Trial.max_heavy := 2;
+  Trial.elsewhere := [ "real.axm"; "induction.axm"; "exp_series.axm" ];
+  let lib name = Filename.concat (Sys.getcwd ()) ("../examples/lib/" ^ name) in
+  passed
+    (taking (lib "exp_sum") ^ "\n[corner(1, 2, 4, 4) = 13, corner(1, 2, 4, 4) = corner(3, 0, 4, 4), corner_is = corner_is]")
+    "[true, true, true]"
+
+(* examples/lib/exp_add.axm. Here the laws of all libraries that it imports are
+   tried by other groups. *)
+let exp_add () =
+  Trial.max_heavy := 2;
+  Trial.elsewhere := [ "real.axm"; "real_laws.axm"; "induction.axm"; "exp_series.axm"; "exp_sum.axm"; "real_exp.axm" ];
+  let lib name = Filename.concat (Sys.getcwd ()) ("../examples/lib/" ^ name) in
+  passed
+    (taking (lib "exp_add") ^ "\n[exponential_plus = exponential_plus, exponential_plus = exp_add]")
+    "[true, false]"
+
 (* examples/lib/induction.axm. What it gives is only true with P(0), and if each
    P(k) gives the next one. *)
 let climbing () =
@@ -6394,7 +6414,7 @@ let () =
   groups
     (parts 6 "random" (fun part -> random ~part 30_000)
     @ parts 2 "random_library" (fun part -> random ~library:true ~part 6_000)
-    @ [ ("random_deferred", random ~own:true 1_500); ("recursive_types", recursive_types); ("induction", induction); ("lemmas", lemmas);
+    @ [ ("exp_sum", exp_sum); ("real_exp", real_exp); ("exp_add", exp_add); ("random_deferred", random ~own:true 1_500); ("recursive_types", recursive_types); ("induction", induction); ("lemmas", lemmas);
       ("fixtures", fixtures); ("obligations", obligations); ("many_laws", many_laws); ("infix", infix); ("ranges", ranges); ("proofs", proofs);
       ("contradictions", contradictions); ("claims_together", claims_together); ("infinities", infinities); ("subtypes", subtypes);
       ("laws_of_types", laws_of_types); ("membership", membership); ("polynomials", polynomials);
@@ -6406,7 +6426,7 @@ let () =
       ("alphabets", alphabets); ("unknown_lists", unknown_lists);
       ("list_induction", list_induction); ("steps", steps); ("nested", nested); ("theorems", theorems); ("assumptions", assumptions); ("products", products); ("trials", trials); ("kernel", kernel); ("kernel_laws", kernel_laws); ("kernel_induction", kernel_induction); ("kernel_structures", kernel_structures); ("kernel_check", kernel_check);
       ("squares", squares); ("hypercomplex", hypercomplex); ("derivatives", derivatives);
-      ("geometry", geometry); ("quantum", quantum); ("reals", reals); ("real_laws", real_laws); ("real_inverse", real_inverse); ("real_sqrt", real_sqrt); ("real_complete", real_complete); ("real_exp", real_exp); ("climbing", climbing); ("every_function", every_function); ("every_value", every_value); ("series", series); ("linear", linear); ("algebraic", algebraic); ("long_loops", long_loops);
+      ("geometry", geometry); ("quantum", quantum); ("reals", reals); ("real_laws", real_laws); ("real_inverse", real_inverse); ("real_sqrt", real_sqrt); ("real_complete", real_complete); ("climbing", climbing); ("every_function", every_function); ("every_value", every_value); ("series", series); ("linear", linear); ("algebraic", algebraic); ("long_loops", long_loops);
       ("infinitesimals", infinitesimals);
       ("random_loops", fun () -> random_loops 250); ("deferred", deferred) ]);
   finish "check"
