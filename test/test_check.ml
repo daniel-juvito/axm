@@ -4215,6 +4215,18 @@ let induction () =
   let law t body = defs ^ proof t body in
   let ok t body = passed (law t body) "Theorem" in
   let open_ ?(why = "this proof has a gap") t body = rejected (law t body) why in
+  (* n / 2 is a whole number where mod(n, 2) is 0. *)
+  let halving = "twos => fn(n, if(mod(n, 2) = 1, 0, 1 + twos(n / 2)))\n" in
+  let ok_twos t body = passed (halving ^ law t body) "Theorem" in
+  ok_twos "Pos" "fn(n, twos(n) = twos(n))";
+  ok_twos "Pos" "fn(n, twos(2 * n) = (1 + twos(n)))";
+  ok_twos "Pos" "fn(n, twos(n) > -1)";
+  ok_twos "Nat" "fn(n, twos((3 * n) + 1) = twos((3 * n) + 1))";
+  rejected (halving ^ law "Pos" "fn(n, twos(2 * n) = twos(n))") "the law does not hold for";
+  (* twos(0) never ends, and twos(1 / 2) is not known to. *)
+  rejected (halving ^ law "Nat" "fn(n, twos(n) = twos(n))") "this proof has a gap";
+  rejected (halving ^ law "Number" "fn(n, twos(n) = twos(n))") "this proof has a gap";
+  rejected ("lost_half => fn(n, lost_half(n / 2) + 1)\n" ^ law "Pos" "fn(n, lost_half(2 * n) = lost_half(2 * n))") "this proof has a gap";
   ok "Nat" "fn(n, (2 * sum_to(n)) = (n * (n + 1)))";
   ok "Nat" "fn(n, (6 * squares(n)) = (n * (n + 1) * ((2 * n) + 1)))";
   ok "Nat" "fn(n, (4 * cubes(n)) = (n * n * (n + 1) * (n + 1)))";
@@ -4730,6 +4742,24 @@ let lemmas () =
   and twice = "Nums, fn(xs, rev(rev(xs)) = xs)" in
   ok [ sums; squares ];
   ok [ reversed; twice ];
+  (* The laws before it can be in any order. *)
+  let functions = "let(twos => fn(n, if(n < 1, 0, if(mod(n, 2) = 0, 1 + twos(div(n, 2)), 0))), Pos => fn(n, Nat(n) and (n > 0)), " in
+  let doubled = "proof(k => Pos, twos(2 * k) = (1 + twos(k)))" and odd = "proof(k => Nat, twos((2 * k) + 1) = 0)"
+  and low = "proof(k => Nat, twos(k) > -1)" in
+  let with_laws laws law = String.concat "\n" (defs @ [ functions ^ "claim(" ^ String.concat ", " (laws @ [ law; "1))" ]) ]) in
+  List.iter
+    (fun laws ->
+      passed (with_laws laws "proof(k => Nat, twos((12 * k) + 4) = (2 + twos((3 * k) + 1)))") "1")
+    [ [ doubled; odd; low ]; [ doubled; low; odd ]; [ odd; doubled; low ]; [ odd; low; doubled ]; [ low; doubled; odd ]; [ low; odd; doubled ] ];
+  passed (with_laws [ doubled; low ] "proof((k => Pos, twos(8 * k) = 3), twos(k) = 0)") "1";
+  rejected (with_laws [ doubled; low ] "proof(q => Nat, twos((24 * q) + 16) > 2)") "all 12 uses of the laws before it were taken";
+  (* A Theorem as a step does not count. *)
+  let steps = "(double((12 * q) + 8), double((6 * q) + 4), double((3 * q) + 2), low((3 * q) + 2))" in
+  passed
+    (String.concat "\n"
+       (defs @ [ p "%slet(double => %s, low => %s, claim(%s, %s, proof(q => Nat, twos((24 * q) + 16) > 2, %s), 1)))"
+                  functions doubled low doubled low steps ]))
+    "1";
   (* A law that is more general, for one value of a variable *)
   ok [ "×(Number, Nat), fn((a, n), acc(a, n) = (a + sum_to(n)))"; "Nat, fn(n, acc(0, n) = sum_to(n))" ];
   ok [ "Two, fn((xs, ys), onto(xs, ys) = (rev(xs) ++ ys))"; "Nums, fn(xs, rev(xs) = onto(xs, []))" ];
