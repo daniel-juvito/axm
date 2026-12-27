@@ -4580,8 +4580,9 @@ let together st env claims =
     | Call (f, es) -> built_in f && List.for_all forcing es
     | _ -> false
   in
+  let forced = List.for_all (fun (_, e) -> forcing e) claims in
   let start =
-    if not (List.for_all (fun (_, e) -> forcing e) claims) then env
+    if not forced then env
     else
       let drop v =
         match List.filter (function Kind "deferred" -> false | _ -> true) (split_up v) with
@@ -4600,12 +4601,37 @@ let together st env claims =
     | Some v -> possible v
     | None -> true
   in
+  (* x = v for a value written out, such as a text: then x is v, which
+     narrowing does not find for texts and lists. Not for a deferred x, which
+     is v only once it is forced. *)
+  let rec literal (e : Ast.t) =
+    match e.node with
+    | Num _ | Chr _ | Str _ | Bool _ -> true
+    | Paren e -> literal e
+    | Tuple es | List es -> List.for_all literal es
+    | _ -> false
+  in
+  let rec bare (e : Ast.t) = match e.node with Paren e -> bare e | _ -> e in
+  let known env (e : Ast.t) =
+    let is (x : Ast.t) v =
+      match (bare x).node with
+      | Name x when forced && List.mem_assoc x env.vars && literal v -> (
+        match eval st env v with
+        | v -> Some { env with vars = (x, v) :: env.vars }
+        | exception (Fail _ | Diverges) -> None)
+      | _ -> None
+    in
+    match (bare e).node with
+    | Call (f, [ a; b ]) when built_in f && (match (bare f).node with Op "=" | Name "=" -> true | _ -> false) -> (
+      match is a b with Some env -> env | None -> Option.value (is b a) ~default:env)
+    | _ -> env
+  in
   (* What is known once these claims are true; None if they cannot be. *)
   let rec through env = function
     | [] -> Some env
     | (_, e) :: rest -> (
       match narrow st env e possible with
-      | Some env when can_be env e -> through env rest
+      | Some env when can_be env e -> through (known env e) rest
       | _ -> None)
   in
   let at (p : Ast.pos) = Printf.sprintf "%d:%d" p.line p.col in
@@ -4632,7 +4658,23 @@ let together st env claims =
   in
   if claims <> [] then go start [] claims
 
-let evaluate st env todo =
+(* The claims of a claim(...) that is the body of this one, and so on: they
+   are about the same values, and are checked together with these. Only
+   claim(...) that binds no names, so that they mean the same here. *)
+let rec nested_claims env (e : Ast.t) =
+  match e.node with
+  | Paren e -> nested_claims env e
+  | Let { items; body } when List.for_all (function Ast.Claim _ -> true | _ -> false) items ->
+    List.filter_map
+      (function
+        | Ast.Claim (pos, l, r) when Structure.claimed ~bound:(is_bound env) l r = None ->
+          Some (pos, match r.node with Bool true -> l | _ -> { l with node = Call ({ l with node = Op "=" }, [ l; r ]) })
+        | _ -> None)
+      items
+    @ nested_claims env body
+  | _ -> []
+
+let evaluate ?(nested = []) st env todo =
   let m = env.modul in
   List.iter (fun t -> ignore (force st t)) todo.parts;
   List.iter (fun n -> ignore (force st (Hashtbl.find m.binds n))) m.names;
@@ -4666,7 +4708,7 @@ let evaluate st env todo =
           fail_at st pos "%sunification of %s and %s fails" what (show `All lv)
             (show `All rv)))
     todo.claims;
-  together st env (List.rev !open_claims)
+  together st env (List.rev !open_claims @ nested)
 
 let open_let st outer (b : Ast.block) =
   let names = Ast.names_of_let b.items in
@@ -4696,7 +4738,7 @@ let open_let st outer (b : Ast.block) =
 let () =
   enter_let := fun st outer b ->
     let env, todo = open_let st outer b in
-    evaluate st env todo;
+    evaluate ~nested:(nested_claims env b.body) st env todo;
     env
 
 (* Follow Interp.load. *)
