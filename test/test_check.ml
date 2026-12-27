@@ -3870,6 +3870,18 @@ let every_value () =
   let by claim = Printf.sprintf "let(%s%sproof((x => Regular), %s, (sub(×(Accuracy, Accuracy), fn((d, e), close(x, d, e))))))" defs near_enough claim in
   passed (by "same(x, fn(e, x(e / 2)))") "Theorem";
   rejected (by "same(x, fn(e, x(e / 2) + 1))") "";
+  (* A theorem about a function, for one that is made from others. Its condition
+     has to be shown too. *)
+  let made h steps =
+    Printf.sprintf
+      "let(%spos => proof((g => Approx, sub(Accuracy, fn(e, 0 < g(e)))), 0 < (g(1) * g(2)), (0 < g(1), 0 < g(2))), \
+       h => fn(x, fn(e, %s)), proof((x => Approx), 0 < (h(x)(1) * h(x)(2)), (%spos(h(x)))))"
+      defs h steps
+  in
+  let shown = "sub(Accuracy, fn(e, 0 < h(x)(e))), " in
+  passed (made "(x(e) * x(e)) + 1" shown) "Theorem";
+  rejected (made "x(e) * x(e)" "") "";
+  rejected (made "x(e) * x(e)" shown) "";
   (* What is proven about the members, for a law about their classes. A step in
      a function that is lifted says that its result is a member. *)
   let squares =
@@ -3922,8 +3934,9 @@ let real_laws () =
     (taking lib
      ^ "\ntwo => plus(one, one)\n\
         [two = one, two = plus(two, zero), plus(one, negative(one)) = zero, times(two, zero) = zero, times(two, one) = plus(one, one), \
-         times(two, real(fn(e, 1 / 2))) = one]")
-    "[false, true, true, true, true, true]"
+         times(two, real(fn(e, 1 / 2))) = one, times(two, times(two, two)) = times(times(two, two), two), \
+         times(two, plus(two, one)) = plus(times(two, two), two)]")
+    "[false, true, true, true, true, true, true, true]"
 
 (* examples/lib/quantum.axm *)
 let quantum () =

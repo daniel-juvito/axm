@@ -1829,7 +1829,14 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
           List.find_map
             (fun ((k : Ast.t), v) -> if k.node = Ast.Bool b then Some v else None) pairs
         in
-        match pairs, eval scope k with
+        let condition () =
+          if not (List.memq k w.steps.shown) then eval scope k
+          else begin
+            suppose_true scope k;
+            Truth (Some true)
+          end
+        in
+        match pairs, condition () with
         | [ ({ node = Bool _; _ }, _); ({ node = Bool _; _ }, _) ], Truth (Some b) -> (
           match branch b with Some v -> eval scope v | None -> raise No_answer)
         | _ -> raise No_answer)
@@ -1924,7 +1931,7 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
     | None when !learning -> use ()
     | _ ->
       if holds () <> Some true then raise No_answer;
-      if theorem_called scope step <> None then learn ()
+      if theorem_called scope step <> None then suppose_true scope step
   (* `and` if [unit], and `or` if not. It stops at the first other answer. *)
   and logic unit = function
     | [] -> Truth (Some unit)
@@ -2050,6 +2057,15 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
         logic true [ (fun () -> apply (Known s) arg); (fun () -> apply (Known r) (Parts [ x; arg ])) ]
       | _ -> raise No_answer)
     | _ -> raise No_answer
+  (* This is known to be true, so there are no cases in which it is false. *)
+  and suppose_true scope e =
+    let before = !assuming and others = !supposed in
+    assuming := true;
+    supposed := [];
+    Fun.protect ~finally:(fun () -> assuming := before; supposed := others) (fun () ->
+        try_suppose true scope e;
+        List.iter (fun fact -> ignore (either [ [ fact ] ])) (List.rev !supposed))
+  and try_suppose yes scope e = try suppose yes scope e with No_answer | Poly.Too_large -> ()
   (* f(arg) is known to be [yes]. Inequalities in it are taken as they are, so
      that there are no cases in which they are false. They are kept in [supposed]. *)
   and suppose_call yes f arg =
@@ -2080,12 +2096,21 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
       in
       match (match f with Known g -> w.name g | _ -> None), es with
       | Some "not", [ e ] -> suppose (not yes) scope e
-      | Some (("and" | "or") as op), _ when (op = "and") = yes -> List.iter (suppose yes scope) es
+      | Some (("and" | "or") as op), _ when (op = "and") = yes -> List.iter (try_suppose yes scope) es
       | Some "<", [ _; _ ] -> (match args () with [ a; b ] -> less a b | _ -> ())
       | Some ">", [ _; _ ] -> (match args () with [ a; b ] -> less b a | _ -> ())
+      (* There is no case in which it is false. *)
+      | Some "sub", [ _; _ ] when yes -> (
+        match args () with
+        | [ t; Lambda _ as p ] -> law_holds t p
+        | args -> suppose_value yes (apply f (pack args)))
       | None, _ -> suppose_call yes f (pack (args ()))
       | _ -> suppose_value yes (eval scope e))
     | _ -> suppose_value yes (eval scope e)
+  and law_holds t p =
+    match List.find_opt (fun (t', p', _, _) -> same_arg t t' && same_arg p p') !inner_laws with
+    | Some (_, _, yes, _) -> if not yes then raise Ruled_out
+    | None -> inner_laws := (t, p, true, not !about_types) :: !inner_laws
   (* Is p true for every value of type t? *)
   and for_all t p =
     match List.find_opt (fun (t', p', _, _) -> same_arg t t' && same_arg p p') !inner_laws with
@@ -4286,20 +4311,38 @@ let place (pos : Ast.pos) = Printf.sprintf "%d:%d" pos.line pos.col
 let instances w law steps =
   let exception Differs in
   let if_ p a b = node (Get (node (Map { pairs = [ (node (Bool true), a); (node (Bool false), b) ]; default = None }), p)) in
-  (* The conditions and the claim, without the steps *)
+  (* The conditions, the steps and the claim *)
   let rec parts (e : Ast.t) =
     match (strip e).node with
-    | Let { items; body } when Ast.names_of_let items = [] -> parts body
+    | Let { items; body } when Ast.names_of_let items = [] ->
+      let ps, shown, claim = parts body in
+      (ps, items @ shown, claim)
     | Get ({ node = Map { pairs = [ ({ node = Bool true; _ }, body); ({ node = Bool false; _ }, { node = Bool true; _ }) ]; default = None }; _ }, p) ->
-      let ps, claim = parts body in
-      (p :: ps, claim)
-    | _ -> ([], strip e)
+      let ps, shown, claim = parts body in
+      (p :: ps, shown, claim)
+    | _ -> ([], [], strip e)
   in
   let theorem outside f =
     match Option.bind (outside f) w.constant with Some (`Theorem (_, says, _)) -> Some says | _ -> None
   in
-  let same_claim (xs, claim, outside) (ys, claim', there) =
+  let same_claim (xs, claim, outside) (ys, claim', there) es =
     let pairs = ref [] in
+    (* Something written just as the step writes it needs no proof. *)
+    let given = if List.compare_lengths ys es = 0 then List.combine ys (List.map strip es) else [] in
+    let rec same_text (a : Ast.t) (b : Ast.t) =
+      let a = strip a and b = strip b in
+      let all xs ys = List.compare_lengths xs ys = 0 && List.for_all2 same_text xs ys in
+      match a.node, b.node with
+      | (Name _ | Op _ | Num _ | Bool _ | Str _ | Chr _), _ -> a.node = b.node
+      | Tuple es, Tuple es' | List es, List es' -> all es es'
+      | Call (f, es), Call (g, es') -> same_text f g && all es es'
+      | _ -> false
+    in
+    let as_given a (b : Ast.t) =
+      match b.node with
+      | Name y -> (match List.assoc_opt y given with Some e -> same_text a e | None -> false)
+      | _ -> false
+    in
     let is_bound names (e : Ast.t) = match e.node with Name x -> List.mem x names | _ -> false in
     let has_name (e : Ast.t) = match e.node with Name _ | Op _ -> true | _ -> false in
     (* A call of a function, and not a computation such as (2 * n) + 1 *)
@@ -4311,6 +4354,7 @@ let instances w law steps =
       let a = strip a and b = strip b in
       let all xs ys = if List.compare_lengths xs ys = 0 then List.iter2 go xs ys else raise Differs in
       match a.node, b.node with
+      | _ when as_given a b -> ()
       | _ when is_bound xs a || is_bound ys b -> pairs := (a, b) :: !pairs
       | (Name _ | Op _), (Name _ | Op _) -> (
         match outside a, there b with Some f, Some g when w.same f g -> () | _ -> raise Differs)
@@ -4320,7 +4364,20 @@ let instances w law steps =
         if is_bound xs (strip f) || is_bound ys (strip g) then raise Differs;
         go f g;
         all es es'
+      | Call (f, es), Call (g, es') when goes_on f && goes_on g -> (
+        (* A function that is made or given here, such as near(d)(x, y) *)
+        let before = !pairs in
+        try go_function f g; all es es' with Differs -> pairs := (a, b) :: before)
       | (Num _ | Call _), (Num _ | Call _) -> pairs := (a, b) :: !pairs
+      | _ -> raise Differs
+    and goes_on f = match (strip f).node with Call _ | Name _ -> true | _ -> false
+    (* Equal functions, without asking about all their values *)
+    and go_function f g =
+      let f = strip f and g = strip g in
+      match f.node, g.node with
+      | _ when as_given f g -> ()
+      | _ when is_bound xs f || is_bound ys g -> raise Differs
+      | Call _, Call _ | Name _, Name _ -> go f g
       | _ -> raise Differs
     in
     match go claim claim' with () -> Some !pairs | exception Differs -> None
@@ -4330,8 +4387,8 @@ let instances w law steps =
     | Call (f, es) when not (List.exists (fun x -> mentions x f) xs) ->
       Option.bind (theorem outside f) @@ fun says ->
       Option.bind (w.code says) @@ fun (ys, body', there) ->
-      let given, claim = parts body and given', claim' = parts body' in
-      Option.bind (same_claim (xs, claim, outside) (ys, claim', there)) @@ fun pairs ->
+      let given, shown, claim = parts body and given', _, claim' = parts body' in
+      Option.bind (same_claim (xs, claim, outside) (ys, claim', there) es) @@ fun pairs ->
       (* What the theorem says about its variables is a function of them here. *)
       let values = ref [] in
       let at_step e =
@@ -4341,6 +4398,9 @@ let instances w law steps =
       in
       let must = List.map at_step given' @ List.map (fun (a, b) -> node (Call (node (Op "="), [ a; at_step b ]))) pairs in
       let all = List.fold_right (fun p rest -> if_ p rest (node (Bool false))) must (node (Bool true)) in
+      (* The other steps can show the conditions. *)
+      let others = List.filter (function Ast.Claim (_, l, _) -> l != step | _ -> false) shown in
+      let all = if others = [] || given' = [] then all else node (Let { items = others; body = all }) in
       w.derive law xs (List.fold_right (fun p rest -> if_ p rest (node (Bool true))) given all) !values
     | _ -> None
   in
@@ -4353,7 +4413,10 @@ let prove w a law =
   match steps_of w law with
   | [] -> (match decide w a law with `Not v -> `Not (v, None) | (`Proven | `Undecided) as r -> r)
   | steps ->
-    let instance () = List.exists (fun left -> decide w a left = `Proven) (instances w law steps) in
+    let instance () =
+      let w = { w with steps = { shown = List.map snd steps; next = None } } in
+      List.exists (fun left -> decide w a left = `Proven) (instances w law steps)
+    in
     let whole = law and whole_type = a in
     (* The steps are in the law itself, also if it is about classes. *)
     let a, law, written =
@@ -4608,7 +4671,12 @@ let by_theorems w theorems a law ask =
         | Some c -> List.filter_map (fun (b, thm) -> if w.same b c.base then Some (b, w.given thm (c.onto law)) else None) theorems
       in
       if List.exists (fun (_, thm) -> decide w a (w.given thm law) = `Proven) about_a
-      || List.exists (fun (b, law) -> decide_plain w b law = `Proven) about_members
+      || List.exists
+           (fun (b, law) ->
+             (* The theorem is the condition of this law. It is known to be true. *)
+             let shown = match w.code law with Some (_, { node = Get (_, p); _ }, _) -> [ p ] | _ -> [] in
+             decide_plain { w with steps = { shown; next = None } } b law = `Proven)
+           about_members
       then `Proven
       else (progress := before; `Undecided)
     | r -> r
