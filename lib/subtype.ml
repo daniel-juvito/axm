@@ -976,6 +976,7 @@ type 'f term =
   | Truth of bool option  (* None: it depends on the values, or may *)
   | Parts of 'f term list
   | Thing of 'f  (* some value of this type *)
+  | Unknown of 'f unknown
   | Known of 'f
   | Lambda of string list * Ast.t * 'f scope
   | Later of Ast.t * 'f scope  (* the argument for a parameter written defer(x); only in [vars] *)
@@ -995,6 +996,10 @@ and 'f rest = {
   elements : 'f kind;  (* what its elements are *)
   whole : 'f option;  (* the type of the list itself, if it is more than List(elements) *)
 }
+
+(* A function that nothing is known about, but its type. For the same argument it
+   gives the same result. *)
+and 'f unknown = { number : int; its_type : 'f; from : 'f; into : 'f }
 
 and 'f scope = { vars : (string * 'f term) list; outside : Ast.t -> 'f option }
 
@@ -1105,6 +1110,7 @@ type 'f form =
   | Exactly of Value.t
   | All of 'f form list  (* a tuple *)
   | Listed of 'f * 'f  (* a list of this type, and the type of its elements *)
+  | Maps of 'f * 'f * 'f  (* a function of this type, from the second type to the third *)
   | Some_ of 'f  (* any value of this type *)
 
 let product_in w f =
@@ -1116,6 +1122,12 @@ let elements_in w f =
     List.find_map (fun a -> match w.view a with Elem e -> Some e | _ -> None) f.is
   else None
 
+(* What a function that fits f takes and gives, if everything that fits it is a function *)
+let arrow_in w f = List.find_map (fun a -> match w.view a with Arrow (a, b) -> Some (a, b) | _ -> None) f.is
+
+(* A value of type t that is no number, character, tuple or list *)
+let other_form w t f = match arrow_in w f with Some (a, b) -> Maps (t, a, b) | None -> Some_ t
+
 (* One form for all values of type t. *)
 let rec form w t =
   let found = cases w depth [ Type t ] in
@@ -1125,7 +1137,7 @@ let rec form w t =
     match List.map (product_in w) found, List.map (elements_in w) found with
     | [ Some ts ], _ -> All (List.map (form w) ts)
     | _, [ Some e ] -> Listed (t, e)
-    | _ -> Some_ t
+    | _ -> (match found with [ f ] -> other_form w t f | _ -> Some_ t)
 
 let max_forms = 100
 
@@ -1149,7 +1161,7 @@ let rec forms w t =
     | None, None ->
       let one =
         if f.is_char then Character (t, [ f ])
-        else match elements_in w f with Some e -> Listed (t, e) | None -> Some_ t
+        else match elements_in w f with Some e -> Listed (t, e) | None -> other_form w t f
       in
       Some [ one ]
   in
@@ -1206,6 +1218,9 @@ let rec term_of_form number = function
   | Exactly v -> term_of_value v
   | All fs -> Parts (List.map (term_of_form number) fs)
   | Listed (t, e) -> Items [ Rest (new_rest ~whole:t (Of e)) ]
+  | Maps (t, from, into) ->
+    incr last_rest;
+    Unknown { number = !last_rest; its_type = t; from; into }
   | Some_ t -> Thing t
 
 (* How often a run looks whether an unknown list is empty. Recursion over such a
@@ -1356,7 +1371,7 @@ let rec plain w : _ kind -> _ kind = function
       | All fs -> Both (List.map of_form fs)
       | Listed (_, e) -> Each (plain w (Of e))
       | Exactly (Bool _) -> Boolean
-      | Exactly _ | Some_ _ -> raise No_answer
+      | Exactly _ | Maps _ | Some_ _ -> raise No_answer
     in
     (match of_form (form w t) with k -> k | exception No_answer -> k)
   | Each k -> Each (plain w k)
@@ -1411,6 +1426,7 @@ let rec same_term w ~poly ~word a b =
     List.compare_lengths a b = 0 && List.for_all2 item a b
   | Data a, Data b -> same_value a b
   | Known f, Known g -> same_function w f g
+  | Unknown f, Unknown g -> f.number = g.number
   | Class (p, a), Class (q, b) -> w.same p q && same a b
   | Lambda (ps, body, s), Lambda (qs, body', s') ->
     (* Every name in it has the same value. *)
@@ -1457,7 +1473,7 @@ let neutral = function
   | _ -> None
 
 (* What stands for one value, when the law is used for a smaller one. *)
-type variable = Of_number of int | Of_list of int
+type variable = Of_number of int | Of_list of int | Of_function of int
 
 (* If [assume] is true, the argument is known to have type a. [result] gets what
    the law gives. *)
@@ -1472,6 +1488,8 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
   let results = ref [] and followed = ref [] and unfolds = ref 0 and surely = ref 0 in
   (* What the calls that were followed gave, and those that have not ended. *)
   let given = ref [] and active = ref [] in
+  (* What functions that nothing is known about gave: which one, for what *)
+  let answers = ref [] in
   let rewrites = ref [] and learning = ref false in
   (* Is this a law that is proven already? *)
   let trusted = ref false in
@@ -1548,7 +1566,7 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
   in
   let truth = function Truth b -> b | _ -> raise No_answer in
   let is_function = function
-    | Lambda _ | Chain _ -> true
+    | Lambda _ | Chain _ | Unknown _ -> true
     | Known f -> w.name f <> None || w.code f <> None
     | _ -> false
   in
@@ -1669,7 +1687,7 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
         | Number _ | Character _ | Exactly _ -> ()
         | All fs -> List.iter simple fs
         | Listed (_, e) when fuel > 0 -> check (fuel - 1) (Of e)
-        | Listed _ | Some_ _ -> raise No_answer
+        | Listed _ | Maps _ | Some_ _ -> raise No_answer
       in
       match k with
       | Of e -> List.iter simple (some (forms w e))
@@ -1891,18 +1909,18 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
         apply op (pack (x :: items arg))
       | _ -> List.fold_left (fun acc a -> apply op (Parts [ acc; a ])) x (items arg))
     | (Poly _ | Letter _ | Truth _ | Parts _) when is_function arg -> Start (f, arg)
+    | Unknown f -> (
+      is_member f.from arg;
+      match List.find_opt (fun (n, x, _) -> n = f.number && same_arg x arg) !answers with
+      | Some (_, _, y) -> y
+      | None ->
+        (* If the arguments are equal and that is not known, then more results
+           are possible here than there are. *)
+        let y = some_of (Of f.into) in
+        answers := (f.number, arg, y) :: !answers;
+        y)
     | Known f -> (
-      let member a =
-        let equations = !solving in
-        match apply (Known a) arg with
-        | Truth (Some true) -> solving := equations
-        | (exception No_answer) when equations <> None ->
-          (* It is asked again when there is a solution. *)
-          solving := equations
-        (* The same if it was false because something was taken to be zero. *)
-        | _ when equations <> None && !solving != equations -> solving := equations
-        | _ -> raise No_answer
-      in
+      let member a = is_member a arg in
       match w.constant f with
       | Some (`On (a, f)) -> member a; apply (Known f) arg
       | Some (`Inverse (s, op, e)) ->
@@ -1983,6 +2001,17 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
         logic true [ (fun () -> apply (Known s) arg); (fun () -> apply (Known r) (Parts [ x; arg ])) ]
       | _ -> raise No_answer)
     | _ -> raise No_answer
+  (* No answer if this may be no value of type a. *)
+  and is_member a arg =
+    let equations = !solving in
+    match apply (Known a) arg with
+    | Truth (Some true) -> solving := equations
+    | (exception No_answer) when equations <> None ->
+      (* It is asked again when there is a solution. *)
+      solving := equations
+    (* The same if it was false because something was taken to be zero. *)
+    | _ when equations <> None && !solving != equations -> solving := equations
+    | _ -> raise No_answer
   (* What the function in lift(a, f) gets. *)
   and representative a arg =
     match w.constant a, w.view a, arg with
@@ -2032,6 +2061,7 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
     | Truth _ -> Boolean
     | Parts ts -> Both (List.map kind_of ts)
     | Thing t -> Of t
+    | Unknown f -> Of f.its_type
     | Items items -> (
       let items = word items in
       let kind = function One t -> kind_of t | Rest r -> r.elements in
@@ -2064,6 +2094,7 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
     | Items items, Each k ->
       List.for_all (function One t -> fits t k | Rest r -> within w r.elements k) (word items)
     | Thing t, k -> within w (Of t) k
+    | Unknown f, k -> within w (Of f.its_type) k
     | t, Of a -> (
       match apply (Known a) t with
       | Truth (Some true) -> true
@@ -2249,6 +2280,7 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
     | Poly p -> by_variable type_of p
     | Letter p -> by_variable letter_of p
     | Thing u when proves w depth u t -> Some true
+    | Unknown f when (not !assuming) && proves w depth f.its_type t -> Some true
     | Items items -> (
       match word items with
       | [ Rest { whole = Some u; _ } ] when (not !assuming) && proves w depth u t -> Some true
@@ -2500,6 +2532,7 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
   let variable = function
     | Poly p | Letter p -> Option.map (fun v -> Of_number v) (Poly.to_variable p)
     | Items [ Rest r ] -> Some (Of_list r.id)
+    | Unknown f -> Some (Of_function f.number)
     | _ -> None
   in
   let rec replace values t =
@@ -2507,7 +2540,7 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
     | Parts ts -> Parts (List.map (replace values) ts)
     | t -> (
       match Option.bind (variable t) (fun v -> List.assoc_opt v values), t with
-      | Some (Poly _ as t'), Poly _ | Some (Letter _ as t'), Letter _ | Some (Items _ as t'), Items _ -> t'
+      | Some (Poly _ as t'), Poly _ | Some (Letter _ as t'), Letter _ | Some (Items _ as t'), Items _ | Some t', Unknown _ -> t'
       | _ -> t)
   in
   let rec variables = function
@@ -2546,7 +2579,8 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
     in
     (* If no call has all variables, as in d(x, z) ≤ d(x, y) + d(y, z), two of
        them say together what the values are. *)
-    let all = List.sort_uniq compare (variables arg) in
+    let is_function = function Of_function _ -> true | _ -> false in
+    let all = List.filter (fun v -> not (is_function v)) (List.sort_uniq compare (variables arg)) in
     let has_all (values, _) = List.for_all (fun v -> List.mem_assoc v values) all in
     let together (a, _) (b, _) =
       let agrees (v, t) = match List.assoc_opt v a with Some t' -> same_arg t t' | None -> true in
@@ -2625,6 +2659,7 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
     | Parts ps, Parts ts -> all ps ts
     | Items ps, Items ts -> matches_word values ps (word ts)
     | (Poly _ | Letter _ | Parts _ | Items _), _ -> []
+    | Unknown f, (Unknown _ | Known _ | Lambda _ | Chain _ | Start _) -> bind (Of_function f.number) t
     | _ -> if same_arg pattern t then [ values ] else []
   and matches_word values ps ts =
     match ps, ts with
@@ -2649,6 +2684,7 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
     let rec occurs t =
       match t, v with
       | (Poly p | Letter p), Of_number i -> Poly.mentions i p
+      | Unknown f, Of_function i -> f.number = i
       | Parts ts, _ | Chain ts, _ -> List.exists occurs ts
       | (Tag (_, t) | Class (_, t)), _ -> occurs t
       | Items items, _ ->
@@ -3352,7 +3388,7 @@ let law_for w a b form =
     let pool i = Lazy.force (List.nth pools i) in
     let rec value numbers = function
       | Parts ts -> Value.Tuple (List.map (value numbers) ts)
-      | Thing t | Items [ Rest { whole = Some t; _ } ] -> (
+      | Thing t | Unknown { its_type = t; _ } | Items [ Rest { whole = Some t; _ } ] -> (
         match members t with v :: _ -> v | [] -> raise No_answer)
       | t ->
         let number p =
@@ -3908,13 +3944,16 @@ let rec decide_alone w a b =
     else
       let got_to = !progress in
       let r =
-        match witness w a b with
-        | Some v -> `Not v
-        | None -> (
-          match numeric_law w a b with
-          | `Undecided when proven_flat w a b -> `Proven
-          | `Undecided -> !structures.decide w a b
-          | r -> r)
+        (* To try values takes long if there are many variables, so a proof comes
+           first. A value from [witness] is the simplest to show. *)
+        match numeric_law w a b with
+        | `Proven -> `Proven
+        | r -> (
+          match witness w a b, r with
+          | Some v, _ -> `Not v
+          | None, `Undecided when proven_flat w a b -> `Proven
+          | None, `Undecided -> !structures.decide w a b
+          | None, r -> r)
       in
       (* The questions in between may have asked others. *)
       progress := if r = `Undecided then got_to else None;

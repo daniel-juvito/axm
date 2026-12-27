@@ -1761,6 +1761,19 @@ proof((f => →(Bool, Bool), x => Bool), =(f(f(f(x))), f(x)))    -- passed
 proof((f => →(Bool, Bool), x => Bool), =(f(f(x)), x))          -- rejected
 ```
 
+For other types there is one thing to know about a function: for the same argument it gives the same result, which is in `B`. Many laws need no more than that:
+
+```
+Functions  => functions(Number, Number)
+
+proof((f => Functions, g => Functions, x => Number), (f(x) + g(x)) = (g(x) + f(x)))       -- passed
+proof((f => Functions, x => Number, y => Number, x = y), f(x) = f(y))                     -- passed
+proof((f => Functions, xs => List(Number)), len(lmap(f, xs)) = len(xs))                   -- passed
+proof((f => Functions, g => Functions, x => Number), f(g(x)) = g(f(x)))                   -- rejected
+```
+
+What holds for all values of such a function is not used yet if it is only a condition, as in `sub(Number, fn(x, f(x) > 0))`. Name the values that the proof needs, as in `f(x) > 0`.
+
 A function that is in the type may do anything with values that are not in `A`. A law that depends on that is never passed.
 
 ### What is Taken as True

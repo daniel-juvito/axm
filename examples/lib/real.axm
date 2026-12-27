@@ -8,10 +8,10 @@
 -- compare them. It would have to look at every e. equal_within(e) and
 -- less_within(e) look only as far as they are told to.
 --
--- What is proven: each theorem below says about all fractions a, b, x and y that
--- if a and b are near enough to x and y, the result is as near as it was asked
--- to be. Not proven yet: that the functions together form a ring, because the
--- checker has no proofs about every function, and that `halvings` is enough.
+-- What is proven: each theorem that ends in _near says about all fractions a, b,
+-- x and y that if a and b are near enough to x and y, the result is as near as it
+-- was asked to be. The laws of sums at the end are about all real numbers. Not
+-- proven yet: the other laws of a field, and that `halvings` is enough.
 let(
   Accuracy  => fn(e, and(Number(e), e > 0)),
   Approx    => functions(Accuracy, Number),
@@ -134,10 +134,32 @@ let(
                           near(e / 4)(a, x), near(e / 4)(b, y), (e / 2) < (b - a)),
                      x < y),
 
+  -- ---- laws ----
+
+  -- x(d) and x(e) are near one number, so they are at most d + e apart. A law says
+  -- for which d and e it needs that.
+  regular  => fn((x, d, e), near(d + e)(x(d), x(e))),
+  -- What x gives for d and y for e can come from one number.
+  same     => fn((x, y, d, e), near(d + e)(x(d), y(e))),
+
+  add_regular        => proof((x => Approx, y => Approx, d => Accuracy, e => Accuracy,
+                               regular(x, d / 2, e / 2), regular(y, d / 2, e / 2)),
+                          regular(add(x, y), d, e)),
+  add_commutes       => proof((x => Approx, y => Approx, e => Accuracy), add(x, y)(e) = add(y, x)(e)),
+  add_associates     => proof((x => Approx, y => Approx, z => Approx, d => Accuracy, e => Accuracy,
+                               regular(x, d / 4, e / 2), regular(y, d / 4, e / 4), regular(z, d / 2, e / 4)),
+                          same(add(add(x, y), z), add(x, add(y, z)), d, e)),
+  add_zero           => proof((x => Approx, d => Accuracy, e => Accuracy, regular(x, d / 2, e)),
+                          same(add(x, rational(0)), x, d, e)),
+  subtract_self      => proof((x => Approx, d => Accuracy, e => Accuracy),
+                          same(subtract(x, x), rational(0), d, e)),
+  multiply_commutes  => proof((x => Approx, y => Approx, e => Accuracy), multiply(x, y)(e) = multiply(y, x)(e)),
+
   export(
     Accuracy, Approx, near, rational, limit, add, negate, subtract, size, multiply, inverse, root, sqrt,
     equal_within, less_within,
-    add_near, negate_near, limit_near, size_near, multiply_near, inverse_near, halve_low, halve_high, sqrt_near,
-    equal_near, different, less_near
+    add_near, negate_near, limit_near, size_near, small, multiply_near, inverse_near, halve_low, halve_high, sqrt_near,
+    equal_near, different, less_near,
+    regular, same, add_regular, add_commutes, add_associates, add_zero, subtract_self, multiply_commutes
   )
 )
