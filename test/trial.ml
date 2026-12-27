@@ -220,7 +220,7 @@ let rec kind : 'f. 'f world -> int -> 'f -> string =
   | Product _ -> "product"
   | Arrow _ -> "functions"
   | Table _ -> "a table"
-  | Rule _ -> if is_recursive w t then "a type that calls itself" else "a type with a definition"
+  | Rule _ -> if recursive_in w t <> [] then "a type that calls itself" else "a type with a definition"
   | Other -> "not known"
 
 (* A member that the prover finds: what shows that not every member of a is in a
@@ -243,7 +243,7 @@ let found : 'f. 'f world -> 'f -> 'f -> [ `Proven | `Not of Value.t | `Undecided
 let law : 'f. 'f world -> 'f -> 'f -> unit =
   fun w a b ->
   incr laws;
-  only_small := is_recursive w a || is_recursive w b;
+  only_small := recursive_in w a <> [] || recursive_in w b <> [];
   let all = limited (fun () -> members w depth a) in
   let vs =
     match all with

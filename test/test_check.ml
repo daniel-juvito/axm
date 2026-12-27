@@ -130,6 +130,30 @@ let obligations () =
   (* A division is still a warning: that is about a value, and no law. *)
   warned (later "1 / len(s)") "" ""
 
+(* Laws that are proven before, also when there are many of them (issue 98). *)
+let many_laws () =
+  let nat = "Nat => fn(n, and(Integer(n), not(n < 0)))\n" in
+  let sums = "sum_to => fn(n, if(n = 0, 0, n + sum_to(n - 1)))\nsums => proof(n => Nat, sum_to(n) = ((n * (n + 1)) / 2))\n"
+  and cubes = "cubes => fn(n, if(n = 0, 0, (n * n * n) + cubes(n - 1)))\nproof(n => Nat, cubes(n) = (sum_to(n) * sum_to(n)))" in
+  let others n =
+    String.concat ""
+      (List.init n (fun i ->
+           Printf.sprintf "f%d => fn(n, if(n = 0, 0, %d + f%d(n - 1)))\np%d => proof(n => Nat, f%d(n) = (%d * n))\n" i (i + 1) i i i (i + 1)))
+  in
+  rejected (nat ^ "sum_to => fn(n, if(n = 0, 0, n + sum_to(n - 1)))\n" ^ cubes) "this proof has a gap";
+  List.iter (fun n -> passed (nat ^ sums ^ others n ^ cubes) "Theorem") [ 0; 19; 20; 60 ];
+  (* The laws of a structure that is claimed, or that a proof is about *)
+  let lists =
+    "Nums => List(Number)\napp => fn((xs, ys), if(xs = [], ys, [head(xs)] ++ app(tail(xs), ys)))\n\
+     rev => fn(xs, if(xs = [], [], app(rev(tail(xs)), [head(xs)])))\n"
+  and same = "proof(xs => Nums, app(rev(xs), []) = rev(xs))" in
+  rejected (lists ^ same) "this proof has a gap";
+  passed (lists ^ "claim(Monoid(Nums, app, []))\n" ^ same) "Theorem";
+  passed (lists ^ "claim(Monoid(Nums, app, []), " ^ same ^ ")") "Theorem";
+  passed (lists ^ "monoid => proof((), Monoid(Nums, app, []))\n" ^ same) "Theorem";
+  (* A question is not a claim: what a program gives does not depend on it. *)
+  rejected (lists ^ "is => Monoid(Nums, app, [])\n(is, " ^ same ^ ")") "this proof has a gap"
+
 let fixtures () =
   (* The line between rejected and warned: the bad value is never looked up,
      so the program works. *)
@@ -5749,7 +5773,7 @@ let () =
     (parts 6 "random" (fun part -> random ~part 30_000)
     @ parts 2 "random_library" (fun part -> random ~library:true ~part 6_000)
     @ [ ("random_deferred", random ~own:true 1_500); ("recursive_types", recursive_types); ("induction", induction); ("lemmas", lemmas);
-      ("fixtures", fixtures); ("obligations", obligations); ("infix", infix); ("ranges", ranges); ("proofs", proofs);
+      ("fixtures", fixtures); ("obligations", obligations); ("many_laws", many_laws); ("infix", infix); ("ranges", ranges); ("proofs", proofs);
       ("contradictions", contradictions); ("infinities", infinities); ("subtypes", subtypes);
       ("laws_of_types", laws_of_types); ("membership", membership); ("polynomials", polynomials);
       ("comparisons", comparisons); ("integers", integers); ("solutions", solutions); ("claims", claims);

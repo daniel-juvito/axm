@@ -8,7 +8,7 @@ let is_accepted (t, law) =
   match List.find_opt (fun (t', law', _) -> t' == Obj.repr t && law' == Obj.repr law) !theorems with
   | Some (_, _, yes) -> (try Lazy.force yes with Lazy.Undefined -> false (* its proof uses itself *))
   | None -> false
-let facts (w : 'f Subtype.world) () = List.filter is_accepted w.laws
+let facts w law () = List.filter is_accepted (Subtype.relevant w law)
 
 let shape (w : 'f Subtype.world) f : 'f Kernel_law.shape =
   match w.constant f, w.code f, w.name f with
@@ -85,7 +85,7 @@ let refute ~whole conditions = try find_reason ~whole conditions with Poly.Too_l
 
 (* Ok if the kernel follows that every a is a b, and otherwise why it does not *)
 let check w a b =
-  Kernel_law.check (shape w) ~definitions ~same:w.Subtype.same ~recursive:(Subtype.recursive w) ~facts:(facts w) ~refute a b
+  Kernel_law.check (shape w) ~definitions ~same:w.Subtype.same ~recursive:(Subtype.recursive w) ~facts:(facts w b) ~refute a b
 
 (* The law without its steps *)
 let rec without_steps (e : Ast.t) : Ast.t =
@@ -106,7 +106,7 @@ let theorem : 'f. 'f Subtype.world -> 'f -> 'f -> 'f -> unit =
     | _ -> false
   in
   let accepted = lazy (is_true statement || (says_the_same () && is_true law)) in
-  theorems := (Obj.repr a, Obj.repr statement, accepted) :: List.filteri (fun i _ -> i < 100) !theorems
+  theorems := (Obj.repr a, Obj.repr statement, accepted) :: List.filteri (fun i _ -> i < Subtype.max_laws) !theorems
 
 (* What `axm check` does with every law that counts as proven: [report] gets the
    place in the program, and why the kernel does not follow the proof. *)
