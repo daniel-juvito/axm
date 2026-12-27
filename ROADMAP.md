@@ -103,7 +103,7 @@ What is not proven is a warning, or an error if it is a law (section 8 of the sp
 - [x] `proof(assumption, claim, steps)`, which gives a `Theorem` that other proofs can use (issue 91)
 - [x] One value as the step that proves `f ≠ g` (issue 91)
 - [x] A claimed law that is not proven is rejected, as if it does not compile, and theorems of the program help its claims (issue 99)
-- [x] `assumption(conditions, claim)`: a `Theorem` that nothing proves, with a warning, and `assumptions(thm)`, which lists what a theorem needs
+- [x] `assumption(conditions, claim)`: a `Theorem` that nothing proves, with a warning, and `assumptions(thm)`, which lists what a theorem needs. Written in a `claim`, it lets `op(1, 2, 3)` fold on what is assumed
 - [x] A library of theorems, `examples/lib/theorems.axm`, apart from what is taken as true, which section 10 of the spec lists (issue 98)
 - [ ] A small kernel that checks every proof again (issue 91). In the tests, it checks the arithmetic, and it runs laws about numbers, tuples, lists, finite sets, maps, functions, quotients, all structures of a kind (such as every group) and all types, also with induction and with theorems that it checked before. It follows 99% of what counts as proven in the tests. `axm check` uses it too, and warns about a proof that it cannot follow. Once axm is released, such a proof is rejected, so the kernel first has to follow the ones that are left
 

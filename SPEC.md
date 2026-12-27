@@ -380,6 +380,7 @@ What `op(x, y, z)` does depends on the claim:
 | has a counterexample | the claim itself is rejected |
 | not proven | the claim itself is rejected |
 | proven | the fold `op(op(x, y), z)`. `x`, `y` and `z` must be in `T`: values that are not are an error |
+| assumed, as in `claim(assumption((), Semigroup(T, op)), body)` | the same fold, with the warning of the assumption. A counterexample rejects it (section 10) |
 
 A claim that the checker cannot prove by itself needs a proof from the program, written before it (section 10). Only what depends on something that is not known before the program runs, such as the text of a file, gives a warning instead. It is an error when the program gets there and it is not so.
 
@@ -1717,7 +1718,18 @@ assumptions(proof(n => Integer, (n + n) = (2 * n)))    =  []
 - The list goes with the theorem through `export` and `import`. A program that imports a library with an assumption gets the warning too, with the place in the library.
 - A theorem that needs an assumption does not equal one that does not, also if they say the same.
 - An assumption about a structure, such as `assumption((), Group(S, op, e))`, gives all its laws to the proofs that name it.
-- A `claim` is as strict as before: it has to be proven, and an assumption does not count as a proof of it. So `op(x, y, z)` and `sum` never rest on something that is only assumed.
+- A `claim` is as strict as before: it has to be proven, and an assumption elsewhere does not count as a proof of it. So `op(x, y, z)` and `sum` never rest on something that is only assumed without saying so.
+- An assumption can be the claim itself. Then it says so where it is used:
+
+```
+S   => diff(Number, {-1})
+op  => fn((x, y), x + y + (x * y))
+
+claim(assumption((), Group(S, op, 0)), op(1, 2, 3))    =  23
+-- warning: this is an assumption, not an axiom: nothing proves it
+```
+
+  In the body, `op` folds as if the claim were proven, and `sum(op, xs)` and `op()` work too. The values still have to be in `S`. A counterexample rejects the assumption as any other, and one that the checker proves gives no warning. The assumption has to be written in the claim, without variables or conditions, because the claims are read before anything runs: `G => assumption((), Group(S, op, 0))` and then `claim(Group(S, op, 0), op(1, 2, 3))` is still rejected.
 - Two assumptions can contradict each other, and then they prove anything. The checker only finds that if one of them has a counterexample. The list still shows that such a theorem is not proven.
 - The kernel (section 8) checks that the rest follows from what is assumed.
 

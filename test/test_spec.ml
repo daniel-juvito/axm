@@ -788,6 +788,9 @@ let () =
   in
   holds ~defs:goldbach "assumptions(next) = [goldbach]";
   holds "assumptions(proof(n => Integer, (n + n) = (2 * n))) = []";
+  let assumed = "S   => diff(Number, {-1})\nop  => fn((x, y), x + y + (x * y))" in
+  quoted assumed;
+  holds ~defs:assumed "claim(assumption((), Group(S, op, 0)), op(1, 2, 3))    =  23";
   rejects ~defs:square "proof((x => Number, y => Number), =(square(x(+)(y)), square(x)(+)(square(y))))"
     "the law does not hold for tuple (1, 2)";
   holds "Monoid(Number, *, 1)       =  true";
