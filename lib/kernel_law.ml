@@ -1500,6 +1500,8 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
       (* The examples alone are often enough. *)
       if examples <> [] then all examples (fun _ -> true);
       all asked (fun xs -> not (List.for_all (fun x -> List.memq x examples) xs));
+      (* What a law about one value says of a gap, if no function is asked for it *)
+      if asked <> [] then all gaps (function [ _ ] -> true | _ -> false);
       may_ask := (fun x -> List.exists (same_value x) gaps);
       (* A gap can be equal to another value in this case, so this is about where it comes from. *)
       let is_gap x = List.memq x gaps in
@@ -1539,6 +1541,9 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
           [ (if yes then negative p else (Not_positive, scale Q.minus_one p)) ]
         | "", _ -> from_call yes f (pack (List.map (eval scope) es))
         | _ -> value yes (eval scope e))
+      (* An `if`, such as a theorem with conditions *)
+      | Get ({ node = Map { pairs = [ ({ node = Bool a; _ }, v); ({ node = Bool b; _ }, v') ]; default = None }; _ }, k) when a <> b ->
+        from yes scope (if truth (eval scope k) = a then v else v')
       | _ -> value yes (eval scope e)
     in
     from_call true law arg

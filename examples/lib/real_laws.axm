@@ -4,8 +4,9 @@
 -- number, and a Real is all of these together. So `=` is right for it, and laws such
 -- as plus(x, y) = plus(y, x) are theorems about all real numbers.
 --
--- These are the laws of an ordered commutative ring. Not proven yet: that every other
--- number than 0 has an inverse, and that every bounded set has a least upper bound.
+-- These are the laws of an ordered commutative ring. That every other number than 0 has
+-- an inverse is in real_inverse.axm. Not proven yet: that every bounded set has a least
+-- upper bound.
 import("real.axm" => R(Accuracy, Approx, Nonneg, near, rational, add, negate, bound, exact, multiply, size_near, positive, small),
 let(
   -- Numbers that are at most d and e away from one number are at most d + e
@@ -283,6 +284,7 @@ let(
   export(
     same, Regular, rational_regular, add_regular, negate_regular, rational_less, rational_differs,
     multiply_same, multiply_equal, multiply_regular,
+    tiny, Big, tiny_small, bound_big, Third, Product, is_product, product_point, settle,
     Real, real, plus, negative, times, zero, one,
     plus_commutes, plus_associates, plus_zero, plus_negative, plus_rational,
     times_commutes, times_associates, times_distributes, times_one, times_zero,

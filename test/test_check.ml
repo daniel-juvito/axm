@@ -3882,6 +3882,23 @@ let every_value () =
   passed (made "(x(e) * x(e)) + 1" shown) "Theorem";
   rejected (made "x(e) * x(e)" "") "";
   rejected (made "x(e) * x(e)" shown) "";
+  (* A condition of a theorem can be shown by the condition of the law, or by the
+     claim of another theorem that is a step. *)
+  let chain given claim steps =
+    Printf.sprintf
+      "let(%sTwice => fn(f, sub(Accuracy, fn(e, (2 * f(e)) > 0))), Sum => fn(f, sub(Accuracy, fn(e, (f(e) + f(e)) > 0))), \
+       up => fn(f, fn(e, f(e) + 1)), \
+       twice => proof((f => Approx, Positive(f)), Twice(f)), \
+       sum => proof((f => Approx, Twice(f)), Sum(f)), \
+       proof((x => Approx, y => Approx%s), %s, (%s)))"
+      defs given claim steps
+  in
+  passed (chain ", Positive(up(x))" "Twice(up(x))" "Approx(up(x)), twice(up(x))") "Theorem";
+  passed (chain ", Positive(up(x))" "Sum(up(x))" "Approx(up(x)), twice(up(x)), sum(up(x))") "Theorem";
+  (* It has to be about the same value, and steps do not show each other. *)
+  rejected (chain ", Positive(x)" "Sum(y)" "twice(x), sum(y)") "the law does not hold for";
+  rejected (chain ", Positive(up(y))" "Sum(up(x))" "Approx(up(x)), Approx(up(y)), twice(up(y)), sum(up(x))") "";
+  rejected (chain "" "Twice(x)" "sum(x), twice(x)") "the law does not hold for";
   (* What is proven about the members, for a law about their classes. A step in
      a function that is lifted says that its result is a member. *)
   let squares =
@@ -3938,6 +3955,15 @@ let real_laws () =
          times(two, plus(two, one)) = plus(times(two, two), two), \
          less(one, two), less(two, one), at_most(one, one), less(zero, real(fn(e, e))), at_most(zero, times(two, two))]")
     "[false, true, true, true, true, true, true, true, true, false, true, false, true]"
+
+(* examples/lib/real_inverse.axm. It takes most of a minute to prove. *)
+let real_inverse () =
+  let lib name = Filename.concat (Sys.getcwd ()) ("../examples/lib/" ^ name) in
+  passed
+    (taking (lib "real_inverse")
+     ^ "\n\
+        [recip(fn(e, 2), 1)(1 / 10), recip(fn(e, 0 - 4), 1)(1 / 10), times_inverse = times_inverse, zero_or_away = times_inverse]")
+    "[1/2, -1/4, true, false]"
 
 (* examples/lib/quantum.axm *)
 let quantum () =
@@ -6225,7 +6251,7 @@ let () =
       ("alphabets", alphabets); ("unknown_lists", unknown_lists);
       ("list_induction", list_induction); ("steps", steps); ("nested", nested); ("theorems", theorems); ("assumptions", assumptions); ("products", products); ("trials", trials); ("kernel", kernel); ("kernel_laws", kernel_laws); ("kernel_induction", kernel_induction); ("kernel_structures", kernel_structures); ("kernel_check", kernel_check);
       ("squares", squares); ("hypercomplex", hypercomplex); ("derivatives", derivatives);
-      ("geometry", geometry); ("quantum", quantum); ("reals", reals); ("real_laws", real_laws); ("every_function", every_function); ("every_value", every_value); ("series", series); ("linear", linear); ("algebraic", algebraic); ("long_loops", long_loops);
+      ("geometry", geometry); ("quantum", quantum); ("reals", reals); ("real_laws", real_laws); ("real_inverse", real_inverse); ("every_function", every_function); ("every_value", every_value); ("series", series); ("linear", linear); ("algebraic", algebraic); ("long_loops", long_loops);
       ("infinitesimals", infinitesimals);
       ("random_loops", fun () -> random_loops 250); ("deferred", deferred) ]);
   finish "check"
