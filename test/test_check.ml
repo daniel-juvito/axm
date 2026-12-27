@@ -4051,6 +4051,25 @@ let linear () =
     check src ok (fun () -> match r with Ok s | Error s -> s)
   done
 
+(* examples/lib/infinitesimal.axm: laws for all fractions, and what is no law. *)
+let infinitesimals () =
+  let lib = Filename.concat (Sys.getcwd ()) "../examples/lib/infinitesimal" in
+  let defs = taking lib ^ "\nsquare => fn(v, v times v)\n" in
+  let wrong src = rejected (defs ^ src) "the law does not hold for" in
+  (* In one program, because each import checks the laws of the library again. *)
+  passed
+    (defs
+    ^ "claim(\
+         proof((a => Number, b => Number), (embed(a) minus embed(b)) = embed(a - b)),\
+         proof(a => Number, near(embed(a) plus epsilon, embed(a))),\
+         proof(x => Number, near(steepness(epsilon)(fn(v, v times square(v)))(x), embed(3 * x * x))),\
+         epsilon less one)")
+    "true";
+  wrong "proof(a => Number, epsilon less embed(a))";
+  wrong "proof(a => Number, near(embed(a) plus one, embed(a)))";
+  wrong "proof(x => Number, near(steepness(epsilon)(square)(x), embed(3 * x)))";
+  wrong "proof(x => Number, near(steepness(epsilon)(size)(x), one))"
+
 (* examples/lib/series.axm: laws for all polynomials of a few coefficients, and
    the claims of examples/string_theory.axm with something wrong in them. *)
 let series () =
@@ -5997,7 +6016,7 @@ let () =
       ("endings", endings); ("sessions", sessions); ("subgroups", subgroups); ("metrics", metrics);
       ("alphabets", alphabets); ("unknown_lists", unknown_lists);
       ("list_induction", list_induction); ("steps", steps); ("nested", nested); ("theorems", theorems); ("products", products); ("trials", trials); ("kernel", kernel); ("kernel_laws", kernel_laws); ("kernel_induction", kernel_induction); ("kernel_structures", kernel_structures); ("kernel_check", kernel_check);
-      ("squares", squares); ("hypercomplex", hypercomplex); ("derivatives", derivatives);
+      ("squares", squares); ("hypercomplex", hypercomplex); ("derivatives", derivatives); ("infinitesimals", infinitesimals);
       ("geometry", geometry); ("quantum", quantum); ("reals", reals); ("every_function", every_function); ("every_value", every_value); ("series", series); ("linear", linear); ("long_loops", long_loops);
       ("random_loops", fun () -> random_loops 250); ("deferred", deferred) ]);
   finish "check"

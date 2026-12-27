@@ -37,6 +37,8 @@ not_followed() {
   case $1 in
     examples/lib/combinatorics.axm) echo 2 ;;
     examples/lib/distributions.axm) echo 3 ;;
+    examples/lib/polynomial.axm) echo 4 ;;
+    examples/lib/infinitesimal.axm) echo 4 ;;
     *) echo 0 ;;
   esac
 }
