@@ -4,7 +4,7 @@ The five stages come from section 18 of `SPEC.md`. Time estimates and deliverabl
 
 ## Stage 1 — Core Interpreter (done)
 
-- [x] Calling convention `x(op)(args...)` as foldl
+- [x] Calling convention `x(op, args...)` as foldl
 - [x] Variadic monoid operators with built-in identity
 - [x] Immutable bindings, topological evaluation order
 - [x] Maps as the one data structure
@@ -21,7 +21,7 @@ Limits of this stage:
 
 - Mistakes in types are reported when the code runs, unless the Stage 2 checker finds them first. Unbound names and missing static imports are reported before anything runs.
 - Effects run one at a time. An effect loop runs in constant stack space and constant memory, unless work is left to do after the recursive call, as in `effect(defer(loop(n)), step)`.
-- A million calls may wait for another call, as in `n(+)(sum_to(pred(n)))`. Calls in tail position do not wait. Recursion through a built-in function, an entry of a map or a deferred value may nest 10,000 deep.
+- A million calls may wait for another call, as in `n(+, sum_to(pred(n)))`. Calls in tail position do not wait. Recursion through a built-in function, an entry of a map or a deferred value may nest 10,000 deep.
 
 No contradiction known so far stands in the way of Stage 2. The open ones in `SPEC-ISSUES.md` belong to Stages 3 and 4.
 
@@ -50,14 +50,14 @@ Limits of this stage:
 - [x] Types that depend on values — `Vec(n)`, `Matrix(n,m)`, `Range(a,b)` — compared by `sub` and `<`
 - [x] `get` domain proof
 - [x] Proof that a divisor is not zero, and that the list given to `head` and `tail` is not empty
-- [x] Type-level computation — types are functions, so they are computed like any value: `=(Vec(1(+)(2)), Vec(3))`; recursive types in `sub`
+- [x] Type-level computation — types are functions, so they are computed like any value: `=(Vec(1(+, 2)), Vec(3))`; recursive types in `sub`
 - [x] Termination checking for `fix` — structural recursion, and numbers that go down or up to a bound
 - [x] Refinement types — `inter(Number, Positive)`, and `union`, `diff` and `comp` on types
 - [x] Finite sets as types, on either side of `sub` and `<` (issue 32)
 
 What is not proven is a warning, or an error if it is a law (section 8 of the spec). Limits so far:
 
-- Proofs come from conditions on one value: its bounds, whether it is whole, a few numbers it cannot be, and the length of a list. A condition that compares two unknown values, such as `a(<)(b)`, proves nothing.
+- Proofs come from conditions on one value: its bounds, whether it is whole, a few numbers it cannot be, and the length of a list. A condition that compares two unknown values, such as `a(<, b)`, proves nothing.
 - Recursion is proven to end from the arguments of direct calls. A bound that is itself an unknown argument, as in counting `i` up to `n`, recursion into the elements of a nested list, and a function that is passed on and called elsewhere are not covered. Nothing is said about recursion that is not proven to end.
 - A module imported at run time is not checked, and neither is a condition on a value that comes from it.
 

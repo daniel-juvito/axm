@@ -28,7 +28,7 @@ let(
   claim(
     -- ---- examples ----
 
-    midpoint(b, c) = (5(/)(2), 3(/)(2)),
+    midpoint(b, c) = (5(/, 2), 3(/, 2)),
     distance2((0, 0), (3, 4)) = 25,
 
     line(b, c) = (1, 1, 4),    -- x + y = 4
@@ -47,13 +47,13 @@ let(
     common_points(round, equation(0, 1, 6)) = 0,
 
     area(a, b, c) = 6,
-    centroid(a, b, c) = (5(/)(3), 1),
+    centroid(a, b, c) = (5(/, 3), 1),
     circumcentre(a, b, c) = (2, 1),
     orthocentre(a, b, c) = (1, 1),
     circle_through(a, b, c) = ((2, 1), 5),
 
     turn((1, 1))((1, 0)) = (0, 1),    -- a quarter turn
-    turn((2, 1))((1, 0)) = (3(/)(5), 4(/)(5)),
+    turn((2, 1))((1, 0)) = (3(/, 5), 4(/, 5)),
     congruent((a, b, c), (turn((2, 1))(a), turn((2, 1))(b), turn((2, 1))(c))),
 
     -- ---- theorems ----

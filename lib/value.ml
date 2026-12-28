@@ -15,7 +15,6 @@ type t =
   | Builtin of builtin
   | Operator of operator
   | Composite of t list  (* in execution order *)
-  | Seed of t * t  (* x(op), waiting for the arguments to fold *)
   | Deferred of thunk  (* a pure suspended value, computed at most once *)
   | Waiting of thunk
       (* the argument for a parameter written defer(x), computed when x is used. It
@@ -167,11 +166,16 @@ let kind = function
   | Closure _ | Builtin _ | Composite _ -> "function"
   | Operator { monoid = false; _ } -> "relation"
   | Operator _ -> "operator"
-  | Seed _ -> "seed"
   | Deferred _ | Waiting _ | Io _ | Seq _ -> "deferred"
 
 let is_function = function
-  | Closure _ | Builtin _ | Operator _ | Composite _ | Seed _ -> true
+  | Closure _ | Builtin _ | Operator _ | Composite _ -> true
+  | _ -> false
+
+(* A value that is neither a function, a map nor an effect. x(op, a) folds from
+   such an x. *)
+let is_plain = function
+  | Num _ | Char _ | Bool _ | Wild | Sym _ | Tuple _ | Nil | Cons _ -> true
   | _ -> false
 
 let unit = Tuple []
@@ -382,7 +386,6 @@ let show force =
   | Builtin b -> [ Text b.name ]
   | Operator o -> [ Text o.op ]
   | Composite fs -> (Text "..(" :: all_inside fs) @ [ Text ")" ]
-  | Seed (x, op) -> [ Inside x; Text "("; Inside op; Text ")" ]
   | Deferred _ | Waiting _ | Io _ | Seq _ -> [ Text "defer(...)" ]
 
 (* For error messages. *)

@@ -19,15 +19,15 @@ let(
     -- There are 20 ways, and only the real one puts A this far ahead. So if
     -- the groups were the same, this would happen 1 time in 20.
     =(len(ways), 20),
-    =(chance, 1(/)(20)),
+    =(chance, 1(/, 20)),
 
     -- `gap` asks whether they differ, whichever is higher. Now the way with A
     -- and B exchanged counts too.
-    =(permutation_test(gap)(a, b), 1(/)(10)),
+    =(permutation_test(gap)(a, b), 1(/, 10)),
 
     -- When the marks are mixed up, chance explains the difference well: 7 of
     -- the 20 ways put the first group this far ahead or further.
-    =(permutation_test(lead)([5, 9, 10], [6, 7, 8]), 7(/)(20)),
+    =(permutation_test(lead)([5, 9, 10], [6, 7, 8]), 7(/, 20)),
 
     -- Equal marks: every way is as good as the real one
     =(permutation_test(lead)([7, 7], [7, 7]), 1),

@@ -14,14 +14,14 @@ let(
 
   -- ---- numbers ----
 
-  max  => fn((x, y), if(x(>)(y), x, y)),
-  min  => fn((x, y), if(x(<)(y), x, y)),
+  max  => fn((x, y), if(x(>, y), x, y)),
+  min  => fn((x, y), if(x(<, y), x, y)),
 
   -- The greatest common divisor, by Euclid
   gcd  => fn((a, b), if(=(b, 0), abs(a), gcd(b, mod(a, b)))),
 
   -- a ≡ b (mod n): the difference of a and b is a multiple of n
-  congruent  => fn(n, fn((a, b), =(mod(a(-)(b), n), 0))),
+  congruent  => fn(n, fn((a, b), =(mod(a(-, b), n), 0))),
 
   -- ---- Maybe ----
 
@@ -52,7 +52,7 @@ let(
   drop     => fn((n, xs), snd(split(xs, n))),
 
   -- These give a list whose tail is not computed before it is needed.
-  range    => fn((a, b), if(a(>)(b), [], cat([a], defer(range(a(+)(1), b))))),
+  range    => fn((a, b), if(a(>, b), [], cat([a], defer(range(a(+, 1), b))))),
   iterate  => fn((f, x), cat([x], defer(iterate(f, f(x))))),
   zip      => fn((xs, ys), if(or(=(xs, []), =(ys, [])),
                  [],
@@ -68,7 +68,7 @@ let(
   total     => on(Monoid, fn((S, op, e), fn(xs, fold(op, e, xs)))),
   fold_map  => on(Monoid, fn((S, op, e), fn((f, xs), fold(op, e, lmap(f, xs))))),
   power     => on(Monoid, fn((S, op, e), fn((x, n),
-                  if(=(n, 0), e, op(x, power(S, op, e)(x, n(-)(1))))
+                  if(=(n, 0), e, op(x, power(S, op, e)(x, n(-, 1))))
                 ))),
 
   -- ---- text ----
@@ -95,7 +95,7 @@ let(
     Semigroup(Number, min),
 
     proof((x => Number, y => Number), =(max(x, y), max(y, x))),
-    proof((x => Number, y => Number), =(max(x, y)(+)(min(x, y)), x(+)(y))),
+    proof((x => Number, y => Number), =(max(x, y)(+, min(x, y)), x(+, y))),
 
     -- For a fixed modulus this is an equivalence relation,
     Equivalence(Integer, congruent(5)),
@@ -106,10 +106,10 @@ let(
     -- and it preserves + and *.
     proof((a => Integer, b => Integer, c => Integer, d => Integer,
         congruent(5)(a, b), congruent(5)(c, d)),
-      congruent(5)(a(+)(c), b(+)(d))),
+      congruent(5)(a(+, c), b(+, d))),
     proof((a => Integer, b => Integer, c => Integer, d => Integer,
         congruent(5)(a, b), congruent(5)(c, d)),
-      congruent(5)(a(*)(c), b(*)(d))),
+      congruent(5)(a(*, c), b(*, d))),
 
     -- Congruent modulo 6 is also congruent modulo 3. The converse is false.
     proof((a => Integer, b => Integer, congruent(6)(a, b)), congruent(3)(a, b)),

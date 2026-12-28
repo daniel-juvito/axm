@@ -23,7 +23,7 @@ let(
 
   -- ---- distances ----
 
-  number_distance  => fn((x, y), abs(x(-)(y))),
+  number_distance  => fn((x, y), abs(x(-, y))),
   char_distance    => fn((x, y), number_distance(code(x), code(y))),
 
   -- For every type: all that counts is whether two values are the same
@@ -33,7 +33,7 @@ let(
   taxicab  => fn((p, q), let(
                 (a, b) => p,
                 (c, d) => q,
-                number_distance(a, c)(+)(number_distance(b, d))
+                number_distance(a, c)(+, number_distance(b, d))
               )),
 
   -- Lists of n members of a. Word(Char, 3) has the texts of three characters.

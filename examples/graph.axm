@@ -15,7 +15,7 @@ let(
   -- ---- a square, 1 - 2 - 3 - 4 - 1, proven for all of its vertices ----
 
   Corners  => {1, 2, 3, 4},
-  side     => fn((u, v), =(mod(u(-)(v), 2), 1)),
+  side     => fn((u, v), =(mod(u(-, v), 2), 1)),
   parity   => fn(v, mod(v, 2)),
 
   -- ---- one power, three meanings ----

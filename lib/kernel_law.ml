@@ -28,7 +28,6 @@ type 'f shape =
       (* fn((x, ...), body), and the value of a part of body without x, ... *)
   | Builtin of string
   | Chain of 'f list  (* one after the other *)
-  | Fold of 'f * 'f  (* x(op) *)
   | On of 'f * 'f  (* on(a, f) *)
   | List_type of 'f
   | Product_type of 'f list
@@ -79,7 +78,6 @@ type 'f value =
   | Any of int  (* something, see [things] *)
   | Known of 'f
   | Lambda of string list * Ast.t * 'f scope
-  | Start of 'f value * 'f value
   | After of 'f value list  (* one after the other, the last one first *)
   | Map of ('f value * (unit -> 'f value)) list * (unit -> 'f value) option
   | Tag of string * 'f value
@@ -406,7 +404,6 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
       | Boolean b -> Truth b
       | Tuple fs -> Parts (List.map go fs)
       | List fs -> Cells (List.map (fun f -> One (go f)) fs)
-      | Fold (x, op) -> Start (go x, go op)
       (* A type or a map can be inside itself, so [now] reads the parts later. *)
       | List_type t -> Lists (Known t)
       | Product_type ts -> Tuples (List.map (fun t -> Known t) ts)
@@ -617,7 +614,7 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
     | Operation (i, f), Operation (j, g) -> i = j && f = g
     | Member (i, a), Member (j, b) -> i = j && same_member i a b
     | Restricted (a, b), Restricted (c, d) | Difference (a, b), Difference (c, d) -> same_value a c && same_value b d
-    | Functions (a, b), Functions (c, d) | Start (a, b), Start (c, d) -> same_value a c && same_value b d
+    | Functions (a, b), Functions (c, d) -> same_value a c && same_value b d
     | Lambda (ps, body, scope), Lambda (ps', body', scope') ->
       (body == body' || (ps = ps' && Ast.same body body'))
       && List.for_all
@@ -963,13 +960,17 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
     | Lambda (ps, body, scope) as f ->
       let go () = enter ps body scope arg in
       if List.memq body !curried then call ("", f) ~body arg go else go ()
-    | Start (x, op) -> (
-      let args = items arg in
-      match op with
-      | Known g when (match read g with Builtin ("+" | "*" | "=" | "and" | "or") -> true | _ -> false) ->
-        apply op (pack (x :: args))
-      | _ -> List.fold_left (fun x y -> apply op (Parts [ x; y ])) x args)
-    | (Num _ | Chr _ | Truth _ | Parts _) as x when is_function (now arg) -> Start (x, arg)
+    (* x(op) is op(x), and x(op, a, b) is op(op(x, a), b), for a plain value x. *)
+    | (Num _ | Chr _ | Truth _ | Parts _) as x when is_function (now arg) -> apply arg x
+    | (Num _ | Chr _ | Truth _ | Parts _) as x
+      when (match now arg with Parts (op :: _ :: _) -> is_function (now op) | _ -> false) -> (
+      match now arg with
+      | Parts (op :: args) -> (
+        match op with
+        | Known g when (match read g with Builtin ("+" | "*" | "=" | "and" | "or") -> true | _ -> false) ->
+          apply op (pack (x :: args))
+        | _ -> List.fold_left (fun x y -> apply op (Parts [ x; y ])) x args)
+      | _ -> assert false)
     | Map (entries, default) -> look_up entries default arg
     | Tag (s, v) -> look_up [ (text s, fun () -> v) ] None arg
     | Class (q, x) -> (
@@ -983,7 +984,7 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
          results may differ. *)
       let rec has_function v =
         match now v with
-        | Some_function _ | Lambda _ | After _ | Start _ -> true
+        | Some_function _ | Lambda _ | After _ -> true
         | Parts vs -> List.exists has_function vs
         | _ -> false
       in

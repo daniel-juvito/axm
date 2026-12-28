@@ -244,7 +244,8 @@ let values_in ~value claims =
     | Paren e | Infix (_, e) | Defers (_, e) -> go scope e
     | Tuple es -> whole (fun vs -> Value.Tuple vs) es
     | List es -> whole Value.of_list es
-    | Call ({ node = Call (x, [ { node = Name o | Op o; _ } ]); _ }, [ y ]) -> (
+    | Call (x, [ { node = Name o | Op o; _ }; y ])
+      when List.mem o [ "+"; "-"; "*"; "/" ] && (match x.node with Op _ -> false | _ -> true) -> (
       match o, go scope x, go scope y with
       | "+", Some (Num a), Some (Num b) -> note (Num (Q.add a b))
       | "-", Some (Num a), Some (Num b) -> note (Num (Q.sub a b))

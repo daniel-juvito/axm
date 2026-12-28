@@ -5,7 +5,7 @@ import(
 
 let(
   -- 2. Evaluation strategy
-  x  => y(+)(1),
+  x  => y(+, 1),
   y  => 2,
   naturals  => cat([0], defer(lmap(inc, naturals))),
 
@@ -18,11 +18,11 @@ let(
   -- 12. Recursion
   fact  => fn(n, get(map(
              0 => 1,
-             _ => n(*)(fact(n(-)(1)))
+             _ => n(*, fact(n(-, 1)))
            ), n)),
   fact2  => fix(fn(self, fn(n, get(map(
              0 => 1,
-             _ => n(*)(self(n(-)(1)))
+             _ => n(*, self(n(-, 1)))
            ), n)))),
 
   -- 14. The interface of a library
@@ -30,12 +30,12 @@ let(
 
   claim(
     -- 1. Calling convention
-    =(1(+)(2), 3),
-    =(1(+)(2, 3), 6),
-    =(1(+)(), 1),
-    =(1(+)(2)(+)(3), 6),
-    =(1(+)(2)(*)(3), 9),
-    =("a"(cat)("b"), "ab"),
+    =(1(+, 2), 3),
+    =(1(+, 2, 3), 6),
+    =(1(+), 1),
+    =(1(+, 2)(+, 3), 6),
+    =(1(+, 2)(*, 3), 9),
+    =("a"(cat, "b"), "ab"),
 
     -- 2. Evaluation strategy
     =(x, 3),
@@ -84,7 +84,7 @@ let(
     =(*(1, 2, 3, 4), 24),
 
     -- 13. Handling tagged values
-    =(match(map("ok" => fn(v, v(+)(1)), "err" => fn(m, m)), ok(1)), 2),
+    =(match(map("ok" => fn(v, v(+, 1)), "err" => fn(m, m)), ok(1)), 2),
 
     -- 14. Modules
     sub(MathInterface, domain(Math)),

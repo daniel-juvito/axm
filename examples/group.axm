@@ -12,7 +12,7 @@ let(
   -- ---- numbers modulo 6 ----
 
   Z6     => {0, 1, 2, 3, 4, 5},
-  plus6  => fn((x, y), mod(x(+)(y), 6)),
+  plus6  => fn((x, y), mod(x(+, y), 6)),
 
   -- ---- the symmetries of a triangle ----
 
@@ -45,7 +45,7 @@ let(
     Action(Integer, +, 0)(Number, +),
     =(Action(Integer, +, 0)(Number, *), false),    -- 0 * x is not x
     orbit(Integer, +, 0)(Number, +)(1)(4),
-    =(orbit(Integer, +, 0)(Number, +)(1)(1(/)(2)), false),
+    =(orbit(Integer, +, 0)(Number, +)(1)(1(/, 2)), false),
     same(stabilizer(Integer, +, 0)(Number, +)(1), {0}),
 
     Subgroup(Z6, plus6, 0)({0, 3}),

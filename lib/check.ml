@@ -31,7 +31,6 @@ type v =
   | Builtin of { name : string; arg : v option }  (* arg: split(2), List(a) *)
   | Op of string
   | Composite of v list
-  | Seed of v * v
   | Deferred of thunk
   | Io of io
   | Seq of v * v
@@ -350,7 +349,6 @@ let kind = function
   | Fn _ | Builtin _ | Composite _ -> "function"
   | Op "=" -> "relation"
   | Op _ -> "operator"
-  | Seed _ -> "seed"
   | Deferred _ | Io _ | Seq _ -> "deferred"
   | Union _ -> "value"
 
@@ -433,7 +431,6 @@ let rec show see v =
   | Builtin b -> builtin_name b.name show b.arg
   | Op o -> o
   | Composite fs -> "..(" ^ commas fs ^ ")"
-  | Seed (x, op) -> show x ^ "(" ^ show op ^ ")"
   | Deferred _ | Io _ | Seq _ -> "defer(...)"
   | Union { members; _ } ->
     hole (String.concat " or " (List.sort_uniq compare (List.map (fun v -> plain (show v)) members)))
@@ -558,7 +555,7 @@ let rec same a b =
     && Option.equal same_thunk x.default y.default
   | Fn x, Fn y -> same_fn x y
   | Builtin x, Builtin y -> x.name = y.name && Option.equal same x.arg y.arg
-  | Seed (a, b), Seed (c, d) | Seq (a, b), Seq (c, d) -> same a c && same b d
+  | Seq (a, b), Seq (c, d) -> same a c && same b d
   | Deferred t, Deferred u -> same_thunk t u
   | Io x, Io y -> x == y
   | Union x, Union y -> x.soft = y.soft && same_all x.members y.members
@@ -702,7 +699,7 @@ let rec coarse = function
   | List _ -> some_list Any
   | Tuple vs -> Tuple (List.map (function Num _ -> number_ | _ -> Any) vs)
   | Builtin { name = "class"; arg = Some (Tuple [ q; x ]) } -> Builtin { name = "class"; arg = Some (Tuple [ q; coarse x ]) }
-  | Fn _ | Builtin _ | Op _ | Composite _ | Seed _ | Kind "function" -> Kind "function"
+  | Fn _ | Builtin _ | Op _ | Composite _ | Kind "function" -> Kind "function"
   | Union { members; soft } -> join_all ~soft (List.map coarse members)
   | _ -> Any
 
@@ -727,9 +724,6 @@ let rec general depth a b =
     | Tuple x, Tuple y when List.compare_lengths x y = 0 ->
       let vs = List.map2 go x y in
       if List.for_all2 ( == ) vs x then a else Tuple vs
-    | Seed (x, o), Seed (y, p) ->
-      let x' = go x y and o' = go o p in
-      if x' == x && o' == o then a else Seed (x', o')
     | Seq (x, o), Seq (y, p) ->
       let x' = go x y and o' = go o p in
       if x' == x && o' == o then a else Seq (x', o')
@@ -1178,7 +1172,14 @@ let rec sequence st e1 e2 =
 (* ---- lists ---- *)
 
 let is_function = function
-  | Fn _ | Builtin _ | Op _ | Composite _ | Seed _ | Kind "function" -> true
+  | Fn _ | Builtin _ | Op _ | Composite _ | Kind "function" -> true
+  | _ -> false
+
+(* As in Value: neither a function, a map nor an effect. *)
+let rec is_plain = function
+  | Num _ | Char _ | Bool _ | Wild | Sym _ | Tuple _ | List _ -> true
+  | Kind k -> not (List.mem k [ "function"; "Map"; "Theory"; "deferred"; "value" ])
+  | Union u -> List.for_all is_plain u.members
   | _ -> false
 
 let not_list st who v = fail st "`%s` expects a List, got %s" who (describe v)
@@ -1735,10 +1736,13 @@ let compare_sizes (caller : call) e env es : Descent.arc list =
       | Some (Op o | Builtin { name = o; arg = None }) -> Some o
       | _ -> None)
   in
-  (* f(a), f(a, b) and a(f)(b) *)
+  let is_value (a : Ast.t) =
+    op a = None && match known a with Some (Fn _ | Builtin _ | Op _ | Composite _ | Map _ | Theory _) -> false | _ -> true
+  in
+  (* f(a), f(a, b) and a(f, b) *)
   let operation (e : Ast.t) =
     match (Subtype.strip e).node with
-    | Call ({ node = Call (a, [ f ]); _ }, [ b ]) when op f <> None -> Some (Option.get (op f), [ a; b ])
+    | Call (a, [ f; b ]) when op f <> None && is_value a -> Some (Option.get (op f), [ a; b ])
     | Call (f, ([ { node = Tuple args; _ } ] | args)) -> Option.map (fun f -> (f, args)) (op f)
     | _ -> None
   in
@@ -1894,20 +1898,29 @@ and call st env (e : Ast.t) f args =
   | Fn c, _ when folds_late c es -> eval st env (nested st e es)
   | Fn c, _ when opens st c es -> open_fn st env e c es
   | Op (("and" | "or") as o), _ when many -> decide_exprs st env o es
-  | Seed (x, Op (("and" | "or") as o)), _ when many -> (
-    match truth st o x with
-    | Some b when b = (o = "or") -> Bool (Some b)
-    | Some _ -> decide_exprs st env o es
-    | None -> branches st [ (fun () -> Bool (Some (o = "or"))); (fun () -> decide_exprs st env o es) ])
-  | Seed (x, Op (("and" | "or") as o)), [ e ] when (match x with Union _ | Any | Bool None -> false | _ -> true) ->
-    let b = truth st o x in
-    if b = Some (o = "or") then Bool b
-    else begin
-      let v = eval st env e in
-      call_from st pos;
-      apply st f v
-    end
-  | Seed (_, Op ("and" | "or")), [ _ ] -> unsure st; Bool None
+  (* x(op, a, b), as in Eval: op comes first. *)
+  | x, _ when many && is_plain x -> (
+    match es with
+    | op :: next -> (
+      match pure st (eval st env op) with
+      | Op (("and" | "or") as o) -> (
+        call_from st pos;
+        match truth st o x with
+        | Some b when b = (o = "or") -> Bool (Some b)
+        | Some _ -> decide_exprs st env o next
+        | None -> branches st [ (fun () -> Bool (Some (o = "or"))); (fun () -> decide_exprs st env o next) ])
+      | opv ->
+        let later (e : Ast.t) = { e with node = Ast.Defer e } in
+        let next =
+          match opv with
+          | Fn { params = [ _; _ ] as params; body; _ }
+            when Ast.defers body && List.nth (Ast.deferred params body) 1 -> List.map later next
+          | _ -> next
+        in
+        let vs = eval_all st env next in
+        call_from st pos;
+        apply st x (Tuple (opv :: vs)))
+    | [] -> assert false)
   | _ -> (
     match by_name st f args with
     | Some v -> v
@@ -1939,8 +1952,6 @@ and arguments f args es =
   match f with
   | Fn { params; body; _ } when Ast.defers body && List.compare_lengths params es = 0 ->
     List.map2 (fun e d -> if d then later e else e) es (Ast.deferred params body)
-  | Seed (_, Fn { params = [ _; _ ] as params; body; _ }) when Ast.defers body && es <> [] ->
-    if List.nth (Ast.deferred params body) 1 then List.map later es else args
   | _ -> args
 
 (* What was made for this call before. The same code has to be the same tree. *)
@@ -2190,7 +2201,7 @@ and key st env (e : Ast.t) =
   (* It may be a class. *)
   | Kind "function" as k -> unsure st; k
   | k when is_class k -> k
-  | (Wild | Fn _ | Builtin _ | Op _ | Composite _ | Seed _) as k ->
+  | (Wild | Fn _ | Builtin _ | Op _ | Composite _) as k ->
     fail_at st e.pos "%s cannot be a map key" (describe k)
   | List (Char _ :: _, _) as k -> spine 0 k; key_of k
   | k -> k
@@ -2385,7 +2396,6 @@ and apply st f arg =
           | v -> apply_operator st o [ v ])
       | v -> apply_operator st o [ v ])
     | Composite fs -> List.fold_left (fun v g -> apply st g v) arg fs
-    | Seed (x, op) -> fold_from st x op arg
     | Map m -> apply_map st m arg
     | Theory m -> apply_theory st m arg
     | Io _ | Seq _ ->
@@ -2393,15 +2403,24 @@ and apply st f arg =
       each st (pure st arg) (function
         | Any -> unproven_key st []; Any
         | k -> missing st pos k)
-    | v ->
-      let not_callable () =
-        fail st "%s is a value; to combine it, pass an operator first, as in 1(+)(2)"
-          (describe v)
-      in
-      each st arg (function
-        | arg when is_function arg -> Seed (v, arg)
+    | v -> seed_call st v arg)
+
+(* As in Eval: x(op) is op(x), and x(op, a, b) is op(op(x, a), b). *)
+and seed_call st x arg =
+  let not_callable () =
+    fail st "%s is a value; to combine it, pass an operator first, as in 1(+, 2)" (describe x)
+  in
+  let pos = st.pos in
+  let pure v = let v = pure st v in st.pos <- pos; v in
+  each st (pure arg) (function
+    | op when is_function op -> apply st op x
+    | Tuple (op :: (_ :: _ as args)) ->
+      each st (pure op) (function
+        | op when is_function op -> fold_from st x op (Tuple args)
         | Any -> unsure st; Any
-        | _ -> not_callable ()))
+        | _ -> not_callable ())
+    | Any | Kind "tuple" -> unsure st; Any
+    | _ -> not_callable ())
 
 (* As in Eval. *)
 and chain st r args =
@@ -3576,7 +3595,6 @@ and predicates st : v Subtype.world =
         | Char (Some c) -> Some (`Char c)
         | Bool (Some b) -> Some (`Bool b)
         | Tuple vs -> Some (`Tuple vs)
-        | Seed (x, op) -> Some (`Start (x, op))
         | Composite fs -> Some (`Chain fs)
         | Builtin { name = "on"; arg = Some (Tuple [ a; f ]) } -> Some (`On (a, f))
         | Builtin { name = "inverse"; arg = Some (Tuple [ s; op; e ]) } -> Some (`Inverse (s, op, e))
@@ -4065,7 +4083,7 @@ and named st name args f =
    but only a warning if something in it is not known before the program runs. *)
 and not_shown st pos ~escape ~known fs text =
   let rec is_known = function
-    | Fn _ | Op _ | Builtin _ | Composite _ | Seed _ | Deferred _ -> true
+    | Fn _ | Op _ | Builtin _ | Composite _ | Deferred _ -> true
     | Tuple vs | List (vs, End) -> List.for_all is_known vs
     | Map m | Theory m ->
       List.for_all
@@ -4300,7 +4318,6 @@ and force_all st v =
   tick st;
   match v with
   | Tuple vs | Composite vs -> List.iter (force_all st) vs
-  | Seed (a, b) -> force_all st b; force_all st a
   | List (cells, tail) ->
     let rec go budget acc = function
       | List (c, t) -> (

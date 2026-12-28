@@ -57,7 +57,7 @@ and node =
 
 and map = { pairs : (t * t) list; default : t option }
 
-(* let((x, 1), (y, x(+)(1)), body), when a value uses a name that is not bound
+(* let((x, 1), (y, x(+, 1)), body), when a value uses a name that is not bound
    before it, or the let is an import. And claim(c, body), which binds no names and has
    only claims. *)
 and block = { items : stmt list; body : t }

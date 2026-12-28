@@ -212,6 +212,8 @@ type rest =
   | Items of
       { site : Ast.pos; env : env; make : t list -> t; ready : t list; next : Ast.t list; rest : rest }
   | Decide of { site : Ast.pos; env : env; o : operator; next : Ast.t list; rest : rest }
+  | Head of { site : Ast.pos; env : env; call : Ast.t; x : t; next : Ast.t list; rest : rest }
+      (* the operator in x(op, a, b) *)
   | Pick of
       { site : Ast.pos; env : env; at : Ast.pos; map : Ast.map; pairs : (t * Ast.t) list; key : Ast.t;
         rest : rest }
@@ -365,6 +367,9 @@ and finish ctx v rest =
   | Decide { site; env; o; next; rest } ->
     back ctx site;
     decided ctx env o v next rest
+  | Head { site; env; call; x; next; rest } ->
+    back ctx site;
+    seed_head ctx env call x v next rest
   | Pick { site; env; at; map; pairs; key; rest } ->
     back ctx site;
     run ctx env (pick ctx env at map pairs key v) rest
@@ -406,10 +411,13 @@ and called ctx env (e : Ast.t) f args rest =
   (* and, or: an argument after the deciding one is never evaluated. A
      tuple written in place is the argument list itself. *)
   | Operator ({ stop = Some _; _ } as o), _ when many -> decide_from ctx env o es rest
-  | Seed (x, Operator ({ stop = Some _; _ } as o)), _ when many ->
-    decided ctx env o x es rest
-  | Seed (x, Operator ({ stop = Some b; _ } as o)), [ _ ] when truth ctx o x = b ->
-    finish ctx (Value.Bool b) rest
+  (* x(op, a, b) for an x that is not a function or a map: op comes first, so
+     that and, or and a parameter written defer(x) can see it. *)
+  | x, _ when many && is_plain x -> (
+    match es with
+    | op :: next when is_atom env op -> seed_head ctx env e x (atom ctx env op) next rest
+    | op :: next -> inside ctx env op (Head { site = ctx.site; env; call = e; x; next; rest })
+    | [] -> assert false)
   | _ -> (
     match by_name ctx f args with
     | Some v -> finish ctx v rest
@@ -430,9 +438,18 @@ and arguments f args es =
   match f with
   | Closure { params; body; _ } when Ast.defers body && List.compare_lengths params es = 0 ->
     List.map2 (fun e later -> if later then Later e else Now e) es (Ast.deferred params body)
-  | Seed (_, Closure { params = [ _; _ ] as params; body; _ }) when Ast.defers body && es <> [] ->
-    if List.nth (Ast.deferred params body) 1 then List.map (fun e -> Later e) es else now
   | _ -> now
+
+(* x(op, a, b) once op is known: a fold from the left, which stops early for
+   and and or, and waits with a and b if the second parameter of op does. *)
+and seed_head ctx env e x op next rest =
+  ctx.pos <- e.pos;
+  match op with
+  | Operator ({ stop = Some _; _ } as o) -> decided ctx env o x next rest
+  | Closure { params = [ _; _ ] as params; body; _ }
+    when Ast.defers body && List.nth (Ast.deferred params body) 1 ->
+    args_from ctx env e x [ op ] (List.map (fun e -> Later e) next) rest
+  | _ -> args_from ctx env e x [ op ] (List.map (fun e -> Now e) next) rest
 
 (* defer(x) stands for map("deferred" => x), so asking it for "deferred" gives
    the suspended computation without running it. *)
@@ -465,7 +482,7 @@ and key ctx env (e : Ast.t) =
   let rec spine n = function Cons c when n < max_key -> spine (n + 1) (strict ctx c.rest) | _ -> () in
   match strict ctx (eval ctx env e) with
   | k when is_class k -> k
-  | (Wild | Closure _ | Builtin _ | Operator _ | Composite _ | Seed _) as k ->
+  | (Wild | Closure _ | Builtin _ | Operator _ | Composite _) as k ->
     Ast.fail_at e.pos "%s cannot be a map key" (describe k)
   | Cons { head = Char _; _ } as k -> spine 0 k; key_of k
   | k -> k
@@ -522,21 +539,25 @@ and apply ctx f arg =
       apply_operator ctx o (items (if o.op_strict then pure ctx arg else arg))
     (* f(g(x)), under the same rules as any other call *)
     | Composite fs -> List.fold_left (fun v g -> apply ctx g v) arg fs
-    | Seed (x, op) -> fold_from ctx x op (items arg)
     | Map m -> apply_map ctx m arg
     | Theory m -> (
       let k = pure ctx arg in
       match find ctx m k with Some t -> force ctx t | None -> not_exported ctx.pos k)
     (* An effect stands for map((deferred, ...)), so this is a lookup too. *)
     | Io _ | Seq _ -> missing ctx.pos (pure ctx arg)
-    | v ->
-      (* Everything else is a plain value, and v(op) starts a fold. For a
-         function or a map it is an ordinary call. *)
-      if is_function arg then Seed (v, arg)
-      else
-        fail ctx
-          "%s is a value; to combine it, pass an operator first, as in 1(+)(2)"
-          (describe v))
+    (* Everything else is a plain value. For a function or a map it is an
+       ordinary call. *)
+    | v -> seed_call ctx v arg)
+
+(* x(op) is op(x), and x(op, a, b) is op(op(x, a), b), for a plain value x. *)
+and seed_call ctx x arg =
+  let pos = ctx.pos in
+  let pure v = let v = pure ctx v in ctx.pos <- pos; v in
+  match pure arg with
+  | op when is_function op -> apply ctx op x
+  | Tuple (op :: (_ :: _ as args)) when is_function (pure op) -> fold_from ctx x (pure op) args
+  | _ ->
+    fail ctx "%s is a value; to combine it, pass an operator first, as in 1(+, 2)" (describe x)
 
 and apply_map ctx m arg =
   let k = pure ctx arg in
@@ -620,7 +641,7 @@ and chain ctx r args =
   in
   go args
 
-(* x(op)(args...) = foldl(op, x, args) *)
+(* x(op, args...) = foldl(op, x, args) *)
 and fold_from ctx x op args =
   match op, args with
   | _, [] -> x

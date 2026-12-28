@@ -379,24 +379,24 @@ let examples =
      let zero = Value.int 0 and one = Value.int 1 in
      let pair a b = Value.Tuple [ Value.int a; Value.int b ] in
      let with_identity =
-       [ (Abelian, numbers 2, "fn((x, y), mod(x(+)(y), 2))", zero);
-         (Abelian, numbers 3, "fn((x, y), mod(x(+)(y), 3))", zero);
+       [ (Abelian, numbers 2, "fn((x, y), mod(x(+, y), 2))", zero);
+         (Abelian, numbers 3, "fn((x, y), mod(x(+, y), 3))", zero);
          (* The symmetries of a triangle: (a, b) maps x to a + b * x, modulo 3. *)
          ( Group, List.concat_map (fun b -> List.map (fun a -> pair a b) [ 0; 1; 2 ]) [ 1; 2 ],
-           "fn((p, q), (mod(fst(p)(+)(snd(p)(*)(fst(q))), 3), mod(snd(p)(*)(snd(q)), 3)))", pair 0 1 );
-         (Monoid, numbers 2, "fn((x, y), x(*)(y))", one);
+           "fn((p, q), (mod(fst(p)(+, snd(p)(*, fst(q))), 3), mod(snd(p)(*, snd(q)), 3)))", pair 0 1 );
+         (Monoid, numbers 2, "fn((x, y), x(*, y))", one);
          (Monoid, numbers 3, "fn((x, y), if(=(x, 0), y, x))", zero);
          (Abelian, numbers 1, "fn((x, y), 0)", zero) ]
      in
      List.map (fun (kind, vs, op, e) -> example kind vs [ (op, Some e) ]) with_identity
      @ [ example Semigroup (numbers 2) [ ("fn((x, y), x)", None) ];
          example Semigroup (numbers 2) [ ("fn((x, y), y)", None) ];
-         example Magma (numbers 2) [ ("fn((x, y), 1(-)(x))", None) ] ]
+         example Magma (numbers 2) [ ("fn((x, y), 1(-, x))", None) ] ]
      @ List.map (fun (kind, vs, op, _) -> example kind vs [ (op, None) ]) with_identity
      @ [ example Semigroup [] [ ("fn((x, y), x)", None) ] ]
      @
      let modulo kind n =
-       let op o = Printf.sprintf "fn((x, y), mod(x(%s)(y), %d))" o n in
+       let op o = Printf.sprintf "fn((x, y), mod(x(%s, y), %d))" o n in
        example kind (numbers n) [ (op "+", Some zero); (op "*", Some one) ]
      in
      let bits = [ 0; 1 ] in
@@ -406,13 +406,13 @@ let examples =
        example Ring
          (List.concat_map
             (fun a -> List.concat_map (fun b -> List.map (fun c -> triple (a, b, c)) bits) bits) bits)
-         [ ( "fn((p, q), fn((a, b, c), fn((x, y, z), (mod(a(+)(x), 2), mod(b(+)(y), 2), \
-              mod(c(+)(z), 2))))(p)(q))", Some (triple (0, 0, 0)) );
-           ( "fn((p, q), fn((a, b, c), fn((x, y, z), (a(*)(x), mod(a(*)(y)(+)(b(*)(z)), 2), \
-              c(*)(z))))(p)(q))", Some (triple (1, 0, 1)) ) ];
+         [ ( "fn((p, q), fn((a, b, c), fn((x, y, z), (mod(a(+, x), 2), mod(b(+, y), 2), \
+              mod(c(+, z), 2))))(p)(q))", Some (triple (0, 0, 0)) );
+           ( "fn((p, q), fn((a, b, c), fn((x, y, z), (a(*, x), mod(a(*, y)(+, b(*, z)), 2), \
+              c(*, z))))(p)(q))", Some (triple (1, 0, 1)) ) ];
        (* `or` and `and` *)
        example Semiring (numbers 2)
-         [ ("fn((x, y), if(=(x, 0), y, 1))", Some zero); ("fn((x, y), x(*)(y))", Some one) ];
+         [ ("fn((x, y), if(=(x, 0), y, 1))", Some zero); ("fn((x, y), x(*, y))", Some one) ];
        example Ring (numbers 1) [ ("fn((x, y), 0)", Some zero); ("fn((x, y), 0)", Some zero) ] ])
 
 let examples_of kind =

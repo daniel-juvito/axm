@@ -41,7 +41,7 @@ let(
     =(times(complex)((1, 2), (3, 4)), (-5, 10)),
     =(norm_of(complex)((3, 4)), 25),
     =(conjugate(complex)((3, 4)), (3, -4)),
-    =(reciprocal(complex)((3, 4)), just((3(/)(25), -4(/)(25)))),
+    =(reciprocal(complex)((3, 4)), just((3(/, 25), -4(/, 25)))),
     =(reciprocal(complex)((0, 0)), nothing),
 
     -- The complex numbers are a field: only 0 has no inverse, because a² + b² is 0
