@@ -174,5 +174,6 @@ let(
       near(d / 2)(a, x), near(d / 2)(b, y), near(d / 2)(c, z), near(w)(a, 0), near(w)(b, 0), near((2 * d) + (u * w))(a * b, c)), near(d * ((4 * w) + 4))(x * y, z),
      (positive(w, (2 * d) - u), near(w + 1)(x, 0), times(x, y - b, w + 1, d / 2), times(b, x - a, w, d / 2), positive(d, w - 1))),
 
-  export(corner, corner_is, product_near, cut, size_at, small_later, at_once, joined)
+  export(corner, corner_is, product_near, cut, size_at, small_later, at_once, joined, rest, rest_nat, part, part_number, part_more, whole, corner_number, corner_more,
+    series_more, sum_step, left_step, square, after, close_at, times)
 ))))

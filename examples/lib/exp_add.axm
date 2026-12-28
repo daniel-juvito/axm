@@ -104,5 +104,6 @@ let(
      (add_regular(x, y), exp_regular(x), exp_regular(y), exp_regular(add(x, y)), multiply_regular(exp(x), exp(y)), exp_add(x, y), turned(multiply(exp(x), exp(y)), exp(add(x, y))))),
   exponential_plus => proof((x => Real, y => Real), exponential(plus(x, y)) = times(exponential(x), exponential(y)), exp_add_real),
 
-  export(exp_add, exponential_plus)
+  export(exp_add, exponential_plus, twice, enough_terms, small_inner, top, top_is, start, count, start_near, start_is, starts, most, most_is, count_nat,
+    tiny_third, regular_at)
 )))))))

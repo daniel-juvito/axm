@@ -115,6 +115,7 @@ CI runs the build, the tests and the examples on every pull request and on every
 | `examples/lib/real_exp.axm` | `exp` in `Real`: its value is a real number, the same for every way to write `x`, and `exp(0) = 1`, as theorems. The series for fractions is in `examples/lib/exp_series.axm` |
 | `examples/lib/exp_add.axm` | `exp(x + y) = exp(x) * exp(y)` for all real numbers, as a theorem. What it needs for fractions is in `examples/lib/exp_sum.axm` |
 | `examples/lib/real_sin.axm` | `sin` and `cos` in `Real`: their values are real numbers, the same for every way to write `x`, `sin(0) = 0` and `cos(0) = 1`, as theorems. The series for fractions are in `examples/lib/wave_series.axm` |
+| `examples/lib/sin_add.axm` | `sin(x + y) = sin(x) * cos(y) + cos(x) * sin(y)` and `cos(x + y) = cos(x) * cos(y) - sin(x) * sin(y)` for all real numbers, as theorems, and `(-a) * b = -(a * b)` in `Real`. What it needs for fractions is in `examples/lib/wave_sum.axm` |
 | `examples/lib/induction.axm` | Induction as a theorem, for proofs that are too long for the checker to do by itself |
 | `examples/lib/statistics.axm` | Exact probability and statistics, with dice and Bayes in `examples/statistics.axm` |
 | `examples/lib/distributions.axm` | The binomial, hypergeometric and geometric distributions, with coins, cards and dice in `examples/distributions.axm` |

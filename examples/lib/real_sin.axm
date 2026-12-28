@@ -75,6 +75,6 @@ let(
   cosine_zero => proof((q => Number, r => Number, q = 0, r = 1), cosine(real(rational(q))) = real(rational(r)),
      (rational_regular(q), rational_regular(r), cos_regular(rational(q)), cos_zero(q, r))),
 
-  export(waves, waves_regular, waves_same, waves_zero, sin_factor, cos_factor, sin, cos, sin_regular, cos_regular, sin_same, cos_same, sin_zero, cos_zero,
+  export(waves, waves_of, waves_regular, sin_factors, cos_factors, waves_same, waves_zero, sin_factor, cos_factor, sin, cos, sin_regular, cos_regular, sin_same, cos_same, sin_zero, cos_zero,
     sine, cosine, sine_is, cosine_is, sine_zero, cosine_zero)
 )))))))

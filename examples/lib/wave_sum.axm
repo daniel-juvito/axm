@@ -1,0 +1,183 @@
+-- The series of sin and cos for a sum: for fractions q and r, the first n terms of
+-- sin(q + r) are nearly those of sin(q) * cos(r) + cos(q) * sin(r), and the same for cos.
+--
+-- It is proven here for any factors a1, b1, a2, b2 and g of wave_series.axm with
+-- a1(i) * b1(j) + a2(i) * b2(j) = g(i + j). The products are as in exp_sum.axm: the
+-- products with i + j < n together are exactly the sum for q + r, and the others are at
+-- most what they are for the exponential series of a bound.
+import("real.axm" => R(Accuracy, Nonneg, near, positive),
+import("induction.axm" => I(Nat, climb, Climbs),
+import("exp_series.axm" => S(term, series, term_number, term_nonneg, series_number, series_nonneg, below, width, width_is, width_top),
+import("exp_sum.axm" => A(rest, rest_nat, part, part_number, part_more, whole, corner, corner_number, corner_more, corner_is, series_more, sum_step, left_step, square, after, close_at,
+  small_later, times),
+import("wave_series.axm" => W(Factor, Factors, wave, wave_number, wave_more, wave_near, tail, shrunk, factor_at),
+let(
+  -- c(k) * term(q, k) is at most term(b, k) away from 0.
+  small_term => proof((c => Factor, b => Nonneg, q => Number, k => Nat, near(b)(q, 0)), near(term(b, k))(c * term(q, k), 0),
+     (term_number(q, k), term_number(b, k), below(b, q, k), shrunk(c, term(b, k), term(q, k), 0))),
+
+  -- ---- the sums for one number, cut at two places ----
+
+  Later => fn((c, b, r, m, j), near(series(b, m + j) - series(b, m))(wave(c, r, m + j), wave(c, r, m))),
+  later_next => proof((c => Factors, b => Nonneg, r => Number, m => Nat, j => Nat, near(b)(r, 0), Later(c, b, r, m, j)), Later(c, b, r, m, j + 1),
+     (series_number(b, m), series_number(b, m + j), wave_number(c, r, m), wave_number(c, r, m + j), term_number(b, m + j), term_number(r, m + j), factor_at(c, m + j),
+      series_more(b, m + j), wave_more(c, r, m + j), small_term(c(m + j), b, r, m + j),
+      sum_step(series(b, m + j) - series(b, m), term(b, m + j), wave(c, r, m + j), wave(c, r, m), c(m + j) * term(r, m + j)))),
+  later_up => proof((c => Factors, b => Nonneg, r => Number, m => Nat, near(b)(r, 0)), Climbs(fn(j, Later(c, b, r, m, j))), sub(Nat, fn(j, later_next(c, b, r, m, j)))),
+  later => proof((c => Factors, b => Nonneg, r => Number, m => Nat, j => Nat, near(b)(r, 0)), Later(c, b, r, m, j),
+     (series_number(b, m), wave_number(c, r, m), later_up(c, b, r, m), climb(fn(j, Later(c, b, r, m, j)), j))),
+  gap => proof((c => Factors, b => Nonneg, r => Number, n => Nat, k => Nat, near(b)(r, 0)), near(series(b, n) - series(b, rest(n, k)))(wave(c, r, n), wave(c, r, rest(n, k))),
+     (rest_nat(n, k), Nat(n - rest(n, k)), later(c, b, r, rest(n, k), n - rest(n, k)))),
+
+  -- ---- the products with i + j < n ----
+
+  -- a(i) * term(q, i) * wave(b, r, n - i) for the first k numbers i
+  wcorner => fn((a, b, q, r, n, k), if(k = 0, 0, wcorner(a, b, q, r, n, k - 1) + ((a(k - 1) * term(q, k - 1)) * wave(b, r, rest(n, k - 1))))),
+  wcorner_number => proof((a => Factors, b => Factors, q => Number, r => Number, n => Nat, k => Nat), Number(wcorner(a, b, q, r, n, k)), (term_number, wave_number, rest_nat, factor_at)),
+  wcorner_more => proof((a => Factors, b => Factors, q => Number, r => Number, n => Nat, k => Nat),
+     wcorner(a, b, q, r, n, k + 1) = (wcorner(a, b, q, r, n, k) + ((a(k) * term(q, k)) * wave(b, r, rest(n, k)))),
+     (wcorner_number(a, b, q, r, n, k), rest_nat(n, k), term_number(q, k), factor_at(a, k), wave_number(b, r, rest(n, k)))),
+
+  -- What the first k rows of the square have more than those of the corner, at most what
+  -- they are for the exponential series of B
+  Left => fn((a, b, B, q, r, n, k), near((series(B, k) * series(B, n)) - corner(B, B, n, k))(wave(a, q, k) * wave(b, r, n), wcorner(a, b, q, r, n, k))),
+  left_next => proof((a => Factors, b => Factors, B => Nonneg, q => Number, r => Number, n => Nat, k => Nat, near(B)(q, 0), near(B)(r, 0), Left(a, b, B, q, r, n, k)), Left(a, b, B, q, r, n, k + 1),
+     (rest_nat(n, k), series_number(B, k), series_number(B, n), wave_number(a, q, k), wave_number(b, r, n), series_number(B, rest(n, k)), wave_number(b, r, rest(n, k)),
+      term_number(q, k), term_number(B, k), term_nonneg(B, k), factor_at(a, k), corner_number(B, B, n, k), wcorner_number(a, b, q, r, n, k),
+      wave_number(a, q, k + 1), series_number(B, k + 1), corner_number(B, B, n, k + 1), wcorner_number(a, b, q, r, n, k + 1),
+      Number(a(k)), Number(a(k) * term(q, k)), small_term(a(k), B, q, k), gap(b, B, r, n, k), series_more(B, k), wave_more(a, q, k), corner_more(B, B, n, k), wcorner_more(a, b, q, r, n, k),
+      left_step(wave(a, q, k), wave(b, r, n), wcorner(a, b, q, r, n, k), a(k) * term(q, k), wave(b, r, rest(n, k)), series(B, k), series(B, n), corner(B, B, n, k), term(B, k), series(B, rest(n, k)),
+        wave(a, q, k + 1), wcorner(a, b, q, r, n, k + 1), series(B, k + 1), corner(B, B, n, k + 1)))),
+  left_up => proof((a => Factors, b => Factors, B => Nonneg, q => Number, r => Number, n => Nat, near(B)(q, 0), near(B)(r, 0)), Climbs(fn(k, Left(a, b, B, q, r, n, k))),
+     sub(Nat, fn(k, left_next(a, b, B, q, r, n, k)))),
+  left_zero => proof((a => Factors, b => Factors, B => Nonneg, q => Number, r => Number, n => Nat), Left(a, b, B, q, r, n, 0),
+     (series_number(B, n), wave_number(b, r, n), series(B, 0) = 0, wave(a, q, 0) = 0, corner(B, B, n, 0) = 0, wcorner(a, b, q, r, n, 0) = 0)),
+  left => proof((a => Factors, b => Factors, B => Nonneg, q => Number, r => Number, n => Nat, k => Nat, near(B)(q, 0), near(B)(r, 0)), Left(a, b, B, q, r, n, k),
+     (left_zero(a, b, B, q, r, n), left_up(a, b, B, q, r, n), climb(fn(k, Left(a, b, B, q, r, n, k)), k))),
+
+  -- ---- the products with i + j = n ----
+
+  -- a(i) * term(q, i) * b(n - i) * term(r, n - i) for the first k numbers i
+  wterm => fn((a, b, q, r, n, i), (a(i) * term(q, i)) * (b(rest(n, i)) * term(r, rest(n, i)))),
+  wterm_number => proof((a => Factors, b => Factors, q => Number, r => Number, n => Nat, i => Nat), Number(wterm(a, b, q, r, n, i)),
+     (rest_nat(n, i), term_number(q, i), term_number(r, rest(n, i)), factor_at(a, i), factor_at(b, rest(n, i)), Number(a(i)), Number(b(rest(n, i))))),
+  wpart => fn((a, b, q, r, n, k), if(k = 0, 0, wpart(a, b, q, r, n, k - 1) + wterm(a, b, q, r, n, k - 1))),
+  wpart_number => proof((a => Factors, b => Factors, q => Number, r => Number, n => Nat, k => Nat), Number(wpart(a, b, q, r, n, k)), wterm_number),
+  wpart_more => proof((a => Factors, b => Factors, q => Number, r => Number, n => Nat, k => Nat),
+     wpart(a, b, q, r, n, k + 1) = (wpart(a, b, q, r, n, k) + ((a(k) * term(q, k)) * (b(rest(n, k)) * term(r, rest(n, k))))),
+     (wpart_number(a, b, q, r, n, k), wterm_number(a, b, q, r, n, k), wterm(a, b, q, r, n, k) = ((a(k) * term(q, k)) * (b(rest(n, k)) * term(r, rest(n, k)))))),
+
+  -- The corner for n + 1 is the one for n and the products with i + j = n.
+  wlonger => proof((b => Factors, r => Number, n => Nat, k => Nat, not(n < k)), wave(b, r, rest(n + 1, k)) = (wave(b, r, rest(n, k)) + (b(rest(n, k)) * term(r, rest(n, k)))),
+     (Nat(n - k), rest(n + 1, k) = ((n - k) + 1), rest(n, k) = (n - k), wave_more(b, r, n - k))),
+  corner_step => proof((u => Number, v => Number, w => Number, x => Number, y => Number, z => Number, a => Number, s => Number, t => Number, l => Number,
+      u = (v + w), l = (s + t), x = (u + (a * l)), y = (v + (a * s)), z = (w + (a * t))), x = (y + z)),
+  WCorners => fn((a, b, q, r, n, k), wcorner(a, b, q, r, n + 1, k) = (wcorner(a, b, q, r, n, k) + wpart(a, b, q, r, n, k))),
+  wcorners_next => proof((a => Factors, b => Factors, q => Number, r => Number, n => Nat, k => Nat, not(n < k), WCorners(a, b, q, r, n, k)), WCorners(a, b, q, r, n, k + 1),
+     (wcorner_number(a, b, q, r, n + 1, k), wcorner_number(a, b, q, r, n, k), wpart_number(a, b, q, r, n, k), wcorner_number(a, b, q, r, n + 1, k + 1), wcorner_number(a, b, q, r, n, k + 1),
+      wpart_number(a, b, q, r, n, k + 1), rest_nat(n, k), rest_nat(n + 1, k), term_number(q, k), term_number(r, rest(n, k)), factor_at(a, k), factor_at(b, rest(n, k)), Number(a(k)), Number(b(rest(n, k))),
+      wave_number(b, r, rest(n, k)), wave_number(b, r, rest(n + 1, k)),
+      wlonger(b, r, n, k), wcorner_more(a, b, q, r, n + 1, k), wcorner_more(a, b, q, r, n, k), wpart_more(a, b, q, r, n, k),
+      corner_step(wcorner(a, b, q, r, n + 1, k), wcorner(a, b, q, r, n, k), wpart(a, b, q, r, n, k), wcorner(a, b, q, r, n + 1, k + 1), wcorner(a, b, q, r, n, k + 1), wpart(a, b, q, r, n, k + 1),
+        a(k) * term(q, k), wave(b, r, rest(n, k)), b(rest(n, k)) * term(r, rest(n, k)), wave(b, r, rest(n + 1, k))))),
+  wcorners_up => proof((a => Factors, b => Factors, q => Number, r => Number, n => Nat), Climbs(fn(k, or((n + 1) < k, WCorners(a, b, q, r, n, k)))),
+     sub(Nat, fn(k, wcorners_next(a, b, q, r, n, k)))),
+  wcorners_zero => proof((a => Factors, b => Factors, q => Number, r => Number, n => Nat), WCorners(a, b, q, r, n, 0),
+     (wcorner(a, b, q, r, n + 1, 0) = 0, wcorner(a, b, q, r, n, 0) = 0, wpart(a, b, q, r, n, 0) = 0)),
+  wcorners => proof((a => Factors, b => Factors, q => Number, r => Number, n => Nat, k => Nat, not((n + 1) < k)), WCorners(a, b, q, r, n, k),
+     (wcorners_zero(a, b, q, r, n), wcorners_up(a, b, q, r, n), climb(fn(k, or((n + 1) < k, WCorners(a, b, q, r, n, k))), k))),
+
+  -- ---- two products together: their factors give g(i + j) ----
+
+  Adds => fn((a1, b1, a2, b2, g), sub(×(Nat, Nat), fn((i, j), ((a1(i) * b1(j)) + (a2(i) * b2(j))) = g(i + j)))),
+  adds_at => proof((a1 => Factors, b1 => Factors, a2 => Factors, b2 => Factors, g => Factors, i => Nat, j => Nat, Adds(a1, b1, a2, b2, g)), ((a1(i) * b1(j)) + (a2(i) * b2(j))) = g(i + j)),
+  at_same => proof((g => Factors, m => Nat, n => Nat, m = n), g(m) = g(n)),
+  pair_step => proof((x => Number, y => Number, p => Number, u => Number, s => Number, t => Number, h => Number, v => Number, w => Number, z => Number, e => Number, f => Number, l => Number,
+      ((x * y) + (p * u)) = h, e = (v + ((x * s) * (y * t))), f = (w + ((p * s) * (u * t))), l = (z + (s * t)), (v + w) = (h * z)), (e + f) = (h * l)),
+  Paired => fn((a1, b1, a2, b2, g, q, r, n, k), (wpart(a1, b1, q, r, n, k) + wpart(a2, b2, q, r, n, k)) = (g(n) * part(q, r, n, k))),
+  paired_next => proof((a1 => Factors, b1 => Factors, a2 => Factors, b2 => Factors, g => Factors, q => Number, r => Number, n => Nat, k => Nat, not(n < k), Adds(a1, b1, a2, b2, g),
+      Paired(a1, b1, a2, b2, g, q, r, n, k)), Paired(a1, b1, a2, b2, g, q, r, n, k + 1),
+     (wpart_number(a1, b1, q, r, n, k), wpart_number(a2, b2, q, r, n, k), wpart_number(a1, b1, q, r, n, k + 1), wpart_number(a2, b2, q, r, n, k + 1), part_number(q, r, n, k), part_number(q, r, n, k + 1),
+      rest_nat(n, k), term_number(q, k), term_number(r, rest(n, k)), factor_at(a1, k), factor_at(b1, rest(n, k)), factor_at(a2, k), factor_at(b2, rest(n, k)), factor_at(g, n),
+      Number(a1(k)), Number(b1(rest(n, k))), Number(a2(k)), Number(b2(rest(n, k))), Number(g(n)),
+      rest(n, k) = (n - k), Nat(k + rest(n, k)), (k + rest(n, k)) = n, adds_at(a1, b1, a2, b2, g, k, rest(n, k)), at_same(g, k + rest(n, k), n),
+      wpart_more(a1, b1, q, r, n, k), wpart_more(a2, b2, q, r, n, k), part_more(q, r, n, k),
+      pair_step(a1(k), b1(rest(n, k)), a2(k), b2(rest(n, k)), term(q, k), term(r, rest(n, k)), g(n), wpart(a1, b1, q, r, n, k), wpart(a2, b2, q, r, n, k), part(q, r, n, k),
+        wpart(a1, b1, q, r, n, k + 1), wpart(a2, b2, q, r, n, k + 1), part(q, r, n, k + 1)))),
+  paired_up => proof((a1 => Factors, b1 => Factors, a2 => Factors, b2 => Factors, g => Factors, q => Number, r => Number, n => Nat, Adds(a1, b1, a2, b2, g)),
+     Climbs(fn(k, or((n + 1) < k, Paired(a1, b1, a2, b2, g, q, r, n, k)))), sub(Nat, fn(k, paired_next(a1, b1, a2, b2, g, q, r, n, k)))),
+  paired_zero => proof((a1 => Factors, b1 => Factors, a2 => Factors, b2 => Factors, g => Factors, q => Number, r => Number, n => Nat), Paired(a1, b1, a2, b2, g, q, r, n, 0),
+     (factor_at(g, n), Number(g(n)), wpart(a1, b1, q, r, n, 0) = 0, wpart(a2, b2, q, r, n, 0) = 0, part(q, r, n, 0) = 0)),
+  paired => proof((a1 => Factors, b1 => Factors, a2 => Factors, b2 => Factors, g => Factors, q => Number, r => Number, n => Nat, k => Nat, not((n + 1) < k), Adds(a1, b1, a2, b2, g)),
+     Paired(a1, b1, a2, b2, g, q, r, n, k),
+     (paired_zero(a1, b1, a2, b2, g, q, r, n), paired_up(a1, b1, a2, b2, g, q, r, n), climb(fn(k, or((n + 1) < k, Paired(a1, b1, a2, b2, g, q, r, n, k))), k))),
+
+  -- The two corners together are the sum for q + r.
+  corner_end => proof((a => Factors, b => Factors, q => Number, r => Number, n => Nat), wcorner(a, b, q, r, n, n + 1) = wcorner(a, b, q, r, n, n),
+     (wcorner_more(a, b, q, r, n, n), rest_nat(n, n), rest(n, n) = 0, wave(b, r, rest(n, n)) = 0, term_number(q, n), factor_at(a, n), Number(a(n)), wcorner_number(a, b, q, r, n, n))),
+  diag_step => proof((e => Number, f => Number, c => Number, d => Number, u => Number, v => Number, s => Number, t => Number, h => Number, p => Number, w => Number, x => Number, m => Number,
+      e = (s + u), f = (t + v), s = c, t = d, (u + v) = (h * p), p = m, (c + d) = w, x = (w + (h * m))), (e + f) = x),
+  Diag => fn((a1, b1, a2, b2, g, q, r, n), (wcorner(a1, b1, q, r, n, n) + wcorner(a2, b2, q, r, n, n)) = wave(g, q + r, n)),
+  diag_next => proof((a1 => Factors, b1 => Factors, a2 => Factors, b2 => Factors, g => Factors, q => Number, r => Number, n => Nat, Adds(a1, b1, a2, b2, g), Diag(a1, b1, a2, b2, g, q, r, n)),
+     Diag(a1, b1, a2, b2, g, q, r, n + 1),
+     (wcorner_number(a1, b1, q, r, n + 1, n + 1), wcorner_number(a2, b2, q, r, n + 1, n + 1), wcorner_number(a1, b1, q, r, n, n + 1), wcorner_number(a2, b2, q, r, n, n + 1),
+      wcorner_number(a1, b1, q, r, n, n), wcorner_number(a2, b2, q, r, n, n), wpart_number(a1, b1, q, r, n, n + 1), wpart_number(a2, b2, q, r, n, n + 1), part_number(q, r, n, n + 1),
+      term_number(q + r, n), wave_number(g, q + r, n), wave_number(g, q + r, n + 1), factor_at(g, n), Number(g(n)),
+      wcorners(a1, b1, q, r, n, n + 1), wcorners(a2, b2, q, r, n, n + 1), corner_end(a1, b1, q, r, n), corner_end(a2, b2, q, r, n),
+      paired(a1, b1, a2, b2, g, q, r, n, n + 1), whole(q, r, n), wave_more(g, q + r, n),
+      diag_step(wcorner(a1, b1, q, r, n + 1, n + 1), wcorner(a2, b2, q, r, n + 1, n + 1), wcorner(a1, b1, q, r, n, n), wcorner(a2, b2, q, r, n, n), wpart(a1, b1, q, r, n, n + 1), wpart(a2, b2, q, r, n, n + 1),
+        wcorner(a1, b1, q, r, n, n + 1), wcorner(a2, b2, q, r, n, n + 1), g(n), part(q, r, n, n + 1), wave(g, q + r, n), wave(g, q + r, n + 1), term(q + r, n)))),
+  diag_up => proof((a1 => Factors, b1 => Factors, a2 => Factors, b2 => Factors, g => Factors, q => Number, r => Number, Adds(a1, b1, a2, b2, g)), Climbs(fn(n, Diag(a1, b1, a2, b2, g, q, r, n))),
+     sub(Nat, fn(n, diag_next(a1, b1, a2, b2, g, q, r, n)))),
+  diag_zero => proof((a1 => Factors, b1 => Factors, a2 => Factors, b2 => Factors, g => Factors, q => Number, r => Number), Diag(a1, b1, a2, b2, g, q, r, 0),
+     (wcorner(a1, b1, q, r, 0, 0) = 0, wcorner(a2, b2, q, r, 0, 0) = 0, wave(g, q + r, 0) = 0)),
+  diag => proof((a1 => Factors, b1 => Factors, a2 => Factors, b2 => Factors, g => Factors, q => Number, r => Number, n => Nat, Adds(a1, b1, a2, b2, g)), Diag(a1, b1, a2, b2, g, q, r, n),
+     (diag_zero(a1, b1, a2, b2, g, q, r), diag_up(a1, b1, a2, b2, g, q, r), climb(fn(n, Diag(a1, b1, a2, b2, g, q, r, n)), n))),
+
+  -- ---- how near the products are ----
+
+  wclose => proof((a => Factors, b => Factors, B => Nonneg, q => Number, r => Number, n => Nat, near(B)(q, 0), near(B)(r, 0), not((n + 1) < (2 * (B + B)))),
+     near(2 * term(B + B, n))(wave(a, q, n) * wave(b, r, n), wcorner(a, b, q, r, n, n)),
+     (Nonneg(B + B), Nat(n + n), wave_number(a, q, n), wave_number(b, r, n), wcorner_number(a, b, q, r, n, n), series_number(B, n), series_number(B + B, n),
+      left(a, b, B, q, r, n, n), corner_is(B, B, n), square(B, n), after(B + B, n),
+      close_at(B, B + B, wave(a, q, n) * wave(b, r, n), wcorner(a, b, q, r, n, n), n, n + n))),
+  two_near => proof((x => Number, z => Number, y => Number, u => Number, t => Number, w => Number, near(2 * t)(x, z), near(2 * t)(y, u), (z + u) = w), near(4 * t)(x + y, w)),
+  pair_near => proof((a1 => Factors, b1 => Factors, a2 => Factors, b2 => Factors, g => Factors, B => Nonneg, q => Number, r => Number, n => Nat,
+      near(B)(q, 0), near(B)(r, 0), not((n + 1) < (2 * (B + B))), Adds(a1, b1, a2, b2, g)),
+     near(4 * term(B + B, n))((wave(a1, q, n) * wave(b1, r, n)) + (wave(a2, q, n) * wave(b2, r, n)), wave(g, q + r, n)),
+     (Nonneg(B + B), term_number(B + B, n), wave_number(a1, q, n), wave_number(b1, r, n), wave_number(a2, q, n), wave_number(b2, r, n), wave_number(g, q + r, n),
+      wcorner_number(a1, b1, q, r, n, n), wcorner_number(a2, b2, q, r, n, n),
+      wclose(a1, b1, B, q, r, n), wclose(a2, b2, B, q, r, n), diag(a1, b1, a2, b2, g, q, r, n),
+      two_near(wave(a1, q, n) * wave(b1, r, n), wcorner(a1, b1, q, r, n, n), wave(a2, q, n) * wave(b2, r, n), wcorner(a2, b2, q, r, n, n), term(B + B, n), wave(g, q + r, n)))),
+
+  -- ---- sums that are cut off at other places, for real numbers ----
+
+  -- n terms and N terms are nearly the same if the next one is small.
+  cut => proof((c => Factors, b => Nat, q => Number, e => Accuracy, n => Nat, N => Nat, near(b)(q, 0), not(n < (2 * b)), not(N < n), not((e / 4) < term(b, n))),
+     near(e / 2)(wave(c, q, N), wave(c, q, n)),
+     (Nonneg(b), Nat(N - n), (n + (N - n)) = N, wave_number(c, q, n), wave_number(c, q, N), term_number(b, n), term_number(b, N), term_nonneg(b, N), tail(c, b, q, n, N - n))),
+  size_at => proof((c => Factors, b => Nat, q => Number, n => Nat, near(b)(q, 0), not(n < (2 * b))), near(width(b))(wave(c, q, n), 0),
+     (Nonneg(b), series_number(b, n), wave_number(c, q, n), width_is(b), width_top(b, n), (0 + n) = n, series(b, 0) = 0, wave(c, q, 0) = 0, later(c, b, q, 0, n))),
+  at_once_step => proof((x => Number, y => Number, z => Number, t => Number, d => Accuracy, u => Nonneg, s => Number, w => Accuracy,
+      near(4 * t)(x, y), near(u * s)(y, z), not(d < t), not(w < s)), near((4 * d) + (u * w))(x, z), positive(u, w - s)),
+  -- s is near q + r, and all have N terms.
+  at_once => proof((a1 => Factors, b1 => Factors, a2 => Factors, b2 => Factors, g => Factors, b => Nat, q => Number, r => Number, s => Number, u => Nonneg, d => Accuracy, N => Nat,
+      near(b)(q, 0), near(b)(r, 0), near(b + b)(s, 0), near(u)(q + r, s), not(N < (2 * (b + b))), not(d < term(b + b, N)), Adds(a1, b1, a2, b2, g)),
+     near((4 * d) + (u * width(b + b)))((wave(a1, q, N) * wave(b1, r, N)) + (wave(a2, q, N) * wave(b2, r, N)), wave(g, s, N)),
+     (Nonneg(b), Nat(b + b), Nonneg(b + b), near(b + b)(q + r, 0), wave_number(a1, q, N), wave_number(b1, r, N), wave_number(a2, q, N), wave_number(b2, r, N),
+      wave_number(g, q + r, N), wave_number(g, s, N), term_number(b + b, N), series_number(b + b, N), width_is(b + b), width_top(b + b, N),
+      pair_near(a1, b1, a2, b2, g, b, q, r, N), wave_near(g, b + b, u, q + r, s, N),
+      at_once_step((wave(a1, q, N) * wave(b1, r, N)) + (wave(a2, q, N) * wave(b2, r, N)), wave(g, q + r, N), wave(g, s, N), term(b + b, N), d, u, series(b + b, N), width(b + b)))),
+  -- One product, where a and b are fractions near x and y
+  one_near => proof((x => Number, y => Number, a => Number, b => Number, w => Accuracy, d => Accuracy, d < 1, not(w < 1),
+      near(d / 2)(a, x), near(d / 2)(b, y), near(w)(a, 0), near(w)(b, 0)), near(d * (w + 1))(x * y, a * b),
+     (near(w + 1)(x, 0), times(x, y - b, w + 1, d / 2), times(b, x - a, w, d / 2), positive(d, w))),
+  joined => proof((x => Number, y => Number, v => Number, l => Number, z => Number, a => Number, b => Number, p => Number, m => Number, c => Number,
+      w => Accuracy, d => Accuracy, u => Nonneg, d < 1, not(w < 1), not((2 * d) < u),
+      near(d / 2)(a, x), near(d / 2)(b, y), near(d / 2)(p, v), near(d / 2)(m, l), near(d / 2)(c, z),
+      near(w)(a, 0), near(w)(b, 0), near(w)(p, 0), near(w)(m, 0), near((4 * d) + (u * w))((a * b) + (p * m), c)),
+     near(d * ((8 * w) + 8))((x * y) + (v * l), z),
+     (one_near(x, y, a, b, w, d), one_near(v, l, p, m, w, d), positive(w, (2 * d) - u), positive(d, w))),
+
+  export(later, gap, wcorner, left, Adds, diag, pair_near, cut, size_at, at_once, joined)
+))))))
