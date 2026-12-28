@@ -382,9 +382,20 @@ let same_type ctx a b =
 
 (* ---- functions from a to b ---- *)
 
-let is_function_of ctx name a b v =
+let rec is_function_of ctx name a b v =
   let pos = ctx.pos in
   match pure ctx v with
+  (* A plain value x is called as x(f) = f(x). It is in →(A, B) if the members
+     of A are functions, and f(x) is in B for every f in A: if ev(x) is. *)
+  | x when is_plain x -> (
+    match a with
+    | Builtin { made = Arrow_of _; _ } ->
+      let ev = match Structure.evaluation.node with
+        | Fn (params, body) -> Closure { params; body; env = { modul = Subtype.no_module; vars = [ ("x", x) ] }; folds = [] }
+        | _ -> assert false
+      in
+      is_function_of ctx name a b ev
+    | _ -> Bool false)
   | f when is_function f || match f with Map _ -> true | _ -> false -> (
     let env = { modul = Subtype.no_module; vars = [ ("f", f); ("b", b) ] } in
     let ask e = eval ctx env e in
@@ -433,6 +444,8 @@ let is_callable ctx v =
   match v with
   | Map _ -> ()
   | _ when is_function v -> ()
+  (* A plain value x is called as x(f) = f(x) (section 16). *)
+  | _ when is_plain v -> ()
   | _ -> fail ctx "composition expects functions, got %s" (describe v)
 
 let cat =

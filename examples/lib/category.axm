@@ -54,6 +54,9 @@ let(
     -- functor that changes nothing
     NatTrans(Axm, Axm, homfrom(Axm, Number), Same, fn(R, ev(3))),
 
+    -- And 3 itself is one: called with f, it gives f(3) (section 10)
+    NatTrans(Axm, Axm, homfrom(Axm, Number), Same, fn(R, 3)),
+
     -- x is known from what it does to functions: ev(x)(id) is x
     proof(x => Number, ev(x)(id) = x),
     proof((x => Number, y => Number, ev(x)(id) = ev(y)(id)), x = y),

@@ -167,7 +167,9 @@ let errors () =
   prints "map((1, true), (_, false))(<)" "false";
   prints "f => fn(x, if(=(x, 1), 2, fn(y, 5)))\nf(1)(+, 3)" "5";
   fails "neg(.)(abs)" "`neg` expects Number, got operator .";
-  fails "{1}(union)({2})" "Boolean false is a value";
+  (* {1}(union) is false, and false({2}) is {2}(false): a map is called too *)
+  prints "{1}(union)({2})" "false";
+  fails "{1}(union)(3)" "Boolean false is a value";
   prints "{1}(<)" "false";
   fails "map((1, 2))(=, map((1, 2)))" "is not in the domain of the map";
   prints "get({1}, union)" "false";

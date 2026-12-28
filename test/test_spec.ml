@@ -1246,6 +1246,7 @@ natural   =>  fn((Obj, Hom, comp, id), fn((Obj2, Hom2, comp2, id2), fn((F, fmap)
       "let(((D, dmap), homto(Axm, Number)), Functor(opposite(Axm), Axm, D, dmap))       =  true";
       "proof((x => Number, f => →(Number, Number)), x(f) = ev(x)(f))";
       "NatTrans(Axm, Axm, homfrom(Axm, Number), Same, fn(R, ev(3)))   =  true";
+      "NatTrans(Axm, Axm, homfrom(Axm, Number), Same, fn(R, 3))       =  true";
       "proof(x => Number, ev(x)(id) = x)";
       "proof((x => Number, y => Number, ev(x)(id) = ev(y)(id)), x = y)";
       "let(((H, hmap), homfrom(plus3, ())),\n  NatTrans(plus3, Axm, (H, hmap), (H, hmap), fn(a, fn(x, mod(x + 1, 3)))))   =  true";
@@ -1257,4 +1258,14 @@ natural   =>  fn((Obj, Hom, comp, id), fn((Obj2, Hom2, comp2, id2), fn((F, fmap)
   derived ~defs
     "sub(→({0, 1, 2}, {0, 1, 2}), fn(η, or(not(sub(×({0, 1, 2}, {0, 1, 2}), fn((m, x), η(mod(m + x, 3)) = mod(m + η(x), 3)))), η(0) = 0))) = false";
   derived ~defs "[ev(2)(fn(x, x(*, 5))), 2(fn(x, x(*, 5))), ev([1, 2])(len)] = [10, 10, 2]";
+  (* A plain value is a member of a type of functions on functions *)
+  holds "→(→(Number, Number), Number)(3)         =  true";
+  holds "→(Number, Number)(3)                    =  false";
+  holds "→(→(Number, {true, false}), Number)(3)  =  false";
+  holds ".(neg, 3)(neg)                 =  3";
+  derived ~defs "[3(map(_ => 7)), [1, 2](map(_ => 0)), →(→(List(Number), Number), Number)([1, 2]), →(→(Number, Number), Number)(neg)] = [7, 0, true, false]";
+  List.iter (derived ~defs)
+    [ "NatTrans(Axm, Axm, homfrom(Axm, ×(Number, Number)), Same, fn(R, (1, 2)))";
+      "NatTrans(Axm, Axm, homfrom(Axm, List(Number)), Same, fn(R, [1, 2]))";
+      "NatTrans(Axm, Axm, homfrom(Axm, Number), Same, fn(R, 3)) = true" ];
   finish "spec"

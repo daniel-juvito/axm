@@ -962,6 +962,9 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
       if List.memq body !curried then call ("", f) ~body arg go else go ()
     (* x(op) is op(x), and x(op, a, b) is op(op(x, a), b), for a plain value x. *)
     | (Num _ | Chr _ | Truth _ | Parts _) as x when is_function (now arg) -> apply arg x
+    (* x(f) is f(x) also for a list x, and for a map f *)
+    | (Num _ | Chr _ | Truth _ | Parts _ | Cells _) as x
+      when is_function (now arg) || (match now arg with Map _ -> true | _ -> false) -> apply arg x
     | (Num _ | Chr _ | Truth _ | Parts _) as x
       when (match now arg with Parts (op :: _ :: _) -> is_function (now op) | _ -> false) -> (
       match now arg with
@@ -1045,6 +1048,12 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
                Some_function n))
       | Some_function i when (let a', b', _ = Hashtbl.find functions i in same_value a a' && same_value b b') -> Truth true
       | (Lambda _ | Known _ | Some_function _ | After _ | Map _ | Operation _ | Restricted _) as f -> for_all a (fun x -> truth (apply b (apply f x))); Truth true
+      (* A plain value x is called as x(f) = f(x). It is in →(A, B) if the
+         members of A are functions, and f(x) is in B for every f in A. *)
+      | (Num _ | Chr _ | Truth _ | Parts _ | Cells _) as x -> (
+        match now a with
+        | Functions _ -> for_all a (fun f -> truth (apply b (apply f x))); Truth true
+        | _ -> stuck "a value as a function")
       | _ -> stuck "a value as a function")
     | Known f -> (
       match read f with
@@ -1768,7 +1777,8 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
     | "List", t, _ -> Lists t
     | ".", _, (_ :: _ :: _ as fs) ->
       let fs = List.map now fs in
-      if List.for_all (function Map _ -> true | f -> is_function f) fs then After fs else stuck "not known to be a function"
+      let callable = function Map _ | Num _ | Chr _ | Truth _ | Parts _ | Cells _ -> true | f -> is_function f in
+      if List.for_all callable fs then After fs else stuck "not known to be a function"
     | "..", _, (_ :: _ :: _ as fs) -> builtin "." (Parts (List.rev fs))
     | "functions", _, [ a; b ] -> Functions (a, b)
     | "inter", _, (_ :: _ as ts) -> Common ts

@@ -108,6 +108,7 @@ let run w ~choose sets law =
       | Some (`Tuple fs) -> Tuple (tuple fs)
       | Some (`Chain fs) -> Chain (tuple fs)
       | Some `Empty -> Nil
+      | Some (`Cells fs) -> List.fold_right (fun f rest -> Cons (Known f, rest)) fs Nil
       | Some (`Record ([ (tag, f) ], None)) -> Tag (tag, get f ())
       | Some (`Record (entries, default)) ->
         Record (List.map (fun (k, f) -> (k, get f)) entries, Option.map get default)
@@ -689,6 +690,8 @@ let run w ~choose sets law =
     | Builtin name -> builtin name arg
     (* x(op) is op(x), and x(op, a, b) folds from x, for a number x. *)
     | Num _ as x when is_named arg -> apply arg x
+    (* x(f) is f(x) for every plain value x and every function or map f *)
+    | x when is_plain x && is_called arg -> apply arg x
     | Num _ as x when (match resolve arg with Tuple (op :: _ :: _) -> is_named op | _ -> false) -> (
       match resolve arg with Tuple (op :: args) -> apply op (Tuple (x :: args)) | _ -> assert false)
     | On (a, f) -> require (is_in a arg); apply f arg
@@ -812,6 +815,12 @@ let run w ~choose sets law =
     | (Var (_, u) | Result (_, _, u)) when same t u -> Truth true
     | _ -> (
       match resolve t, arg with
+      (* A plain value x is in it if ev(x) is: if A is a type of functions,
+         and f(x) is in B for every f in A *)
+      | Arrow (a, b), x when is_plain x -> (
+        match resolve a with
+        | Arrow _ -> every a (fun f -> is_in b (apply f x))
+        | _ -> raise No_answer)
       | Arrow (a, b), _ ->
         every a (fun x -> is_in b (apply arg x))
       | Product ts, _ ->
@@ -832,6 +841,17 @@ let run w ~choose sets law =
         match holds w t (value arg) with Some b -> Truth b | None -> raise No_answer)
       | _ -> raise No_answer)
   and is_nil t = match resolve t with Nil -> true | _ -> false
+  (* Neither a function nor a map, as Value.is_plain *)
+  and is_plain = function
+    | Num _ | Truth _ | Tuple _ | Nil | Cons _ -> true
+    | Known f -> (match w.constant f with Some (`Num _ | `Bool _ | `Char _ | `Tuple _ | `Cells _ | `Empty) -> true | _ -> false)
+    | _ -> false
+  (* Certainly a function or a map *)
+  and is_called f =
+    match resolve f with
+    | Lambda _ | Chain _ | Builtin _ -> true
+    | Var (_, u) | Result (_, _, u) -> (match resolve u with Arrow _ -> true | _ -> false)
+    | _ -> false
   and is_list = function Nil | Cons _ -> true | _ -> false
   and is_in t arg = match member t arg with r -> r | exception No_answer -> apply t arg
   and builtin name arg =

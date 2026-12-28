@@ -1927,7 +1927,8 @@ let axm () =
   wrong (natural "LL, LL, fn(a, tail)") "η does not give a morphism for";
   wrong (natural "LL, LL, fn(a, fn(xs, filter(Number, xs)))") "η is not natural for";
   wrong (natural "LL, MM, fn(a, fn(xs, if(=(xs, []), nothing, just(head(tail(xs))))))") "η does not give a morphism for";
-  open_ (functor_ "List, fn(f, fn(xs, tail(cat([0], lmap(f, xs)))))") "fmap gives morphisms";
+  (* [0] is a list of known length, so tail(cat([0], ys)) is ys. *)
+  is (functor_ "List, fn(f, fn(xs, tail(cat([0], lmap(f, xs)))))");
   open_ (natural "LL, LL, fn(a, fn(xs, cat(xs, xs)))") "η gives morphisms, naturality";
   wrong
     ("NatTrans(Axm, Axm, (fn(a, ×(List({}), a)), fn(f, fn((xs, y), (xs, f(y))))), (fn(a, ×(List(Number), Number)), fn(f, id)), \

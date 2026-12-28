@@ -2414,6 +2414,9 @@ and seed_call st x arg =
   let pure v = let v = pure st v in st.pos <- pos; v in
   each st (pure arg) (function
     | op when is_function op -> apply st op x
+    (* x(m) is m(x) for a map m too *)
+    | Map _ as m -> apply st m x
+    | Kind "Map" -> unsure st; Any
     | Tuple (op :: (_ :: _ as args)) ->
       each st (pure op) (function
         | op when is_function op -> fold_from st x op (Tuple args)
@@ -2694,6 +2697,8 @@ and apply_operator st o args =
           (function
             | Map _ -> ()
             | v when is_function v -> ()
+            (* A plain value x is called as x(f) = f(x) (section 16). *)
+            | v when is_plain v -> ()
             | Any | Kind "Map" -> unsure st
             | v -> fail st "composition expects functions, got %s" (describe v))
           args;
@@ -3252,6 +3257,19 @@ and is_list_of st a v =
 and is_function_of st a b v =
   each st (pure st v) (function
     | Any | Kind ("function" | "Map" | "deferred") -> unsure st; Bool None
+    (* As in Builtins: a plain value x is in →(A, B) if ev(x) is, when the
+       members of A are functions. *)
+    | x when is_plain x && not (is_function x) -> (
+      match pure st a with
+      | Builtin { name = "functions"; arg = Some (Tuple [ _; _ ]) } ->
+        let ev =
+          match Structure.evaluation.node with
+          | Fn (params, body) -> Fn { params; body; env = { modul = no_module; vars = [ ("x", x) ]; known = [] }; folds = [] }
+          | _ -> assert false
+        in
+        is_function_of st a b ev
+      | Any -> unsure st; Bool None
+      | _ -> Bool (Some false))
     | f when is_function f || match f with Map _ -> true | _ -> false -> (
       let env = { modul = no_module; vars = [ ("f", f); ("b", b) ]; known = [] } in
       let ask (e : Ast.t) =

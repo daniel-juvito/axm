@@ -65,7 +65,7 @@ Without arguments, `x(op)` is `op(x)`. For an operator such as `+` that is `x` i
 3(neg)(abs)   = 3    -- abs(neg(3)): read from the left
 ```
 
-So for such an `x`, `x(f)` is `f(x)`, which is `ev(x)(f)` of section 16: what `x` does to every function.
+So for such an `x`, `x(f)` is `f(x)`, also for a map `f`: `3(map(_ => 7))` is 7. That is `ev(x)(f)` of section 16, what `x` does to every function, and `x` is a member of a type of functions in the same way (section 10).
 
 `1(neg, 2)` is an error, because `neg` does not combine two values.
 
@@ -474,6 +474,12 @@ Composition has no arity rule of its own. `.(f, g)(x)` is valid exactly when `f(
 .(cat, split(2))([1,2,3])      =  [1,2,3]    -- cat([1,2], [3])
 .(+, neg)(3)                   =  -3         -- +(x) = x
 .(swap, neg)(3)                              -- ERROR: swap needs two arguments
+```
+
+A value that is not a function or a map can be composed too, because it is called as `x(f) = f(x)` (section 1):
+
+```
+.(neg, 3)(neg)                 =  3          -- neg(3(neg)) = neg(neg(3))
 ```
 
 ### Relation to `..`
@@ -1811,7 +1817,13 @@ sub(Pairs(Integer), Pairs(Number))  =  true
 →(×(Number, Number), Number)(+)                    =  true
 ```
 
-What the function does with other values does not matter. So a function can have many of these types, and a map is a function here too:
+What the function does with other values does not matter. So a function can have many of these types, and a map is a function here too. A value that is neither is called as `x(f) = f(x)` (section 1), so it is in `→(A, B)` if the members of `A` are functions, that is, if `A` is of the form `→(C, D)`, and `f(x)` is in `B` for every `f` in `A`. For any other `A` it is not:
+
+```
+→(→(Number, Number), Number)(3)         =  true     -- f(3) is a Number for every f
+→(Number, Number)(3)                    =  false    -- the members of Number are not functions
+→(→(Number, {true, false}), Number)(3)  =  false    -- f(3) is a Boolean
+```
 
 ```
 →({1, 3}, Number)(map((1, 2), (3, 4)))  =  true
@@ -3315,9 +3327,12 @@ For a type `A` and an `x` in it, `ev(x)` is a natural transformation from `Hom(A
 
 ```
 NatTrans(Axm, Axm, homfrom(Axm, Number), Same, fn(R, ev(3)))   =  true
+NatTrans(Axm, Axm, homfrom(Axm, Number), Same, fn(R, 3))       =  true
 proof(x => Number, ev(x)(id) = x)
 proof((x => Number, y => Number, ev(x)(id) = ev(y)(id)), x = y)
 ```
+
+The second line says the same as the first: a value that is not a function or a map is a member of `→(→(A, R), R)` (section 10), and called with `f` it is `f(x)`, so `3` is `ev(3)`. This holds for numbers, tuples and lists, such as `fn(R, (1, 2))` and `fn(R, [1, 2])`.
 
 For a category with one object, this is Cayley's theorem. A morphism of `Hom((), -)` is a member of the monoid, and composing after it is adding it on the left. Adding on the right keeps that, so it is natural:
 

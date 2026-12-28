@@ -199,6 +199,9 @@ let in_class = parse "fn(y, and(S(y), r(x, y)))"
 let same_relation = parse "fn((x, y), =(r(x, y), s(x, y)))"
 let pointwise = parse "fn((f, g), sub(a, fn(x, same(f(x), g(x)))))"
 
+(* ev(x), what a plain value x does when it is called (section 16) *)
+let evaluation = parse "fn(g, g(x))"
+
 (* same(T) says when two morphisms of type T are the same, see
    Builtins.same_in. *)
 
