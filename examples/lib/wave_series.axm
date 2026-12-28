@@ -67,5 +67,5 @@ let(
       across(s, a, d + g, q, r, n, m),
       together(wave(s, q, n), wave(s, r, m), term(a, n), term(a, m), d + g, series(a, n + m), e, f))),
 
-  export(Factor, Factors, wave, wave_number, wave_more, wave_near, tail, wave_within)
+  export(Factor, Factors, wave, wave_number, wave_more, wave_near, tail, wave_within, shrunk, factor_at)
 ))))

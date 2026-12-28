@@ -4106,6 +4106,26 @@ let real_sin () =
         [841 < (1000 * s), (1000 * s) < 842, 540 < (1000 * c), (1000 * c) < 541, sine_zero = sine_zero, sine_zero = cosine_zero]")
     "[true, true, true, true, true, false]"
 
+(* examples/lib/wave_sum.axm. The groups `exp_sum` and `wave_series` try the laws
+   of the libraries that it imports. *)
+let wave_sum () =
+  Trial.max_heavy := 2;
+  Trial.elsewhere := [ "real.axm"; "induction.axm"; "exp_series.axm"; "exp_sum.axm"; "wave_series.axm" ];
+  let lib name = Filename.concat (Sys.getcwd ()) ("../examples/lib/" ^ name) in
+  passed
+    (taking (lib "wave_sum") ^ "\n[pair_near = pair_near, pair_near = at_once]")
+    "[true, false]"
+
+(* examples/lib/sin_add.axm *)
+let sin_add () =
+  Trial.max_heavy := 2;
+  Trial.elsewhere :=
+    [ "real.axm"; "real_laws.axm"; "induction.axm"; "exp_series.axm"; "exp_sum.axm"; "wave_series.axm"; "wave_sum.axm"; "real_exp.axm"; "exp_add.axm"; "real_sin.axm" ];
+  let lib name = Filename.concat (Sys.getcwd ()) ("../examples/lib/" ^ name) in
+  passed
+    (taking (lib "sin_add") ^ "\n[sine_plus = sine_plus, cosine_minus = cosine_minus, sine_plus = cosine_plus]")
+    "[true, true, false]"
+
 (* examples/lib/induction.axm. What it gives is only true with P(0), and if each
    P(k) gives the next one. *)
 let climbing () =
@@ -6436,7 +6456,7 @@ let () =
   groups
     (parts 6 "random" (fun part -> random ~part 30_000)
     @ parts 2 "random_library" (fun part -> random ~library:true ~part 6_000)
-    @ [ ("exp_sum", exp_sum); ("real_exp", real_exp); ("exp_add", exp_add); ("wave_series", wave_series); ("real_sin", real_sin); ("random_deferred", random ~own:true 1_500); ("recursive_types", recursive_types); ("induction", induction); ("lemmas", lemmas);
+    @ [ ("exp_sum", exp_sum); ("real_exp", real_exp); ("exp_add", exp_add); ("wave_series", wave_series); ("real_sin", real_sin); ("wave_sum", wave_sum); ("sin_add", sin_add); ("random_deferred", random ~own:true 1_500); ("recursive_types", recursive_types); ("induction", induction); ("lemmas", lemmas);
       ("fixtures", fixtures); ("obligations", obligations); ("many_laws", many_laws); ("infix", infix); ("ranges", ranges); ("proofs", proofs);
       ("contradictions", contradictions); ("claims_together", claims_together); ("infinities", infinities); ("subtypes", subtypes);
       ("laws_of_types", laws_of_types); ("membership", membership); ("polynomials", polynomials);
