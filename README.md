@@ -117,6 +117,7 @@ CI runs the build, the tests and the examples on every pull request and on every
 | `examples/lib/real_sin.axm` | `sin` and `cos` in `Real`: their values are real numbers, the same for every way to write `x`, `sin(0) = 0` and `cos(0) = 1`, as theorems. The series for fractions are in `examples/lib/wave_series.axm` |
 | `examples/lib/sin_add.axm` | `sin(x + y) = sin(x) * cos(y) + cos(x) * sin(y)` and `cos(x + y) = cos(x) * cos(y) - sin(x) * sin(y)` for all real numbers, as theorems, and `(-a) * b = -(a * b)` in `Real`. What it needs for fractions is in `examples/lib/wave_sum.axm` |
 | `examples/lib/sin_square.axm` | `sin(x)² + cos(x)² = 1` for all real numbers, as a theorem. For fractions, the series for `-q` are those of `sin(-q) = -sin(q)` and `cos(-q) = cos(q)` |
+| `examples/lib/cos_signs.axm` | `cos(1) ≥ 0` and `cos(2) ≤ 0`, as theorems, where `π / 2` is looked for. After `n` terms of the series, the rest is at most `2 · bⁿ / n!` |
 | `examples/lib/induction.axm` | Induction as a theorem, for proofs that are too long for the checker to do by itself |
 | `examples/lib/statistics.axm` | Exact probability and statistics, with dice and Bayes in `examples/statistics.axm` |
 | `examples/lib/distributions.axm` | The binomial, hypergeometric and geometric distributions, with coins, cards and dice in `examples/distributions.axm` |
