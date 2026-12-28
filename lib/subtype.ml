@@ -23,14 +23,14 @@ type 'f shape =
       (* map((1, true), ..., (_, false)): the answers, and the one for the rest *)
   | Other
 
-(* `Empty is [], `Cells is a finite list with nothing left to evaluate, `Start is x(op), and `Chain applies the functions in order.
+(* `Empty is [], `Cells is a finite list with nothing left to evaluate, and `Chain applies the functions in order.
    `Record is a map with texts as keys, such as just(x). `On (a, f) is f for
    the members of a, and `Inverse gives the inverse in a group. `Quotient (s, r,
    proven) is s / r, `Class_of q gives the class in q, `Class (q, x) is one, and
    `Theorem (a, p, assumed) says p about every a. If it rests on assumptions,
    [assumed] has a function to call if a step thm(x) needs it. `Lift (a, f) is f on the members of the classes in a. *)
 type 'f constant =
-  [ `Num of Q.t | `Char of int | `Bool of bool | `Empty | `Cells of 'f list | `Tuple of 'f list | `Start of 'f * 'f | `Chain of 'f list
+  [ `Num of Q.t | `Char of int | `Bool of bool | `Empty | `Cells of 'f list | `Tuple of 'f list | `Chain of 'f list
   | `Record of (string * (unit -> 'f option)) list * (unit -> 'f option) option
   | `On of 'f * 'f | `Inverse of 'f * 'f * 'f
   | `Quotient of 'f * 'f * bool | `Class_of of 'f | `Theorem of 'f * 'f * (unit -> unit) option | `Class of 'f * 'f | `Lift of 'f * 'f ]
@@ -296,7 +296,7 @@ let parts ?(yes = true) w x body eval =
     match e.node with
     | Name y when y = x -> true
     | _ when not (mentions x e) -> (match constant e with Some (`Num _) -> true | _ -> false)
-    | Call ({ node = Call (a, [ op ]); _ }, [ b ]) when not (mentions x op) -> on op [ a; b ]
+    | Call (a, [ op; b ]) when not (mentions x op) && named a = None && named op <> None -> on op [ a; b ]
     | Call (op, args) when not (mentions x op) -> on op args
     | _ -> false
   in
@@ -333,7 +333,7 @@ let parts ?(yes = true) w x body eval =
     match e.node with
     | Bool b -> if b = yes then [] else [ Never ]
     | Call (f, [ a ]) when named f = Some "not" -> go (not yes) a
-    | Call ({ node = Call (a, [ op ]); _ }, [ b ]) when is_comparison (named op) ->
+    | Call (a, [ op; b ]) when is_comparison (named op) && named a = None ->
       compare yes (Option.get (named op)) a b
     | Call (f, [ a ]) when (strip a).node = Name x && not (mentions x f) -> (
       match eval f with
@@ -954,7 +954,7 @@ let ask_all w a b =
 
 (* ---- laws about numbers ---- *)
 
-(* A law such as fn((x, y), =(x(+)(y), y(+)(x))) is run once, with variables in
+(* A law such as fn((x, y), =(x(+, y), y(+, x))) is run once, with variables in
    place of the numbers. Then every number is a polynomial, and two of them are
    equal for all values only if they are the same polynomial. What the run
    cannot do exactly ends it without an answer, so what it says is true for
@@ -981,7 +981,6 @@ type 'f term =
   | Known of 'f
   | Lambda of string list * Ast.t * 'f scope
   | Later of Ast.t * 'f scope  (* the argument for a parameter written defer(x); only in [vars] *)
-  | Start of 'f term * 'f term
   | Meet of 'f term list  (* inter(A, B, ...) *)
   | Chain of 'f term list
   | Tag of string * 'f term  (* just(x), ... *)
@@ -1567,7 +1566,6 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
     | Some (`Char c) -> Letter (Poly.constant (Q.of_int c))
     | Some (`Bool b) -> Truth (Some b)
     | Some (`Tuple fs) -> Parts (List.map known fs)
-    | Some (`Start (x, op)) -> Start (known x, known op)
     | Some (`Chain fs) -> Chain (List.map known fs)
     | Some `Empty -> Items []
     | Some (`Cells fs) -> Items (List.map (fun f -> One (known f)) fs)
@@ -1947,12 +1945,17 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
     match f with
     | Lambda (ps, body, scope) -> enter ps body scope arg
     | Chain fs -> List.fold_left (fun x f -> apply f x) arg fs
-    | Start (x, op) -> (
-      match op with
-      | Known g when List.mem (w.name g) (List.map Option.some [ "+"; "*"; "="; "and"; "or" ]) ->
-        apply op (pack (x :: items arg))
-      | _ -> List.fold_left (fun acc a -> apply op (Parts [ acc; a ])) x (items arg))
-    | (Poly _ | Letter _ | Truth _ | Parts _) when is_function arg -> Start (f, arg)
+    (* x(op) is op(x), and x(op, a, b) is op(op(x, a), b), for a plain value x. *)
+    | (Poly _ | Letter _ | Truth _ | Parts _) when is_function arg -> apply arg f
+    | (Poly _ | Letter _ | Truth _ | Parts _) as x
+      when (match arg with Parts (op :: _ :: _) -> is_function op | _ -> false) -> (
+      match arg with
+      | Parts (op :: args) -> (
+        match op with
+        | Known g when List.mem (w.name g) (List.map Option.some [ "+"; "*"; "="; "and"; "or" ]) ->
+          apply op (pack (x :: args))
+        | _ -> List.fold_left (fun acc a -> apply op (Parts [ acc; a ])) x args)
+      | _ -> assert false)
     | Unknown f -> (
       (try is_member f.from arg with No_answer -> not_asked := true; raise No_answer);
       match List.find_opt (fun (n, x, _) -> n = f.number && same_arg x arg) !answers with
@@ -2902,7 +2905,7 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
     | Parts ps, Parts ts -> all ps ts
     | Items ps, Items ts -> matches_word values ps (word ts)
     | (Poly _ | Letter _ | Parts _ | Items _), _ -> []
-    | Unknown f, (Unknown _ | Known _ | Lambda _ | Chain _ | Start _) -> bind (Of_function f.number) t
+    | Unknown f, (Unknown _ | Known _ | Lambda _ | Chain _) -> bind (Of_function f.number) t
     | _ -> if same_arg pattern t then [ values ] else []
   and matches_word values ps ts =
     match ps, ts with

@@ -33,8 +33,8 @@ let(
     =(derivative(below_two)(numbers)(5), 10),
 
     -- (x³)' = 3x², (x³)'' = 6x and (x³)''' = 6, for every number
-    proof(x => Number, =(derivative(cube)(numbers)(x), 3(*)(x)(*)(x))),
-    proof(x => Number, =(derivative(derivative(cube))(numbers)(x), 6(*)(x))),
+    proof(x => Number, =(derivative(cube)(numbers)(x), 3(*, x)(*, x))),
+    proof(x => Number, =(derivative(derivative(cube))(numbers)(x), 6(*, x))),
     proof(x => Number, =(derivative(derivative(derivative(cube)))(numbers)(x), 6)),
 
     -- The first one holds in every ring
@@ -48,14 +48,14 @@ let(
     -- The chain rule for these two functions: (f(g(x)))' = f'(g(x)) g'(x)
     proof(x => Number, =(
       derivative(both)(numbers)(x),
-      derivative(cube)(numbers)(below_two(numbers)(x))(*)(derivative(below_two)(numbers)(x)))),
+      derivative(cube)(numbers)(below_two(numbers)(x))(*, derivative(below_two)(numbers)(x)))),
 
     -- With division: the slope is (1 - x²)/(1 + x²)², so it is 0 at the top
-    =(rational_derivative(hill)(numbers_with_inverse)(2), -3(/)(25)),
+    =(rational_derivative(hill)(numbers_with_inverse)(2), -3(/, 25)),
     =(rational_derivative(hill)(numbers_with_inverse)(1), 0),
 
     -- Newton's method for the square root of 2. 577/408 is 1.414215...
-    =(take(4, iterate(newton(below_two), 1)), [1, 3(/)(2), 17(/)(12), 577(/)(408)]),
+    =(take(4, iterate(newton(below_two), 1)), [1, 3(/, 2), 17(/, 12), 577(/, 408)]),
 
     -- Not to be trusted: an `if` hides the jump
     =(derivative(jump)(numbers)(0), 1),

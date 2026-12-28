@@ -5,7 +5,7 @@
 -- its two operations and their identities, multiplication by a Number, the
 -- conjugate, and the norm, which is a Number without a square root.
 let(
-  real  => (Number, +, 0, *, 1, *, id, fn(x, x(*)(x))),
+  real  => (Number, +, 0, *, 1, *, id, fn(x, x(*, x))),
 
   -- The pairs over an algebra. (a, b) is a + bu, where u is new and u² = c.
   -- This is the Cayley-Dickson construction.
@@ -21,7 +21,7 @@ let(
                 (one, zero),
                 fn((r, x), (scale(r, fst(x)), scale(r, snd(x)))),
                 fn((a, b), (conj(a), scale(-1, b))),
-                fn((a, b), norm(a)(-)(c(*)(norm(b))))
+                fn((a, b), norm(a)(-, c(*, norm(b))))
               ))),
 
   -- ---- the algebras ----
@@ -54,7 +54,7 @@ let(
   -- numbers, the quaternions, the octonions and the sedenions. A dual or a
   -- split-complex number can have norm 0 without being 0, and then has no inverse.
   reciprocal  => fn((S, add, zero, mul, one, scale, conj, norm), fn(x,
-                    let(n => norm(x), if(=(n, 0), nothing, just(scale(1(/)(n), conj(x)))))
+                    let(n => norm(x), if(=(n, 0), nothing, just(scale(1(/, n), conj(x)))))
                   )),
 
   -- ---- what is proven ----
@@ -82,7 +82,7 @@ let(
 
   -- The norm of a product is the product of the norms
   composition  => fn(A, sub(×(members(A), members(A)), fn((x, y),
-                    =(norm_of(A)(times(A)(x, y)), norm_of(A)(x)(*)(norm_of(A)(y)))))),
+                    =(norm_of(A)(times(A)(x, y)), norm_of(A)(x)(*, norm_of(A)(y)))))),
 
   -- x times its conjugate is its norm, on both sides. `reciprocal` rests on this.
   conjugates  => fn(A, sub(members(A), fn(x, and(

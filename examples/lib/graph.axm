@@ -51,9 +51,9 @@ let(
   -- not negative, or Inf, which means "no way". It adds with `nearer`, the least
   -- of two lengths, and multiplies with `then`, one path after the other.
   Inf      => map(("inf", ())),
-  Length   => union(fn(x, and(Number(x), not(x(<)(0)))), {(Inf)}),
+  Length   => union(fn(x, and(Number(x), not(x(<, 0)))), {(Inf)}),
   nearer   => fn((x, y), if(=(x, Inf), y, if(=(y, Inf), x, min(x, y)))),
-  then     => fn((x, y), if(or(=(x, Inf), =(y, Inf)), Inf, x(+)(y))),
+  then     => fn((x, y), if(or(=(x, Inf), =(y, Inf)), Inf, x(+, y))),
   lengths  => (Length, nearer, Inf, then, 0),
 
   claim(

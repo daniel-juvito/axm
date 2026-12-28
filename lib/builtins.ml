@@ -269,7 +269,6 @@ let predicates ctx : t Subtype.world =
         | Char c -> Some (`Char c)
         | Bool b -> Some (`Bool b)
         | Tuple vs -> Some (`Tuple vs)
-        | Seed (x, op) -> Some (`Start (x, op))
         | Composite fs -> Some (`Chain fs)
         | Builtin { made = Restricted r; _ } -> Some (`On (r.domain, r.inside))
         | Builtin { made = Inverse_of { set; op; e; proven = true }; _ } -> Some (`Inverse (set, op, e))

@@ -7,7 +7,7 @@ import(
 let(
   -- ---- numbers ----
 
-  squared  => fn((x, y), let(n => x(-)(y), n(*)(n))),
+  squared  => fn((x, y), let(n => x(-, y), n(*, n))),
 
   -- ---- texts ----
 

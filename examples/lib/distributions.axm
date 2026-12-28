@@ -18,7 +18,7 @@ let(
   -- n tries that do not influence each other, each a success with chance p.
   -- k successes can come in choose(n, k) orders.
   successes  => fn((n, p), lmap(
-                  fn(k, (k, choose(n, k)(*)(pow(p, k))(*)(pow(1(-)(p), n(-)(k))))),
+                  fn(k, (k, choose(n, k)(*, pow(p, k))(*, pow(1(-, p), n(-, k))))),
                   range(0, n)
                 )),
   binomial   => on(×(Natural, Probability), successes),
@@ -29,13 +29,13 @@ let(
   -- back. Only the numbers of good ones that can happen are listed.
   Draw  => fn(x, and(×(Natural, Natural, Natural)(x), let(
              (total, good, taken) => x,
-             not(or(good(>)(total), taken(>)(total)))
+             not(or(good(>, total), taken(>, total)))
            ))),
   hypergeometric  => on(Draw, fn((total, good, taken), let(
-                       bad => total(-)(good),
+                       bad => total(-, good),
                        lmap(
-                         fn(k, (k, choose(good, k)(*)(choose(bad, taken(-)(k)))(/)(choose(total, taken)))),
-                         range(max(0, taken(-)(bad)), min(good, taken))
+                         fn(k, (k, choose(good, k)(*, choose(bad, taken(-, k)))(/, choose(total, taken)))),
+                         range(max(0, taken(-, bad)), min(good, taken))
                        )
                      ))),
 
@@ -44,42 +44,42 @@ let(
   -- Try until the first success, each try with chance p. There is no last
   -- outcome, because it can always take one try more. So there are two forms.
 
-  Chance  => fn(p, and(Probability(p), p(>)(0))),
+  Chance  => fn(p, and(Probability(p), p(>, 0))),
 
   -- With at most n tries it is a distribution like the others. An outcome is
   -- just(k), success at try k, or nothing, no success in n tries.
-  success_at  => fn((p, k), pow(1(-)(p), k(-)(1))(*)(p)),
+  success_at  => fn((p, k), pow(1(-, p), k(-, 1))(*, p)),
   geometric   => on(×(Probability, Natural), fn((p, n), cat(
                    lmap(fn(k, (just(k), success_at(p, k))), range(1, n)),
-                   [(nothing, pow(1(-)(p), n))]
+                   [(nothing, pow(1(-, p), n))]
                  ))),
 
   -- Without a limit it is a list without an end, (1, p), (2, (1 - p)p), ...,
   -- whose tail is computed when it is needed. Use `take` on it. A function
   -- that needs all of it, such as `expectation`, does not end.
-  tries_from      => fn((p, k, q), cat([(k, q)], defer(tries_from(p, k(+)(1), q(*)(1(-)(p)))))),
+  tries_from      => fn((p, k, q), cat([(k, q)], defer(tries_from(p, k(+, 1), q(*, 1(-, p)))))),
   endless_geometric  => on(Probability, fn(p, tries_from(p, 1, p))),
 
   -- The number of tries it takes on average, without a limit
-  expected_tries  => on(Chance, fn(p, 1(/)(p))),
+  expected_tries  => on(Chance, fn(p, 1(/, p))),
 
   claim(
     -- The chances add up to 1 for every p, here for 4 tries
     proof(p => Number, =(total_probability(successes(4, p)), 1)),
     proof(p => Number, =(
-      fold(+, 0, cat(lmap(fn(k, success_at(p, k)), [1, 2, 3, 4]), [pow(1(-)(p), 4)])),
+      fold(+, 0, cat(lmap(fn(k, success_at(p, k)), [1, 2, 3, 4]), [pow(1(-, p), 4)])),
       1
     )),
 
     -- On average n tries give n * p successes, with variance n * p * (1 - p),
     -- here for 4 tries
-    proof(p => Number, =(expectation(successes(4, p)), 4(*)(p))),
-    proof(p => Number, =(distribution_variance(successes(4, p)), 4(*)(p)(*)(1(-)(p)))),
+    proof(p => Number, =(expectation(successes(4, p)), 4(*, p))),
+    proof(p => Number, =(distribution_variance(successes(4, p)), 4(*, p)(*, 1(-, p)))),
 
     -- Why 1/p: the first try always counts, and with chance 1 - p everything
     -- starts again.
     proof(p => Chance,
-      =(expected_tries(p), 1(+)(1(-)(p)(*)(expected_tries(p))))),
+      =(expected_tries(p), 1(+, 1(-, p)(*, expected_tries(p))))),
 
     export(
       binomial,

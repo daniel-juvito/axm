@@ -6,7 +6,7 @@ axm is a programming language, a type system, and a proof assistant — all unif
 
 > *What if `1` and `+` are both functions?*
 
-From `1(+)(2) = 3`, by following the logic of one idea to its conclusion, the entire language emerged — without ever deciding anything. Everything followed.
+From `1(+, 2) = 3`, by following the logic of one idea to its conclusion, the entire language emerged — without ever deciding anything. Everything followed.
 
 ---
 
@@ -46,37 +46,47 @@ Values, operators, types, proofs, programs — all the same thing viewed from di
 Every value is callable. The universal pattern is:
 
 ```
-x(op)(args...)
+x(op, args...)
 ```
 
-`x` is the **seed**, `op` is the **operator**, `args` are folded over `op` starting from `x`.
+`x` is the **seed**, `op` is the **operator**, `args` are folded over `op` starting from `x`. It is one call, so it gives its value at once:
 
 ```
-1(+)(2)       = 3    -- fold + over [2] starting from 1
-1(+)(2, 3)    = 6    -- fold + over [2,3] starting from 1
-1(+)()        = 1    -- empty fold returns the seed
+1(+, 2)       = 3    -- fold + over [2] starting from 1
+1(+, 2, 3)    = 6    -- fold + over [2,3] starting from 1
+10(-, 3, 2)   = 5    -- (10 - 3) - 2: the seed says where the fold starts
 ```
+
+Without arguments, `x(op)` is `op(x)`. For an operator such as `+` that is `x` itself, because `+(x)` is `x`. A function of one argument is called:
+
+```
+1(+)          = 1    -- +(1)
+1(neg)        = -1   -- neg(1)
+3(neg)(abs)   = 3    -- abs(neg(3)): read from the left
+```
+
+`1(neg, 2)` is an error, because `neg` does not combine two values.
 
 In this document `a  =  b` on a line says that both sides are equal. A program says that with `claim` (section 7). `name  =>  value` gives a name its value (section 5).
 
 Results are values. Values are functions. So results are functions — chains flow naturally:
 
 ```
-1(+)(2)(+)(3)     = 6
-1(+)(2)(*)(3)     = 9
-"a"(cat)("b")     = "ab"
+1(+, 2)(+, 3)     = 6
+1(+, 2)(*, 3)     = 9
+"a"(cat, "b")     = "ab"
 ```
 
 ### A Call Always Wins
 
-`x(y)` has one meaning for every `x`. If `x` is a function or a map, it is an ordinary call, `get(x, y)`, also when `y` is an operator. Types and sets are functions and maps too. Only when `x` is neither, as a number or a list is, does `x(op)` wait for arguments to fold:
+`x(y)` has one meaning for every `x`. If `x` is a function or a map, it is an ordinary call, `get(x, y)`, also when `y` is an operator or starts with one. Types and sets are functions and maps too. Only when `x` is neither, as a number or a list is, does `x(op, args...)` fold:
 
 ```
-1(+)(2)        =  3        -- 1 is not a function: +(1, 2)
-[1](cat)([2])  =  [1, 2]   -- a list is neither
-Number(×)      =  false    -- Number is a function: is × a Number? no
-fn(x, 7)(+)    =  7        -- called with +
-{1}(union)     =  false    -- a set is a function too: is union a member? no
+1(+, 2)            =  3        -- 1 is not a function: +(1, 2)
+[1](cat, [2])      =  [1, 2]   -- a list is neither
+Number(×)          =  false    -- Number is a function: is × a Number? no
+fn(x, 7)(+)        =  7        -- called with +
+{1}(union, {2})    =  false    -- a set is a function too: is (union, {2}) a member? no
 ```
 
 So an operator on functions, types, sets or maps is written in front, or between them without brackets (section 3):
@@ -88,7 +98,7 @@ union({1}, {2})    =  {1, 2}
 <(Even, Number)    =  true
 ```
 
-`neg(.)(abs)` is not a composition. It is `neg(.)`, an error because `.` is not a number, and the result would then be called with `abs`. An effect is a map as well (section 13): write `effect(e1, e2)`, or `e1 effect e2`.
+`neg(., abs)` is not a composition. It is the call `neg((., abs))`, an error because `(., abs)` is not a number. An effect is a map as well (section 13): write `effect(e1, e2)`, or `e1 effect e2`.
 
 ### An Argument List is a Tuple
 
@@ -108,11 +118,11 @@ fst(divmod(7, 2))    =  3
 fn(p, p)(1, 2)       =  (1, 2)
 ```
 
-**Careful with tuples as seeds.** In `x(op)(args...)` a tuple on the right is always the argument list, never one operand:
+**Tuples as operands.** In `x(op, args...)` the operands are what stands after `op`, each as it is. A tuple there is one operand:
 
 ```
-(1,2)(=)((1,2))      =  false    -- compares (1,2) with 1 and with 2
-=((1,2), (1,2))      =  true     -- compares (1,2) with (1,2)
+(1,2)(=, (1,2))      =  true     -- compares (1,2) with (1,2)
+(1,2)(=, 1, 2)       =  false    -- compares (1,2) with 1 and with 2
 ```
 
 ---
@@ -122,7 +132,7 @@ fn(p, p)(1, 2)       =  (1, 2)
 axm is **eager by default** — values are evaluated in topological dependency order. Bindings (section 5) are simultaneous declarations, not sequential steps:
 
 ```
-x  => y(+)(1)    -- x depends on y
+x  => y(+, 1)    -- x depends on y
 y  => 2          -- y declared after x, but that is fine
 ```
 
@@ -131,7 +141,7 @@ The compiler builds a dependency graph and evaluates in the correct order. Circu
 **Map values are lazy.** Building a map evaluates its keys at once. A value is evaluated the first time it is looked up, then cached:
 
 ```
-m  => map((1, "one"), (2, 1(/)(0)))    -- fine: nothing has asked for key 2
+m  => map((1, "one"), (2, 1(/, 0)))    -- fine: nothing has asked for key 2
 get(m, 1)  =  "one"
 get(m, 2)    -- ERROR: division by zero
 ```
@@ -141,9 +151,9 @@ This is why a branch of a pattern match that is not taken never runs.
 **`and` and `or` stop early.** They evaluate their arguments from the left. `and` stops at the first `false`, `or` at the first `true`, and the arguments after that are never evaluated:
 
 ```
-and(false, 1(/)(0))    =  false
-or(true, 1(/)(0))      =  true
-false(and)(1(/)(0))    =  false
+and(false, 1(/, 0))    =  false
+or(true, 1(/, 0))      =  true
+false(and, 1(/, 0))    =  false
 ```
 
 **`defer` suspends evaluation explicitly:**
@@ -172,17 +182,17 @@ This works because `lmap` defers its own tail (section 12).
 unless   => fn((c, defer(a), defer(b)), if(c, b, a))
 implies  => fn((p, defer(q)), if(p, q, true))
 
-unless(true, 1(/)(0), 5)      =  5
-implies(false, 1(/)(0) = 1)   =  true
-unless(false, 1(/)(0), 5)     -- ERROR: division by zero
+unless(true, 1(/, 0), 5)      =  5
+implies(false, 1(/, 0) = 1)   =  true
+unless(false, 1(/, 0), 5)     -- ERROR: division by zero
 ```
 
 So a program can have its own functions that work like `if`, `and` and `or`. The checker follows such a function in the place of its call, so in `unless(x = 0, 1/x, 0)` it knows that `x` is not 0 in `1/x`. If the function calls itself, the checker follows it as any other function and knows less.
 
-- Only an argument that is written in the call can wait. In `p => (true, 1, 1(/)(0))` and `unless(p)`, the tuple `p` is computed first. `and` and `or` do the same.
+- Only an argument that is written in the call can wait. In `p => (true, 1, 1(/, 0))` and `unless(p)`, the tuple `p` is computed first. `and` and `or` do the same.
 - A function that passes its argument on needs the mark too: `fn((c, a, b), unless(c, a, b))` computes `a` and `b` before it calls `unless`.
 - After a claim such as `Monoid(T, op, e)`, `op(a, b, c)` is `op(op(a, b), c)`, so `c` may be left out as well.
-- `=` cannot decide whether such a function is equal to another function. `fn(defer(a), true)(1(/)(0))` is `true`, and `fn(a, true)(1(/)(0))` is an error, so the two are not the same, although they agree on all values.
+- `=` cannot decide whether such a function is equal to another function. `fn(defer(a), true)(1(/, 0))` is `true`, and `fn(a, true)(1(/, 0))` is an error, so the two are not the same, although they agree on all values.
 
 ---
 
@@ -243,8 +253,8 @@ union(map(("debug", false)), map(("debug", true)))("debug")  =  true
 
 ```
 -(10, 3)       =  7
-10(-)(3)       =  7
-10(-)(3, 2)    =  5    -- the calling convention folds from the seed
+10(-, 3)       =  7
+10(-, 3, 2)    =  5    -- the calling convention folds from the seed
 -(3)                   -- ERROR: needs two arguments, use neg(3)
 ```
 
@@ -310,7 +320,7 @@ There is no precedence. Two different operators next to each other are an error,
 
 A call binds tighter, so `f(x) + g(y)` is `+(f(x), g(y))`. A pair binds less tight, so `x => 1 + 2` gives `x` the value 3.
 
-`n -1` is an error, because `-1` is a number. Write `n - 1`. `x(op)(y)` is read from the left and stays as it is. If its operator computes a value, it needs brackets next to an infix operator that does so too, as in `2 * (3(+)(1))`, because `2 * 3(+)(1)` looks as if the multiplication came first.
+`n -1` is an error, because `-1` is a number. Write `n - 1`. `x(op, y)` is a call, so it binds tighter too: `2 * 3(+, 1)` is `*(2, 3(+, 1))`, which is 8. Brackets around it are allowed but not needed.
 
 All values of a chain are evaluated first, as for any call. Only `and` and `or` stop early.
 
@@ -348,10 +358,10 @@ Overloading is a map of domain pairs to implementations. Calling `op(x,y)` uses 
 An ordinary function needs no proof. It can be called, and used in a chain, because a chain is a series of calls from the left:
 
 ```
-max  => fn((x,y), get(map((true, x), (false, y)), x(>)(y)))
+max  => fn((x,y), get(map((true, x), (false, y)), x(>, y)))
 
 max(1, 3)          =  3
-1(max)(3)(max)(2)  =  3
+1(max, 3)(max, 2)  =  3
 ```
 
 An operator is an ordinary function too. What makes `op(x, y, z)` meaningful is that `op` is associative: only then do `op(op(x,y),z)` and `op(x,op(y,z))` agree. For `-` they do not: `(10 - 3) - 2` is 5 and `10 - (3 - 2)` is 9. So a function of two arguments accepts more than two only if the program claims that it is associative. The claim says for which type `T`, and names a structure (section 15):
@@ -386,7 +396,7 @@ A claim that the checker cannot prove by itself needs a proof from the program, 
 
 For a claim `Transitive(T, op)` it is the same, with `and(op(x, y), op(y, z))` in place of the fold. A function that is claimed to be both has two meanings with three arguments, so there that is an error. Equality of Booleans is an example: `=(=(false, true), false)` is `true`, but the three values are not equal.
 
-`x op y op z` means the same. The other forms need no claim. `op(x, y)` and `x op y` are a plain call, and `x(op)(y)(op)(z)` and `x(op)(y, z)` say themselves that they are read from the left. They are for values that are not functions or maps (section 1).
+`x op y op z` means the same. The other forms need no claim. `op(x, y)` and `x op y` are a plain call, and `x(op, y)(op, z)` and `x(op, y, z)` say themselves that they are read from the left. They are for values that are not functions or maps (section 1).
 
 **`op()`** is the identity `e` that a claim such as `Monoid(T, op, e)` gives, just as `+()` is 0. Without such a claim it is an error, because `op` takes two arguments. An operation can be a monoid on several types. If the claims then give different identities, `op()` is an error, because it does not say which type is meant. A function of one parameter takes `()` like any other value, so there `op()` stays a plain call.
 
@@ -479,8 +489,8 @@ Bindings are immutable declarations of simultaneous truth — not sequential ass
 
 ```
 x  => 1
-y  => x(+)(1)    -- y = 2
-z  => y(*)(x)    -- z = 2
+y  => x(+, 1)    -- y = 2
+z  => y(*, x)    -- z = 2
 ```
 
 These three lines are not steps. They are simultaneous facts. Order does not matter.
@@ -488,7 +498,7 @@ These three lines are not steps. They are simultaneous facts. Order does not mat
 `name  =>  value` binds a name. Lines like these can be typed in a session, one after the other. In a file they are the entries of one `let` (section 7), with the expression that they are for at the end:
 
 ```
-let(x => 1, y => x(+)(1), z => y(*)(x), z)  =  2
+let(x => 1, y => x(+, 1), z => y(*, x), z)  =  2
 ```
 
 `=` does not bind anything, because it is a function that compares. So `x = 1` is an error. The arrow makes a pair, `(x, 1)` (section 7).
@@ -567,7 +577,7 @@ char(n)    =  the character with the number n   (needs a code point, see section
 
 ```
 show(27)                      =  "27"
-show(-1(/)(3))                =  "-1/3"
+show(-1(/, 3))                =  "-1/3"
 show([1, 2, 3])               =  "[1, 2, 3]"
 cat("n = ", show(27))         =  "n = 27"
 "n = " ++ show(27) ++ "!"     =  "n = 27!"
@@ -596,8 +606,8 @@ on(A, f)  =  f, but only for members of A     -- in mathematics f|A, the restric
 `on(A, f)(x)` is `f(x)` if `x` is in `A`, and an error if it is not. `A` is a type or a set. This is how a function says what it needs from its argument:
 
 ```
-Positive  => fn(x, and(Number(x), x(>)(0)))
-inverted  => on(Positive, fn(x, 1(/)(x)))
+Positive  => fn(x, and(Number(x), x(>, 0)))
+inverted  => on(Positive, fn(x, 1(/, x)))
 
 inverted(4)     =  1/4
 inverted(0)     -- ERROR: Number 0 is not in the domain
@@ -709,19 +719,19 @@ fn((), body)           -- function of no arguments
 `fn` makes a function and gives it no name. `let` gives names to values inside an expression, and then the expression they are for:
 
 ```
-let((x, 5), x(*)(x))                        =  25
-let((x, 2), (y, x(+)(1)), x(*)(y))          =  6
-let(((q, r), divmod(27, 10)), q(+)(r))    =  9       -- a tuple, taken apart
+let((x, 5), x(*, x))                        =  25
+let((x, 2), (y, x(+, 1)), x(*, y))          =  6
+let(((q, r), divmod(27, 10)), q(+, r))    =  9       -- a tuple, taken apart
 ```
 
 All names of one `let` see each other (section 5). They are simultaneous facts, so their order does not matter, and functions can call themselves and each other:
 
 ```
-let((y, x(+)(1)), (x, 2), y)                =  3
+let((y, x(+, 1)), (x, 2), y)                =  3
 
 let(
-  (even,  fn(n, if(=(n, 0), true, odd(n(-)(1))))),
-  (odd,   fn(n, if(=(n, 0), false, even(n(-)(1))))),
+  (even,  fn(n, if(=(n, 0), true, odd(n(-, 1))))),
+  (odd,   fn(n, if(=(n, 0), false, even(n(-, 1))))),
   even(10)
 )
 ```
@@ -736,8 +746,8 @@ Names from a file are bound with `import` (section 14).
 
 Four rules hold for the names:
 
-- Every value is evaluated once, before the body, even if the body does not use it. `let((x, 1(/)(0)), 5)` is an error. `let((x, defer(1(/)(0))), 5)` is `5`.
-- A value that needs itself is an error: `let((x, x(+)(1)), x)` is a circular dependency, also if there is an `x` outside.
+- Every value is evaluated once, before the body, even if the body does not use it. `let((x, 1(/, 0)), 5)` is an error. `let((x, defer(1(/, 0))), 5)` is `5`.
+- A value that needs itself is an error: `let((x, x(+, 1)), x)` is a circular dependency, also if there is an `x` outside.
 - A name that is bound twice needs equal values, so `let((x, 1), (x, 2), x)` is an error. A name from a tuple can be bound only once.
 - The names exist only inside the `let`. There they hide the same names from outside.
 
@@ -747,7 +757,7 @@ Four rules hold for the names:
 
 ```
 =(1 => "one", (1, "one"))  =  true
-let(x => 2, y => x(+)(1), x(*)(y))  =  6
+let(x => 2, y => x(+, 1), x(*, y))  =  6
 map(1 => "one", _ => "other")(5)  =  "other"
 1 => 2 => 3    -- ERROR: (1 => 2) => 3 and 1 => (2 => 3) are different pairs
 ```
@@ -762,7 +772,7 @@ It says nothing about functions. The set of functions from `A` to `B` is written
 
 ```
 let(
-  (max, fn((x,y), if(x(>)(y), x, y))),
+  (max, fn((x,y), if(x(>, y), x, y))),
   claim(
     Semigroup(Number, max),
     =(max(1, 3), 3),
@@ -853,7 +863,7 @@ Any       => fn(_, true)
 
 ```
 Integer(3)              =  true
-Integer(1(/)(2))        =  false
+Integer(1(/, 2))        =  false
 <(Integer, Number)      =  true
 sub(Char, Number)       =  false
 ```
@@ -863,27 +873,27 @@ There is one Char for every Unicode scalar value: a whole number from 0 to 11141
 ```
 code('H')      =  72
 char(72)       =  'H'
-'H'(=)(72)     =  false
+'H'(=, 72)     =  false
 Char('a')      =  true
 Char(97)       =  false
 Char("a")      =  false    -- a List; 'a' is a Char
 ```
 
-`char(-1)` and `char(55296)` are errors, because no character has that number. The checker knows that `code(c)` is the number of a character, so `char(code(c))` needs no proof, and it gives a warning for `char(code(c)(+)(1))`.
+`char(-1)` and `char(55296)` are errors, because no character has that number. The checker knows that `code(c)` is the number of a character, so `char(code(c))` needs no proof, and it gives a warning for `char(code(c)(+, 1))`.
 
 Chars have the order of their codes, and the difference of two Chars is a whole number:
 
 ```
-'a'(<)('b')      =  true
-'c'(-)('a')      =  2
-'a'(-)('c')      =  -2
-'c'(-)(1)        -- ERROR: not defined for a Char and a Number
+'a'(<, 'b')      =  true
+'c'(-, 'a')      =  2
+'a'(-, 'c')      =  -2
+'c'(-, 1)        -- ERROR: not defined for a Char and a Number
 ```
 
 There is no other arithmetic on Chars. To get from one Char to another, go through `code`:
 
 ```
-upper  => fn(c, let((n, code(c)), if(and(n(>)(96), n(<)(123)), char(n(-)(32)), c)))
+upper  => fn(c, let((n, code(c)), if(and(n(>, 96), n(<, 123)), char(n(-, 32)), c)))
 
 lmap(upper, "Hi!")  =  "HI!"
 ```
@@ -947,8 +957,8 @@ A function written in Axm can ask its argument directly, as in `T(x)`, and accep
 A Number is an exact fraction, never a rounded one. Rounding would break associativity, and `+` and `*` would no longer be monoids:
 
 ```
-1(/)(3)(*)(3)    =  1
-0.1(+)(0.2)      =  0.3
+1(/, 3)(*, 3)    =  1
+0.1(+, 0.2)      =  0.3
 ```
 
 ### Type Algebra — Free from Set Operations
@@ -1079,14 +1089,14 @@ A set is not equal to the same set written with `_` either. Both answer the same
 **Only for total functions.** A function that gives anything but `true` or `false` is not a type, so `=(neg, abs)` is still an error. So is a comparison with a function that is found to fail for some value. The second one here fails for `"a"`:
 
 ```
-=(fn(x, and(Number(x), x(>)(0))), fn(x, and(x(>)(0), Number(x))))    -- ERROR: cannot decide
+=(fn(x, and(Number(x), x(>, 0))), fn(x, and(x(>, 0), Number(x))))    -- ERROR: cannot decide
 ```
 
 For `true` it must follow from the definitions of both that they answer every value. Here `B` has the same members as `A`, but `B(1000003)` is a division by zero:
 
 ```
 A => fn(x, and(Number(x), ≠(x, 1000003)))
-B => fn(x, and(Number(x), 1(/)(x(-)(1000003))(≠)(0), ≠(x, 1000003)))
+B => fn(x, and(Number(x), 1(/, x(-, 1000003))(≠, 0), ≠(x, 1000003)))
 
 =(A, B)    -- ERROR: cannot decide
 ```
@@ -1122,8 +1132,8 @@ A program is checked before it runs. There are three answers:
 A rejected program really fails: running it anyway gives the same error, unless something else, such as a missing file, fails first. So code that may never run is not a reason to reject:
 
 ```
-map((1, "one"), (2, 1(+)(true)))(1)    -- warning: key 2 cannot be evaluated, but nobody asks for it
-map((1, "one"), (2, 1(+)(true)))(2)    -- rejected
+map((1, "one"), (2, 1(+, true)))(1)    -- warning: key 2 cannot be evaluated, but nobody asks for it
+map((1, "one"), (2, 1(+, true)))(2)    -- rejected
 ```
 
 There is no syntax for type annotations.
@@ -1134,7 +1144,7 @@ Some functions are only defined for part of their type:
 
 | Operation | Needs |
 |-----------|-------|
-| `x(/)(y)`, `div(x, y)`, `mod(x, y)`, `divmod(x, y)` | `y` is not zero |
+| `x(/, y)`, `div(x, y)`, `mod(x, y)`, `divmod(x, y)` | `y` is not zero |
 | `head(xs)`, `tail(xs)` | `xs` is not empty |
 | `get(M, k)` | `k ∈ domain(M)`, unless `M` is a set |
 | `on(A, f)(x)` | `x` is in `A` |
@@ -1147,16 +1157,16 @@ Some functions are only defined for part of their type:
 The checker proves this from the code around the call: from conditions, from the branches of a `get`, and from what functions such as `len` and `mod` return. With `s` the content of a file:
 
 ```
-if(=(len(s), 0), 0, 1(/)(len(s)))    -- passed: the divisor is not 0 in this branch
+if(=(len(s), 0), 0, 1(/, len(s)))    -- passed: the divisor is not 0 in this branch
 get(map(([], 0), (_, head(s))), s)       -- passed: s is not [] in this branch
-1(/)(len(s)(+)(1))                   -- passed: len(s) is never negative
-1(/)(len(s))                         -- warning: division by zero is possible
-1(/)(0)                              -- rejected
+1(/, len(s)(+, 1))                   -- passed: len(s) is never negative
+1(/, len(s))                         -- warning: division by zero is possible
+1(/, 0)                              -- rejected
 ```
 
-There are two kinds of needs in this table. That something is a structure, that `r` is an equivalence relation and that `f` can be lifted are laws. A law must be proven, by the checker or by a `proof` in the program (section 10), and without a proof the program is rejected. The others are about one value, as in a division. What is not proven there is a warning, not a rejection, because the program may work. The proof is asked for where a call is reached, with the values it gets there. `fn((x, y), x(/)(y))` alone gives no warning; a call that may pass zero does.
+There are two kinds of needs in this table. That something is a structure, that `r` is an equivalence relation and that `f` can be lifted are laws. A law must be proven, by the checker or by a `proof` in the program (section 10), and without a proof the program is rejected. The others are about one value, as in a division. What is not proven there is a warning, not a rejection, because the program may work. The proof is asked for where a call is reached, with the values it gets there. `fn((x, y), x(/, y))` alone gives no warning; a call that may pass zero does.
 
-Inside `f`, the checker uses that the argument of `on(A, f)` is in `A`. So `on(Positive, fn(x, 1(/)(x)))` never divides by zero, and a call that may pass 0 gets one warning, at the call.
+Inside `f`, the checker uses that the argument of `on(A, f)` is in `A`. So `on(Positive, fn(x, 1(/, x)))` never divides by zero, and a call that may pass 0 gets one warning, at the call.
 
 If a program passes, none of these operations fails when it runs. This does not cover modules read by `open` and values that depend on them, because the checker cannot see those files. It is not a proof that the program is free of other errors. Where the checker knows nothing about a value, it stays silent about wrong types. A long loop is followed step by step at first, and then with approximate values that cover all the rounds that are left. An error in one of those rounds is a warning, and so is an error after them:
 
@@ -1191,10 +1201,10 @@ Three rules cover everything:
 
 **Rule 1 — Seed must match an operator domain:**
 ```
-x(op)(args...)   requires   x : A and args : B for some (A, B) ∈ domain(op)
+x(op, args...)   requires   x : A and args : B for some (A, B) ∈ domain(op)
 ```
 
-This is for an `x` that is not a function or a map. For those, `x(op)` is a call (section 1).
+This is for an `x` that is not a function or a map. For those, `x(op, args...)` is a call (section 1).
 
 **Rule 2 — Composition requires what the call requires:**
 ```
@@ -1276,13 +1286,13 @@ A law is a type: a predicate that says something about its argument. That it hol
 
 ```
 Two  => fn(x, =(x, 2))
-Two(1(+)(1))  =  true        -- 1 + 1 is a member of Two
+Two(1(+, 1))  =  true        -- 1 + 1 is a member of Two
 
 sub(Bool, fn(x, =(or(x, false), x)))  =  true
 sub(Bool, fn(x, =(or(x, true), x)))   =  false    -- not for false
 ```
 
-A claim without a variable, such as `=(1(+)(1), 2)`, is a Boolean, and evaluating it decides it.
+A claim without a variable, such as `=(1(+, 1), 2)`, is a Boolean, and evaluating it decides it.
 
 ### Logic is Type Algebra
 
@@ -1365,14 +1375,14 @@ If `T` has numbers and a few other values, such as `union(Number, {(Inf)})`, the
 A law must have an answer for every value of `T`. If a part of it fails for some value, and `and` or `or` gets as far as that part, the law is not proven, even if the other parts would settle the answer:
 
 ```
-proof(x => Number, or(1(/)(x) = 0, true))    -- rejected, a gap: it is an error for 0
-proof(x => Number, or(true, 1(/)(x) = 0))    -- passed: 1/x is never evaluated
+proof(x => Number, or(1(/, x) = 0, true))    -- rejected, a gap: it is an error for 0
+proof(x => Number, or(true, 1(/, x) = 0))    -- passed: 1/x is never evaluated
 ```
 
 The same holds if the part that fails is inside another function whose definition is known. A type that is not known, such as a parameter, is taken to have an answer for every value:
 
 ```
-P => fn(x, 1(/)(x) = 0)
+P => fn(x, 1(/, x) = 0)
 
 proof(x => Number, or(P(x), true))    -- rejected, a gap: P(0) is an error
 ```
@@ -1382,7 +1392,7 @@ Trying some values and finding no counterexample is not a proof. It is a gap, no
 The values that are tried include those that the other claims of the same `claim` are about: the numbers, characters, texts and Booleans written there, tuples and lists of them, arithmetic on two such numbers, and names with such a value. So a law that contradicts a claim next to it is rejected, also when the checker would not have found the counterexample alone:
 
 ```
-P  => fn(x, ≠(x(*)(x)(*)(x), 27000000))    -- false for 300 only
+P  => fn(x, ≠(x(*, x)(*, x), 27000000))    -- false for 300 only
 
 claim(proof(x => Number, P(x)), 1)                     -- rejected, a gap
 claim(proof(x => Number, P(x)), =(P(300), false), 1)    -- rejected: the law does not hold for Number 300
@@ -1393,7 +1403,7 @@ The order of the two claims does not matter. The law is evaluated for such a val
 A `Number` can be a fraction, and a law can hold for whole numbers only. What is proven for all of `Number` holds for whole numbers too. Some laws need the numbers to be whole:
 
 ```
-law  => fn((x,y), or(not(x(<)(y)), not(y(<)(x(+)(1)))))    -- nothing between x and x + 1
+law  => fn((x,y), or(not(x(<, y)), not(y(<, x(+, 1)))))    -- nothing between x and x + 1
 
 proof(x => ×(Integer, Integer), law(x))    -- passed
 proof(x => ×(Number, Number), law(x))      -- rejected: (0, 1/2)
@@ -1404,13 +1414,13 @@ proof(x => ×(Number, Number), law(x))      -- rejected: (0, 1/2)
 What `+`, `-`, `*` and division by a constant make out of numbers is a polynomial. Two polynomials are equal for all numbers only if they have the same coefficients, so such an equation can always be decided. The law is run once with variables in place of the numbers, and the two sides are compared:
 
 ```
-square  => fn(x, x(*)(x))
+square  => fn(x, x(*, x))
 
-proof((x => Number, y => Number, z => Number), =(x(*)(y(+)(z)), x(*)(y)(+)(x(*)(z))))      -- passed
-proof((x => Number, y => Number), =(square(x(+)(y)), square(x)(+)(square(y))))    -- rejected: not for (1, 2)
+proof((x => Number, y => Number, z => Number), =(x(*, y(+, z)), x(*, y)(+, x(*, z))))      -- passed
+proof((x => Number, y => Number), =(square(x(+, y)), square(x)(+, square(y))))    -- rejected: not for (1, 2)
 ```
 
-The functions that the law calls are followed, so a law about `square` is one about `x(*)(x)`. Equations can be joined with `and`, `or` and `not`. A type with only numbers in it works like `Number`: what holds for all numbers holds for these too. A counterexample has to be in the type.
+The functions that the law calls are followed, so a law about `square` is one about `x(*, x)`. Equations can be joined with `and`, `or` and `not`. A type with only numbers in it works like `Number`: what holds for all numbers holds for these too. A counterexample has to be in the type.
 
 Very large polynomials are not followed: those of a degree above 32 or with more than 500 terms. These leave a gap, unless a counterexample is found.
 
@@ -1419,13 +1429,13 @@ Very large polynomials are not followed: those of a degree above 32 or with more
 Where a law compares two numbers, or has an `if` on them, it is followed for each answer that the comparison can have. In each case the earlier answers are known, so a case that contradicts itself is left out. For linear arithmetic this decides, on `Number` and on `Integer`:
 
 ```
-max  => fn((x,y), if(x(>)(y), x, y))
+max  => fn((x,y), if(x(>, y), x, y))
 
 proof((x => Number, y => Number, z => Number), =(max(max(x,y),z), max(x,max(y,z))))    -- passed
-proof((x => Number, y => Number), or(x(<)(y), y(<)(x)))                             -- rejected: not for (0, 0)
+proof((x => Number, y => Number), or(x(<, y), y(<, x)))                             -- rejected: not for (0, 0)
 ```
 
-What a type says about its numbers counts too: `x(+)(y)` is positive if `x` and `y` are, and even if both are even.
+What a type says about its numbers counts too: `x(+, y)` is positive if `x` and `y` are, and even if both are even.
 
 `div(x, n)` and `mod(x, n)` with a constant `n` belong to linear arithmetic. The quotient is a whole number `q`, and `mod(x, n)` is `x - n * q`, which is at least 0 and less than `abs(n)`. So these are proven too:
 
@@ -1434,27 +1444,27 @@ Odd  => fn(x, and(Number(x), =(mod(x,2), 1)))
 
 proof(x => Integer, or(Even(x), Odd(x)))    -- passed
 proof(x => Number, or(Even(x), Odd(x)))     -- rejected: not for 1/2
-Semigroup(Integer, fn((x,y), mod(x(+)(y), 5)))    =  true
+Semigroup(Integer, fn((x,y), mod(x(+, y), 5)))    =  true
 ```
 
-A product is 0 if one of its factors is, and its sign follows from theirs. So it is proven that `x(*)(x)` is never negative.
+A product is 0 if one of its factors is, and its sign follows from theirs. So it is proven that `x(*, x)` is never negative.
 
 A sum of squares is never negative either, and it is 0 only if every square is. In a comparison of degree 2 the checker finds the squares itself, by completing them, as in `x² + x + 1 = (x + 1/2)² + 3/4`:
 
 ```
-proof(x => Number, +(x(*)(x), x, 1)(>)(0))                                     -- passed
-proof((a => Number, b => Number), not(*(2, a, b)(>)(a(*)(a)(+)(b(*)(b)))))     -- passed: a² + b² - 2ab = (a - b)²
-proof(x => Number, x(-)(1(/)(3))(*)(x(-)(1(/)(3)))(>)(0))                      -- rejected: not for 1/3
+proof(x => Number, +(x(*, x), x, 1)(>, 0))                                     -- passed
+proof((a => Number, b => Number), not(*(2, a, b)(>, a(*, a)(+, b(*, b)))))     -- passed: a² + b² - 2ab = (a - b)²
+proof(x => Number, x(-, 1(/, 3))(*, x(-, 1(/, 3)))(>, 0))                      -- rejected: not for 1/3
 ```
 
-Apart from that, a product of two variables is taken as a number about which nothing is known: `x(*)(y)(<)(x(*)(y)(+)(1))` is proven, but that `*(x, x, x, x)(+)(1)` is positive is not, because its degree is 4. That `x(*)(x)` is never 2 is not proven either: it is true because no fraction is the root of 2, and not because of squares. Each comparison is looked at on its own, and a law with too many cases is not proven. These leave a gap.
+Apart from that, a product of two variables is taken as a number about which nothing is known: `x(*, y)(<, x(*, y)(+, 1))` is proven, but that `*(x, x, x, x)(+, 1)` is positive is not, because its degree is 4. That `x(*, x)` is never 2 is not proven either: it is true because no fraction is the root of 2, and not because of squares. Each comparison is looked at on its own, and a law with too many cases is not proven. These leave a gap.
 
 A division is followed where the divisor is known not to be 0. To compare, the fractions are cleared first, so `x + 1/x < 2` becomes `x² + 1 < 2x` for a positive `x`:
 
 ```
-proof(x => Number, or(=(x, 0), =(x(/)(x), 1)))                          -- passed
-proof(x => Number, 1(/)(x(*)(x)(+)(1))(>)(0))                           -- passed
-proof(x => Number, or(not(x(>)(0)), not(x(+)(1(/)(x))(<)(2))))          -- passed
+proof(x => Number, or(=(x, 0), =(x(/, x), 1)))                          -- passed
+proof(x => Number, 1(/, x(*, x)(+, 1))(>, 0))                           -- passed
+proof(x => Number, or(not(x(>, 0)), not(x(+, 1(/, x))(<, 2))))          -- passed
 ```
 
 ### Laws about Types with Other Values
@@ -1464,15 +1474,15 @@ A type can have a few values next to its numbers, as `Extended` in section 3 doe
 ```
 Inf   => map(("inf", ()))
 Up    => union(Number, {(Inf)})
-near  => fn((x,y), if(=(x, Inf), y, if(=(y, Inf), x, if(x(<)(y), x, y))))
-plus  => fn((x,y), if(or(=(x, Inf), =(y, Inf)), Inf, x(+)(y)))
+near  => fn((x,y), if(=(x, Inf), y, if(=(y, Inf), x, if(x(<, y), x, y))))
+plus  => fn((x,y), if(or(=(x, Inf), =(y, Inf)), Inf, x(+, y)))
 
 proof(x => Up, =(near(x, Inf), x))    -- passed
 proof(x => Up, =(plus(x, 1), x))      -- rejected: it holds for Inf, but not for 0
 Semiring(Up, near, Inf, plus, 0)  =  true
 ```
 
-The law must have an answer for each value. `x(+)(0)` is an error if `x` is `Inf`, so `proof(x => Up, =(x(+)(0), x))` has a gap. For several variables every combination is looked at, up to 100. If there are more, the law is not proven, unless it follows without looking at them one by one.
+The law must have an answer for each value. `x(+, 0)` is an error if `x` is `Inf`, so `proof(x => Up, =(x(+, 0), x))` has a gap. For several variables every combination is looked at, up to 100. If there are more, the law is not proven, unless it follows without looking at them one by one.
 
 ### Laws about Lists
 
@@ -1794,8 +1804,8 @@ sub(Pairs(Integer), Pairs(Number))  =  true
 
 →(Number, Number)(neg)                             =  true
 →(Number, Bool)(neg)                               =  false
-→(Number, Number)(fn(x, 1(/)(x)))                  =  false    -- there is no 1/0
-→(diff(Number, {0}), Number)(fn(x, 1(/)(x)))       =  true
+→(Number, Number)(fn(x, 1(/, x)))                  =  false    -- there is no 1/0
+→(diff(Number, {0}), Number)(fn(x, 1(/, x)))       =  true
 →(×(Number, Number), Number)(+)                    =  true
 ```
 
@@ -1920,10 +1930,10 @@ Both forms are valid:
 
 ```
 -- using if
-if(=(n,0), 1, n(*)(fact(n(-)(1))))
+if(=(n,0), 1, n(*, fact(n(-, 1))))
 
 -- using get/map
-get(map((0, 1), (_, n(*)(fact(n(-)(1))))), n)
+get(map((0, 1), (_, n(*, fact(n(-, 1))))), n)
 ```
 
 ### Structural Match
@@ -1935,7 +1945,7 @@ Match on shape using `get`, then bind sub-parts with `let`:
 get(map(([], "empty"), (_, "non-empty")), xs)
 
 -- bind sub-parts
-let(h => head(xs), t => tail(xs), h(+)(len(t)))
+let(h => head(xs), t => tail(xs), h(+, len(t)))
 ```
 
 ### Type Membership Match
@@ -1975,13 +1985,13 @@ Direct recursive bindings are sugar over `fix`:
 -- sugar (preferred)
 fact  => fn(n, get(map(
            (0,  1),
-           (_,  n(*)(fact(n(-)(1))))
+           (_,  n(*, fact(n(-, 1))))
          ), n))
 
 -- desugared
 fact  => fix(fn(self, fn(n, get(map(
            (0,  1),
-           (_,  n(*)(self(n(-)(1))))
+           (_,  n(*, self(n(-, 1))))
          ), n))))
 ```
 
@@ -1990,7 +2000,7 @@ fact  => fix(fn(self, fn(n, get(map(
 A call in tail position can repeat without a limit. Any other call waits until the call inside it gives a value, and a million calls may wait at the same time:
 
 ```
-sum_to  => fn(n, if(=(n, 0), 0, n(+)(sum_to(pred(n)))))
+sum_to  => fn(n, if(=(n, 0), 0, n(+, sum_to(pred(n)))))
 sum_to(100000)  =  5000050000
 ```
 
@@ -2000,7 +2010,7 @@ More than that is an error, because the usual cause is a missing base case.
 
 An error after a call is only certain if the call ends. The checker proves this when some argument gets smaller with every call and cannot do so forever:
 
-- a number that goes down to a bound, or up to one: `n(-)(1)` where `n` is above 0, `div(n, 2)`, `mod(a, b)`
+- a number that goes down to a bound, or up to one: `n(-, 1)` where `n` is above 0, `div(n, 2)`, `mod(a, b)`
 - a finite list that loses elements: `tail(xs)`
 
 This also works for functions that call each other, and for several arguments that take turns:
@@ -2013,7 +2023,7 @@ After recursion that ends, a certain error is rejected, however long the recursi
 
 ```
 count  => fn(n, if(=(n, 0), "done", count(pred(n))))
-[count(200000), 1(+)(true)]    -- rejected
+[count(200000), 1(+, true)]    -- rejected
 ```
 
 Recursion for which this is not proven is allowed and gives no warning, because an infinite list or a loop of effects need not end. An error after it is a warning at most. `fact(-1)` never reaches 0, so nothing is proven about it.
@@ -2154,7 +2164,7 @@ Running an effect takes constant stack space, however long the sequence is. A lo
 ```
 countdown  => fn(n, if(=(n, 0),
                 ok(()),
-                effect(log(n), defer(countdown(n(-)(1))))
+                effect(log(n), defer(countdown(n(-, 1))))
               ))
 ```
 
@@ -2227,7 +2237,7 @@ match  => fn((m, r), m(tag(r))(r(tag(r))))
 result  => safe_div(10, 0)
 
 match(map(
-  ("ok",        fn(v,   v(+)(1))),
+  ("ok",        fn(v,   v(+, 1))),
   ("err",       fn(msg, log(msg))),
   ("deferred",  fn(f,   force(f)))
 ), result)
@@ -2265,7 +2275,7 @@ effect(
 ```
 safe_div  => fn((x, y), if(=(y, 0),
                err("division by zero"),
-               ok(x(/)(y))
+               ok(x(/, y))
              ))
 ```
 
@@ -2291,8 +2301,8 @@ A file has one expression and nothing else. Its value is the value of the file, 
 ```
 -- lib/numbers.axm
 let(
-  max    =>  fn((x, y), if(x(>)(y), x, y)),
-  twice  =>  fn(x, max(x, x)(+)(x)),
+  max    =>  fn((x, y), if(x(>, y), x, y)),
+  twice  =>  fn(x, max(x, x)(+, x)),
 
   claim(
     Semigroup(Number, max),
@@ -2357,9 +2367,9 @@ A function that does not take a list of texts, such as `lib/power.axm`, is a lib
 
 ```
 Math  => let(
-           double  =>  fn(x, x(*)(2)),
-           square  =>  fn(x, x(*)(x)),
-           inc     =>  fn(x, x(+)(1)),
+           double  =>  fn(x, x(*, 2)),
+           square  =>  fn(x, x(*, x)),
+           inc     =>  fn(x, x(+, 1)),
            export(double, square, inc)
          )
 ```
@@ -2657,8 +2667,8 @@ The complex numbers are a Field too. `a + bi` is the pair `(a, b)`, and only `(0
 
 ```
 C      => ×(Number, Number)
-cplus  => fn((x, y), let((a, b) => x, (c, d) => y, (a(+)(c), b(+)(d))))
-cmul   => fn((x, y), let((a, b) => x, (c, d) => y, (a(*)(c)(-)(b(*)(d)), a(*)(d)(+)(b(*)(c)))))
+cplus  => fn((x, y), let((a, b) => x, (c, d) => y, (a(+, c), b(+, d))))
+cmul   => fn((x, y), let((a, b) => x, (c, d) => y, (a(*, c)(-, b(*, d)), a(*, d)(+, b(*, c)))))
 
 Field(C, cplus, (0, 0), cmul, (1, 0))  =  true     -- passed
 ```
@@ -2667,8 +2677,8 @@ Pairs of numbers, added and scaled part by part, are a vector space over the num
 
 ```
 V      => ×(Number, Number)
-plus   => fn((p, q), (fst(p)(+)(fst(q)), snd(p)(+)(snd(q))))
-scale  => fn((r, p), (r(*)(fst(p)), r(*)(snd(p))))
+plus   => fn((p, q), (fst(p)(+, fst(q)), snd(p)(+, snd(q))))
+scale  => fn((r, p), (r(*, fst(p)), r(*, snd(p))))
 
 VectorSpace((V, plus, (0, 0)), (Number, +, 0, *, 1), scale)   =  true
 Module((V, plus, (0, 0)), (Integer, +, 0, *, 1), scale)       =  true
@@ -2687,7 +2697,7 @@ A generic algorithm is a function from a structure to a function. With `on` (sec
 total  => on(Monoid, fn((S, op, e), fn(xs, fold(op, e, xs))))
 power  => on(Monoid, fn((S, op, e), fn((x, n), get(map(
             (0,  e),
-            (_,  op(x, power(S, op, e)(x, n(-)(1))))
+            (_,  op(x, power(S, op, e)(x, n(-, 1))))
           ), n))))
 
 total(Number, +, 0)([1, 2, 3])         =  6
@@ -2728,8 +2738,8 @@ solve  => on(Field, fn((S, add, zero, mul, one), fn((a, b),
 
 solve(Number, +, 0, *, 1)(3, 4)  =  3/4
 
-plus5   => fn((x, y), mod(x(+)(y), 5))
-times5  => fn((x, y), mod(x(*)(y), 5))
+plus5   => fn((x, y), mod(x(+, y), 5))
+times5  => fn((x, y), mod(x(*, y), 5))
 
 solve({0, 1, 2, 3, 4}, plus5, 0, times5, 1)(3, 4)  =  2    -- 2 * 4 = 8, and 8 mod 5 = 3
 ```
@@ -2737,7 +2747,7 @@ solve({0, 1, 2, 3, 4}, plus5, 0, times5, 1)(3, 4)  =  2    -- 2 * 4 = 8, and 8 m
 The checker uses the same solution in laws, for example that `solve` gives a solution:
 
 ```
-proof((a => Number, b => NonZero), =(solve(Number, +, 0, *, 1)(a, b)(*)(b), a))
+proof((a => Number, b => NonZero), =(solve(Number, +, 0, *, 1)(a, b)(*, b), a))
 ```
 
 ### Quotient Types
@@ -2916,7 +2926,7 @@ integral  => fn((S, add, zero, mul, one), sub(×(S, S), fn((x, y),
 
 proof(x => Field, integral(x))
 proof(x => Ring, integral(x))
--- ERROR: the law does not hold for the structure ({0, 1, 2, 3}, fn((x, y), mod(x(+)(y), 4)), 0, fn((x, y), mod(x(*)(y), 4)), 1)
+-- ERROR: the law does not hold for the structure ({0, 1, 2, 3}, fn((x, y), mod(x(+, y), 4)), 0, fn((x, y), mod(x(*, y), 4)), 1)
 ```
 
 Nothing is assumed about `1 + 1`: it is zero in the field of the numbers modulo 2. So a law that divides by it is not proven.
@@ -2938,7 +2948,7 @@ sum(cat, [[1], [2]])     =  [1, 2]
 sum(=, [2, 2, 2])        -- ERROR: = is a relation, not a monoid
 sum(-, [3, 2])           -- ERROR: - has no identity element
 
-max  => fn((x, y), if(x(>)(y), x, y))
+max  => fn((x, y), if(x(>, y), x, y))
 Nat  => fn(x, and(Integer(x), not(<(x, 0))))
 
 Monoid(Nat, max, 0)  =  true
@@ -3078,7 +3088,7 @@ surjective  => fn((A, B, f, g), and(→(A, B)(f), →(B, A)(g),
 iso         => fn((A, B, f, g), and(surjective(A, B, f, g), surjective(B, A, g, f)))
 ```
 
-If `A` or `B` is of the form `→(C, D)`, its members are compared by their results, as above. With `double => fn(x, x(*)(2))` and `half => fn(x, x(/)(2))`:
+If `A` or `B` is of the form `→(C, D)`, its members are compared by their results, as above. With `double => fn(x, x(*, 2))` and `half => fn(x, x(/, 2))`:
 
 ```
 injective(Integer, Integer, double)         =  true
@@ -3086,7 +3096,7 @@ surjective(Integer, Even, double, half)     =  true
 iso(Integer, Even, double, half)            =  true
 iso({true, false}, {0, 1}, fn(b, if(b, 1, 0)), fn(n, =(n, 1)))  =  true
 
-injective(Number, Number, fn(x, x(*)(x)))   =  true    -- rejected: f gives the same for both parts of tuple (1, -1)
+injective(Number, Number, fn(x, x(*, x)))   =  true    -- rejected: f gives the same for both parts of tuple (1, -1)
 surjective(Integer, Integer, double, half)  =  true    -- rejected: g does not give a member of A for Number 1
 ```
 
@@ -3103,7 +3113,7 @@ proof((S, op, e) => Group, iso(S, S, inverse(S, op, e), inverse(S, op, e)))
 `Char` is isomorphic to the numbers that are the code of a character (section 8). The surrogates are not, so without the last condition the claim is not proven:
 
 ```
-Code  => fn(n, and(Integer(n), not(n(<)(0)), n(<)(1114112), or(n(<)(55296), n(>)(57343))))
+Code  => fn(n, and(Integer(n), not(n(<, 0)), n(<, 1114112), or(n(<, 55296), n(>, 57343))))
 
 iso(Char, Code, code, char)  =  true
 ```
@@ -3136,9 +3146,9 @@ A functor between two orders is a function that keeps the order. A functor betwe
 Add  => one_object(Number, +, 0)
 Mul  => one_object(Number, *, 1)
 
-Functor(Add, Add, fn(a, a), fn(x, x(*)(3)))  =  true     -- 3(x + y) = 3x + 3y
-Functor(Add, Add, fn(a, a), fn(x, x(+)(3)))  =  true     -- rejected: fmap does not keep the identity of tuple ()
-Functor(Mul, Mul, fn(a, a), fn(x, x(*)(x)))  =  true     -- (xy)² = x²y²
+Functor(Add, Add, fn(a, a), fn(x, x(*, 3)))  =  true     -- 3(x + y) = 3x + 3y
+Functor(Add, Add, fn(a, a), fn(x, x(+, 3)))  =  true     -- rejected: fmap does not keep the identity of tuple ()
+Functor(Mul, Mul, fn(a, a), fn(x, x(*, x)))  =  true     -- (xy)² = x²y²
 ```
 
 A functor from `Axm` to itself takes types to types and functions to functions. `fmap(f)` is a function again, so `fmap` takes one argument at a time. `Maybe` (section 13) is one:
@@ -3369,7 +3379,7 @@ id      =  .()               -- fn(x, x), and nothing else
 *~3-6 months, one developer. Delivers a working, usable language.*
 
 **Scope:**
-- Calling convention `x(op)(args...)` as foldl
+- Calling convention `x(op, args...)` as foldl
 - Infix `a op b`, and `a op b op c` for associative operators and transitive relations
 - Variadic monoid operators with built-in identity
 - Immutable bindings, topological evaluation order
@@ -3493,7 +3503,7 @@ It was derived from one question:
 
 > *What if `1` and `+` are both functions?*
 
-From `1(+)(2) = 3`, by following the logic of one idea to its natural conclusion, the entire language emerged — variadic operators, composition, immutable bindings, maps, sets, types, dependent types, proofs, effects, modules, algebraic structures, and category theory — without ever deciding anything.
+From `1(+, 2) = 3`, by following the logic of one idea to its natural conclusion, the entire language emerged — variadic operators, composition, immutable bindings, maps, sets, types, dependent types, proofs, effects, modules, algebraic structures, and category theory — without ever deciding anything.
 
 Everything followed.
 

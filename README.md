@@ -5,11 +5,11 @@
 axm ("axiom") is a small functional language derived from one question: what if `1` and `+` are both functions?
 
 ```
-1(+)(2, 3)              -- 6
+1(+, 2, 3)              -- 6
 ..(square, double)(3)   -- 18, given square and double
 
 let(
-  fact => fn(n, get(map(0 => 1, _ => n(*)(fact(n(-)(1)))), n)),
+  fact => fn(n, get(map(0 => 1, _ => n(*, fact(n(-, 1)))), n)),
   fact(5)               -- 120
 )
 ```

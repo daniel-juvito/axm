@@ -45,20 +45,20 @@ let derived ?(defs = "") src = accept defs src
 
 (* Definitions, themselves quoted from the spec. *)
 let math = {|Math  =>  let(
-           double  =>  fn(x, x(*)(2)),
-           square  =>  fn(x, x(*)(x)),
-           inc     =>  fn(x, x(+)(1)),
+           double  =>  fn(x, x(*, 2)),
+           square  =>  fn(x, x(*, x)),
+           inc     =>  fn(x, x(+, 1)),
            export(double, square, inc)
          )|}
-let max = "max  =>  fn((x,y), get(map((true, x), (false, y)), x(>)(y)))"
+let max = "max  =>  fn((x,y), get(map((true, x), (false, y)), x(>, y)))"
 let naturals = "naturals  =>  cat([0], defer(lmap(inc, naturals)))"
 let fact = {|fact  =>  fn(n, get(map(
            (0,  1),
-           (_,  n(*)(fact(n(-)(1))))
+           (_,  n(*, fact(n(-, 1))))
          ), n))|}
 let fact_fix = {|fact  =>  fix(fn(self, fn(n, get(map(
            (0,  1),
-           (_,  n(*)(self(n(-)(1))))
+           (_,  n(*, self(n(-, 1))))
          ), n))))|}
 let lmap = {|lmap  =>  fn((f,xs), get(map(
            ([],  []),
@@ -143,50 +143,53 @@ let () =
   List.iter quoted [ math; max; naturals; fact; fact_fix; lmap; filter ];
 
   (* The five asked for by name. *)
-  derived "1(+)(2, 3) = 6";
-  holds "1(+)(2)(*)(3) = 9";
+  derived "1(+, 2, 3) = 6";
+  holds "1(+, 2)(*, 3) = 9";
   derived "+() = 0";
   derived ~defs:names "..(square, double, inc)(3) = 19";
   derived ~defs:fact "fact(3) = 6";
 
   (* 1. Calling convention *)
-  holds "1(+)(2) = 3";
-  holds "1(+)(2, 3) = 6";
-  holds "1(+)() = 1";
-  holds "1(+)(2)(+)(3) = 6";
-  holds {|"a"(cat)("b") = "ab"|};
+  holds "1(+, 2) = 3";
+  holds "1(+, 2, 3) = 6";
+  holds "1(+) = 1";
+  holds "10(-, 3, 2)   = 5";
+  holds "1(neg)        = -1";
+  holds "3(neg)(abs)   = 3";
+  holds "1(+, 2)(+, 3) = 6";
+  holds {|"a"(cat, "b") = "ab"|};
 
   (* An argument list is a tuple *)
   holds "+(1, 2)              =  +((1, 2))";
   holds "fst(divmod(7, 2))    =  3";
   holds "fn(p, p)(1, 2)       =  (1, 2)";
-  holds "(1,2)(=)((1,2))      =  false";
-  holds "=((1,2), (1,2))      =  true";
+  holds "(1,2)(=, (1,2))      =  true";
+  holds "(1,2)(=, 1, 2)       =  false";
   derived "fn(p, p)() = ()";
   derived "fn((), 5)(()) = 5";
   derived "+(()) = +()";
   derived "=((1, 1)) = =(1, 1)";
   derived "fn((a, b), +(a, b))((1, 2)) = 3";
   derived "map(((0,0), 5), ((0,1), 6))((0, 1)) = map(((0,0), 5), ((0,1), 6))(0, 1)";
-  derived "1(+)((2, 3)) = 1(+)(2, 3)";
+  derived "1(+, 2, 3) = 1(+, 2, 3)";
   derived "fn((a, b), +(a, b))(defer((1, 2))) = 3";
   derived "+(defer((1, 2))) = 3";
 
   (* 2. Evaluation strategy *)
-  holds "x  =>  y(+)(1)\ny  =>  2";
-  derived "x => y(+)(1)\ny => 2\nx(+)() = 3";
+  holds "x  =>  y(+, 1)\ny  =>  2";
+  derived "x => y(+, 1)\ny => 2\nx(+) = 3";
   fails "a => b\nb => a" "circular dependency without a base case: a -> b -> a";
   holds ~defs:(names ^ "\n" ^ naturals) "take(5, naturals)  =  [0,1,2,3,4]";
   (* The same with lmap written in axm, exactly as in section 12. *)
   holds ~defs:(names ^ "\n" ^ lmap ^ "\n" ^ naturals) "take(5, naturals)  =  [0,1,2,3,4]";
-  let m = {|m  =>  map((1, "one"), (2, 1(/)(0)))|} in
+  let m = {|m  =>  map((1, "one"), (2, 1(/, 0)))|} in
   holds m;
   holds ~defs:m {|get(m, 1)  =  "one"|};
   rejects ~defs:m "get(m, 2)" "division by zero";
 
-  holds "and(false, 1(/)(0))    =  false";
-  holds "or(true, 1(/)(0))      =  true";
-  holds "false(and)(1(/)(0))    =  false";
+  holds "and(false, 1(/, 0))    =  false";
+  holds "or(true, 1(/, 0))      =  true";
+  holds "false(and, 1(/, 0))    =  false";
 
   (* 3. Operators *)
   derived "*() = 1";
@@ -197,15 +200,15 @@ let () =
   derived "cat() = []";
   derived "union() = ∅";
   derived "+(7) = 7";
-  holds ~defs:max "1(max)(3)(max)(2)  =  3";
+  holds ~defs:max "1(max, 3)(max, 2)  =  3";
 
   holds "=(=(1, 2), false)    =  true";
   holds "=(1, =(2, false))    =  false";
   fails "{(=)}" "relation = cannot be a map key";
   holds {|union(map((1, "a")), map((1, "b")))(1)  =  "a"|};
   holds "-(10, 3)       =  7";
-  holds "10(-)(3)       =  7";
-  holds "10(-)(3, 2)    =  5";
+  holds "10(-, 3)       =  7";
+  holds "10(-, 3, 2)    =  5";
   rejects "-(3)" "`-` takes 2 argument(s), got 1";
   prints "=(false, false, false)" "true";
 
@@ -218,8 +221,8 @@ let () =
   rejects ".(swap, neg)(3)" "`swap` takes 2 argument(s), got 1";
 
   (* 5. Bindings *)
-  holds "x  =>  1\ny  =>  x(+)(1)";
-  derived "x => 1\ny => x(+)(1)\nz => y(*)(x)\n\n(x, y, z) = (1, 2, 2)";
+  holds "x  =>  1\ny  =>  x(+, 1)";
+  derived "x => 1\ny => x(+, 1)\nz => y(*, x)\n\n(x, y, z) = (1, 2, 2)";
   (* 3. Infix *)
   holds "1 + 2 + 3            =  6";
   holds "[1] cat [2] cat [3]  =  [1, 2, 3]";
@@ -316,7 +319,7 @@ let () =
   derived "fn((_, y), y)(1, 2) = 2";
   (* `show` *)
   holds "show(27)                      =  \"27\"";
-  holds "show(-1(/)(3))                =  \"-1/3\"";
+  holds "show(-1(/, 3))                =  \"-1/3\"";
   holds "show([1, 2, 3])               =  \"[1, 2, 3]\"";
   holds "cat(\"n = \", show(27))         =  \"n = 27\"";
   holds "\"n = \" ++ show(27) ++ \"!\"     =  \"n = 27!\"";
@@ -324,31 +327,31 @@ let () =
   holds {|show(["ab", "c"])             =  "[\"ab\", \"c\"]"|};
   derived "show(\"\") = \"[]\"";
   (* `let` *)
-  holds "let((x, 5), x(*)(x))                      =  25";
-  holds "let(((q, r), divmod(27, 10)), q(+)(r))    =  9";
-  holds "let((x, 2), (y, x(+)(1)), x(*)(y))          =  6";
-  derived "let((x, 2), (y, x(+)(1)), x(*)(y)) = let((x, 2), let((y, x(+)(1)), x(*)(y)))";
-  derived "let((x, 5), x(*)(x)) = fn(x, x(*)(x))(5)";
-  holds "let((x, defer(1(/)(0))), 5)";
-  derived "let((x, defer(1(/)(0))), 5) = 5";
-  rejects "let((x, 1(/)(0)), 5)" "division by zero";
-  holds "let((y, x(+)(1)), (x, 2), y)                =  3";
+  holds "let((x, 5), x(*, x))                      =  25";
+  holds "let(((q, r), divmod(27, 10)), q(+, r))    =  9";
+  holds "let((x, 2), (y, x(+, 1)), x(*, y))          =  6";
+  derived "let((x, 2), (y, x(+, 1)), x(*, y)) = let((x, 2), let((y, x(+, 1)), x(*, y)))";
+  derived "let((x, 5), x(*, x)) = fn(x, x(*, x))(5)";
+  holds "let((x, defer(1(/, 0))), 5)";
+  derived "let((x, defer(1(/, 0))), 5) = 5";
+  rejects "let((x, 1(/, 0)), 5)" "division by zero";
+  holds "let((y, x(+, 1)), (x, 2), y)                =  3";
   accept "" "first  =>  fn(xs, let((none, =(xs, [])), if(none, 0, head(xs))))\nfirst([7, 8]) = 7\nfirst([]) = 0";
-  holds ~defs:"max => fn((x, y), if(x(>)(y), x, y))\n" "fold3  =>  fn((T, op), claim(Semigroup(T, op), op(1, 3, 2)))";
-  accept "max => fn((x, y), if(x(>)(y), x, y))\nfold3  =>  fn((T, op), claim(Semigroup(T, op), op(1, 3, 2)))\n" "fold3(Number, max) = 3";
+  holds ~defs:"max => fn((x, y), if(x(>, y), x, y))\n" "fold3  =>  fn((T, op), claim(Semigroup(T, op), op(1, 3, 2)))";
+  accept "max => fn((x, y), if(x(>, y), x, y))\nfold3  =>  fn((T, op), claim(Semigroup(T, op), op(1, 3, 2)))\n" "fold3(Number, max) = 3";
   holds "=(1 => \"one\", (1, \"one\"))  =  true";
-  holds "let(x => 2, y => x(+)(1), x(*)(y))  =  6";
+  holds "let(x => 2, y => x(+, 1), x(*, y))  =  6";
   holds "map(1 => \"one\", _ => \"other\")(5)  =  \"other\"";
   rejects "1 => 2 => 3" "a => b => c could mean two things";
-  rejects "let((x, x(+)(1)), x)" "circular dependency without a base case";
+  rejects "let((x, x(+, 1)), x)" "circular dependency without a base case";
   rejects "let((x, 1), (x, 2), x)" "unification of 1 and 2 fails";
   holds {|let(
-  (even,  fn(n, if(=(n, 0), true, odd(n(-)(1))))),
-  (odd,   fn(n, if(=(n, 0), false, even(n(-)(1))))),
+  (even,  fn(n, if(=(n, 0), true, odd(n(-, 1))))),
+  (odd,   fn(n, if(=(n, 0), false, even(n(-, 1))))),
   even(10)
 )|};
   holds {|let(
-  (max, fn((x,y), if(x(>)(y), x, y))),
+  (max, fn((x,y), if(x(>, y), x, y))),
   claim(
     Semigroup(Number, max),
     =(max(1, 3), 3),
@@ -376,7 +379,7 @@ let () =
           let defs = p "x => %s\ny => %s\nq => div(x, y)\nm => mod(x, y)" x y in
           derived ~defs "+(*(y, q), m) = x";
           derived ~defs "or(>(m, 0), =(m, 0)) = true";
-          derived ~defs "m(<)(abs(y)) = true";
+          derived ~defs "m(<, abs(y)) = true";
           derived ~defs "mod(q, 1) = 0")
         [ "2"; "-2"; "3"; "-0.5"; "0.7" ])
     [ "0"; "7"; "-7"; "6"; "-6"; "2.5"; "-2.5" ];
@@ -391,8 +394,8 @@ let () =
   holds {|""         =  []|};
   derived "map() = ∅";
   rejects {|map((1, "a"), (1, "b"))|} "key 1 is bound twice";
-  holds "1(/)(3)(*)(3)    =  1";
-  holds "0.1(+)(0.2)      =  0.3";
+  holds "1(/, 3)(*, 3)    =  1";
+  holds "0.1(+, 0.2)      =  0.3";
   derived "fn((x,y), +(x, y))(1, 2) = 3";
   derived "fn((), 5)() = 5";
 
@@ -457,15 +460,15 @@ let () =
   derived ~defs "Effect(Even)(err(5)) = false";
   (* Char *)
   List.iter holds
-    [ "code('H')      =  72"; "char(72)       =  'H'"; "'H'(=)(72)     =  false"; "Char('a')      =  true";
+    [ "code('H')      =  72"; "char(72)       =  'H'"; "'H'(=, 72)     =  false"; "Char('a')      =  true";
       "Char(97)       =  false"; {|Char("a")      =  false|} ];
   derived "Char(neg) = false";
   derived {|List(Char)("a") = true|};
-  List.iter holds [ "'a'(<)('b')      =  true"; "'c'(-)('a')      =  2"; "'a'(-)('c')      =  -2" ];
-  rejects "'c'(-)(1)" "`-` is not defined for Char 'c' and Number 1";
+  List.iter holds [ "'a'(<, 'b')      =  true"; "'c'(-, 'a')      =  2"; "'a'(-, 'c')      =  -2" ];
+  rejects "'c'(-, 1)" "`-` is not defined for Char 'c' and Number 1";
   rejects "char(-1)" "no character has the code -1";
   rejects "char(55296)" "no character has the code 55296";
-  let upper = "upper  =>  fn(c, let((n, code(c)), if(and(n(>)(96), n(<)(123)), char(n(-)(32)), c)))" in
+  let upper = "upper  =>  fn(c, let((n, code(c)), if(and(n(>, 96), n(<, 123)), char(n(-, 32)), c)))" in
   quoted upper;
   holds ~defs:upper {|lmap(upper, "Hi!")  =  "HI!"|};
   (* String < List(Any), checked value by value: every String is a list, and
@@ -484,7 +487,7 @@ let () =
   derived ~defs {|String("abc") = true|};
   derived ~defs "String([-1]) = false";
   derived ~defs "List(Even)([2, 4]) = true";
-  derived ~defs {|List(Even)([2, "a", 1(+)(1)]) = false|};
+  derived ~defs {|List(Even)([2, "a", 1(+, 1)]) = false|};
   derived ~defs "List(Any)([]) = true";
   (* Total: a Boolean for every kind of value, never an error, and x : T is
      T(x) whether written T(x) or get(T, x). *)
@@ -497,7 +500,7 @@ let () =
           check (t ^ "(" ^ v ^ ") is total")
             ((r = Ok "true" || r = Ok "false") && r = r' && trace = "")
             (fun () -> show r ^ " / " ^ show r' ^ " [" ^ trace ^ "]"))
-        [ "0"; "-3"; "1(/)(2)"; "true"; {|"a"|}; "[]"; "[1, true]"; "()"; "(1, 2)";
+        [ "0"; "-3"; "1(/, 2)"; "true"; {|"a"|}; "[]"; "[1, true]"; "()"; "(1, 2)";
           "map()"; "{1}"; "map((1, 2), (3, 4))"; "map((_, 1))"; "map((\"k\", 1))"; "union"; "neg"; "=";
           "Even"; "fn((a, b), a)"; "1(+)"; "..(neg, abs)"; "ok(1)"; "err(1)"; "just(neg)";
           "nothing"; "left(())"; "right([2])"; "ok(ok(1))"; "defer(5)"; "defer(ok(1))";
@@ -528,14 +531,14 @@ let () =
     [ "=(Vec(3), Vec(3))  =  true"; "=(Vec(3), Vec(4))  =  false"; "=(String, List(Char))  =  true";
       "=(OneOrTwo, fn(x, or(=(x, 1), =(x, 2))))  =  false";
       "=(OneOrTwo, map((1, true), (2, true), (3, false), (_, false)))  =  false" ];
-  rejects "=(fn(x, and(Number(x), x(>)(0))), fn(x, and(x(>)(0), Number(x))))" "cannot decide";
+  rejects "=(fn(x, and(Number(x), x(>, 0))), fn(x, and(x(>, 0), Number(x))))" "cannot decide";
   let tree = "Tree  =>  fn(a, fn(x, or(a(x), List(defer(Tree(a)))(x))))" in
   quoted tree;
   List.iter (holds ~defs:tree)
     [ "sub(Tree(Integer), Tree(Number))  =  true"; "sub(Tree(Number), Tree(Integer))  =  false";
       "sub(List(defer(Number)), List(Number))  =  true" ];
-  quoted {|map((1, "one"), (2, 1(+)(true)))(1)|};
-  quoted {|map((1, "one"), (2, 1(+)(true)))(2)|};
+  quoted {|map((1, "one"), (2, 1(+, true)))(1)|};
+  quoted {|map((1, "one"), (2, 1(+, true)))(2)|};
   (* Type algebra *)
   derived ~defs:any_even "sub(Even, union(Even, String)) = true";
   holds "diff({1, 2, 3}, {2})  =  {1, 3}";
@@ -561,8 +564,8 @@ let () =
   holds ~defs:"OneOrTwo  =>  map((1, true), (2, true), (_, false))" "sub(OneOrTwo, Number)  =  true";
   (* Operations that need a proof: checked in test_check.ml *)
   List.iter quoted
-    [ "if(=(len(s), 0), 0, 1(/)(len(s)))"; "get(map(([], 0), (_, head(s))), s)";
-      "1(/)(len(s)(+)(1))"; "1(/)(len(s))" ];
+    [ "if(=(len(s), 0), 0, 1(/, len(s)))"; "get(map(([], 0), (_, head(s))), s)";
+      "1(/, len(s)(+, 1))"; "1(/, len(s))" ];
 
   (* 9. Dependent types, as functions returning predicates *)
   let vec = any ^ "\nVec => fn(n, fn(xs, and(List(Any)(xs), =(len(xs), n))))" in
@@ -576,7 +579,7 @@ let () =
   holds ~defs:range "Range(1, 5)(2)    =  true";
   holds ~defs:range "Range(1, 5)(5)    =  false";
   holds ~defs:range {|Range(1, 5)("a")  =  false|};
-  derived ~defs:range "Range(1, 5)(9(/)(2)) = true";
+  derived ~defs:range "Range(1, 5)(9(/, 2)) = true";
   derived ~defs:range "Range(1, 5)(neg) = false";
   derived ~defs:range "Range(5, 1)(3) = false";
   let empty = "Empty        =>  fn(xs, not(≠(xs, [])))" in
@@ -604,7 +607,7 @@ let () =
   derived {|get(map((1, "one"), (2, "two"), (_, "other")), 9) = "other"|};
   derived {|get(map(([], "empty"), (_, "non-empty")), []) = "empty"|};
   derived {|get(map(([], "empty"), (_, "non-empty")), [1]) = "non-empty"|};
-  derived "fact => fn(n, if(=(n,0), 1, n(*)(fact(n(-)(1)))))\nfact(3) = 6";
+  derived "fact => fn(n, if(=(n,0), 1, n(*, fact(n(-, 1)))))\nfact(3) = 6";
 
   (* 12. Recursion *)
   derived ~defs:fact "fact(0) = 1";
@@ -613,13 +616,13 @@ let () =
   quoted gcd;
   derived ~defs:gcd "gcd(48, 18) = 6";
   quoted "count  =>  fn(n, if(=(n, 0), \"done\", count(pred(n))))";
-  quoted "[count(200000), 1(+)(true)]    -- rejected";
+  quoted "[count(200000), 1(+, true)]    -- rejected";
   derived ~defs:lmap "lmap(succ, [1,2,3]) = [2,3,4]";
-  derived ~defs:filter "filter(fn(x, x(>)(1)), [1,2,3]) = [2,3]";
+  derived ~defs:filter "filter(fn(x, x(>, 1)), [1,2,3]) = [2,3]";
   holds ~defs:(names ^ "\n" ^ filter ^ "\n" ^ naturals)
     "take(5, naturals)  =  [0,1,2,3,4]";
   derived ~defs:(names ^ "\n" ^ filter ^ "\n" ^ naturals)
-    "take(2, filter(fn(n, n(>)(3)), naturals)) = [4, 5]";
+    "take(2, filter(fn(n, n(>, 3)), naturals)) = [4, 5]";
   holds "+(1, 2, 3, 4)   =  10";
   holds "*(1, 2, 3, 4)   =  24";
   let fold = {|fold  =>  fn((op, acc, xs), get(map(
@@ -686,7 +689,7 @@ let () =
 
   let countdown = {|countdown  =>  fn(n, if(=(n, 0),
                 ok(()),
-                effect(log(n), defer(countdown(n(-)(1))))
+                effect(log(n), defer(countdown(n(-, 1))))
               ))|} in
   quoted countdown;
   let r, trace = run (countdown ^ "\ncountdown(3)") in
@@ -696,7 +699,7 @@ let () =
   (* 13. Safe division *)
   let safe_div = {|safe_div  =>  fn((x, y), if(=(y, 0),
                err("division by zero"),
-               ok(x(/)(y))
+               ok(x(/, y))
              ))|} in
   quoted safe_div;
   holds ~defs:safe_div {|safe_div(10, 0)  =  err("division by zero")|};
@@ -714,7 +717,7 @@ let () =
                   ("deferred", fn(d, async(d, .(ok,f))))
                 ), e)))|} in
   List.iter quoted [ m; maybe; eff ];
-  let handlers = {|h => map(("ok", fn(v, v(+)(1))), ("err", fn(m, m)), ("deferred", fn(f, force(f))))|} in
+  let handlers = {|h => map(("ok", fn(v, v(+, 1))), ("err", fn(m, m)), ("deferred", fn(f, force(f))))|} in
   (* Once with the built-in and once with the definition in the spec. *)
   List.iter
     (fun d ->
@@ -738,23 +741,23 @@ let () =
   let bool = "Bool => {true, false}" in
   let two = "Two  =>  fn(x, =(x, 2))" in
   quoted two;
-  holds ~defs:two "Two(1(+)(1))  =  true";
+  holds ~defs:two "Two(1(+, 1))  =  true";
   holds ~defs:bool "sub(Bool, fn(x, =(or(x, false), x)))  =  true";
   holds ~defs:bool "sub(Bool, fn(x, =(or(x, true), x)))   =  false";
   let integer = "Integer   =>  fn(x, and(Number(x), =(mod(x,1), 0)))" in
-  let law = "law  =>  fn((x,y), or(not(x(<)(y)), not(y(<)(x(+)(1)))))" in
+  let law = "law  =>  fn((x,y), or(not(x(<, y)), not(y(<, x(+, 1)))))" in
   List.iter quoted [ integer; law ];
   List.iter holds
-    [ "[1](cat)([2])  =  [1, 2]"; "Number(×)    =  false"; "fn(x, 7)(+)  =  7";
+    [ "[1](cat, [2])  =  [1, 2]"; "Number(×)    =  false"; "fn(x, 7)(+)  =  7";
       ".(neg, abs)(3)     =  -3"; "union({1}, {2})    =  {1, 2}" ];
   holds ~defs:"Even => fn(x, and(Number(x), =(mod(x,2), 0)))" "<(Even, Number)    =  true";
-  holds "{1}(union)     =  false";
+  holds "{1}(union, {2})    =  false";
   holds "=(×, product)  =  true";
   holds "=(→, functions)  =  true";
   List.iter (holds ~defs:"Bool => {true, false}")
     [ "→(Number, Number)(neg)                             =  true"; "→(Number, Bool)(neg)                               =  false";
-      "→(Number, Number)(fn(x, 1(/)(x)))                  =  false";
-      "→(diff(Number, {0}), Number)(fn(x, 1(/)(x)))       =  true";
+      "→(Number, Number)(fn(x, 1(/, x)))                  =  false";
+      "→(diff(Number, {0}), Number)(fn(x, 1(/, x)))       =  true";
       "→(×(Number, Number), Number)(+)                    =  true"; "→({1, 3}, Number)(map((1, 2), (3, 4)))  =  true";
       "sub(→(Number, Integer), →(Integer, Number))  =  true"; "sub(→(Number, Number), →(Number, Integer))   =  false";
       "proof((f => →(Bool, Bool), x => Bool), =(f(f(f(x))), f(x)))" ];
@@ -770,16 +773,16 @@ let () =
     [ "Pairs(Number)((1, 2), 3)            =  true"; "sub(Pairs(Integer), Pairs(Number))  =  true" ];
   holds ~defs:bool "proof(x => Bool, =(or(x, false), x))";
   rejects ~defs:bool "proof(x => Bool, =(or(x, true), x))" "the law does not hold for Boolean false";
-  let square = "square  =>  fn(x, x(*)(x))" in
+  let square = "square  =>  fn(x, x(*, x))" in
   (* A law that contradicts a claim next to it *)
-  let far = "P  =>  fn(x, ≠(x(*)(x)(*)(x), 27000000))" in
+  let far = "P  =>  fn(x, ≠(x(*, x)(*, x), 27000000))" in
   quoted far;
   quoted "claim(proof(x => Number, P(x)), =(P(300), false), 1)";
   fails ~defs:far "claim(proof(x => Number, P(x)), =(P(300), false), 1)" "the law does not hold for Number 300";
   fails ~defs:far "proof(x => Number, P(x))" "this proof has a gap";
   fails ~defs:far "proof(x => Number, P(x))\nP(300) = false" "the law does not hold for Number 300";
   fails ~defs:far "P(300) = false\nproof(x => Number, P(x))" "the law does not hold for Number 300";
-  holds "proof((x => Number, y => Number, z => Number), =(x(*)(y(+)(z)), x(*)(y)(+)(x(*)(z))))";
+  holds "proof((x => Number, y => Number, z => Number), =(x(*, y(+, z)), x(*, y)(+, x(*, z))))";
   let goldbach =
     "divides => fn((n, d), if(d < 2, false, or(mod(n, d) = 0, divides(n, d - 1))))\nprime => fn(n, and(n > 1, not(divides(n, n - 1))))\n\
      pair => fn((n, k), if(k < 2, false, or(and(prime(k), prime(n - k)), pair(n, k - 1))))\ntwo_primes => fn(n, pair(n, n - 2))\n\
@@ -791,30 +794,30 @@ let () =
   let assumed = "S   => diff(Number, {-1})\nop  => fn((x, y), x + y + (x * y))" in
   quoted assumed;
   holds ~defs:assumed "claim(assumption((), Group(S, op, 0)), op(1, 2, 3))    =  23";
-  rejects ~defs:square "proof((x => Number, y => Number), =(square(x(+)(y)), square(x)(+)(square(y))))"
+  rejects ~defs:square "proof((x => Number, y => Number), =(square(x(+, y)), square(x)(+, square(y))))"
     "the law does not hold for tuple (1, 2)";
   holds "Monoid(Number, *, 1)       =  true";
-  let max_ = "max  =>  fn((x,y), if(x(>)(y), x, y))" in
+  let max_ = "max  =>  fn((x,y), if(x(>, y), x, y))" in
   holds ~defs:max_ "proof((x => Number, y => Number, z => Number), =(max(max(x,y),z), max(x,max(y,z))))";
-  rejects "proof((x => Number, y => Number), or(x(<)(y), y(<)(x)))" "the law does not hold for tuple (0, 0)";
+  rejects "proof((x => Number, y => Number), or(x(<, y), y(<, x)))" "the law does not hold for tuple (0, 0)";
   holds ~defs:law "proof(x => ×(Integer, Integer), law(x))";
   holds ~defs:(integer ^ "\n" ^ law) "proof(x => ×(Integer, Integer), law(x))";
   List.iter holds
-    [ "Integer(3)              =  true"; "Integer(1(/)(2))        =  false";
+    [ "Integer(3)              =  true"; "Integer(1(/, 2))        =  false";
       "<(Integer, Number)      =  true"; "sub(Char, Number)       =  false";
-      "Semigroup(Integer, fn((x,y), mod(x(+)(y), 5)))    =  true" ];
+      "Semigroup(Integer, fn((x,y), mod(x(+, y), 5)))    =  true" ];
   let odd = "Odd  =>  fn(x, and(Number(x), =(mod(x,2), 1)))" in
   let defs = "Even => fn(x, and(Number(x), =(mod(x,2), 0)))\n" ^ odd in
   quoted odd;
   holds ~defs "proof(x => Integer, or(Even(x), Odd(x)))";
   rejects ~defs "proof(x => Number, or(Even(x), Odd(x)))" "the law does not hold for Number 1/2";
   rejects ~defs:law "proof(x => ×(Number, Number), law(x))" "the law does not hold for tuple (0, 1/2)";
-  derived ~defs:(integer ^ "\n" ^ law) "[Integer(1(/)(2)), law(0, 1), law(0, 1(/)(2))] = [false, true, false]";
+  derived ~defs:(integer ^ "\n" ^ law) "[Integer(1(/, 2)), law(0, 1), law(0, 1(/, 2))] = [false, true, false]";
   holds ~defs:max "max(1, 3)          =  3";
   let up =
     [ "Inf   =>  map((\"inf\", ()))"; "Up    =>  union(Number, {(Inf)})";
-      "near  =>  fn((x,y), if(=(x, Inf), y, if(=(y, Inf), x, if(x(<)(y), x, y))))";
-      "plus  =>  fn((x,y), if(or(=(x, Inf), =(y, Inf)), Inf, x(+)(y)))" ]
+      "near  =>  fn((x,y), if(=(x, Inf), y, if(=(y, Inf), x, if(x(<, y), x, y))))";
+      "plus  =>  fn((x,y), if(or(=(x, Inf), =(y, Inf)), Inf, x(+, y)))" ]
   in
   List.iter quoted up;
   let up = String.concat "\n" up in
@@ -822,7 +825,7 @@ let () =
   rejects ~defs:up "proof(x => Up, =(plus(x, 1), x))" "the law does not hold for Number 0";
   derived ~defs:up "=(plus(Inf, 1), Inf) = true";
   holds ~defs:up "Semiring(Up, near, Inf, plus, 0)  =  true";
-  quoted "proof(x => Up, =(x(+)(0), x))";
+  quoted "proof(x => Up, =(x(+, 0), x))";
   let extended =
     [ "NegInf    =>  map((\"neginf\", ()))"; "Extended  =>  union(Number, {(NegInf)})";
       "join      =>  fn((x,y), if(=(x, NegInf), y, if(=(y, NegInf), x, max(x, y))))";
@@ -831,8 +834,8 @@ let () =
   List.iter quoted extended;
   List.iter (holds ~defs:(String.concat "\n" (max :: extended)))
     [ "emax()      =  NegInf"; "emax(1, 3)  =  3" ];
-  derived ~defs:max "1(max)(3, 2) = 3";
-  derived "[10(-)(3)(-)(2), 10(-)(3(-)(2))] = [5, 9]";
+  derived ~defs:max "1(max, 3, 2) = 3";
+  derived "[10(-, 3)(-, 2), 10(-, 3(-, 2))] = [5, 9]";
   (* Without a claim that it is associative, a function does not fold. *)
   fails ~defs:max "max(1, 3, 2)" "takes 2 argument(s), got 3";
   holds ~defs:max "Semigroup(Number, max)  =  true";
@@ -882,8 +885,8 @@ let () =
       \              sub(M, fn(v, =(scale(one,v), v)))))))" ]
   and pairs =
     [ "V      =>  ×(Number, Number)";
-      "plus   =>  fn((p, q), (fst(p)(+)(fst(q)), snd(p)(+)(snd(q))))";
-      "scale  =>  fn((r, p), (r(*)(fst(p)), r(*)(snd(p))))" ]
+      "plus   =>  fn((p, q), (fst(p)(+, fst(q)), snd(p)(+, snd(q))))";
+      "scale  =>  fn((r, p), (r(*, fst(p)), r(*, snd(p))))" ]
   in
   List.iter quoted (copied @ modules @ pairs);
   let defs =
@@ -897,17 +900,17 @@ let () =
   derived ring;
   holds "Field(Number, +, 0, *, 1)  =  true";
   rejects "Field(Integer, +, 0, *, 1) =  true" "there is no inverse of the multiplication for Number 2";
-  holds "proof(x => Number, or(=(x, 0), =(x(/)(x), 1)))";
+  holds "proof(x => Number, or(=(x, 0), =(x(/, x), 1)))";
   List.iter holds
-    [ "proof(x => Number, +(x(*)(x), x, 1)(>)(0))";
-      "proof((a => Number, b => Number), not(*(2, a, b)(>)(a(*)(a)(+)(b(*)(b)))))";
-      "proof(x => Number, 1(/)(x(*)(x)(+)(1))(>)(0))";
-      "proof(x => Number, or(not(x(>)(0)), not(x(+)(1(/)(x))(<)(2))))" ];
-  rejects "proof(x => Number, x(-)(1(/)(3))(*)(x(-)(1(/)(3)))(>)(0))" "the law does not hold for Number 1/3";
+    [ "proof(x => Number, +(x(*, x), x, 1)(>, 0))";
+      "proof((a => Number, b => Number), not(*(2, a, b)(>, a(*, a)(+, b(*, b)))))";
+      "proof(x => Number, 1(/, x(*, x)(+, 1))(>, 0))";
+      "proof(x => Number, or(not(x(>, 0)), not(x(+, 1(/, x))(<, 2))))" ];
+  rejects "proof(x => Number, x(-, 1(/, 3))(*, x(-, 1(/, 3)))(>, 0))" "the law does not hold for Number 1/3";
   let complex =
     [ "C      =>  ×(Number, Number)";
-      "cplus  =>  fn((x, y), let((a, b) => x, (c, d) => y, (a(+)(c), b(+)(d))))";
-      "cmul   =>  fn((x, y), let((a, b) => x, (c, d) => y, (a(*)(c)(-)(b(*)(d)), a(*)(d)(+)(b(*)(c)))))" ]
+      "cplus  =>  fn((x, y), let((a, b) => x, (c, d) => y, (a(+, c), b(+, d))))";
+      "cmul   =>  fn((x, y), let((a, b) => x, (c, d) => y, (a(*, c)(-, b(*, d)), a(*, d)(+, b(*, c)))))" ]
   in
   List.iter quoted complex;
   holds ~defs:(String.concat "\n" complex) "Field(C, cplus, (0, 0), cmul, (1, 0))  =  true";
@@ -917,12 +920,12 @@ let () =
       "Monoid((Bool, or, false)) = true"; ".(Semigroup, semigroup)(Bool, or, false) = true";
       ".(Abelian, additive)(Bool, xor, false, and, true) = true";
       ".(Monoid, multiplicative)(Bool, xor, false, and, true) = true";
-      "add => fn((x,y), mod(x(+)(y), 4))\nmul => fn((x,y), mod(x(*)(y), 4))\nZ => {0, 1, 2, 3}\n\
+      "add => fn((x,y), mod(x(+, y), 4))\nmul => fn((x,y), mod(x(*, y), 4))\nZ => {0, 1, 2, 3}\n\
        [Ring(Z, add, 0, mul, 1), Field(Z, add, 0, mul, 1)] = [true, false]" ];
 
   let pairs = String.concat "\n" pairs in
   let spaces =
-    "zero2 => (0, 0)\nN => (Number, +, 0, *, 1)\nI => (Integer, +, 0, *, 1)\nhalf => fn((r, p), (r(*)(fst(p)), snd(p)))\n\
+    "zero2 => (0, 0)\nN => (Number, +, 0, *, 1)\nI => (Integer, +, 0, *, 1)\nhalf => fn((r, p), (r(*, fst(p)), snd(p)))\n\
      [VectorSpace((V, plus, zero2), N, scale), Module((V, plus, zero2), I, scale), \
      VectorSpace((V, plus, zero2), I, scale), Module((V, plus, zero2), N, half)] = [true, true, false, false]"
   in
@@ -936,7 +939,7 @@ let () =
   List.iter (holds ~defs:(pairs ^ "\n" ^ space))
     [ "plus()                        =  (0, 0)"; "plus((1, 2), (3, 4), (5, 6))  =  (9, 12)";
       "sum(plus, [(1, 2), (3, 4)])   =  (4, 6)" ];
-  let nat = "max  =>  fn((x, y), if(x(>)(y), x, y))\nNat  =>  fn(x, and(Integer(x), not(<(x, 0))))" in
+  let nat = "max  =>  fn((x, y), if(x(>, y), x, y))\nNat  =>  fn(x, and(Integer(x), not(<(x, 0))))" in
   let monoid = "Monoid(Nat, max, 0)  =  true" in
   quoted nat;
   holds ~defs:nat monoid;
@@ -946,14 +949,14 @@ let () =
   quoted "claim(Monoid(Extended, join, NegInf), ...)";
   derived ~defs:join "[join(), sum(join, []), sum(join, [2, NegInf, 3])] = [NegInf, NegInf, 3]";
   (* Generic algorithms *)
-  let positive = "Positive  =>  fn(x, and(Number(x), x(>)(0)))\ninverted  =>  on(Positive, fn(x, 1(/)(x)))" in
+  let positive = "Positive  =>  fn(x, and(Number(x), x(>, 0)))\ninverted  =>  on(Positive, fn(x, 1(/, x)))" in
   quoted positive;
-  derived ~defs:positive "inverted(4) = 1(/)(4)";
+  derived ~defs:positive "inverted(4) = 1(/, 4)";
   rejects ~defs:positive "inverted(0)" "Number 0 is not in the domain";
   let total = "total  =>  on(Monoid, fn((S, op, e), fn(xs, fold(op, e, xs))))\n\
 power  =>  on(Monoid, fn((S, op, e), fn((x, n), get(map(\n\
 \            (0,  e),\n\
-\            (_,  op(x, power(S, op, e)(x, n(-)(1))))\n\
+\            (_,  op(x, power(S, op, e)(x, n(-, 1))))\n\
 \          ), n))))" in
   quoted total;
   List.iter (holds ~defs:total)
@@ -971,18 +974,18 @@ power  =>  on(Monoid, fn((S, op, e), fn((x, n), get(map(\n\
   quoted nonzero;
   derived "[inverse(Number, +, 0)(3)] = [neg(3)]";
   quoted "inverse(Number, +, 0)(3)  =  -3";
-  derived ~defs:nonzero "inverse(NonZero, *, 1)(4) = 1(/)(4)";
+  derived ~defs:nonzero "inverse(NonZero, *, 1)(4) = 1(/, 4)";
   rejects ~defs:nonzero "inverse(NonZero, *, 1)(0)" "Number 0 is not in the domain";
   rejects "inverse(Number, *, 1)" "tuple (Number, *, 1) is not in the domain Group: there is no inverse for Number 0";
   let solve = "solve  =>  on(Field, fn((S, add, zero, mul, one), fn((a, b),\n\
 \            mul(a, inverse(diff(S, {(zero)}), mul, one)(b)))))" in
   quoted solve;
-  let five = "plus5   =>  fn((x, y), mod(x(+)(y), 5))\ntimes5  =>  fn((x, y), mod(x(*)(y), 5))" in
+  let five = "plus5   =>  fn((x, y), mod(x(+, y), 5))\ntimes5  =>  fn((x, y), mod(x(*, y), 5))" in
   quoted five;
   let defs = String.concat "\n" [ nonzero; solve; five ] in
-  derived ~defs "solve(Number, +, 0, *, 1)(3, 4) = 3(/)(4)";
+  derived ~defs "solve(Number, +, 0, *, 1)(3, 4) = 3(/, 4)";
   holds ~defs "solve({0, 1, 2, 3, 4}, plus5, 0, times5, 1)(3, 4)  =  2";
-  holds ~defs "proof((a => Number, b => NonZero), =(solve(Number, +, 0, *, 1)(a, b)(*)(b), a))";
+  holds ~defs "proof((a => Number, b => NonZero), =(solve(Number, +, 0, *, 1)(a, b)(*, b), a))";
   let parts = "semigroup       =>  fn((S, op, e), (S, op))" in
   quoted parts;
   derived ~defs:parts "sub(Monoid, .(Semigroup, semigroup)) = true";
@@ -1013,7 +1016,7 @@ power  =>  on(Monoid, fn((S, op, e), fn((x, n), get(map(\n\
   quoted integral;
   holds ~defs:integral "proof(x => Field, integral(x))";
   rejects ~defs:integral "proof(x => Ring, integral(x))"
-    "the law does not hold for the structure ({0, 1, 2, 3}, fn((x, y), mod(x(+)(y), 4)), 0, fn((x, y), mod(x(*)(y), 4)), 1)";
+    "the law does not hold for the structure ({0, 1, 2, 3}, fn((x, y), mod(x(+, y), 4)), 0, fn((x, y), mod(x(*, y), 4)), 1)";
   derived "[Monoid(List(Number), cat, []), Monoid(String, cat, \"\")] = [true, true]";
   (* 16. Category theory *)
   let from s = String.concat "\n" s in
@@ -1065,16 +1068,16 @@ power  =>  on(Monoid, fn((S, op, e), fn((x, n), get(map(\n\
       "surjective  =>  fn((A, B, f, g), and(→(A, B)(f), →(B, A)(g),\n\
       \                 sub(B, fn(y, =(f(g(y)), y)))))";
       "iso         =>  fn((A, B, f, g), and(surjective(A, B, f, g), surjective(B, A, g, f)))" ]
-  and doubled = "double => fn(x, x(*)(2))\nhalf => fn(x, x(/)(2))\nEven => fn(x, and(Number(x), =(mod(x,2),0)))" in
+  and doubled = "double => fn(x, x(*, 2))\nhalf => fn(x, x(/, 2))\nEven => fn(x, and(Number(x), =(mod(x,2),0)))" in
   List.iter quoted between;
   List.iter (holds ~defs:doubled)
     [ "injective(Integer, Integer, double)         =  true"; "surjective(Integer, Even, double, half)     =  true";
       "iso(Integer, Even, double, half)            =  true";
       "iso({true, false}, {0, 1}, fn(b, if(b, 1, 0)), fn(n, =(n, 1)))  =  true" ];
-  rejects "injective(Number, Number, fn(x, x(*)(x)))   =  true" "f gives the same for both parts of tuple (1, -1)";
+  rejects "injective(Number, Number, fn(x, x(*, x)))   =  true" "f gives the same for both parts of tuple (1, -1)";
   rejects ~defs:doubled "surjective(Integer, Integer, double, half)  =  true"
     "g does not give a member of A for Number 1";
-  let points = "Code  => fn(n, and(Integer(n), not(n(<)(0)), n(<)(1114112), or(n(<)(55296), n(>)(57343))))" in
+  let points = "Code  => fn(n, and(Integer(n), not(n(<, 0)), n(<, 1114112), or(n(<, 55296), n(>, 57343))))" in
   quoted points;
   holds ~defs:points "iso(Char, Code, code, char)  =  true";
   holds "proof(c => Char, =(char(code(c)), c))";
@@ -1096,9 +1099,9 @@ power  =>  on(Monoid, fn((S, op, e), fn((x, n), get(map(\n\
   rejects ~defs "proof(xs => Numbers, rev(xs) = xs)" "the law does not hold for List [1, 2]";
   quoted "proof(xs => Numbers, rev(rev(xs)) = xs)";
   fails ~defs "proof(xs => Numbers, rev(rev(xs)) = xs)" "this proof has a gap: induction on xs";
-  rejects "proof(x => Number, or(1(/)(x) = 0, true))" "this proof has a gap";
-  quoted "P => fn(x, 1(/)(x) = 0)";
-  rejects ~defs:"P => fn(x, 1(/)(x) = 0)" "proof(x => Number, or(P(x), true))" "this proof has a gap";
+  rejects "proof(x => Number, or(1(/, x) = 0, true))" "this proof has a gap";
+  quoted "P => fn(x, 1(/, x) = 0)";
+  rejects ~defs:"P => fn(x, 1(/, x) = 0)" "proof(x => Number, or(P(x), true))" "this proof has a gap";
   let natural = "Natural  => fn(n, and(Integer(n), not(n < 0)))" and sum_to = "sum_to   => fn(n, if(n = 0, 0, n + sum_to(n - 1)))" in
   let pow = "pow      => fn((x, n), if(n = 0, 1, x * pow(x, n - 1)))" in
   let cubes = "cubes  => fn(n, if(n = 0, 0, (n * n * n) + cubes(n - 1)))" in
@@ -1112,7 +1115,7 @@ power  =>  on(Monoid, fn((S, op, e), fn((x, n), get(map(\n\
   let after = [ "proof(n => Natural, (2 * sum_to(n)) = (n * (n + 1)))"; "proof(n => Natural, cubes(n) = (sum_to(n) * sum_to(n)))" ] in
   List.iter quoted after;
   prints ~defs (Printf.sprintf "claim(%s, 1)" (String.concat ", " after)) "1";
-  holds "proof(x => Number, or(true, 1(/)(x) = 0))";
+  holds "proof(x => Number, or(true, 1(/, x) = 0))";
   holds "proof((n => Integer, k => Integer, n = ((2 * k) + 1)), not(mod(n * n, 2) = 0))";
   rejects "proof((n => Integer, n > 3), n > 4)" "the law does not hold for Number 4";
   holds "proof((x => Number, y => Number, x < y, y < x), false)";
@@ -1146,12 +1149,12 @@ power  =>  on(Monoid, fn((S, op, e), fn((x, n), get(map(\n\
   List.iter
     (fun more ->
       derived ~defs:(from (more @ [ doubled ]))
-        "Z4 => {0, 1, 2, 3}\ntwice => fn(x, mod(x(*)(2), 4))\nturn => fn(x, mod(x(+)(3), 4))\n\
+        "Z4 => {0, 1, 2, 3}\ntwice => fn(x, mod(x(*, 2), 4))\nturn => fn(x, mod(x(+, 3), 4))\n\
          [injective(Integer, Even, double), injective(Integer, {0}, double), injective(Z4, Z4, twice), \
          injective(Z4, Z4, turn), surjective(Integer, Even, double, half), surjective(Integer, Integer, double, half), \
          surjective(×(Number, Number), Number, fst, fn(y, (y, 0))), surjective(Z4, Z4, twice, id), \
          iso(Integer, Even, double, half), iso(Number, Number, double, half), iso(Number, Number, double, id), \
-         iso({0, 1}, Z4, id, id), iso(Z4, Z4, turn, fn(x, mod(x(+)(1), 4)))] \
+         iso({0, 1}, Z4, id, id), iso(Z4, Z4, turn, fn(x, mod(x(+, 1), 4)))] \
          = [true, false, false, true, true, false, true, false, true, true, false, false, true]")
     [ []; between ];
   let functor_ = {|Functor     =>  fn((C, D, F, fmap), and(Category(C), Category(D), functorial(C)(D)(F, fmap)))
@@ -1175,9 +1178,9 @@ natural   =>  fn((Obj, Hom, comp, id), fn((Obj2, Hom2, comp2, id2), fn((F, fmap)
   in
   List.iter quoted [ functor_; natural; monoids; functors ];
   let defs = from [ orders; one; monoids; functors ] in
-  holds ~defs "Functor(Add, Add, fn(a, a), fn(x, x(*)(3)))  =  true";
-  holds ~defs "Functor(Mul, Mul, fn(a, a), fn(x, x(*)(x)))  =  true";
-  rejects ~defs "Functor(Add, Add, fn(a, a), fn(x, x(+)(3)))  =  true"
+  holds ~defs "Functor(Add, Add, fn(a, a), fn(x, x(*, 3)))  =  true";
+  holds ~defs "Functor(Mul, Mul, fn(a, a), fn(x, x(*, x)))  =  true";
+  rejects ~defs "Functor(Add, Add, fn(a, a), fn(x, x(+, 3)))  =  true"
     "fmap does not keep the identity of tuple ()";
   holds ~defs "NatTrans(Order, Order, same, top, fn(a, ()))  =  true";
   rejects ~defs "NatTrans(Order, Order, top, same, fn(a, ()))  =  true"
@@ -1185,11 +1188,11 @@ natural   =>  fn((Obj, Hom, comp, id), fn((Obj2, Hom2, comp2, id2), fn((F, fmap)
   List.iter
     (fun more ->
       derived ~defs:(from (more @ [ defs ]))
-        "Down => (Order, Order, fn(a, 4(-)(a)), fn(f, f))\nI => (Add, Add, same, same)\n\
-         [Functor(Add, Add, fn(a, a), fn(x, x(*)(3))), Functor(Add, Add, fn(a, a), fn(x, x(+)(3))), \
-         Functor(Mul, Mul, fn(a, a), fn(x, x(*)(x))), Functor(Add, Add, fn(a, a), fn(x, x(*)(x))), Functor(Down), \
+        "Down => (Order, Order, fn(a, 4(-, a)), fn(f, f))\nI => (Add, Add, same, same)\n\
+         [Functor(Add, Add, fn(a, a), fn(x, x(*, 3))), Functor(Add, Add, fn(a, a), fn(x, x(+, 3))), \
+         Functor(Mul, Mul, fn(a, a), fn(x, x(*, x))), Functor(Add, Add, fn(a, a), fn(x, x(*, x))), Functor(Down), \
          NatTrans(Order, Order, same, top, fn(a, ())), NatTrans(Order, Order, top, same, fn(a, ())), \
-         NatTrans(Add, Add, same, same, fn(a, 7)), NatTrans(Add, Add, same, (fn(a, a), fn(x, x(*)(2))), fn(a, 7))] \
+         NatTrans(Add, Add, same, same, fn(a, 7)), NatTrans(Add, Add, same, (fn(a, a), fn(x, x(*, 2))), fn(a, 7))] \
          = [true, false, true, false, false, true, false, true, false]")
     [ []; [ category; functor_; natural ] ];
   let types = "maybe  =>  (Maybe, fmap_Maybe)" in

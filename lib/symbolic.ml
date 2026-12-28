@@ -41,7 +41,6 @@ type 'f term =
   | Same of 'f term  (* see Builtins.same_in *)
   | Builtin of string
   | On of 'f term * 'f term
-  | Start of 'f term * 'f term  (* x(op), for a number x *)
   (* An unknown structure: its operation, the function that gives inverses, and
      a member as the product of others, or of their inverses if the Boolean is
      false. A product of one is written without Word. *)
@@ -676,6 +675,7 @@ let run w ~choose sets law =
     | _ -> false
   and apply f arg =
     match by_elements f arg with Some t -> t | None -> follow f arg
+  and is_named t = match resolve t with Known f -> name f <> None || w.code f <> None | _ -> false
   and follow f arg =
     if not (spend ()) then raise No_answer;
     match resolve f with
@@ -687,9 +687,10 @@ let run w ~choose sets law =
     | Lambda (ps, body, scope) -> enter ps body scope arg
     | Chain fs -> List.fold_left (fun x f -> apply f x) arg fs
     | Builtin name -> builtin name arg
-    | Num _ as x when (match resolve arg with Known f -> name f <> None || w.code f <> None | _ -> false) ->
-      Start (x, arg)
-    | Start (x, op) -> apply op (Tuple (x :: (match resolve arg with Tuple ts -> ts | t -> [ t ])))
+    (* x(op) is op(x), and x(op, a, b) folds from x, for a number x. *)
+    | Num _ as x when is_named arg -> apply arg x
+    | Num _ as x when (match resolve arg with Tuple (op :: _ :: _) -> is_named op | _ -> false) -> (
+      match resolve arg with Tuple (op :: args) -> apply op (Tuple (x :: args)) | _ -> assert false)
     | On (a, f) -> require (is_in a arg); apply f arg
     | Operation s -> product_ s (List.concat_map (members_of s) (items 2 arg))
     | Inverse s -> word s (inverted (members_of s arg))

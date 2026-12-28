@@ -9,7 +9,7 @@ import(
 let(
   -- ---- distributions ----
 
-  Probability        => fn(p, and(Number(p), not(p(<)(0)), not(p(>)(1)))),
+  Probability        => fn(p, and(Number(p), not(p(<, 0)), not(p(>, 1)))),
   total_probability  => fn(d, fold(+, 0, lmap(snd, d))),
   Distribution       => fn(d, and(
                           List(×(fn(_, true), Probability))(d),
@@ -23,14 +23,14 @@ let(
   -- One certain outcome, and every member of a list with the same chance
   pure      => fn(x, [(x, 1)]),
   NonEmpty  => fn(xs, and(List(fn(_, true))(xs), ≠(xs, []))),
-  uniform   => on(NonEmpty, fn(xs, let(p => 1(/)(len(xs)), lmap(fn(x, (x, p)), xs)))),
+  uniform   => on(NonEmpty, fn(xs, let(p => 1(/, len(xs)), lmap(fn(x, (x, p)), xs)))),
 
   -- Apply f to every outcome
   dist_map  => fn(f, fn(d, lmap(fn((x, p), (f(x), p)), d))),
 
   -- First d, and then f(x), which may depend on the outcome x of d
   bind  => fn((d, f), concat(lmap(
-             fn((x, p), lmap(fn((y, q), (y, p(*)(q))), f(x))),
+             fn((x, p), lmap(fn((y, q), (y, p(*, q))), f(x))),
              d
            ))),
 
@@ -44,8 +44,8 @@ let(
   -- with probability 0 is a division by zero.
   given  => fn((d, event), let(
               left => filter(fn((x, _), event(x)), d),
-              scale => 1(/)(total_probability(left)),
-              lmap(fn((x, p), (x, p(*)(scale))), left)
+              scale => 1(/, total_probability(left)),
+              lmap(fn((x, p), (x, p(*, scale))), left)
             )),
 
   -- Every outcome once, in the order in which they first appear
@@ -76,32 +76,32 @@ let(
   expectation            => expectation_over(Number, +, 0, *, 1),
   distribution_variance  => fn(d, let(
                               m => expectation(d),
-                              expectation(dist_map(fn(x, x(-)(m)(*)(x(-)(m))))(d))
+                              expectation(dist_map(fn(x, x(-, m)(*, x(-, m))))(d))
                             )),
 
   -- ---- lists of numbers ----
 
   Sample       => fn(xs, and(List(Number)(xs), ≠(xs, []))),
-  LargeSample  => fn(xs, and(List(Number)(xs), len(xs)(>)(1))),
+  LargeSample  => fn(xs, and(List(Number)(xs), len(xs)(>, 1))),
 
-  mean  => on(Sample, fn(xs, fold(+, 0, xs)(/)(len(xs)))),
+  mean  => on(Sample, fn(xs, fold(+, 0, xs)(/, len(xs)))),
 
   -- The sum of the squares of the distances to the mean
   squared_deviations  => fn(xs, let(
                            m => mean(xs),
-                           fold(+, 0, lmap(fn(x, x(-)(m)(*)(x(-)(m))), xs))
+                           fold(+, 0, lmap(fn(x, x(-, m)(*, x(-, m))), xs))
                          )),
 
   -- `variance` divides by n: the list is everything there is.
   -- `sample_variance` divides by n - 1: the list is a sample from something
   -- larger, whose variance is estimated. It needs two numbers or more.
-  variance         => on(Sample, fn(xs, squared_deviations(xs)(/)(len(xs)))),
-  sample_variance  => on(LargeSample, fn(xs, squared_deviations(xs)(/)(len(xs)(-)(1)))),
+  variance         => on(Sample, fn(xs, squared_deviations(xs)(/, len(xs)))),
+  sample_variance  => on(LargeSample, fn(xs, squared_deviations(xs)(/, len(xs)(-, 1)))),
 
   -- Numbers from small to large, by merging
-  ascending  => fn(xs, if(len(xs)(<)(2), xs, let(
+  ascending  => fn(xs, if(len(xs)(<, 2), xs, let(
                   merge => fn((as, bs), if(=(as, []), bs, if(=(bs, []), as,
-                    if(head(as)(>)(head(bs)),
+                    if(head(as)(>, head(bs)),
                       cat([head(bs)], defer(merge(as, tail(bs)))),
                       cat([head(as)], defer(merge(tail(as), bs)))
                     )
@@ -115,16 +115,16 @@ let(
                sorted => ascending(xs),
                n => len(xs),
                at => fn(i, head(drop(i, sorted))),
-               at(div(n(-)(1), 2))(+)(at(div(n, 2)))(/)(2)
+               at(div(n(-, 1), 2))(+, at(div(n, 2)))(/, 2)
              ))),
 
   -- ---- are two groups different? ----
 
   -- All ways to choose k elements of xs, each with the elements left over
-  splits  => fn((k, xs), if(k(<)(0), [], if(=(xs, []), if(=(k, 0), [([], [])], []), let(
+  splits  => fn((k, xs), if(k(<, 0), [], if(=(xs, []), if(=(k, 0), [([], [])], []), let(
                x => head(xs),
                cat(
-                 lmap(fn((ins, outs), (cat([x], ins), outs)), splits(k(-)(1), tail(xs))),
+                 lmap(fn((ins, outs), (cat([x], ins), outs)), splits(k(-, 1), tail(xs))),
                  lmap(fn((ins, outs), (ins, cat([x], outs))), splits(k, tail(xs)))
                )
              )))),
@@ -143,12 +143,12 @@ let(
   -- `lead` is the difference of the means times both sizes. The sizes are the
   -- same for all ways, so the order is that of the means, without a division.
   sum   => fn(xs, fold(+, 0, xs)),
-  lead  => fn((as, bs), sum(as)(*)(len(bs))(-)(sum(bs)(*)(len(as)))),
+  lead  => fn((as, bs), sum(as)(*, len(bs))(-, sum(bs)(*, len(as)))),
   gap   => fn((as, bs), abs(lead(as, bs))),
   permutation_test  => fn(difference, on(×(Sample, Sample), fn((as, bs), let(
                          seen => difference(as, bs),
                          ways => splits(len(as), cat(as, bs)),
-                         len(filter(fn((xs, ys), not(difference(xs, ys)(<)(seen))), ways))(/)(len(ways))
+                         len(filter(fn((xs, ys), not(difference(xs, ys)(<, seen))), ways))(/, len(ways))
                        )))),
 
   claim(

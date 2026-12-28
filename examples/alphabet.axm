@@ -22,7 +22,7 @@ let(
   spin  => rotate(digits),
 
   -- The whole numbers from 0 up to n, without n
-  Below  => fn(n, fn(k, and(Integer(k), not(k(<)(0)), k(<)(n)))),
+  Below  => fn(n, fn(k, and(Integer(k), not(k(<, 0)), k(<, n)))),
 
   claim(
     -- Along Unicode there is no circle: after z comes {

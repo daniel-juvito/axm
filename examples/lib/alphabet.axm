@@ -9,7 +9,7 @@ let(
 
   -- The character that is n places after c. It is an error if there is none:
   -- before the first, after the last, or in the gap between 55295 and 57344.
-  offset  => fn((c, n), char(code(c)(+)(n))),
+  offset  => fn((c, n), char(code(c)(+, n))),
 
   -- ---- alphabets ----
 
@@ -27,7 +27,7 @@ let(
 
   -- The letters of an alphabet, and their places, counted from 0
   Letters  => on(Alphabet, members),
-  Places   => on(Alphabet, fn(text, members(range(0, len(text)(-)(1))))),
+  Places   => on(Alphabet, fn(text, members(range(0, len(text)(-, 1))))),
 
   -- What x is paired with in a list of pairs, or other if it is not there
   look_up  => fn((pairs, x, other), fold(
@@ -47,7 +47,7 @@ let(
   -- ---- around in an alphabet ----
 
   -- n places further, where the first place comes after the last
-  turn  => fn(size, fn((n, k), mod(k(+)(n), size))),
+  turn  => fn(size, fn((n, k), mod(k(+, n), size))),
 
   -- The letter n places after c. The first letter comes after the last one.
   rotate  => on(Alphabet, fn(text, let(
@@ -68,13 +68,13 @@ let(
   claim(
     -- n = 0 stays at c, and d - c is what leads from c to d
     proof(c => Char, =(offset(c, 0), c)),
-    proof((c => Char, d => Char), =(offset(c, d(-)(c)), d)),
+    proof((c => Char, d => Char), =(offset(c, d(-, c)), d)),
 
     -- Two steps are one step with the sum, if there is a character after each
     proof((c => Char, d => Char, e => Char), let(
-      m => d(-)(c),
-      n => e(-)(d),
-      =(offset(offset(c, m), n), offset(c, m(+)(n)))
+      m => d(-, c),
+      n => e(-, d),
+      =(offset(offset(c, m), n), offset(c, m(+, n)))
     )),
 
     -- Every letter has its own place, and every place its own letter

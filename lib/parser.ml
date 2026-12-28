@@ -302,14 +302,6 @@ let let_form s pos parts =
   end
   else whole
 
-(* x(op)(y), where op computes. Next to an infix operator that computes too it
-   would look as if one of the two came first. *)
-let is_section (e : Ast.t) =
-  match e.node with
-  | Call ({ node = Call (_, [ { node = Op o | Name o; _ } ]); _ }, _) ->
-    List.mem o [ "+"; "-"; "*"; "/"; "."; ".."; "and"; "or"; "cat"; "union"; "inter"; "effect" ]
-  | _ -> false
-
 (* Nothing follows, so a name before it is no operator: a comma is missing. *)
 let ends : Lexer.token -> bool = function
   | Punct (")" | "]" | "}" | "," | "=>") | Newline | Blank | Eof -> true
@@ -352,10 +344,6 @@ let rec expr s =
         go (operand s :: acc)
     in
     let args = go [ first ] in
-    let bare (e : Ast.t) =
-      if is_section e then fail_at e.pos "x(op)(y) next to `%s` needs brackets around it" o
-    in
-    if not (compares o) then List.iter bare args;
     let op = if is_symbol then symbol o else Infix (List.length args, { pos = at; node = Name o }) in
     { pos = first.pos; node = Call ({ pos = at; node = op }, args) }
 

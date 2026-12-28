@@ -7,8 +7,8 @@ import(
   "lib/combinatorics" => Combinatorics(combinations),
 
 let(
-  half   => 1(/)(2),
-  sixth  => 1(/)(6),
+  half   => 1(/, 2),
+  sixth  => 1(/, 6),
 
   -- ---- binomial: throw a coin 10 times, how many heads? ----
 
@@ -16,7 +16,7 @@ let(
 
   -- The same for 3 throws, by listing all 8 of them: HHH, HHT, HTH, ...
   coin         => uniform([0, 1]),
-  three_coins  => bind(coin, fn(a, bind(coin, fn(b, dist_map(fn(c, a(+)(b)(+)(c)))(coin))))),
+  three_coins  => bind(coin, fn(a, bind(coin, fn(b, dist_map(fn(c, a(+, b)(+, c)))(coin))))),
 
   -- ---- hypergeometric: take 5 of 52 cards, how many aces? ----
 
@@ -33,24 +33,24 @@ let(
 
   claim(
     -- Exactly 5 heads out of 10 is less likely than one might think: 24.6%
-    =(probability(heads, fn(k, =(k, 5))), 63(/)(256)),
+    =(probability(heads, fn(k, =(k, 5))), 63(/, 256)),
     =(expectation(heads), 5),
     same_distribution(binomial(3, half), three_coins),
 
     -- One ace or more: about 34%
-    =(probability(aces, fn(k, k(>)(0))), 18472(/)(54145)),
-    =(expectation(aces), 5(/)(13)),
+    =(probability(aces, fn(k, k(>, 0))), 18472(/, 54145)),
+    =(expectation(aces), 5(/, 13)),
     same_distribution(hypergeometric(6, 2, 3), small_pack),
 
     =(until_six, [
-      (just(1), 1(/)(6)), (just(2), 5(/)(36)), (just(3), 25(/)(216)),
-      (nothing, 125(/)(216))
+      (just(1), 1(/, 6)), (just(2), 5(/, 36)), (just(3), 25(/, 216)),
+      (nothing, 125(/, 216))
     ]),
 
     -- Without a limit the list has no end, but its beginning can be used
-    =(take(3, endless_geometric(sixth)), [(1, 1(/)(6)), (2, 5(/)(36)), (3, 25(/)(216))]),
+    =(take(3, endless_geometric(sixth)), [(1, 1(/, 6)), (2, 5(/, 36)), (3, 25(/, 216))]),
     =(expected_tries(sixth), 6),
 
-    log(cat("At least one ace in 5 cards: ", show(probability(aces, fn(k, k(>)(0))))))
+    log(cat("At least one ace in 5 cards: ", show(probability(aces, fn(k, k(>, 0))))))
   )
 ))

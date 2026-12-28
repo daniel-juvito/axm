@@ -42,7 +42,7 @@ let(
                 twice => add(half, half),
                 if(=(mod(n, 2), 0), twice, add(one, twice))
               ))),
-              on(Integer, fn(n, if(n(<)(0), inverse(S, add, zero)(count(neg(n))), count(n))))
+              on(Integer, fn(n, if(n(<, 0), inverse(S, add, zero)(count(neg(n))), count(n))))
             )),
 
   -- ---- the derivative ----
@@ -79,7 +79,7 @@ let(
 
   -- From a guess x to a better one, x - f(x)/f'(x), for a root of f. It is an
   -- error where f'(x) is 0.
-  newton  => fn(f, fn(x, x(-)(f(numbers)(x)(/)(derivative(f)(numbers)(x))))),
+  newton  => fn(f, fn(x, x(-, f(numbers)(x)(/, derivative(f)(numbers)(x))))),
 
   claim(
     proof(R => Ring, Ring(dual(R))),
