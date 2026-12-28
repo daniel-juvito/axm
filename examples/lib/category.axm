@@ -1,0 +1,78 @@
+-- The opposite of a category, the functors Hom(a, -) and Hom(-, r), and the
+-- first part of the Yoneda lemma (SPEC section 16). Nothing here is assumed:
+-- every law is a claim that the checker proves.
+let(
+  -- The same objects, with every morphism turned around
+  opposite  => fn((Obj, Hom, comp, id),
+                 (Obj, fn((a, b), Hom(b, a)), fn((f, g), comp(g, f)), id)),
+
+  -- Hom(a, -), from C to Axm: b goes to the morphisms from a to b, and f
+  -- composes after them
+  homfrom  => fn((C, a), let(((Obj, Hom, comp, id), C),
+                (fn(b, Hom(a, b)), fn(f, fn(g, comp(f, g)))))),
+
+  -- Hom(-, r), from opposite(C) to Axm: b goes to the morphisms from b to r,
+  -- and f composes before them
+  homto  => fn((C, r), let(((Obj, Hom, comp, id), C),
+              (fn(b, Hom(b, r)), fn(f, fn(g, comp(g, f)))))),
+
+  -- x, seen through what it does to functions. For an x that is not a function
+  -- or a map, x(f) is the same (section 1).
+  ev  => fn(x, fn(f, f(x))),
+
+  -- ---- examples ----
+
+  below   => fn(n, fn(x, and(Integer(x), not(<(x, 0)), <(x, n)))),
+  FinSet  => ({1, 2}, fn((a, b), →(below(a), below(b))), ., fn(a, id)),
+  under   => fn((a, b), if(>(a, b), {}, {()})),
+  only    => fn((f, g), ()),
+  Order   => ({1, 2, 3}, under, only, fn(a, ())),
+  one_object  => fn((T, op, e), ({()}, fn((a, b), T), op, fn(a, e))),
+  Same    => (fn(a, a), fn(f, f)),
+
+  -- Numbers modulo 3, as a category with one object
+  Z3     => ({0, 1, 2}, fn((x, y), mod(x + y, 3)), 0),
+  plus3  => one_object(Z3),
+
+  claim(
+    -- The opposite of a category is a category
+    Category(opposite(FinSet)),
+    Category(opposite(Order)),
+    Category(opposite(one_object(Number, +, 0))),
+    Category(opposite(Axm)),
+
+    -- Turned around twice, nothing has changed
+    Functor(FinSet, opposite(opposite(FinSet)), fn(a, a), fn(f, f)),
+
+    -- Hom(a, -) and Hom(-, r) are functors
+    let(((H, hmap), homfrom(FinSet, 2)), Functor(FinSet, Axm, H, hmap)),
+    let(((H, hmap), homto(FinSet, 2)), Functor(opposite(FinSet), Axm, H, hmap)),
+    let(((H, hmap), homfrom(Axm, Number)), Functor(Axm, Axm, H, hmap)),
+    let(((D, dmap), homto(Axm, Number)), Functor(opposite(Axm), Axm, D, dmap)),
+
+    -- For one x, ev(x) is a natural transformation from Hom(Number, -) to the
+    -- functor that changes nothing
+    NatTrans(Axm, Axm, homfrom(Axm, Number), Same, fn(R, ev(3))),
+
+    -- x is known from what it does to functions: ev(x)(id) is x
+    proof(x => Number, ev(x)(id) = x),
+    proof((x => Number, y => Number, ev(x)(id) = ev(y)(id)), x = y),
+
+    -- For a number, x(f) is ev(x)(f)
+    proof((x => Number, f => →(Number, Number)), x(f) = ev(x)(f)),
+
+    -- Yoneda for a category with one object, as Cayley's theorem. Adding 1 on
+    -- the right is a natural transformation from Hom((), -) to itself.
+    let(((H, hmap), homfrom(plus3, ())),
+      NatTrans(plus3, Axm, (H, hmap), (H, hmap), fn(a, fn(x, mod(x + 1, 3))))),
+
+    -- And every such transformation is adding on the right: if η(m + x) is
+    -- m + η(x) for all m and x, which is what natural means here, then η(x) is
+    -- x + η(0).
+    sub(→({0, 1, 2}, {0, 1, 2}), fn(η,
+      or(not(sub(×({0, 1, 2}, {0, 1, 2}), fn((m, x), η(mod(m + x, 3)) = mod(m + η(x), 3)))),
+         sub({0, 1, 2}, fn(x, η(x) = mod(x + η(0), 3)))))),
+
+    export(opposite, homfrom, homto, ev)
+  )
+)
