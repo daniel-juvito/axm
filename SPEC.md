@@ -91,6 +91,12 @@ fn(x, 7)(+)        =  7        -- called with +
 {1}(union, {2})    =  false    -- a set is a function too: is (union, {2}) a member? no
 ```
 
+A set of values never has a function as a member, so `{1}(union)` is `false` whatever the values are. That is no error, but the checker warns about it, because it is most likely meant as `{1}(union, {2})`. Written with two calls, it is `false({2})`, and a value called with a map is looked up in it, so that is `{2}(false)`, which is `false` again:
+
+```
+{1}(union)({2})    =  false    -- warning: this is always false
+```
+
 So an operator on functions, types, sets or maps is written in front, or between them without brackets (section 3):
 
 ```

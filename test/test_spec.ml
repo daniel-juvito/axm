@@ -1263,6 +1263,7 @@ natural   =>  fn((Obj, Hom, comp, id), fn((Obj2, Hom2, comp2, id2), fn((F, fmap)
   holds "→(Number, Number)(3)                    =  false";
   holds "→(→(Number, {true, false}), Number)(3)  =  false";
   holds ".(neg, 3)(neg)                 =  3";
+  holds "{1}(union)({2})    =  false";
   derived ~defs "[3(map(_ => 7)), [1, 2](map(_ => 0)), →(→(List(Number), Number), Number)([1, 2]), →(→(Number, Number), Number)(neg)] = [7, 0, true, false]";
   List.iter (derived ~defs)
     [ "NatTrans(Axm, Axm, homfrom(Axm, ×(Number, Number)), Same, fn(R, (1, 2)))";

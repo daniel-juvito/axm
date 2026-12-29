@@ -1328,8 +1328,16 @@ let membership () =
   let key k = "key " ^ k ^ " is not in the domain of the map" in
   passed "[{1, 2}(1), {1, 2}(3), {}(1), {(1, 2)}(1, 2), {(1, 2)}(2, 1), {[1]}([2])]"
     "[true, false, false, true, false, false]";
-  passed "s => {1, 2}\n[s([]), s(neg), s(\"a\"), get(s, 3), get({1, 2}, 3), set(1)(2)]"
-    "[false, false, false, false, false, false]";
+  passed "s => {1, 2}\n[s([]), s(\"a\"), get(s, 3), get({1, 2}, 3), set(1)(2)]"
+    "[false, false, false, false, false]";
+  (* A set of values never has a function as a member. That is no error, but
+     the checker says so. Where that is not certain it says nothing. *)
+  let never = "this is always false: a function is never a member of a set of values" in
+  warned "s => {1, 2}\ns(neg)" never "false";
+  warned "{1}(union)({2})" never "false";
+  warned "{1}(<)" never "false";
+  warned "f => fn(g, {1, 2}(g))\nf(abs)" never "false";
+  passed "[{1}(2), map((1, true), (_, false))(neg), {1}(union, {2}), {(1, 2)}(neg, 2)]" "[false, false, false, false]";
   passed "map((1, true))(2)" "false";
   passed "map((1, =(1, 1)))(2)" "false";
   passed "[union({1}, {2})(3), inter({1}, {2})(1), diff({1, 2}, {2})(2), domain(map((1, 5)))(2)]"
