@@ -198,5 +198,6 @@ let(
       minus_moved(multiply(cos(x), cos(y)), sin(x), sin(y), cos(add(x, y))))),
   cosine_minus => proof((x => Real, y => Real), cosine(plus(x, y)) = plus(times(cosine(x), cosine(y)), negative(times(sine(x), sine(y)))), cos_minus_real),
 
-  export(waves_add, sin_sum, cos_sum, sine_plus, cosine_plus, times_negative, cosine_minus)
+  export(waves_add, sin_sum, cos_sum, sine_plus, cosine_plus, times_negative, cosine_minus, factors, turn, turn_factors, turn_add, value_at, same_at, Moved, moved_at, moved,
+    negated_size, turned_same, cos_pairs, point, waves_value, waves_cut, Near, sum_same, turned)
 )))))))))))

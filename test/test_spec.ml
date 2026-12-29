@@ -1233,9 +1233,9 @@ natural   =>  fn((Obj, Hom, comp, id), fn((Obj2, Hom2, comp2, id2), fn((F, fmap)
       [ "homfrom  =>  fn((C, a), let(((Obj, Hom, comp, id), C),\n               (fn(b, Hom(a, b)), fn(f, fn(g, comp(f, g))))))";
         "homto    =>  fn((C, r), let(((Obj, Hom, comp, id), C),\n               (fn(b, Hom(b, r)), fn(f, fn(g, comp(g, f))))))" ]
   and evs = "ev  =>  fn(x, fn(f, f(x)))"
-  and plus3 = from [ "Z3     =>  ({0, 1, 2}, fn((x, y), mod(x + y, 3)), 0)"; "plus3  =>  one_object(Z3)" ] in
-  List.iter quoted [ opposite; homs; evs; plus3 ];
-  let defs = from [ sets; orders; one; "Order  =>  ({1, 2, 3}, under, only, fn(a, ()))"; opposite; homs; evs; plus3 ] in
+  and monoid = from [ "keep  =>  fn((x, y), if(x = 0, y, x))"; "Keep  =>  one_object({0, 1, 2}, keep, 0)" ] in
+  List.iter quoted [ opposite; homs; evs; monoid ];
+  let defs = from [ sets; orders; one; "Order  =>  ({1, 2, 3}, under, only, fn(a, ()))"; opposite; homs; evs; monoid ] in
   List.iter (holds ~defs)
     [ "Category(opposite(FinSet))                      =  true";
       "Category(opposite(Order))                       =  true";
@@ -1249,14 +1249,18 @@ natural   =>  fn((Obj, Hom, comp, id), fn((Obj2, Hom2, comp2, id2), fn((F, fmap)
       "NatTrans(Axm, Axm, homfrom(Axm, Number), Same, fn(R, 3))       =  true";
       "proof(x => Number, ev(x)(id) = x)";
       "proof((x => Number, y => Number, ev(x)(id) = ev(y)(id)), x = y)";
-      "let(((H, hmap), homfrom(plus3, ())),\n  NatTrans(plus3, Axm, (H, hmap), (H, hmap), fn(a, fn(x, mod(x + 1, 3)))))   =  true";
-      "sub(→({0, 1, 2}, {0, 1, 2}), fn(η,\n  or(not(sub(×({0, 1, 2}, {0, 1, 2}), fn((m, x), η(mod(m + x, 3)) = mod(m + η(x), 3)))),\n     sub({0, 1, 2}, fn(x, η(x) = mod(x + η(0), 3))))))   =  true" ];
+      "let(((H, hmap), homfrom(Keep, ())),\n  NatTrans(Keep, Axm, (H, hmap), (H, hmap), fn(a, fn(x, keep(x, 1)))))   =  true";
+      "let(((H, hmap), homfrom(Keep, ())),\n  NatTrans(Keep, Axm, (H, hmap), (H, hmap), fn(a, fn(x, keep(1, x)))))   =  false";
+      "sub(→({0, 1, 2}, {0, 1, 2}), fn(η,\n  or(not(sub(×({0, 1, 2}, {0, 1, 2}), fn((m, x), η(keep(m, x)) = keep(m, η(x))))),\n     sub({0, 1, 2}, fn(x, η(x) = keep(x, η(0)))))))   =  true";
+      "let(((H, hmap), homfrom(Keep, ())), Functor(Keep, Axm, H, hmap))     =  true";
+      "let(((H, hmap), homfrom(Keep, ())), sub({0, 1, 2}, fn(m, hmap(m)(0) = m)))   =  true" ];
+  derived ~defs "[keep(1, 2), keep(2, 1), keep(keep(1, 2), 0)] = [1, 2, 1]";
   (* Without opposite, Hom(-, r) is not a functor, and a transformation that
      does not treat all types alike is not natural. *)
   derived ~defs
     "let(((D, dmap), homto(FinSet, 2)), Functor(FinSet, Axm, D, dmap)) = false";
   derived ~defs
-    "sub(→({0, 1, 2}, {0, 1, 2}), fn(η, or(not(sub(×({0, 1, 2}, {0, 1, 2}), fn((m, x), η(mod(m + x, 3)) = mod(m + η(x), 3)))), η(0) = 0))) = false";
+    "sub(→({0, 1, 2}, {0, 1, 2}), fn(η, or(not(sub(×({0, 1, 2}, {0, 1, 2}), fn((m, x), η(keep(m, x)) = keep(m, η(x))))), η(0) = 0))) = false";
   derived ~defs "[ev(2)(fn(x, x(*, 5))), 2(fn(x, x(*, 5))), ev([1, 2])(len)] = [10, 10, 2]";
   (* A plain value is a member of a type of functions on functions *)
   holds "→(→(Number, Number), Number)(3)         =  true";

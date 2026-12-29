@@ -30,9 +30,10 @@ let(
   one_object  => fn((T, op, e), ({()}, fn((a, b), T), op, fn(a, e))),
   Same    => (fn(a, a), fn(f, f)),
 
-  -- Numbers modulo 3, as a category with one object
-  Z3     => ({0, 1, 2}, fn((x, y), mod(x + y, 3)), 0),
-  plus3  => one_object(Z3),
+  -- A monoid in which the order matters: 0 changes nothing, and any other
+  -- value keeps itself. keep(1, 2) is 1, and keep(2, 1) is 2.
+  keep  => fn((x, y), if(x = 0, y, x)),
+  Keep  => one_object({0, 1, 2}, keep, 0),
 
   claim(
     -- The opposite of a category is a category
@@ -64,17 +65,27 @@ let(
     -- For a number, x(f) is ev(x)(f)
     proof((x => Number, f => →(Number, Number)), x(f) = ev(x)(f)),
 
-    -- Yoneda for a category with one object, as Cayley's theorem. Adding 1 on
-    -- the right is a natural transformation from Hom((), -) to itself.
-    let(((H, hmap), homfrom(plus3, ())),
-      NatTrans(plus3, Axm, (H, hmap), (H, hmap), fn(a, fn(x, mod(x + 1, 3))))),
+    -- Yoneda for a category with one object. Multiplying on the right keeps
+    -- the multiplication on the left, so it is natural, and multiplying on
+    -- the left is not.
+    Monoid({0, 1, 2}, keep, 0),
+    let(((H, hmap), homfrom(Keep, ())),
+      NatTrans(Keep, Axm, (H, hmap), (H, hmap), fn(a, fn(x, keep(x, 1))))),
+    =(let(((H, hmap), homfrom(Keep, ())),
+        NatTrans(Keep, Axm, (H, hmap), (H, hmap), fn(a, fn(x, keep(1, x))))), false),
 
-    -- And every such transformation is adding on the right: if η(m + x) is
-    -- m + η(x) for all m and x, which is what natural means here, then η(x) is
-    -- x + η(0).
+    -- And every natural η is multiplying on the right, by η(0): if η(keep(m, x))
+    -- is keep(m, η(x)) for all m and x, which is what natural means here, then
+    -- η(x) is keep(x, η(0)).
     sub(→({0, 1, 2}, {0, 1, 2}), fn(η,
-      or(not(sub(×({0, 1, 2}, {0, 1, 2}), fn((m, x), η(mod(m + x, 3)) = mod(m + η(x), 3)))),
-         sub({0, 1, 2}, fn(x, η(x) = mod(x + η(0), 3)))))),
+      or(not(sub(×({0, 1, 2}, {0, 1, 2}), fn((m, x), η(keep(m, x)) = keep(m, η(x))))),
+         sub({0, 1, 2}, fn(x, η(x) = keep(x, η(0))))))),
+
+    -- Cayley's theorem: m goes to multiplying on the left, which keeps the order
+    -- (the functor laws), and hmap(m)(0) is m, so different members give
+    -- different functions.
+    let(((H, hmap), homfrom(Keep, ())), Functor(Keep, Axm, H, hmap)),
+    let(((H, hmap), homfrom(Keep, ())), sub({0, 1, 2}, fn(m, hmap(m)(0) = m))),
 
     export(opposite, homfrom, homto, ev)
   )

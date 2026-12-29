@@ -156,8 +156,11 @@ let(
   cut => proof((c => Factors, b => Nat, q => Number, e => Accuracy, n => Nat, N => Nat, near(b)(q, 0), not(n < (2 * b)), not(N < n), not((e / 4) < term(b, n))),
      near(e / 2)(wave(c, q, N), wave(c, q, n)),
      (Nonneg(b), Nat(N - n), (n + (N - n)) = N, wave_number(c, q, n), wave_number(c, q, N), term_number(b, n), term_number(b, N), term_nonneg(b, N), tail(c, b, q, n, N - n))),
+  from_zero => proof((c => Factors, b => Nonneg, q => Number, n => Nat, near(b)(q, 0)), near(series(b, n))(wave(c, q, n), 0),
+     (series_number(b, n), wave_number(c, q, n), (0 + n) = n, series(b, 0) = 0, wave(c, q, 0) = 0, later(c, b, q, 0, n))),
+  widen => proof((s => Number, w => Number, x => Number, near(s)(x, 0), not(w < s)), near(w)(x, 0)),
   size_at => proof((c => Factors, b => Nat, q => Number, n => Nat, near(b)(q, 0), not(n < (2 * b))), near(width(b))(wave(c, q, n), 0),
-     (Nonneg(b), series_number(b, n), wave_number(c, q, n), width_is(b), width_top(b, n), (0 + n) = n, series(b, 0) = 0, wave(c, q, 0) = 0, later(c, b, q, 0, n))),
+     (Nonneg(b), series_number(b, n), wave_number(c, q, n), width_is(b), width_top(b, n), from_zero(c, b, q, n), widen(series(b, n), width(b), wave(c, q, n)))),
   at_once_step => proof((x => Number, y => Number, z => Number, t => Number, d => Accuracy, u => Nonneg, s => Number, w => Accuracy,
       near(4 * t)(x, y), near(u * s)(y, z), not(d < t), not(w < s)), near((4 * d) + (u * w))(x, z), positive(u, w - s)),
   -- s is near q + r, and all have N terms.
