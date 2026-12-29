@@ -21,7 +21,7 @@ env:
   # The same for sin and cos, in the fourth job
   WAVE_GROUPS: wave_series real_sin wave_sum sin_add sin_square
   # The same for the steps to pi, in the fifth job
-  PI_GROUPS: cos_signs trig_bounds slope
+  PI_GROUPS: cos_signs trig_bounds slope bisect
 
 jobs:
   test:

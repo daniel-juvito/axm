@@ -120,6 +120,7 @@ CI runs the build, the tests and the examples on every pull request and on every
 | `examples/lib/cos_signs.axm` | `cos(1) ≥ 0` and `cos(2) ≤ 0`, as theorems, where `π / 2` is looked for. After `n` terms of the series, the rest is at most `2 · bⁿ / n!` |
 | `examples/lib/trig_bounds.axm` | Bounds for all fractions in a range, as theorems: `sin(a) ≥ 2/5` and `cos(a) ≥ -1` for `1 ≤ a ≤ 2`, and `sin(h) ≥ h - h³/3`, `1 - h²/2 - h⁴/12 ≤ cos(h) ≤ 1` for `0 ≤ h ≤ 1` |
 | `examples/lib/slope.axm` | How fast `cos` falls between 1 and 2, as a theorem: `cos(a + h) + h/4 ≤ cos(a)` for fractions `1 ≤ a ≤ 2` and `0 ≤ h ≤ 1/8`, from `cos(a + h) = cos(a)cos(h) - sin(a)sin(h)` |
+| `examples/lib/bisect.axm` | One step of the search for `π / 2`, as theorems: at the middle `m`, the first `n` terms `x` of the series for `cos(m)` decide whether `cos(m) ≥ 0`, `cos(m) ≤ 0`, or `cos(m - s) ≥ 0 ≥ cos(m + s)` |
 | `examples/lib/induction.axm` | Induction as a theorem, for proofs that are too long for the checker to do by itself |
 | `examples/lib/statistics.axm` | Exact probability and statistics, with dice and Bayes in `examples/statistics.axm` |
 | `examples/lib/distributions.axm` | The binomial, hypergeometric and geometric distributions, with coins, cards and dice in `examples/distributions.axm` |
