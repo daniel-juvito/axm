@@ -1,0 +1,85 @@
+-- cos(1) > 0 and cos(2) < 0, the two ends where pi / 2 is looked for.
+--
+-- For a fraction q, waves(c, rational(q))(e) is the series for q with at least 6 terms,
+-- and after n terms the rest is at most 2 * term(b, n) for a bound b of q. So a few
+-- terms that are computed exactly are enough to know the sign.
+import("real.axm" => R(Accuracy, Approx, Nonneg, near, rational),
+import("induction.axm" => I(Nat),
+import("real_laws.axm" => L(same, Regular, rational_regular, AtMost, Real, real, at_most, zero),
+import("exp_series.axm" => S(term, term_number, term_nonneg, length, width),
+import("wave_series.axm" => W(Factor, Factors, wave, wave_number, tail),
+import("real_exp.axm" => E(cap, inner, inner_at, long),
+import("real_sin.axm" => N(waves, waves_of, waves_regular, cos_factor, cos, cosine, cosine_is),
+import("sin_add.axm" => A(factors, waves_value),
+let(
+  -- ---- for fractions ----
+
+  -- After n terms the sum changes by at most 2 * term(b, n).
+  rest_near => proof((c => Factors, b => Nonneg, q => Number, n => Nat, N => Nat, near(b)(q, 0), not((n + 1) < (2 * b)), not(N < n)),
+     near(2 * term(b, n))(wave(c, q, N), wave(c, q, n)),
+     (Nat(N - n), (n + (N - n)) = N, term_number(b, n), term_number(b, N), term_nonneg(b, N), wave_number(c, q, n), wave_number(c, q, N), tail(c, b, q, n, N - n))),
+
+  -- ---- for the real number q ----
+
+  cap_low => proof((q => Number), and(Nat(cap(rational(q))), not(cap(rational(q)) < 3)), (Nonneg(abs(q)), Nat(div(abs(q), 1)))),
+  point_value => proof((q => Number, d => Accuracy), and(Number(rational(q)(d)), rational(q)(d) = q)),
+  enough => proof((m => Nat, k => Nat, n => Nat, not(m < (2 * k)), not(k < 3), not(6 < n)), not(m < n)),
+  moved_bound => proof((p => Number, q => Number, b => Nonneg, p = q, near(b)(q, 0)), near(b)(p, 0)),
+  wave_at => proof((c => Factors, p => Number, q => Number, n => Nat, p = q), wave(c, p, n) = wave(c, q, n), (wave_number(c, p, n), wave_number(c, q, n))),
+  near_moved => proof((u => Number, v => Number, w => Number, t => Number, near(t)(u, v), v = w), near(t)(u, w)),
+  rest_moved => proof((c => Factors, b => Nonneg, p => Number, q => Number, n => Nat, N => Nat, p = q, near(b)(q, 0), not((n + 1) < (2 * b)), not(N < n)),
+     near(2 * term(b, n))(wave(c, p, N), wave(c, q, n)),
+     (moved_bound(p, q, b), term_number(b, n), wave_number(c, p, N), rest_near(c, b, p, n, N), wave_at(c, p, q, n),
+      near_moved(wave(c, p, N), wave(c, p, n), wave(c, q, n), 2 * term(b, n)))),
+  value_of => proof((c => Factors, b => Nonneg, q => Number, n => Nat, k => Nat, e => Accuracy, near(b)(q, 0), not((n + 1) < (2 * b)), not(6 < n), not(k < 3)),
+     near(2 * term(b, n))(waves_of(c, k, rational(q), e), wave(c, q, n)),
+     (long(k, e), inner_at(k, e), point_value(q, inner(width(k), e)), enough(length(k, e / 4), k, n),
+      rest_moved(c, b, rational(q)(inner(width(k), e)), q, n, length(k, e / 4)))),
+  value_near => proof((c => Factors, b => Nonneg, q => Number, n => Nat, e => Accuracy, near(b)(q, 0), not((n + 1) < (2 * b)), not(6 < n)),
+     near(2 * term(b, n))(waves(c, rational(q))(e), wave(c, q, n)),
+     (cap_low(q), Nat(cap(rational(q))), not(cap(rational(q)) < 3), value_of(c, b, q, n, cap(rational(q)), e))),
+  sign_low => proof((a => Number, x => Number, t => Number, d => Accuracy, e => Accuracy, near(t)(a, x), not((x - t) < 0)), not((a + d + e) < 0)),
+  sign_high => proof((a => Number, x => Number, t => Number, d => Accuracy, e => Accuracy, near(t)(a, x), not(0 < (x + t))), not((0 + d + e) < a)),
+  Close => fn((w, t, x), sub(Accuracy, fn(e, near(t)(w(e), x)))),
+  value_close => proof((c => Factors, b => Nonneg, q => Number, n => Nat, near(b)(q, 0), not((n + 1) < (2 * b)), not(6 < n)),
+     Close(waves(c, rational(q)), 2 * term(b, n), wave(c, q, n)), sub(Accuracy, fn(e, value_near(c, b, q, n, e)))),
+  close_at => proof((w => Approx, t => Number, x => Number, e => Accuracy, Close(w, t, x)), near(t)(w(e), x)),
+  approx_value => proof((w => Approx, e => Accuracy), Number(w(e))),
+  low_at => proof((w => Approx, x => Number, t => Number, d => Accuracy, e => Accuracy, Close(w, t, x), not((x - t) < 0)),
+     not((w(e) + d + e) < rational(0)(d)),
+     (close_at(w, t, x, e), approx_value(w, e), point_value(0, d), sign_low(w(e), x, t, d, e))),
+  low_from => proof((w => Approx, x => Number, t => Number, Close(w, t, x), not((x - t) < 0)), AtMost(rational(0), w),
+     sub(×(Accuracy, Accuracy), fn((d, e), low_at(w, x, t, d, e)))),
+  high_at => proof((w => Approx, x => Number, t => Number, d => Accuracy, e => Accuracy, Close(w, t, x), not(0 < (x + t))),
+     not((rational(0)(e) + d + e) < w(d)),
+     (close_at(w, t, x, d), approx_value(w, d), point_value(0, e), sign_high(w(d), x, t, d, e))),
+  high_from => proof((w => Approx, x => Number, t => Number, Close(w, t, x), not(0 < (x + t))), AtMost(w, rational(0)),
+     sub(×(Accuracy, Accuracy), fn((d, e), high_at(w, x, t, d, e)))),
+  above => proof((c => Factors, b => Nonneg, q => Number, n => Nat, near(b)(q, 0), not((n + 1) < (2 * b)), not(6 < n), not((wave(c, q, n) - (2 * term(b, n))) < 0)),
+     AtMost(rational(0), waves(c, rational(q))),
+     (term_number(b, n), Number(2 * term(b, n)), wave_number(c, q, n), rational_regular(q), waves_regular(c, rational(q)), Approx(waves(c, rational(q))), value_close(c, b, q, n),
+      low_from(waves(c, rational(q)), wave(c, q, n), 2 * term(b, n)))),
+  below => proof((c => Factors, b => Nonneg, q => Number, n => Nat, near(b)(q, 0), not((n + 1) < (2 * b)), not(6 < n), not(0 < (wave(c, q, n) + (2 * term(b, n))))),
+     AtMost(waves(c, rational(q)), rational(0)),
+     (term_number(b, n), Number(2 * term(b, n)), wave_number(c, q, n), rational_regular(q), waves_regular(c, rational(q)), Approx(waves(c, rational(q))), value_close(c, b, q, n),
+      high_from(waves(c, rational(q)), wave(c, q, n), 2 * term(b, n)))),
+
+  -- ---- cos(1) and cos(2) ----
+
+  -- 1 - 1/2 = 1/2, and the rest is at most 2/24.
+  cos_one => proof((q => Number, q = 1), AtMost(rational(0), cos(rational(q))), (factors(0), Factors(cos_factor), above(cos_factor, q, q, 4))),
+  -- 1 - 2 + 2/3 = -1/3, and the rest is at most 8/45.
+  cos_two => proof((q => Number, q = 2), AtMost(cos(rational(q)), rational(0)), (factors(0), Factors(cos_factor), below(cos_factor, q, q, 6))),
+
+  -- The same for real numbers.
+  low_real => proof((y => Regular, AtMost(rational(0), y)), at_most(zero, real(y)), (rational_regular(0))),
+  high_real => proof((y => Regular, AtMost(y, rational(0))), at_most(real(y), zero), (rational_regular(0))),
+  cos_low => proof((x => Regular, AtMost(rational(0), cos(x))), at_most(zero, real(cos(x))), (factors(0), waves_regular(cos_factor, x), low_real(cos(x)))),
+  cos_high => proof((x => Regular, AtMost(cos(x), rational(0))), at_most(real(cos(x)), zero), (factors(0), waves_regular(cos_factor, x), high_real(cos(x)))),
+  cosine_low => proof((x => Regular, AtMost(rational(0), cos(x))), at_most(zero, cosine(real(x))), (cosine_is(x), cos_low(x))),
+  cosine_high => proof((x => Regular, AtMost(cos(x), rational(0))), at_most(cosine(real(x)), zero), (cosine_is(x), cos_high(x))),
+  cosine_one => proof((q => Number, q = 1), at_most(zero, cosine(real(rational(q)))), (rational_regular(q), cos_one(q), cosine_low(rational(q)))),
+  cosine_two => proof((q => Number, q = 2), at_most(cosine(real(rational(q))), zero), (rational_regular(q), cos_two(q), cosine_high(rational(q)))),
+
+  export(rest_near, value_near, above, below, cos_one, cos_two, cosine_one, cosine_two)
+)))))))))
