@@ -1226,4 +1226,39 @@ natural   =>  fn((Obj, Hom, comp, id), fn((Obj2, Hom2, comp2, id2), fn((F, fmap)
   derived ~defs:(from [ list; maybe; eta ])
     "[η(Number)(fmap_List(succ)([1, 2])), η(Number)(fmap_List(succ)([]))] = \
      [fmap_Maybe(succ)(η(Number)([1, 2])), fmap_Maybe(succ)(η(Number)([]))]";
+  (* The opposite category, Hom functors and Yoneda *)
+  let opposite = "opposite  =>  fn((Obj, Hom, comp, id),\n                (Obj, fn((a, b), Hom(b, a)), fn((f, g), comp(g, f)), id))"
+  and homs =
+    from
+      [ "homfrom  =>  fn((C, a), let(((Obj, Hom, comp, id), C),\n               (fn(b, Hom(a, b)), fn(f, fn(g, comp(f, g))))))";
+        "homto    =>  fn((C, r), let(((Obj, Hom, comp, id), C),\n               (fn(b, Hom(b, r)), fn(f, fn(g, comp(g, f))))))" ]
+  and evs = "ev  =>  fn(x, fn(f, f(x)))"
+  and monoid = from [ "keep  =>  fn((x, y), if(x = 0, y, x))"; "Keep  =>  one_object({0, 1, 2}, keep, 0)" ] in
+  List.iter quoted [ opposite; homs; evs; monoid ];
+  let defs = from [ sets; orders; one; "Order  =>  ({1, 2, 3}, under, only, fn(a, ()))"; opposite; homs; evs; monoid ] in
+  List.iter (holds ~defs)
+    [ "Category(opposite(FinSet))                      =  true";
+      "Category(opposite(Order))                       =  true";
+      "Category(opposite(Axm))                         =  true";
+      "Functor(FinSet, opposite(opposite(FinSet)), fn(a, a), fn(f, f))  =  true";
+      "let(((H, hmap), homfrom(FinSet, 2)), Functor(FinSet, Axm, H, hmap))              =  true";
+      "let(((H, hmap), homto(FinSet, 2)), Functor(opposite(FinSet), Axm, H, hmap))      =  true";
+      "let(((D, dmap), homto(Axm, Number)), Functor(opposite(Axm), Axm, D, dmap))       =  true";
+      "proof((x => Number, f => →(Number, Number)), x(f) = ev(x)(f))";
+      "NatTrans(Axm, Axm, homfrom(Axm, Number), Same, fn(R, ev(3)))   =  true";
+      "proof(x => Number, ev(x)(id) = x)";
+      "proof((x => Number, y => Number, ev(x)(id) = ev(y)(id)), x = y)";
+      "let(((H, hmap), homfrom(Keep, ())),\n  NatTrans(Keep, Axm, (H, hmap), (H, hmap), fn(a, fn(x, keep(x, 1)))))   =  true";
+      "let(((H, hmap), homfrom(Keep, ())),\n  NatTrans(Keep, Axm, (H, hmap), (H, hmap), fn(a, fn(x, keep(1, x)))))   =  false";
+      "sub(→({0, 1, 2}, {0, 1, 2}), fn(η,\n  or(not(sub(×({0, 1, 2}, {0, 1, 2}), fn((m, x), η(keep(m, x)) = keep(m, η(x))))),\n     sub({0, 1, 2}, fn(x, η(x) = keep(x, η(0)))))))   =  true";
+      "let(((H, hmap), homfrom(Keep, ())), Functor(Keep, Axm, H, hmap))     =  true";
+      "let(((H, hmap), homfrom(Keep, ())), sub({0, 1, 2}, fn(m, hmap(m)(0) = m)))   =  true" ];
+  derived ~defs "[keep(1, 2), keep(2, 1), keep(keep(1, 2), 0)] = [1, 2, 1]";
+  (* Without opposite, Hom(-, r) is not a functor, and a transformation that
+     does not treat all types alike is not natural. *)
+  derived ~defs
+    "let(((D, dmap), homto(FinSet, 2)), Functor(FinSet, Axm, D, dmap)) = false";
+  derived ~defs
+    "sub(→({0, 1, 2}, {0, 1, 2}), fn(η, or(not(sub(×({0, 1, 2}, {0, 1, 2}), fn((m, x), η(keep(m, x)) = keep(m, η(x))))), η(0) = 0))) = false";
+  derived ~defs "[ev(2)(fn(x, x(*, 5))), 2(fn(x, x(*, 5))), ev([1, 2])(len)] = [10, 10, 2]";
   finish "spec"

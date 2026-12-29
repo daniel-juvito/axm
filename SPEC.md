@@ -65,6 +65,8 @@ Without arguments, `x(op)` is `op(x)`. For an operator such as `+` that is `x` i
 3(neg)(abs)   = 3    -- abs(neg(3)): read from the left
 ```
 
+So for such an `x`, `x(f)` is `f(x)`, which is `ev(x)(f)` of section 16: what `x` does to every function.
+
 `1(neg, 2)` is an error, because `neg` does not combine two values.
 
 In this document `a  =  b` on a line says that both sides are equal. A program says that with `claim` (section 7). `name  =>  value` gives a name its value (section 5).
@@ -3251,6 +3253,106 @@ NatTrans(Axm, Axm, list, same, fn(a, head))    =  true    -- rejected: `head` of
 ```
 
 Taking the first element and then applying `f` is the same as applying `f` to every element and then taking the first.
+
+### The Opposite Category
+
+The opposite of a category has the same objects, and every morphism turned around. A morphism from `a` to `b` in it is one from `b` to `a`, and composing goes the other way:
+
+```
+opposite  =>  fn((Obj, Hom, comp, id),
+                (Obj, fn((a, b), Hom(b, a)), fn((f, g), comp(g, f)), id))
+```
+
+It is not built in. It is an ordinary function in `examples/lib/category.axm`, and its laws follow from those of the category. The claims prove them in every case:
+
+```
+Category(opposite(FinSet))                      =  true
+Category(opposite(Order))                       =  true    -- turned around: every object is under 1
+Category(opposite(Axm))                         =  true
+Functor(FinSet, opposite(opposite(FinSet)), fn(a, a), fn(f, f))  =  true
+```
+
+Two categories are tuples with functions in them, so `=` on them is an error. That turning around twice changes nothing is said with the functor that changes nothing.
+
+### Hom Functors
+
+The morphisms from a fixed object `a` make a functor from the category to `Axm`, and so do the morphisms into a fixed object `r`. The second one goes from the opposite category, because a morphism from `a` to `b` takes the morphisms from `b` to those from `a`:
+
+```
+homfrom  =>  fn((C, a), let(((Obj, Hom, comp, id), C),
+               (fn(b, Hom(a, b)), fn(f, fn(g, comp(f, g))))))
+homto    =>  fn((C, r), let(((Obj, Hom, comp, id), C),
+               (fn(b, Hom(b, r)), fn(f, fn(g, comp(g, f))))))
+```
+
+`homfrom(C, a)` is `Hom(a, -)`, and `homto(C, r)` is `Hom(-, r)`. Both give a pair `(F, fmap)`, as `NatTrans` takes it:
+
+```
+let(((H, hmap), homfrom(FinSet, 2)), Functor(FinSet, Axm, H, hmap))              =  true
+let(((H, hmap), homto(FinSet, 2)), Functor(opposite(FinSet), Axm, H, hmap))      =  true
+let(((D, dmap), homto(Axm, Number)), Functor(opposite(Axm), Axm, D, dmap))       =  true
+```
+
+In `Axm`, `homto(Axm, Number)` takes a type `X` to `→(X, Number)`, the functions from `X` into the numbers. A function `f` from `X` to `Y` takes such a function `g` on `Y` to `.(g, f)` on `X`.
+
+`ev(x)` is `x` seen through what it does to functions:
+
+```
+ev  =>  fn(x, fn(f, f(x)))
+```
+
+Taking `X` to `→(→(X, Number), Number)` twice in this way is not a functor in `Axm`. A function on the functions from `X` can tell a map `k` from `.(k, id)`, so the identity is not kept.
+
+For an `x` that is not a function or a map, `x(f)` is `f(x)` (section 1), so it is `ev(x)(f)`. A call always wins, so for a function `x` the same is written `ev(x)(f)`:
+
+```
+proof((x => Number, f => →(Number, Number)), x(f) = ev(x)(f))
+```
+
+### Yoneda
+
+For a type `A` and an `x` in it, `ev(x)` is a natural transformation from `Hom(A, -)` to the functor that changes nothing. The lemma of Yoneda says that there are no others: every such natural transformation `η` is `ev(x)` for one `x`, and that `x` is `η(A)(id)`. So `x` is known from what it does to functions:
+
+```
+NatTrans(Axm, Axm, homfrom(Axm, Number), Same, fn(R, ev(3)))   =  true
+proof(x => Number, ev(x)(id) = x)
+proof((x => Number, y => Number, ev(x)(id) = ev(y)(id)), x = y)
+```
+
+For a category with one object, a monoid, this is the lemma of Yoneda for one object. A morphism of `Hom((), -)` is a member of the monoid, and composing after it multiplies on the left. A monoid in which the order matters shows which side is which. In `keep`, `0` changes nothing, and any other value keeps itself, so `keep(1, 2)` is 1 and `keep(2, 1)` is 2:
+
+```
+keep  =>  fn((x, y), if(x = 0, y, x))
+Keep  =>  one_object({0, 1, 2}, keep, 0)
+```
+
+Multiplying on the right keeps the multiplication on the left, so it is natural. Multiplying on the left is not:
+
+```
+let(((H, hmap), homfrom(Keep, ())),
+  NatTrans(Keep, Axm, (H, hmap), (H, hmap), fn(a, fn(x, keep(x, 1)))))   =  true
+let(((H, hmap), homfrom(Keep, ())),
+  NatTrans(Keep, Axm, (H, hmap), (H, hmap), fn(a, fn(x, keep(1, x)))))   =  false
+```
+
+And every natural `η` is multiplying on the right, by `η(0)`. Natural means here that `η(keep(m, x))` is `keep(m, η(x))`. With finitely many functions, all of them are checked:
+
+```
+sub(→({0, 1, 2}, {0, 1, 2}), fn(η,
+  or(not(sub(×({0, 1, 2}, {0, 1, 2}), fn((m, x), η(keep(m, x)) = keep(m, η(x))))),
+     sub({0, 1, 2}, fn(x, η(x) = keep(x, η(0)))))))   =  true
+```
+
+Multiplying on the right by `m` and then by `n` is multiplying by `keep(m, n)`, so these transformations, one after the other, multiply in the other order: they are the opposite monoid.
+
+Cayley's theorem follows, with the other side. The functor itself takes `m` to multiplying on the left, `hmap(m)`. That it is a functor says that `hmap(keep(m, n))` is `hmap(m)` after `hmap(n)`, so the order is kept. And `hmap(m)(0)` is `m`, so different members give different functions. Every monoid is a monoid of functions on its own members:
+
+```
+let(((H, hmap), homfrom(Keep, ())), Functor(Keep, Axm, H, hmap))     =  true
+let(((H, hmap), homfrom(Keep, ())), sub({0, 1, 2}, fn(m, hmap(m)(0) = m)))   =  true
+```
+
+Two parts are not proven yet: that `ev(x)` is natural for an `x` that is not known, as in `proof(x => Number, NatTrans(...))`, and that every natural `η` is some `ev(x)` for all types at once. The proof is one step, naturality with `id`: `η(R)(f)` is `η(R)(.(f, id))`, and that is `f(η(A)(id))`. For it the checker would have to take a natural transformation that it knows nothing else about, and use naturality to rewrite it.
 
 ### Full Structure Hierarchy
 
