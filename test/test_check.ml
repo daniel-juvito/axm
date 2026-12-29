@@ -1328,8 +1328,19 @@ let membership () =
   let key k = "key " ^ k ^ " is not in the domain of the map" in
   passed "[{1, 2}(1), {1, 2}(3), {}(1), {(1, 2)}(1, 2), {(1, 2)}(2, 1), {[1]}([2])]"
     "[true, false, false, true, false, false]";
-  passed "s => {1, 2}\n[s([]), s(neg), s(\"a\"), get(s, 3), get({1, 2}, 3), set(1)(2)]"
-    "[false, false, false, false, false, false]";
+  passed "s => {1, 2}\n[s([]), s(\"a\"), get(s, 3), get({1, 2}, 3), set(1)(2)]"
+    "[false, false, false, false, false]";
+  (* A set of values never has a function as a member. That is no error, but
+     the checker says so. Where that is not certain it says nothing. *)
+  let never = "this is always false: a function is never a member of a set of values" in
+  warned "s => {1, 2}\ns(neg)" never "false";
+  warned "{1}(union)({2})" never "false";
+  warned "{1}(<)" never "false";
+  warned "f => fn(g, {1, 2}(g))\nf(abs)" never "false";
+  passed "[{1}(2), map((1, true), (_, false))(neg), {1}(union, {2}), {(1, 2)}(neg, 2)]" "[false, false, false, false]";
+  (* A plain value with a set or a map as op is looked up in it *)
+  passed "[3(map(_ => 7)), [1, 2](map(_ => 0)), 3({1, 3}), false({2})]" "[7, 0, true, false]";
+  rejected "{1}(union)(3)" "Boolean false is a value";
   passed "map((1, true))(2)" "false";
   passed "map((1, =(1, 1)))(2)" "false";
   passed "[union({1}, {2})(3), inter({1}, {2})(1), diff({1, 2}, {2})(2), domain(map((1, 5)))(2)]"
@@ -1863,6 +1874,10 @@ let axm () =
   let open_ claim what = rejected (defs ^ "claim(" ^ claim ^ ")") ("is not proven: " ^ what) in
   let functor_ f = "Functor(Axm, Axm, " ^ f ^ ")" and natural f = "NatTrans(Axm, Axm, " ^ f ^ ")" in
   is "Category(Axm)";
+  (* A number with a set or a map as op, in the prover. A claim that passes is
+     also followed by the kernel. *)
+  is (functor_ "fn(a, Number), fn(f, fn(n, 3(map(_ => n))))");
+  is (functor_ "fn(a, Number), fn(f, fn(n, if(3({3}), n, 0)))");
   List.iter
     (fun f -> is (functor_ f))
     [ "fn(a, a), fn(f, f)"; "Maybe, may"; "fn(a, Either(String, a)), eit"; "Duo, duo";

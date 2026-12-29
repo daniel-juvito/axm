@@ -2414,6 +2414,9 @@ and seed_call st x arg =
   let pure v = let v = pure st v in st.pos <- pos; v in
   each st (pure arg) (function
     | op when is_function op -> apply st op x
+    (* x(m) is m(x) for a set or a map m too *)
+    | Map _ as m -> apply st m x
+    | Kind "Map" -> unsure st; Any
     | Tuple (op :: (_ :: _ as args)) ->
       each st (pure op) (function
         | op when is_function op -> fold_from st x op (Tuple args)
@@ -2509,6 +2512,11 @@ and apply_map st m arg =
       | Some t -> Some (fun () -> force st t)
       | None -> (
         match is_set st m.entries, k with
+        | `Yes, k when is_function k && List.for_all (fun (key, _) -> is_plain key) m.entries ->
+          (* A set of values never has a function as a member: whatever the
+             values are, this is false. It is no error, so it is said once. *)
+          warn st (issue st pos "this is always false: a function is never a member of a set of values");
+          Some (fun () -> Bool (Some false))
         | `Yes, _ -> Some (fun () -> Bool (Some false))
         | _, Any -> unproven_key st (List.map fst m.entries); Some (fun () -> Any)
         | `No, _ when soft -> unproven_key st (List.map fst m.entries); None

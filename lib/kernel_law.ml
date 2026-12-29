@@ -962,6 +962,8 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
       if List.memq body !curried then call ("", f) ~body arg go else go ()
     (* x(op) is op(x), and x(op, a, b) is op(op(x, a), b), for a plain value x. *)
     | (Num _ | Chr _ | Truth _ | Parts _) as x when is_function (now arg) -> apply arg x
+    (* x(m) is m(x) for a set or a map m too *)
+    | (Num _ | Chr _ | Truth _ | Parts _ | Cells _) as x when (match now arg with Map _ -> true | _ -> false) -> apply arg x
     | (Num _ | Chr _ | Truth _ | Parts _) as x
       when (match now arg with Parts (op :: _ :: _) -> is_function (now op) | _ -> false) -> (
       match now arg with
