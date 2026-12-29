@@ -6076,7 +6076,37 @@ let kernel_laws () =
       ("Integer", "let(Q => Integer / fn((a, b), true), fn(n, class(Q)(n)(n / 2)))"); ("Integer", "fn(n, char(n) = char(n))");
       ("Number", "let(Q => Integer / fn((a, b), mod(a - b, 3) = 0), fn(x, class(Q)(x) = class(Q)(x)))");
       ("Number", "let(Q => Integer / fn((a, b), mod(a - b, 3) = 0), fn(x, lift(×(Q, Integer), fn((a, n), 0))((class(Q)(0), x)) = 0))");
-      ("{0, 1, 2}", "fn(x, or(x < 2, inverse({0, 1}, fn((a, b), mod(a + b, 2)), 0)(x) = 0))") ]
+      ("{0, 1, 2}", "fn(x, or(x < 2, inverse({0, 1}, fn((a, b), mod(a + b, 2)), 0)(x) = 0))") ];
+  (* A quotient, an inverse or a lift that the prover says is right, though it
+     may not be: (7000, S, r) is S / r, (7001, S, op, e) is inverse(S, op, e) and
+     (7002, a, f) is lift(a, f). The kernel uses them only if it checks their law
+     itself: r is an equivalence, (S, op, e) a group, f the same on equal classes. *)
+  let told f =
+    let is n m = match w.constant m with Some (`Num q) -> Q.equal q (Q.of_int n) | _ -> false in
+    match w.constant f with
+    | Some (`Tuple [ m; s; r ]) when is 7000 m -> Kernel_law.Quotient (s, r)
+    | Some (`Tuple [ m; s; op; e ]) when is 7001 m -> Inverse_in (s, op, e)
+    | Some (`Tuple [ m; a; g ]) when is 7002 m -> Lift (a, g)
+    | _ -> Laws.shape w f
+  in
+  let told_law yes (t, law) =
+    let r = Kernel_law.check told ~definitions:Laws.definitions ~same:w.same ~recursive:(Subtype.recursive w) ~facts:(fun () -> []) ~refute:Laws.refute (value t) (value law) in
+    check ("the kernel checks what it is told: " ^ law) (Result.is_ok r = yes) (fun () -> match r with Ok () -> "it is accepted" | Error why -> why)
+  in
+  let mod2 = "Integer / fn((a, b), mod(a - b, 2) = 0)" in
+  List.iter (told_law true)
+    [ ("Integer", "let(q => (7000, Integer, fn((a, b), mod(a - b, 2) = 0)), fn(x, not(q(x))))");
+      ("Integer", "let(i => (7001, Integer, +, 0), fn(x, (x + i(x)) = 0))");
+      ("Integer", "let(Q => " ^ mod2 ^ ", l => (7002, Q, fn(x, mod(x, 2))), fn(x, l(class(Q)(x)) = mod(x, 2)))") ];
+  List.iter (told_law false)
+    [ (* not symmetric *)
+      ("Integer", "let(q => (7000, Integer, fn((a, b), not(a > b))), fn(x, not(q(x))))");
+      (* 1 is no identity for + *)
+      ("Integer", "let(i => (7001, Integer, +, 1), fn(x, (x + i(x)) = 1))");
+      (* 0 and 2 are in one class, and x differs for them *)
+      ("Integer", "let(Q => " ^ mod2 ^ ", l => (7002, Q, fn(x, x)), fn(x, l(class(Q)(x)) = x))");
+      (* a lift on a quotient that is not one *)
+      ("Integer", "let(q => (7000, Integer, fn((a, b), not(a > b))), l => (7002, q, fn(x, 0)), fn(x, l(x) = 0))") ]
 
 (* Laws about all structures of a kind, such as all groups, and about all types. *)
 let kernel_structures () =

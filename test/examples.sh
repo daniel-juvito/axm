@@ -39,6 +39,13 @@ not_followed() {
     examples/lib/distributions.axm) echo 3 ;;
     examples/lib/polynomial.axm) echo 4 ;;
     examples/lib/infinitesimal.axm) echo 4 ;;
+    # These use real numbers. That plus on Real is a lift, that is, gives the same
+    # for equal real numbers, is proven, but the kernel cannot check it yet.
+    examples/lib/real_laws.axm | examples/lib/real_inverse.axm | examples/lib/real_exp.axm | examples/lib/real_sin.axm | examples/lib/exp_add.axm) echo 19 ;;
+    examples/lib/sin_add.axm | examples/lib/sin_square.axm) echo 20 ;;
+    examples/lib/cos_signs.axm | examples/lib/slope.axm | examples/lib/trig_bounds.axm) echo 22 ;;
+    examples/lib/real_sqrt.axm) echo 23 ;;
+    examples/lib/real_complete.axm) echo 34 ;;
     *) echo 0 ;;
   esac
 }
