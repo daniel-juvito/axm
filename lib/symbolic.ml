@@ -714,6 +714,8 @@ let run w ~choose sets law =
         [ (fun () -> is_in a arg);
           (fun () -> match look (is_in b arg) with Truth b -> Truth (not b) | _ -> raise No_answer) ]
     | Set ts -> Truth (List.exists (equals arg) ts)
+    (* The keys of a record are texts, so a number or a Boolean gets the default *)
+    | Record (_, Some default) when (match resolve arg with Num _ | Truth _ -> true | _ -> false) -> default ()
     | (Type _ | Arrow _ | Product _ | Many _) as t -> member t arg
     | Same t -> (
       let l, r = match items 2 arg with [ l; r ] -> (l, r) | _ -> raise No_answer in
@@ -849,8 +851,9 @@ let run w ~choose sets law =
   (* Certainly a function or a map *)
   and is_called f =
     match resolve f with
-    | Lambda _ | Chain _ | Builtin _ -> true
+    | Lambda _ | Chain _ | Builtin _ | Set _ | Record (_, Some _) -> true
     | Var (_, u) | Result (_, _, u) -> (match resolve u with Arrow _ -> true | _ -> false)
+    | Known f -> (match w.view f with Table _ -> true | _ -> false)
     | _ -> false
   and is_list = function Nil | Cons _ -> true | _ -> false
   and is_in t arg = match member t arg with r -> r | exception No_answer -> apply t arg

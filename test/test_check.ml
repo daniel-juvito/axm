@@ -1338,6 +1338,11 @@ let membership () =
   warned "{1}(<)" never "false";
   warned "f => fn(g, {1, 2}(g))\nf(abs)" never "false";
   passed "[{1}(2), map((1, true), (_, false))(neg), {1}(union, {2}), {(1, 2)}(neg, 2)]" "[false, false, false, false]";
+  (* A plain value called with a map is looked up in it, and is in a type of
+     functions on functions *)
+  passed "[3(map(_ => 7)), [1, 2](map(_ => 0)), 3({1, 3}), .(neg, 3)(neg)]" "[7, 0, true, 3]";
+  passed "[→(→(Number, Number), Number)(3), →(Number, Number)(3), →(→(Number, {true}), Number)(3)]" "[true, false, false]";
+  rejected "claim(→(Number, Number)(3), 1)" "fails";
   passed "map((1, true))(2)" "false";
   passed "map((1, =(1, 1)))(2)" "false";
   passed "[union({1}, {2})(3), inter({1}, {2})(1), diff({1, 2}, {2})(2), domain(map((1, 5)))(2)]"
@@ -1937,6 +1942,13 @@ let axm () =
   wrong (natural "LL, MM, fn(a, fn(xs, if(=(xs, []), nothing, just(head(tail(xs))))))") "η does not give a morphism for";
   (* [0] is a list of known length, so tail(cat([0], ys)) is ys. *)
   is (functor_ "List, fn(f, fn(xs, tail(cat([0], lmap(f, xs)))))");
+  (* A plain value called with a map or a set, x(m) = m(x), in the prover. A
+     claim that passes is also followed by the kernel. *)
+  is (functor_ "fn(a, Number), fn(f, fn(n, 3(map(_ => n))))");
+  is (functor_ "fn(a, Number), fn(f, fn(n, if(3({3}), n, 0)))");
+  is (natural "(fn(b, →(Number, b)), fn(f, fn(g, .(f, g)))), II, fn(a, 3)");
+  is (natural "(fn(b, →(List(Number), b)), fn(f, fn(g, .(f, g)))), II, fn(a, [1, 2])");
+  wrong (natural "(fn(b, →(Number, b)), fn(f, fn(g, .(f, g)))), II, fn(a, neg)") "η does not give a morphism for";
   open_ (natural "LL, LL, fn(a, fn(xs, cat(xs, xs)))") "η gives morphisms, naturality";
   wrong
     ("NatTrans(Axm, Axm, (fn(a, ×(List({}), a)), fn(f, fn((xs, y), (xs, f(y))))), (fn(a, ×(List(Number), Number)), fn(f, id)), \

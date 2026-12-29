@@ -171,6 +171,13 @@ let errors () =
   prints "{1}(union)({2})" "false";
   fails "{1}(union)(3)" "Boolean false is a value";
   prints "{1}(<)" "false";
+  (* x(m) is m(x) for a map m, and x is in →(→(A, B), C) as ev(x) *)
+  prints "3(map(_ => 7))" "7";
+  prints "[1, 2](map(_ => 0))" "0";
+  prints "3({1, 3})" "true";
+  prints ".(neg, 3)(neg)" "3";
+  prints "→(→(Number, Number), Number)(3)" "true";
+  prints "→(Number, Number)(3)" "false";
   fails "map((1, 2))(=, map((1, 2)))" "is not in the domain of the map";
   prints "get({1}, union)" "false";
   fails "ok(1)(effect, ok(2))" "is not in the domain of the map";
