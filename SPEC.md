@@ -3319,22 +3319,37 @@ proof(x => Number, ev(x)(id) = x)
 proof((x => Number, y => Number, ev(x)(id) = ev(y)(id)), x = y)
 ```
 
-For a category with one object, this is Cayley's theorem. A morphism of `Hom((), -)` is a member of the monoid, and composing after it is adding it on the left. Adding on the right keeps that, so it is natural:
+For a category with one object, a monoid, this is the lemma of Yoneda for one object. A morphism of `Hom((), -)` is a member of the monoid, and composing after it multiplies on the left. A monoid in which the order matters shows which side is which. In `keep`, `0` changes nothing, and any other value keeps itself, so `keep(1, 2)` is 1 and `keep(2, 1)` is 2:
 
 ```
-Z3     =>  ({0, 1, 2}, fn((x, y), mod(x + y, 3)), 0)
-plus3  =>  one_object(Z3)
-
-let(((H, hmap), homfrom(plus3, ())),
-  NatTrans(plus3, Axm, (H, hmap), (H, hmap), fn(a, fn(x, mod(x + 1, 3)))))   =  true
+keep  =>  fn((x, y), if(x = 0, y, x))
+Keep  =>  one_object({0, 1, 2}, keep, 0)
 ```
 
-And a function that keeps adding on the left is adding on the right, by `η(0)`. With finitely many functions, all of them are checked:
+Multiplying on the right keeps the multiplication on the left, so it is natural. Multiplying on the left is not:
+
+```
+let(((H, hmap), homfrom(Keep, ())),
+  NatTrans(Keep, Axm, (H, hmap), (H, hmap), fn(a, fn(x, keep(x, 1)))))   =  true
+let(((H, hmap), homfrom(Keep, ())),
+  NatTrans(Keep, Axm, (H, hmap), (H, hmap), fn(a, fn(x, keep(1, x)))))   =  false
+```
+
+And every natural `η` is multiplying on the right, by `η(0)`. Natural means here that `η(keep(m, x))` is `keep(m, η(x))`. With finitely many functions, all of them are checked:
 
 ```
 sub(→({0, 1, 2}, {0, 1, 2}), fn(η,
-  or(not(sub(×({0, 1, 2}, {0, 1, 2}), fn((m, x), η(mod(m + x, 3)) = mod(m + η(x), 3)))),
-     sub({0, 1, 2}, fn(x, η(x) = mod(x + η(0), 3))))))   =  true
+  or(not(sub(×({0, 1, 2}, {0, 1, 2}), fn((m, x), η(keep(m, x)) = keep(m, η(x))))),
+     sub({0, 1, 2}, fn(x, η(x) = keep(x, η(0)))))))   =  true
+```
+
+Multiplying on the right by `m` and then by `n` is multiplying by `keep(m, n)`, so these transformations, one after the other, multiply in the other order: they are the opposite monoid.
+
+Cayley's theorem follows, with the other side. The functor itself takes `m` to multiplying on the left, `hmap(m)`. That it is a functor says that `hmap(keep(m, n))` is `hmap(m)` after `hmap(n)`, so the order is kept. And `hmap(m)(0)` is `m`, so different members give different functions. Every monoid is a monoid of functions on its own members:
+
+```
+let(((H, hmap), homfrom(Keep, ())), Functor(Keep, Axm, H, hmap))     =  true
+let(((H, hmap), homfrom(Keep, ())), sub({0, 1, 2}, fn(m, hmap(m)(0) = m)))   =  true
 ```
 
 Two parts are not proven yet: that `ev(x)` is natural for an `x` that is not known, as in `proof(x => Number, NatTrans(...))`, and that every natural `η` is some `ev(x)` for all types at once. The proof is one step, naturality with `id`: `η(R)(f)` is `η(R)(.(f, id))`, and that is `f(η(A)(id))`. For it the checker would have to take a natural transformation that it knows nothing else about, and use naturality to rewrite it.
