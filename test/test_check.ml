@@ -4126,6 +4126,16 @@ let sin_add () =
     (taking (lib "sin_add") ^ "\n[sine_plus = sine_plus, cosine_minus = cosine_minus, sine_plus = cosine_plus]")
     "[true, true, false]"
 
+(* examples/lib/sin_square.axm *)
+let sin_square () =
+  Trial.max_heavy := 2;
+  Trial.elsewhere :=
+    [ "real.axm"; "real_laws.axm"; "induction.axm"; "exp_series.axm"; "exp_sum.axm"; "wave_series.axm"; "wave_sum.axm"; "real_exp.axm"; "exp_add.axm"; "real_sin.axm"; "sin_add.axm" ];
+  let lib name = Filename.concat (Sys.getcwd ()) ("../examples/lib/" ^ name) in
+  passed
+    (taking (lib "sin_square") ^ "\n[sign(3), sine_cosine = sine_cosine, sine_cosine = square_sum]")
+    "[-1, true, false]"
+
 (* examples/lib/induction.axm. What it gives is only true with P(0), and if each
    P(k) gives the next one. *)
 let climbing () =
@@ -6456,7 +6466,7 @@ let () =
   groups
     (parts 6 "random" (fun part -> random ~part 30_000)
     @ parts 2 "random_library" (fun part -> random ~library:true ~part 6_000)
-    @ [ ("exp_sum", exp_sum); ("real_exp", real_exp); ("exp_add", exp_add); ("wave_series", wave_series); ("real_sin", real_sin); ("wave_sum", wave_sum); ("sin_add", sin_add); ("random_deferred", random ~own:true 1_500); ("recursive_types", recursive_types); ("induction", induction); ("lemmas", lemmas);
+    @ [ ("exp_sum", exp_sum); ("real_exp", real_exp); ("exp_add", exp_add); ("wave_series", wave_series); ("real_sin", real_sin); ("wave_sum", wave_sum); ("sin_add", sin_add); ("sin_square", sin_square); ("random_deferred", random ~own:true 1_500); ("recursive_types", recursive_types); ("induction", induction); ("lemmas", lemmas);
       ("fixtures", fixtures); ("obligations", obligations); ("many_laws", many_laws); ("infix", infix); ("ranges", ranges); ("proofs", proofs);
       ("contradictions", contradictions); ("claims_together", claims_together); ("infinities", infinities); ("subtypes", subtypes);
       ("laws_of_types", laws_of_types); ("membership", membership); ("polynomials", polynomials);
