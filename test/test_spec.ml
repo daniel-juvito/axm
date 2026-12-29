@@ -1261,4 +1261,13 @@ natural   =>  fn((Obj, Hom, comp, id), fn((Obj2, Hom2, comp2, id2), fn((F, fmap)
   derived ~defs
     "sub(→({0, 1, 2}, {0, 1, 2}), fn(η, or(not(sub(×({0, 1, 2}, {0, 1, 2}), fn((m, x), η(keep(m, x)) = keep(m, η(x))))), η(0) = 0))) = false";
   derived ~defs "[ev(2)(fn(x, x(*, 5))), 2(fn(x, x(*, 5))), ev([1, 2])(len)] = [10, 10, 2]";
+  (* A seed reads a word *)
+  let act = "act  =>  fn(op, fn((x, w), fold(op, x, w)))" in
+  quoted act;
+  rejects "2(fn((s, a), s / a), 0)" "division by zero";
+  List.iter (holds ~defs:act)
+    [ "proof((op => →(×(Number, Number), Number), x => Number), act(op)(x, []) = x)";
+      "proof((op => →(×(Number, Number), Number), x => Number, u => List(Number), v => List(Number)),\n  act(op)(x, u ++ v) = act(op)(act(op)(x, u), v))";
+      "proof((op => →(×(Number, Number), Number), x => Number, a => Number, b => Number),\n  x(op, a, b) = act(op)(x, [a, b]))" ];
+  derived ~defs:act "[act(-)(10, [3, 2]), 10(-, 3, 2), act(fn((s, c), s + 1))(0, \"abc\"), act(+)(7, [])] = [5, 5, 3, 7]";
   finish "spec"

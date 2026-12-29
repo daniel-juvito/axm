@@ -79,6 +79,32 @@ Results are values. Values are functions. So results are functions — chains fl
 "a"(cat, "b")     = "ab"
 ```
 
+### A Seed Reads a Word
+
+`x(op, a, b)` starts in the state `x` and reads the word `[a, b]`, one letter at a time: each letter `a` takes a state `y` to `op(y, a)`. A set of states, a set of letters and such an `op` are a semiautomaton, and the seed gives the state at the end. So `op` needs no law, only a value for each state that it reaches and each letter. It need not be associative, which is why `10(-, 3, 2)` is 5, and the letters need not be states. A step is the call `op(y, a)` that it is: the checker rejects it if it surely fails, and warns if it may.
+
+```
+2(fn((s, a), s / a), 0)     -- rejected: division by zero
+```
+
+The prelude names this `act`, for a word that is a list:
+
+```
+act  =>  fn(op, fn((x, w), fold(op, x, w)))
+```
+
+The words act on the states from the right. The empty word changes nothing, and reading `u` and then `v` is reading `u ++ v`. The prelude proves both, and that a seed reads its operands as a word:
+
+```
+proof((op => →(×(Number, Number), Number), x => Number), act(op)(x, []) = x)
+proof((op => →(×(Number, Number), Number), x => Number, u => List(Number), v => List(Number)),
+  act(op)(x, u ++ v) = act(op)(act(op)(x, u), v))
+proof((op => →(×(Number, Number), Number), x => Number, a => Number, b => Number),
+  x(op, a, b) = act(op)(x, [a, b]))
+```
+
+So lists with `++` are a monoid, the free monoid on the letters, and `act(op)` is an action of it on the states. Nothing here makes `x` the same as anything else: `act` only gives the rule of the seed a name.
+
 ### A Call Always Wins
 
 `x(y)` has one meaning for every `x`. If `x` is a function or a map, it is an ordinary call, `get(x, y)`, also when `y` is an operator or starts with one. Types and sets are functions and maps too. Only when `x` is neither, as a number or a list is, does `x(op, args...)` fold:
