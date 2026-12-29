@@ -6356,6 +6356,16 @@ let kernel_check () =
   gives (pascal ^ "1))") ~plain:[] ~checked:[ hidden ];
   (* Next to other warnings, in the order of the program *)
   gives (pascal ^ "map((1, 1), (2, 1 / 0))(1)))") ~plain:[ "division by zero" ] ~checked:[ hidden; "division by zero" ];
+  (* `axm check --strict` counts the proofs that the kernel does not follow, and
+     only those: a division that may be by zero is still only a warning. *)
+  let not_followed src n =
+    let got = Check.not_followed (verdict ~kernel:true src) in
+    check (Printf.sprintf "%d not followed: %s" n src) (got = n) (fun () -> Printf.sprintf "got %d" got)
+  in
+  not_followed (pascal ^ "1))") 1;
+  not_followed (pascal ^ "map((1, 1), (2, 1 / 0))(1)))") 1;
+  not_followed "claim(proof(x => Number, (x + x) = (2 * x)), 1)" 0;
+  not_followed "map((1, 1), (2, 1 / 0))(1)" 0;
   (* What is rejected stays that way. *)
   gives "claim(proof(x => Number, (x + x) = (3 * x)), 1)" ~plain:[ "rejected: " ] ~checked:[ "rejected: " ];
   gives (pascal ^ "1 / 0))") ~plain:[ "rejected: division by zero" ] ~checked:[ "rejected: division by zero" ]
