@@ -453,6 +453,9 @@ let run (type f) ~same ~recursive ?size ?goal ~(side_ok : f -> bool) ~steps:all_
     let p = fresh ~is_whole:true () in
     characters := p :: !characters;
     learn [ (Not_positive, scale Q.minus_one p); (Not_positive, minus p (constant (Q.of_int 0x10ffff))) ];
+    (* No character has a code from 0xd800 to 0xdfff: these are the surrogates,
+       which are no Unicode scalar values. *)
+    ignore (choose [ [ (Not_positive, minus p (constant (Q.of_int 0xd7ff))) ]; [ (Not_positive, minus (constant (Q.of_int 0xe000)) p) ] ]);
     Chr p
   in
   let new_list ?length ?made types =
