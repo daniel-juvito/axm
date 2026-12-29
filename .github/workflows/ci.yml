@@ -19,7 +19,9 @@ env:
   # The same for most libraries about real numbers, in the third job
   REAL_GROUPS: real_laws real_inverse real_sqrt real_complete real_exp exp_sum exp_add
   # The same for sin and cos, in the fourth job
-  WAVE_GROUPS: wave_series real_sin wave_sum sin_add sin_square cos_signs trig_bounds
+  WAVE_GROUPS: wave_series real_sin wave_sum sin_add sin_square
+  # The same for the steps to pi, in the fifth job
+  PI_GROUPS: cos_signs trig_bounds slope
 
 jobs:
   test:
@@ -35,10 +37,24 @@ jobs:
           sudo apt-get install -y ocaml-nox ocaml-dune libzarith-ocaml-dev
       - name: Build
         run: dune build
+      - name: Test
+        run: AXM_SKIP="$SLOW_GROUPS $REAL_GROUPS $WAVE_GROUPS $PI_GROUPS" dune test
+
+  # The programs in examples/ and the checker on every library, apart from the
+  # tests, since checking the libraries takes most of 20 minutes by itself
+  examples:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install OCaml, dune and zarith
+        run: *install
+      - name: Build
+        run: dune build
       - name: Run the examples
         run: sh test/examples.sh
-      - name: Test
-        run: AXM_SKIP="$SLOW_GROUPS $REAL_GROUPS $WAVE_GROUPS" dune test
 
   slow-groups:
     runs-on: ubuntu-24.04
@@ -84,3 +100,18 @@ jobs:
       - name: Test
         working-directory: test
         run: ../_build/default/test/test_check.exe $WAVE_GROUPS
+
+  pi-groups:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install OCaml, dune and zarith
+        run: *install
+      - name: Build
+        run: dune build
+      - name: Test
+        working-directory: test
+        run: ../_build/default/test/test_check.exe $PI_GROUPS
