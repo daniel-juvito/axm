@@ -81,5 +81,5 @@ let(
   cosine_one => proof((q => Number, q = 1), at_most(zero, cosine(real(rational(q)))), (rational_regular(q), cos_one(q), cosine_low(rational(q)))),
   cosine_two => proof((q => Number, q = 2), at_most(cosine(real(rational(q))), zero), (rational_regular(q), cos_two(q), cosine_high(rational(q)))),
 
-  export(rest_near, value_near, above, below, cos_one, cos_two, cosine_one, cosine_two)
+  export(rest_near, value_near, Close, value_close, close_at, approx_value, point_value, above, below, cos_one, cos_two, cosine_one, cosine_two)
 )))))))))

@@ -4146,6 +4146,26 @@ let cos_signs () =
     (taking (lib "cos_signs") ^ "\n[cosine_one = cosine_one, cosine_one = cosine_two]")
     "[true, false]"
 
+(* examples/lib/trig_bounds.axm *)
+let trig_bounds () =
+  Trial.max_heavy := 2;
+  Trial.elsewhere :=
+    [ "real.axm"; "real_laws.axm"; "induction.axm"; "exp_series.axm"; "exp_sum.axm"; "wave_series.axm"; "wave_sum.axm"; "real_exp.axm"; "exp_add.axm"; "real_sin.axm"; "sin_add.axm"; "cos_signs.axm" ];
+  let lib name = Filename.concat (Sys.getcwd ()) ("../examples/lib/" ^ name) in
+  passed
+    (taking (lib "trig_bounds") ^ "\n[sin_big = sin_big, sin_big = cos_above]")
+    "[true, false]"
+
+(* examples/lib/slope.axm *)
+let slope () =
+  Trial.max_heavy := 2;
+  Trial.elsewhere :=
+    [ "real.axm"; "real_laws.axm"; "induction.axm"; "exp_series.axm"; "exp_sum.axm"; "wave_series.axm"; "wave_sum.axm"; "real_exp.axm"; "exp_add.axm"; "real_sin.axm"; "sin_add.axm"; "cos_signs.axm"; "trig_bounds.axm" ];
+  let lib name = Filename.concat (Sys.getcwd ()) ("../examples/lib/" ^ name) in
+  passed
+    (taking (lib "slope") ^ "\n[cos_drop = cos_drop, cos_drop = cos_falls]")
+    "[true, false]"
+
 (* examples/lib/induction.axm. What it gives is only true with P(0), and if each
    P(k) gives the next one. *)
 let climbing () =
@@ -5981,6 +6001,8 @@ let kernel_laws () =
       (nn, "fn((x, y), or(not(and(x > 0, y > 0)), (x * y) > 0))"); (nn, "fn((x, y), or((x * y) ≠ 0, x = 0, y = 0))");
       ("{1, 2, 3}", "fn(x, (x * x) < 10)"); ("{1, 2}", "{1, 2, 3}"); ("product({1, 2}, {3, 4})", "fn((x, y), x < y)");
       ("{true, false}", "fn(b, not(not(b)) = b)"); ("Char", "fn(c, code(c) > -1)"); ("Char", "fn(c, c = c)");
+      (* No character is a surrogate. *)
+      ("Char", "fn(c, code(c) ≠ 55296)"); ("Char", "fn(c, or(code(c) < 55296, code(c) > 57343))"); ("Char", "fn(c, char(code(c)) = c)");
       ("fn(x, or(Number(x), x = ()))", "fn(x, or(x = (), Number(x)))"); (n, "fn(x, map((0, true), (_, x ≠ 0))(x))");
       (n, "fn(x, (x(+, 1)) = (x + 1))"); (n, "fn(x, (x(-, 1, 2)) = (x - 3))"); (nn, "fn(p, p = swap(swap(p)))");
       (n, "fn(x, fn(y, (y + x) > y)((x * x) + 1) = (x > 0))"); (n, "fn(x, (x, 1) ≠ (x, 2))"); (n, "fn(x, [x, 1] ≠ [x])");
@@ -6022,6 +6044,7 @@ let kernel_laws () =
       (n, "fn(x, (x, 1) = (1, x))"); (n, "fn(x, x)"); (n, "fn(x, and(true, x))"); (n, "fn((x, y), true)"); (n, "fn(x, and(true, (1 / 0) = x))");
       (n, "fn(x, on(Integer, fn(y, true))(x))"); (n, "fn(x, List(Integer)([x, 1]))"); (n, "fn(x, fn(f, f(f, x))(fn((f, y), f(f, y))) = x)"); ("diff(Number, {0})", "fn(x, (1 / x) = 1)"); (i, "fn(n, div(n, 2) = div(n, 3))");
       (i, "fn(n, div(n, 2) = div(n + 1, 2))"); ("fn(_, true)", "fn(x, or(Number(x), not(Char(x))))"); ("Char", "fn(c, code(c) < 1)");
+      ("Char", "fn(c, code(c) < 55296)"); ("Char", "fn(c, code(c) > 57343)");
       (n, "fn(x, claim(x = 1, true))"); (n, "fn(x, product(Number, Integer)((x, x)))"); ("{1}", "map((1, false), (_, true))"); (n, "fn(x, Number((x, 1)))");
       ("product({0, 1}, {0, 1})", "fn(p, map(((0, 0), 0), ((0, 1), 1), ((1, 0), 1), ((1, 1), 0))(p) = 1)");
       ("{1, 2}", "fn(x, map((1, 5), (2, 7))(x) = (x + 4))"); ("{1, 2, 3}", "fn(x, map((1, true), (2, x > 1))(x))");
@@ -6053,7 +6076,37 @@ let kernel_laws () =
       ("Integer", "let(Q => Integer / fn((a, b), true), fn(n, class(Q)(n)(n / 2)))"); ("Integer", "fn(n, char(n) = char(n))");
       ("Number", "let(Q => Integer / fn((a, b), mod(a - b, 3) = 0), fn(x, class(Q)(x) = class(Q)(x)))");
       ("Number", "let(Q => Integer / fn((a, b), mod(a - b, 3) = 0), fn(x, lift(×(Q, Integer), fn((a, n), 0))((class(Q)(0), x)) = 0))");
-      ("{0, 1, 2}", "fn(x, or(x < 2, inverse({0, 1}, fn((a, b), mod(a + b, 2)), 0)(x) = 0))") ]
+      ("{0, 1, 2}", "fn(x, or(x < 2, inverse({0, 1}, fn((a, b), mod(a + b, 2)), 0)(x) = 0))") ];
+  (* A quotient, an inverse or a lift that the prover says is right, though it
+     may not be: (7000, S, r) is S / r, (7001, S, op, e) is inverse(S, op, e) and
+     (7002, a, f) is lift(a, f). The kernel uses them only if it checks their law
+     itself: r is an equivalence, (S, op, e) a group, f the same on equal classes. *)
+  let told f =
+    let is n m = match w.constant m with Some (`Num q) -> Q.equal q (Q.of_int n) | _ -> false in
+    match w.constant f with
+    | Some (`Tuple [ m; s; r ]) when is 7000 m -> Kernel_law.Quotient (s, r)
+    | Some (`Tuple [ m; s; op; e ]) when is 7001 m -> Inverse_in (s, op, e)
+    | Some (`Tuple [ m; a; g ]) when is 7002 m -> Lift (a, g)
+    | _ -> Laws.shape w f
+  in
+  let told_law yes (t, law) =
+    let r = Kernel_law.check told ~definitions:Laws.definitions ~same:w.same ~recursive:(Subtype.recursive w) ~facts:(fun () -> []) ~refute:Laws.refute (value t) (value law) in
+    check ("the kernel checks what it is told: " ^ law) (Result.is_ok r = yes) (fun () -> match r with Ok () -> "it is accepted" | Error why -> why)
+  in
+  let mod2 = "Integer / fn((a, b), mod(a - b, 2) = 0)" in
+  List.iter (told_law true)
+    [ ("Integer", "let(q => (7000, Integer, fn((a, b), mod(a - b, 2) = 0)), fn(x, not(q(x))))");
+      ("Integer", "let(i => (7001, Integer, +, 0), fn(x, (x + i(x)) = 0))");
+      ("Integer", "let(Q => " ^ mod2 ^ ", l => (7002, Q, fn(x, mod(x, 2))), fn(x, l(class(Q)(x)) = mod(x, 2)))") ];
+  List.iter (told_law false)
+    [ (* not symmetric *)
+      ("Integer", "let(q => (7000, Integer, fn((a, b), not(a > b))), fn(x, not(q(x))))");
+      (* 1 is no identity for + *)
+      ("Integer", "let(i => (7001, Integer, +, 1), fn(x, (x + i(x)) = 1))");
+      (* 0 and 2 are in one class, and x differs for them *)
+      ("Integer", "let(Q => " ^ mod2 ^ ", l => (7002, Q, fn(x, x)), fn(x, l(class(Q)(x)) = x))");
+      (* a lift on a quotient that is not one *)
+      ("Integer", "let(q => (7000, Integer, fn((a, b), not(a > b))), l => (7002, q, fn(x, 0)), fn(x, l(x) = 0))") ]
 
 (* Laws about all structures of a kind, such as all groups, and about all types. *)
 let kernel_structures () =
@@ -6486,7 +6539,7 @@ let () =
   groups
     (parts 6 "random" (fun part -> random ~part 30_000)
     @ parts 2 "random_library" (fun part -> random ~library:true ~part 6_000)
-    @ [ ("exp_sum", exp_sum); ("real_exp", real_exp); ("exp_add", exp_add); ("wave_series", wave_series); ("real_sin", real_sin); ("wave_sum", wave_sum); ("sin_add", sin_add); ("sin_square", sin_square); ("cos_signs", cos_signs); ("random_deferred", random ~own:true 1_500); ("recursive_types", recursive_types); ("induction", induction); ("lemmas", lemmas);
+    @ [ ("exp_sum", exp_sum); ("real_exp", real_exp); ("exp_add", exp_add); ("wave_series", wave_series); ("real_sin", real_sin); ("wave_sum", wave_sum); ("sin_add", sin_add); ("sin_square", sin_square); ("cos_signs", cos_signs); ("trig_bounds", trig_bounds); ("slope", slope); ("random_deferred", random ~own:true 1_500); ("recursive_types", recursive_types); ("induction", induction); ("lemmas", lemmas);
       ("fixtures", fixtures); ("obligations", obligations); ("many_laws", many_laws); ("infix", infix); ("ranges", ranges); ("proofs", proofs);
       ("contradictions", contradictions); ("claims_together", claims_together); ("infinities", infinities); ("subtypes", subtypes);
       ("laws_of_types", laws_of_types); ("membership", membership); ("polynomials", polynomials);
