@@ -19,7 +19,7 @@ env:
   # The same for most libraries about real numbers, in the third job
   REAL_GROUPS: real_laws real_inverse real_sqrt real_complete real_exp exp_sum exp_add
   # The same for sin and cos, in the fourth job
-  WAVE_GROUPS: wave_series real_sin wave_sum sin_add sin_square cos_signs
+  WAVE_GROUPS: wave_series real_sin wave_sum sin_add sin_square cos_signs trig_bounds
 
 jobs:
   test:
