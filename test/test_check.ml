@@ -5981,6 +5981,8 @@ let kernel_laws () =
       (nn, "fn((x, y), or(not(and(x > 0, y > 0)), (x * y) > 0))"); (nn, "fn((x, y), or((x * y) ≠ 0, x = 0, y = 0))");
       ("{1, 2, 3}", "fn(x, (x * x) < 10)"); ("{1, 2}", "{1, 2, 3}"); ("product({1, 2}, {3, 4})", "fn((x, y), x < y)");
       ("{true, false}", "fn(b, not(not(b)) = b)"); ("Char", "fn(c, code(c) > -1)"); ("Char", "fn(c, c = c)");
+      (* No character is a surrogate. *)
+      ("Char", "fn(c, code(c) ≠ 55296)"); ("Char", "fn(c, or(code(c) < 55296, code(c) > 57343))"); ("Char", "fn(c, char(code(c)) = c)");
       ("fn(x, or(Number(x), x = ()))", "fn(x, or(x = (), Number(x)))"); (n, "fn(x, map((0, true), (_, x ≠ 0))(x))");
       (n, "fn(x, (x(+, 1)) = (x + 1))"); (n, "fn(x, (x(-, 1, 2)) = (x - 3))"); (nn, "fn(p, p = swap(swap(p)))");
       (n, "fn(x, fn(y, (y + x) > y)((x * x) + 1) = (x > 0))"); (n, "fn(x, (x, 1) ≠ (x, 2))"); (n, "fn(x, [x, 1] ≠ [x])");
@@ -6022,6 +6024,7 @@ let kernel_laws () =
       (n, "fn(x, (x, 1) = (1, x))"); (n, "fn(x, x)"); (n, "fn(x, and(true, x))"); (n, "fn((x, y), true)"); (n, "fn(x, and(true, (1 / 0) = x))");
       (n, "fn(x, on(Integer, fn(y, true))(x))"); (n, "fn(x, List(Integer)([x, 1]))"); (n, "fn(x, fn(f, f(f, x))(fn((f, y), f(f, y))) = x)"); ("diff(Number, {0})", "fn(x, (1 / x) = 1)"); (i, "fn(n, div(n, 2) = div(n, 3))");
       (i, "fn(n, div(n, 2) = div(n + 1, 2))"); ("fn(_, true)", "fn(x, or(Number(x), not(Char(x))))"); ("Char", "fn(c, code(c) < 1)");
+      ("Char", "fn(c, code(c) < 55296)"); ("Char", "fn(c, code(c) > 57343)");
       (n, "fn(x, claim(x = 1, true))"); (n, "fn(x, product(Number, Integer)((x, x)))"); ("{1}", "map((1, false), (_, true))"); (n, "fn(x, Number((x, 1)))");
       ("product({0, 1}, {0, 1})", "fn(p, map(((0, 0), 0), ((0, 1), 1), ((1, 0), 1), ((1, 1), 0))(p) = 1)");
       ("{1, 2}", "fn(x, map((1, 5), (2, 7))(x) = (x + 4))"); ("{1, 2, 3}", "fn(x, map((1, true), (2, x > 1))(x))");
