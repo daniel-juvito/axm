@@ -41,6 +41,10 @@ let(
   -- ---- lists ----
 
   list_map  => fn(f, fn(xs, lmap(f, xs))),
+
+  -- The state after x reads the word w, each letter by op: x(op, a, b) is
+  -- act(op)(x, [a, b]) (SPEC section 1)
+  act  => fn(op, fn((x, w), fold(op, x, w))),
   first     => fn(xs, if(=(xs, []), nothing, just(head(xs)))),
 
   reverse  => fn(xs, fold(fn((done, x), cat([x], done)), [], xs)),
@@ -122,6 +126,16 @@ let(
 
     Functor(Axm, Axm, List, list_map),
 
+    -- Words act on states from the right: the empty word changes nothing, and
+    -- reading u and then v is reading u ++ v
+    proof((op => →(×(Number, Number), Number), x => Number), act(op)(x, []) = x),
+    proof((op => →(×(Number, Number), Number), x => Number, u => List(Number), v => List(Number)),
+      act(op)(x, u ++ v) = act(op)(act(op)(x, u), v)),
+
+    -- and a seed reads its operands as a word
+    proof((op => →(×(Number, Number), Number), x => Number, a => Number, b => Number),
+      x(op, a, b) = act(op)(x, [a, b])),
+
     -- By induction on xss
     proof((xss => List(List(Number)), yss => List(List(Number))),
       =(concat(cat(xss, yss)), cat(concat(xss), concat(yss)))),
@@ -152,6 +166,7 @@ let(
       maybe_then,
       or_else,
       list_map,
+      act,
       first,
       reverse,
       foldr,
