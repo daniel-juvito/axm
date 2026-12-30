@@ -30,13 +30,14 @@ dune exec bin/main.exe                       # REPL
 dune exec bin/main.exe examples/tour.axm     # check and run a file
 dune exec bin/main.exe file.axm a b          # with the arguments a and b
 dune exec bin/main.exe check examples/tour.axm    # only check it, with the kernel
+dune exec bin/main.exe check --strict examples/tour.axm    # and fail if the kernel cannot follow a proof
 ```
 
 `dune test` runs the groups of `test/test_check.ml` at the same time, one for each processor. To run only some of them, name them: `cd test && ../_build/default/test/test_check.exe laws steps`. CI runs the slow groups in a job of their own; they are listed in `.github/workflows/ci.yml`.
 
 A file is checked before it runs. A program that certainly fails is rejected; code that may fail gives a warning and the program still runs. A division, `head` or `get` that is not proven safe is such a warning. A law that the program claims, such as `claim(Group(S, op, e))`, must be proven, by the checker or by a `proof` in the program. Otherwise the program is rejected.
 
-`axm check` also gives everything that counts as proven to the kernel, a separate part that checks proofs. A proof that the kernel cannot follow yet is a warning. This takes longer, so running a file does not do it.
+`axm check` also gives everything that counts as proven to the kernel, a separate part that checks proofs. A proof that the kernel cannot follow yet is a warning, and with `axm check --strict` it is an error, so that CI can require that the kernel follows every proof. This takes longer, so running a file does not do it. `test/examples.sh` checks every library with `--strict`.
 
 A file is one expression. Running it checks its claims and then looks at its value: an effect is run, a function is called with the arguments as a list of texts, and anything else is printed. A library ends in `export(x, y)`, which gives a Theory with those names. `examples/hello.axm` ends in an error on purpose, to show `err` stopping a sequence.
 
@@ -119,6 +120,7 @@ CI runs the build, the tests and the examples on every pull request and on every
 | `examples/lib/sin_square.axm` | `sin(x)² + cos(x)² = 1` for all real numbers, as a theorem. For fractions, the series for `-q` are those of `sin(-q) = -sin(q)` and `cos(-q) = cos(q)` |
 | `examples/lib/cos_signs.axm` | `cos(1) ≥ 0` and `cos(2) ≤ 0`, as theorems, where `π / 2` is looked for. After `n` terms of the series, the rest is at most `2 · bⁿ / n!` |
 | `examples/lib/trig_bounds.axm` | Bounds for all fractions in a range, as theorems: `sin(a) ≥ 2/5` and `cos(a) ≥ -1` for `1 ≤ a ≤ 2`, and `sin(h) ≥ h - h³/3`, `1 - h²/2 - h⁴/12 ≤ cos(h) ≤ 1` for `0 ≤ h ≤ 1` |
+| `examples/lib/slope.axm` | How fast `cos` falls between 1 and 2, as a theorem: `cos(a + h) + h/4 ≤ cos(a)` for fractions `1 ≤ a ≤ 2` and `0 ≤ h ≤ 1/8`, from `cos(a + h) = cos(a)cos(h) - sin(a)sin(h)` |
 | `examples/lib/induction.axm` | Induction as a theorem, for proofs that are too long for the checker to do by itself |
 | `examples/lib/statistics.axm` | Exact probability and statistics, with dice and Bayes in `examples/statistics.axm` |
 | `examples/lib/distributions.axm` | The binomial, hypergeometric and geometric distributions, with coins, cards and dice in `examples/distributions.axm` |
