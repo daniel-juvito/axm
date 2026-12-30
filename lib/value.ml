@@ -75,6 +75,7 @@ and made =
   | Class_maker of t  (* class(q) without the check of its domain *)
   | Class_of of { quotient : t; member : t }
   | Lifted of { domain : t; inside : t }  (* lift(a, f), also without the check *)
+  | Folded of { op : t; right : bool }  (* foldl(op), or foldr(op) if [right] *)
 
 (* What proof(...) and assumption(...) give: the statement is true for every
    member of the set. If that needs assumptions, only a proof that names this

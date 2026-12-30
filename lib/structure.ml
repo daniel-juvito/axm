@@ -191,6 +191,28 @@ let scaling =
     law "scaling by one" [ "S" ] "fn(v, =(scale(one, v), v))"
       (( ^ ) "scaling by one changes ") ]
 
+(* A monoid (S, mul, e) acts on a set of states X by act. From the right, a
+   word is read from its first letter on: act(act(x, a), b) is act(x, mul(a,
+   b)), which is what foldl(act) does. From the left it is the other way round,
+   as in foldr(act). *)
+let acting right =
+  let m = { set = "S"; op = "mul"; e = "e"; the = "monoid" } in
+  let side = if right then "act(x, a)" else "act(a, x)" in
+  let sets = if right then [ "X"; "S" ] else [ "S"; "X" ] in
+  let pair = if right then "(x, a)" else "(a, x)" in
+  monoid m
+  @ [ law "acting stays in the set of states" sets (Printf.sprintf "fn(%s, has(X, %s))" pair side)
+        (( ^ ) "acting leaves the set of states for ");
+      law "acting by the identity" [ "X" ]
+        (if right then "fn(x, =(act(x, e), x))" else "fn(x, =(act(e, x), x))")
+        (( ^ ) "acting by the identity changes ");
+      (if right then
+         law "acting twice" [ "X"; "S"; "S" ] "fn((x, a, b), =(act(act(x, a), b), act(x, mul(a, b))))"
+           (( ^ ) "acting by a and then by b is not acting by mul(a, b) for ")
+       else
+         law "acting twice" [ "S"; "S"; "X" ] "fn((a, b, x), =(act(a, act(b, x)), act(mul(a, b), x)))"
+           (( ^ ) "acting by b and then by a is not acting by mul(a, b) for ")) ]
+
 (* What Builtins asks about a function f, see Subtype.maps_into. *)
 let gives = parse "fn(x, has(b, f(x)))"
 let defined = parse "fn(x, snd(f(x), true))"
@@ -339,6 +361,8 @@ let all =
         @ [ Several ("first functor", [ "F"; "fmap" ]); Several ("second functor", [ "G"; "gmap" ]);
             One "η" ],
         categories @ functor_ "F" "fmap" @ functor_ "G" "gmap" @ natural ) );
+    ("RightAction", (One "X" :: Several ("monoid", [ "S"; "mul"; "e" ]) :: ones [ "act" ], acting true));
+    ("LeftAction", (One "X" :: Several ("monoid", [ "S"; "mul"; "e" ]) :: ones [ "act" ], acting false));
     ("injective", (ones [ "A"; "B"; "f" ], injective));
     ("surjective", (ones [ "A"; "B"; "f"; "g" ], surjective));
     ("iso", (ones [ "A"; "B"; "f"; "g" ], iso)) ]
@@ -562,7 +586,7 @@ let question = function
 
 let parts name = fst (List.assoc name all)
 let arity name = List.length (parts name)
-let is_set x = List.mem x [ "S"; "R"; "Obj"; "Obj2"; "A"; "B" ]
+let is_set x = List.mem x [ "S"; "R"; "Obj"; "Obj2"; "A"; "B"; "X" ]
 let is_function_part x = not (is_set x || List.mem x [ "e"; "zero"; "one" ])
 
 (* Give every part its name. [split what n v] takes v apart into n values. *)

@@ -28,6 +28,7 @@ type 'f shape =
       (* fn((x, ...), body), and the value of a part of body without x, ... *)
   | Builtin of string
   | Chain of 'f list  (* one after the other *)
+  | Folding of 'f * bool  (* foldl(op), or foldr(op) if true *)
   | On of 'f * 'f  (* on(a, f) *)
   | List_type of 'f
   | Product_type of 'f list
@@ -79,6 +80,7 @@ type 'f value =
   | Known of 'f
   | Lambda of string list * Ast.t * 'f scope
   | After of 'f value list  (* one after the other, the last one first *)
+  | Folded of 'f value * bool  (* foldl(op), or foldr(op) if true *)
   | Map of ('f value * (unit -> 'f value)) list * (unit -> 'f value) option
   | Tag of string * 'f value
   | Tagged_value of int  (* its tag is not known yet, see [tagged] *)
@@ -443,8 +445,8 @@ let run (type f) ~same ~recursive ?size ?goal ~(side_ok : f -> bool) ~steps:all_
   let items v = match now v with Parts vs -> vs | v -> [ v ] in
   let pack = function [ v ] -> v | vs -> Parts vs in
   let is_function = function
-    | Lambda _ | Some_function _ | After _ | Same _ | Operation _ | Primitive _ | Restricted _ -> true
-    | Known f -> (match read f with Function _ | Builtin _ | Chain _ | On _ | Inverse_in _ | Lift _ | Class_of _ -> true | _ -> false)
+    | Lambda _ | Some_function _ | After _ | Folded _ | Same _ | Operation _ | Primitive _ | Restricted _ -> true
+    | Known f -> (match read f with Function _ | Builtin _ | Chain _ | Folding _ | On _ | Inverse_in _ | Lift _ | Class_of _ -> true | _ -> false)
     | _ -> false
   in
   let new_number () = Num (fresh ()) and new_integer () = Num (fresh ~is_whole:true ()) in
@@ -970,18 +972,14 @@ let run (type f) ~same ~recursive ?size ?goal ~(side_ok : f -> bool) ~steps:all_
     | Lambda (ps, body, scope) as f ->
       let go () = enter ps body scope arg in
       if List.memq body !curried then call ("", f) ~body arg go else go ()
-    (* x(op) is op(x), and x(op, a, b) is op(op(x, a), b), for a plain value x. *)
+    (* x(op) is op(x), and x(op, a, b) is op(x, a, b), for a plain value x. *)
     | (Num _ | Chr _ | Truth _ | Parts _) as x when is_function (now arg) -> apply arg x
     (* x(m) is m(x) for a set or a map m too *)
     | (Num _ | Chr _ | Truth _ | Parts _ | Cells _) as x when (match now arg with Map _ -> true | _ -> false) -> apply arg x
     | (Num _ | Chr _ | Truth _ | Parts _) as x
       when (match now arg with Parts (op :: _ :: _) -> is_function (now op) | _ -> false) -> (
       match now arg with
-      | Parts (op :: args) -> (
-        match op with
-        | Known g when (match read g with Builtin ("+" | "*" | "=" | "and" | "or") -> true | _ -> false) ->
-          apply op (pack (x :: args))
-        | _ -> List.fold_left (fun x y -> apply op (Parts [ x; y ])) x args)
+      | Parts (op :: args) -> apply op (pack (x :: args))
       | _ -> assert false)
     | Map (entries, default) -> look_up entries default arg
     | Tag (s, v) -> look_up [ (text s, fun () -> v) ] None arg
@@ -1011,6 +1009,15 @@ let run (type f) ~same ~recursive ?size ?goal ~(side_ok : f -> bool) ~steps:all_
          given := (arg, y) :: !given;
          y)
     | After fs -> List.fold_right apply fs arg
+    | Folded (op, right) -> (
+      match now arg with
+        | Parts [] -> fail "no arguments"
+        | Parts (x :: rest) when not right -> List.fold_left (fun acc a -> apply op (Parts [ acc; a ])) x rest
+        | Parts xs ->
+          let rec go = function [ x ] -> x | x :: rest -> let r = go rest in apply op (Parts [ x; r ]) | [] -> assert false in
+          go xs
+        | (Num _ | Chr _ | Truth _) as x -> x
+        | _ -> stuck "a fold of an unknown argument")
     | Same t -> (
       match now t, items arg with
       | Functions (a, b), [ f; g ] -> for_all a (fun x -> truth (apply (Same b) (Parts [ apply f x; apply g x ]))); Truth true
@@ -1067,6 +1074,7 @@ let run (type f) ~same ~recursive ?size ?goal ~(side_ok : f -> bool) ~steps:all_
           | Fn (_, inner) -> curried := inner :: !curried; go ()
           | _ -> call ("", Known f) ~body arg go)
       | Chain fs -> List.fold_left (fun x f -> apply (known f) x) arg fs
+      | Folding (op, right) -> apply (Folded (known op, right)) arg
       | On (a, f) ->
         in_domain (known a) arg;
         apply (known f) arg
@@ -1783,6 +1791,9 @@ let run (type f) ~same ~recursive ?size ?goal ~(side_ok : f -> bool) ~steps:all_
       if List.for_all (function Map _ -> true | f -> is_function f) fs then After fs else stuck "not known to be a function"
     | "..", _, (_ :: _ :: _ as fs) -> builtin "." (Parts (List.rev fs))
     | "functions", _, [ a; b ] -> Functions (a, b)
+    | "foldl", _, [ op ] -> Folded (op, false)
+    | "foldr", _, [ op ] -> Folded (op, true)
+    | "functions", _, a :: (_ :: _ :: _ as rest) -> Functions (a, builtin name (Parts rest))
     | "inter", _, (_ :: _ as ts) -> Common ts
     | "sub", _, [ a; b ] -> (
       match now a, now b with
@@ -1825,6 +1836,9 @@ let run (type f) ~same ~recursive ?size ?goal ~(side_ok : f -> bool) ~steps:all_
     | "+", _, vs -> Num (List.fold_left (fun sum v -> add sum (number v)) M.empty vs)
     | "*", _, vs -> Num (List.fold_left (fun product v -> mul product (number v)) one vs)
     | "-", _, [ x; y ] -> Num (difference x y)
+    (* -(x, a, b) is -(-(x, a), b), and the same for /. A → B → C is A → (B → C). *)
+    | ("-" | "/"), _, x :: (_ :: _ :: _ as rest) ->
+      List.fold_left (fun acc y -> builtin name (Parts [ acc; y ])) x rest
     | "/", _, [ x; y ] ->
       let x = number x and y = number y in
       if is_zero y then fail "a division by zero";
@@ -1845,6 +1859,7 @@ let run (type f) ~same ~recursive ?size ?goal ~(side_ok : f -> bool) ~steps:all_
     | "pred", _, [ x ] -> Num (minus (number x) one)
     | "=", _, x :: (_ :: _ as rest) -> Truth (List.for_all (equal x) rest)
     | "≠", _, [ x; y ] -> Truth (not (equal x y))
+    | "≠", _, (_ :: _ :: _ :: _ as vs) -> Truth (List.for_all (fun (x, y) -> not (equal x y)) (Ast.ordered_pairs vs))
     | "<", _, [ x; y ] -> Truth (is_negative (difference x y))
     | ">", _, [ x; y ] -> Truth (is_negative (difference y x))
     | ("<" | ">"), _, x :: (y :: _ :: _ as rest) ->

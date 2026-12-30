@@ -270,7 +270,8 @@ and atom ctx env (e : Ast.t) =
     ctx.pos <- e.pos;
     match pure ctx v with
     | Operator _ | Closure { folds = _ :: _; _ } -> v
-    | Builtin { made = Itself; name; _ } when Ast.is_relation name -> v
+    | Builtin { made = Itself; name; _ } when Ast.chains name -> v
+    | Builtin { made = Folded _; _ } -> v
     | v ->
       let x = match e.node with Name x -> x | _ -> assert false in
       fail ctx "%s" (Ast.no_chain x ~claim:(match v with Closure _ -> true | _ -> false)))
@@ -440,8 +441,8 @@ and arguments f args es =
     List.map2 (fun e later -> if later then Later e else Now e) es (Ast.deferred params body)
   | _ -> now
 
-(* x(op, a, b) once op is known: a fold from the left, which stops early for
-   and and or, and waits with a and b if the second parameter of op does. *)
+(* x(op, a, b) once op is known: op(x, a, b), which stops early for and and
+   or, and waits with a and b if the second parameter of op does. *)
 and seed_head ctx env e x op next rest =
   ctx.pos <- e.pos;
   match op with
@@ -549,7 +550,7 @@ and apply ctx f arg =
        ordinary call. *)
     | v -> seed_call ctx v arg)
 
-(* x(op) is op(x), and x(op, a, b) is op(op(x, a), b), for a plain value x. *)
+(* x(op) is op(x), and x(op, a, b) is op(x, a, b), for a plain value x. *)
 and seed_call ctx x arg =
   let pos = ctx.pos in
   let pure v = let v = pure ctx v in ctx.pos <- pos; v in
@@ -557,7 +558,7 @@ and seed_call ctx x arg =
   | op when is_function op -> apply ctx op x
   (* x(m) is m(x) for a set or a map m too: everything that can be called *)
   | Map _ as m -> apply ctx m x
-  | Tuple (op :: (_ :: _ as args)) when is_function (pure op) -> fold_from ctx x (pure op) args
+  | Tuple (op :: (_ :: _ as args)) when is_function (pure op) -> seed_from ctx x (pure op) args
   | _ ->
     fail ctx "%s is a value; to combine it, pass an operator first, as in 1(+, 2)" (describe x)
 
@@ -573,6 +574,23 @@ and apply_builtin ctx b arg =
   let partial name run = Builtin { b with name; arity = 1; run } in
   match b.name, if b.arity = 2 then pure ctx arg else arg with
   | name, Tuple (_ :: _ :: _ :: _ as args) when b.made = Itself && Ast.is_relation name -> chain ctx (Builtin b) args
+  (* -(x, a, b) is -(-(x, a), b), and the same for /: a right action, folded
+     from the left. A → B → C is A → (B → C), folded from the right. *)
+  | ("-" | "/"), Tuple (x :: (_ :: _ :: _ as args)) when b.made = Itself ->
+    let pos = ctx.pos in
+    List.fold_left (fun acc a -> ctx.pos <- pos; apply ctx (Builtin b) (Value.Tuple [ acc; a ])) x args
+  (* ≠(a, b, c): all of them differ *)
+  | "≠", Tuple (_ :: _ :: _ :: _ as args) when b.made = Itself ->
+    let pos = ctx.pos in
+    Value.Bool
+      (List.for_all
+         (fun (x, y) -> ctx.pos <- pos; strict ctx (apply ctx (Builtin b) (Value.Tuple [ x; y ])) = Value.Bool true)
+         (Ast.ordered_pairs args))
+  | "functions", Tuple (a :: (_ :: _ :: _ as rest)) when b.made = Itself ->
+    let pos = ctx.pos in
+    let tail = apply ctx (Builtin b) (Value.Tuple rest) in
+    ctx.pos <- pos;
+    apply ctx (Builtin b) (Value.Tuple [ a; tail ])
   (* The two partial applications the spec uses. *)
   | "duplicate", (Num q as n) ->
     partial ("duplicate(" ^ Q.to_string q ^ ")") (fun ctx a -> b.run ctx (n :: a))
@@ -643,11 +661,17 @@ and chain ctx r args =
   in
   go args
 
-(* x(op, args...) = foldl(op, x, args) *)
+(* foldl(op, x, args) *)
 and fold_from ctx x op args =
   match op, args with
   | _, [] -> x
   | Operator o, _ -> apply_operator ctx o (x :: args)
   | _ -> List.fold_left (fun acc a -> apply ctx op (Value.Tuple [ acc; a ])) x args
+
+(* x(op, args...) = op(x, args...): what that means is up to op *)
+and seed_from ctx x op args =
+  match op with
+  | Operator o -> apply_operator ctx o (x :: args)
+  | _ -> apply ctx op (Value.Tuple (x :: args))
 
 let () = apply_hook := apply; eval_hook := eval

@@ -337,9 +337,7 @@ let rec expr s =
       match infix s with
       | None -> List.rev acc
       | Some (p, pos) when p <> o -> mixed pos o p
-      | Some (_, pos) ->
-        if List.length acc = 2 && List.mem o [ "-"; "/"; "≠"; "×"; "→" ] then
-          fail_at pos "%s" (no_chain o ~claim:false);
+      | Some _ ->
         ignore (next s);
         go (operand s :: acc)
     in

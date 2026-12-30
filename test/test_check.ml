@@ -478,7 +478,13 @@ let infix () =
   passed "f => fn((op, a), a op a)\nf(-, 3)" "0";
   rejected "7 mod 5 mod 2" "`mod` is not known to be associative";
   rejected "f => fn((x, y), x + y)\n1 f 2 f 3" "or claim Semigroup(T, f)";
-  rejected "f => fn((op, a), a op a op a)\nf(-, 3)" "`op` is not known to be associative";
+  passed "f => fn((op, a), a op a op a)\nf(-, 3)" "-3";
+  passed "[8 - 3 - 2, 12 / 3 / 2, 8(-, 3, 2), 1(<, 2, 3)]" "[3, 2, 3, true]";
+  passed "[1 ≠ 2 ≠ 3, 1 ≠ 2 ≠ 1, 1 /= 2]" "[true, false, true]";
+  passed "g => foldl(fn((x, y), x - y))\n[10 g 3 g 2, 10(g, 3, 2)]" "[5, 5]";
+  rejected "12 / 3 / 0" "division by zero";
+  rejected "f => fn((x, y), x - y)\n10(f, 3, 2)" "takes 2 argument(s), got 3";
+  rejected "f => fn((op, a), a op a op a)\nf(mod, 3)" "`op` is not known to be associative";
   (* Relations *)
   passed "f => fn(n, if(0 < n < 5, 10 / n, 0))\nf(3)" "10/3";
   passed "async(read(\"in\"), fn(s, log(show(if(0 < len(s) < 5, 10 / len(s), 0)))))" "";

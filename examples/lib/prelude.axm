@@ -42,7 +42,7 @@ let(
 
   list_map  => fn(f, fn(xs, lmap(f, xs))),
 
-  -- The state after x reads the word w, each letter by op: x(op, a, b) is
+  -- The state after x reads the word w, each letter by op: x(foldl(op), a, b) is
   -- act(op)(x, [a, b]) (SPEC section 1)
   act  => fn(op, fn((x, w), fold(op, x, w))),
   first     => fn(xs, if(=(xs, []), nothing, just(head(xs)))),
@@ -132,9 +132,9 @@ let(
     proof((op => →(×(Number, Number), Number), x => Number, u => List(Number), v => List(Number)),
       act(op)(x, u ++ v) = act(op)(act(op)(x, u), v)),
 
-    -- and a seed reads its operands as a word
+    -- and foldl(op) reads its arguments after the first as a word
     proof((op => →(×(Number, Number), Number), x => Number, a => Number, b => Number),
-      x(op, a, b) = act(op)(x, [a, b])),
+      x(foldl(op), a, b) = act(op)(x, [a, b])),
 
     -- By induction on xss
     proof((xss => List(List(Number)), yss => List(List(Number))),

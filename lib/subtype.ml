@@ -31,6 +31,7 @@ type 'f shape =
    [assumed] has a function to call if a step thm(x) needs it. `Lift (a, f) is f on the members of the classes in a. *)
 type 'f constant =
   [ `Num of Q.t | `Char of int | `Bool of bool | `Empty | `Cells of 'f list | `Tuple of 'f list | `Chain of 'f list
+  | `Fold of 'f * bool  (* foldl(op), or foldr(op) if true *)
   | `Record of (string * (unit -> 'f option)) list * (unit -> 'f option) option
   | `On of 'f * 'f | `Inverse of 'f * 'f * 'f
   | `Quotient of 'f * 'f * bool | `Class_of of 'f | `Theorem of 'f * 'f * (unit -> unit) option | `Class of 'f * 'f | `Lift of 'f * 'f ]
@@ -983,6 +984,7 @@ type 'f term =
   | Later of Ast.t * 'f scope  (* the argument for a parameter written defer(x); only in [vars] *)
   | Meet of 'f term list  (* inter(A, B, ...) *)
   | Chain of 'f term list
+  | Fold of 'f term * bool  (* foldl(op), or foldr(op) if true *)
   | Tag of string * 'f term  (* just(x), ... *)
   | Items of 'f item list  (* a finite list *)
   | Class of 'f * 'f term  (* the class of this value in this quotient *)
@@ -1567,6 +1569,7 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
     | Some (`Bool b) -> Truth (Some b)
     | Some (`Tuple fs) -> Parts (List.map known fs)
     | Some (`Chain fs) -> Chain (List.map known fs)
+    | Some (`Fold (op, right)) -> Fold (known op, right)
     | Some `Empty -> Items []
     | Some (`Cells fs) -> Items (List.map (fun f -> One (known f)) fs)
     | Some (`Record ([ (s, get) ], None)) -> (
@@ -1584,8 +1587,8 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
   in
   let truth = function Truth b -> b | _ -> raise No_answer in
   let is_function = function
-    | Lambda _ | Chain _ | Unknown _ -> true
-    | Known f -> w.name f <> None || w.code f <> None
+    | Lambda _ | Chain _ | Fold _ | Unknown _ -> true
+    | Known f -> w.name f <> None || w.code f <> None || (match w.constant f with Some (`Fold _) -> true | _ -> false)
     | _ -> false
   in
   let some = function Some x -> x | None -> raise No_answer in
@@ -1945,16 +1948,21 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
     match f with
     | Lambda (ps, body, scope) -> enter ps body scope arg
     | Chain fs -> List.fold_left (fun x f -> apply f x) arg fs
-    (* x(op) is op(x), and x(op, a, b) is op(op(x, a), b), for a plain value x. *)
+    | Fold (op, right) -> (
+      match arg with
+      | Parts [] -> raise No_answer
+      | Parts (x :: rest) when not right -> List.fold_left (fun acc a -> apply op (Parts [ acc; a ])) x rest
+      | Parts xs ->
+        let rec go = function [ x ] -> x | x :: rest -> let r = go rest in apply op (Parts [ x; r ]) | [] -> assert false in
+        go xs
+      | (Poly _ | Letter _ | Truth _) as x -> x
+      | _ -> raise No_answer)
+    (* x(op) is op(x), and x(op, a, b) is op(x, a, b), for a plain value x. *)
     | (Poly _ | Letter _ | Truth _ | Parts _) when is_function arg -> apply arg f
     | (Poly _ | Letter _ | Truth _ | Parts _) as x
       when (match arg with Parts (op :: _ :: _) -> is_function op | _ -> false) -> (
       match arg with
-      | Parts (op :: args) -> (
-        match op with
-        | Known g when List.mem (w.name g) (List.map Option.some [ "+"; "*"; "="; "and"; "or" ]) ->
-          apply op (pack (x :: args))
-        | _ -> List.fold_left (fun acc a -> apply op (Parts [ acc; a ])) x args)
+      | Parts (op :: args) -> apply op (pack (x :: args))
       | _ -> assert false)
     | Unknown f -> (
       (try is_member f.from arg with No_answer -> not_asked := true; raise No_answer);
@@ -2595,11 +2603,15 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
     | "+", _ -> Poly (List.fold_left (fun a t -> Poly.add a (poly t)) Poly.zero args)
     | "*", _ -> Poly (List.fold_left (fun a t -> Poly.mul a (poly t)) (Poly.constant Q.one) args)
     | "-", [ a; b ] -> Poly (difference a b)
+    (* -(x, a, b) is -(-(x, a), b), and the same for / *)
+    | ("-" | "/"), x :: (_ :: _ :: _ as rest) -> List.fold_left (fun acc y -> builtin name [ acc; y ]) x rest
     | "/", [ a; b ] -> (
       match zero (poly b) with
       | Some false -> Poly (over (poly a) (poly b))
       | _ -> raise No_answer)
     | "inter", _ :: _ -> Meet args
+    | "foldl", [ op ] -> Fold (op, false)
+    | "foldr", [ op ] -> Fold (op, true)
     | "sub", [ a; Known b ] when w.view b = Table ([], false) ->
       let types, conditions =
         List.partition (function Known _ -> true | _ -> false) (match a with Meet ts -> ts | t -> [ t ])
@@ -2626,6 +2638,9 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
     | "pred", [ a ] -> Poly (Poly.sub (poly a) (Poly.constant Q.one))
     | "=", a :: (_ :: _ as rest) -> Truth (all (List.map (fun b () -> equal a b) rest))
     | "≠", [ a; b ] -> Truth (Option.map not (equal a b))
+    | "≠", (_ :: _ :: _ :: _ as vs) ->
+      let rs = List.map (fun (x, y) -> Option.map not (equal x y)) (Ast.ordered_pairs vs) in
+      Truth (if List.mem (Some false) rs then Some false else if List.for_all (( = ) (Some true)) rs then Some true else None)
     | "<", [ a; b ] -> Truth (negative (difference a b))
     | ">", [ a; b ] -> Truth (negative (difference b a))
     | ("<" | ">"), a :: (b :: _ :: _ as rest) ->
