@@ -555,6 +555,8 @@ and seed_call ctx x arg =
   let pure v = let v = pure ctx v in ctx.pos <- pos; v in
   match pure arg with
   | op when is_function op -> apply ctx op x
+  (* x(m) is m(x) for a set or a map m too: everything that can be called *)
+  | Map _ as m -> apply ctx m x
   | Tuple (op :: (_ :: _ as args)) when is_function (pure op) -> fold_from ctx x (pure op) args
   | _ ->
     fail ctx "%s is a value; to combine it, pass an operator first, as in 1(+, 2)" (describe x)

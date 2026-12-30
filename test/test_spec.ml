@@ -1261,4 +1261,8 @@ natural   =>  fn((Obj, Hom, comp, id), fn((Obj2, Hom2, comp2, id2), fn((F, fmap)
   derived ~defs
     "sub(→({0, 1, 2}, {0, 1, 2}), fn(η, or(not(sub(×({0, 1, 2}, {0, 1, 2}), fn((m, x), η(keep(m, x)) = keep(m, η(x))))), η(0) = 0))) = false";
   derived ~defs "[ev(2)(fn(x, x(*, 5))), 2(fn(x, x(*, 5))), ev([1, 2])(len)] = [10, 10, 2]";
+  (* A set or a map as the op of a seed *)
+  List.iter holds
+    [ "3(map(_ => 7))     =  7"; "3({1, 3})          =  true"; "false({2})         =  false";
+      "{1}(union)({2})    =  false" ];
   finish "spec"
