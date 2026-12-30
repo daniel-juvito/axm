@@ -3273,7 +3273,7 @@ let sessions () =
     close_out oc;
     both (import "half, pick" ^ "async(read(\"in\"), fn(s, log(show(pick(if(len(s)(<, 3), fn(v, succ(true)), if(len(s)(<, 5), half, id)), 0)))))")
   in
-  let place = Some { Ast.file = Interp.shown lib; line = 4; col = 15 } in
+  let place = Some { Ast.file = Interp.shown lib; line = 4; col = 13 } in
   check "a warning for each call to a library"
     (match v with
      | Warned [ a; b ] -> a.pos.line = 3 && b.pos.line = 3 && a.pos <> b.pos && a.inside = place && b.inside = place

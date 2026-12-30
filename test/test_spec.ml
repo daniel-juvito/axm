@@ -918,8 +918,8 @@ let () =
   let defs =
     String.concat "\n" (bool :: copied)
   in
-  quoted "(Bool, or, false, and, true)    : Semiring";
-  quoted "(Bool, xor, false, and, true)   : Field";
+  quoted "Semiring(Bool, or, false, and, true)";
+  quoted "Field(Bool, xor, false, and, true)";
   let ring = "[Field(Number, +, 0, *, 1), Ring(Integer, +, 0, *, 1), Field(Integer, +, 0, *, 1)] = [true, true, false]" in
   (* The definitions in the spec, and what is built in. *)
   derived ~defs ring;
