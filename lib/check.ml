@@ -4919,6 +4919,8 @@ let run_program st v =
        else hole s)
   | _ -> ()
 
+let not_followed_text = "this is proven, but the kernel cannot follow the proof yet"
+
 (* Give everything that counts as proven to the kernel as well. What it does not
    follow is a warning. *)
 let checked_again st f =
@@ -4926,7 +4928,7 @@ let checked_again st f =
   let report pos why =
     (* That it may be false says no more than that the kernel does not follow. *)
     let why = if String.starts_with ~prefix:"it may be" why then "" else ": " ^ why in
-    let i = issue st pos ("this is proven, but the kernel cannot follow the proof yet" ^ why) in
+    let i = issue st pos (not_followed_text ^ why) in
     if not (List.exists (fun (j : issue) -> j.pos = i.pos) !found) then found := i :: !found
   in
   let all more = Warned (List.stable_sort (fun (a : issue) (b : issue) -> compare a.pos b.pos) (more @ List.rev !found)) in
@@ -4947,6 +4949,12 @@ let rec takes st v args =
 
 (* Follow Interp.run_file. Without [args] the file is only checked, and it may
    be a library, so a function is not called. *)
+(* How many proofs the kernel does not follow, for `axm check --strict`, where
+   each of them is an error *)
+let not_followed = function
+  | Warned is -> List.length (List.filter (fun (i : issue) -> String.starts_with ~prefix:not_followed_text i.text) is)
+  | Passed | Rejected _ -> 0
+
 let file ?args ?(kernel = false) path =
   let st = create ~effects_may_err:false in
   st.own <- Interp.shown path;

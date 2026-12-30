@@ -58,5 +58,5 @@ let(
   cos_above => proof((a => Number, not(a < 1), not(2 < a)), AtMost(rational(0 - 1), cos(rational(a))),
      (factors(0), Factors(cos_factor), Nonneg(a), cos_poly(a), above(cos_factor, a, a, 6, 0 - 1))),
 
-  export(above, below, sin_big, sin_small, cos_small, cos_below_one, cos_above)
+  export(above, below, sin_poly, cos_poly, cos_one_poly, sin_big, sin_small, cos_small, cos_below_one, cos_above)
 )))))))))
