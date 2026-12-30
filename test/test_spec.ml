@@ -1270,4 +1270,8 @@ natural   =>  fn((Obj, Hom, comp, id), fn((Obj2, Hom2, comp2, id2), fn((F, fmap)
       "proof((op => →(×(Number, Number), Number), x => Number, u => List(Number), v => List(Number)),\n  act(op)(x, u ++ v) = act(op)(act(op)(x, u), v))";
       "proof((op => →(×(Number, Number), Number), x => Number, a => Number, b => Number),\n  x(op, a, b) = act(op)(x, [a, b]))" ];
   derived ~defs:act "[act(-)(10, [3, 2]), 10(-, 3, 2), act(fn((s, c), s + 1))(0, \"abc\"), act(+)(7, [])] = [5, 5, 3, 7]";
+  (* A set or a map as the op of a seed *)
+  List.iter holds
+    [ "3(map(_ => 7))     =  7"; "3({1, 3})          =  true"; "false({2})         =  false";
+      "{1}(union)({2})    =  false" ];
   finish "spec"

@@ -65,7 +65,13 @@ Without arguments, `x(op)` is `op(x)`. For an operator such as `+` that is `x` i
 3(neg)(abs)   = 3    -- abs(neg(3)): read from the left
 ```
 
-So for such an `x`, `x(f)` is `f(x)`, which is `ev(x)(f)` of section 16: what `x` does to every function.
+So for such an `x`, `x(f)` is `f(x)`, which is `ev(x)(f)` of section 16: what `x` does to every function. `op` may be anything that can be called, so also a set or a map, which is then asked about `x`:
+
+```
+3(map(_ => 7))     =  7
+3({1, 3})          =  true
+false({2})         =  false    -- {2}(false)
+```
 
 `1(neg, 2)` is an error, because `neg` does not combine two values.
 
@@ -115,6 +121,12 @@ So lists with `++` are a monoid, the free monoid on the letters, and `act(op)` i
 Number(×)          =  false    -- Number is a function: is × a Number? no
 fn(x, 7)(+)        =  7        -- called with +
 {1}(union, {2})    =  false    -- a set is a function too: is (union, {2}) a member? no
+```
+
+A set of values never has a function as a member, so `{1}(union)` is `false` whatever the values are. That is no error, but the checker warns about it, because it is most likely meant as `{1}(union, {2})`. Written with two calls, it is `false({2})`, which is `{2}(false)`, so `false` again:
+
+```
+{1}(union)({2})    =  false    -- warning: this is always false
 ```
 
 So an operator on functions, types, sets or maps is written in front, or between them without brackets (section 3):
