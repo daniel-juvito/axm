@@ -152,7 +152,7 @@ let errors () =
   fails "max()" "takes 2 argument(s), got 0";
   fails "-()" "`-` takes 2 argument(s), got 0";
   prints "-(3, 2, 1)" "0";
-  fails "≠(3, 2, 1)" "`≠` takes 2 argument(s), got 3";
+  prints "[≠(3, 2, 1), ≠(3, 2, 3), ≠(1, 2)]" "[true, false, true]";
   fails "+(1, true)" "`+` expects Number";
   fails "1(/, 0)" "division by zero";
   fails "head([])" "empty list";
@@ -477,7 +477,8 @@ let infix () =
   prints "(Number → Number → Number)(fn(x, fn(y, x + y)))" "true";
   prints "=(Number → Number → Number, Number → (Number → Number), Number -> Number -> Number)" "true";
   prints "=(Number → Number → Number, (Number → Number) → Number)" "false";
-  fails "1 ≠ 2 ≠ 3" "`≠` is not transitive";
+  (* a relation asks about all pairs: ≠ says that all differ *)
+  prints "[1 ≠ 2 ≠ 3, 1 ≠ 2 ≠ 1, 1 /= 2 /= 3, 1(≠, 2, 1), 2 /= 2]" "[true, false, true, false, false]";
   fails "1 / 2 / 0" "division by zero";
   fails "1 × 2 × 3" "`product` expects a type or a set";
   (* a seed is the first argument *)

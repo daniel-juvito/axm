@@ -480,6 +480,7 @@ let infix () =
   rejected "f => fn((x, y), x + y)\n1 f 2 f 3" "or claim Semigroup(T, f)";
   passed "f => fn((op, a), a op a op a)\nf(-, 3)" "-3";
   passed "[8 - 3 - 2, 12 / 3 / 2, 8(-, 3, 2), 1(<, 2, 3)]" "[3, 2, 3, true]";
+  passed "[1 ≠ 2 ≠ 3, 1 ≠ 2 ≠ 1, 1 /= 2]" "[true, false, true]";
   passed "g => foldl(fn((x, y), x - y))\n[10 g 3 g 2, 10(g, 3, 2)]" "[5, 5]";
   rejected "12 / 3 / 0" "division by zero";
   rejected "f => fn((x, y), x - y)\n10(f, 3, 2)" "takes 2 argument(s), got 3";

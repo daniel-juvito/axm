@@ -81,12 +81,10 @@ let compares x = List.mem x [ "="; "≠"; "<"; ">" ]
 
 let no_chain x ~claim =
   let p = Printf.sprintf in
-  if x = "≠" then "`≠` is not transitive, so a ≠ b ≠ c needs brackets, as in (a ≠ b) and (b ≠ c)"
-  else
-    p "`%s` is not known to be associative or transitive, so a %s b %s c needs brackets, as in %s%s" x x x
-      (if compares x then p "(a %s b) and (b %s c)" x x else p "(a %s b) %s c" x x)
-      (if claim then p "; or claim Semigroup(T, %s) or Transitive(T, %s), or write foldl(%s) or foldr(%s)" x x x x
-       else "")
+  p "`%s` is not known to be associative or transitive, so a %s b %s c needs brackets, as in %s%s" x x x
+    (if compares x then p "(a %s b) and (b %s c)" x x else p "(a %s b) %s c" x x)
+    (if claim then p "; or claim Semigroup(T, %s) or Transitive(T, %s), or write foldl(%s) or foldr(%s)" x x x x
+     else "")
 
 let two_meanings = "is claimed to be both associative and transitive, so with more than two arguments it has two meanings"
 
@@ -97,7 +95,14 @@ let is_relation x = List.mem x [ "<"; ">"; "sub" ]
 (* The other built-in functions of two values that take more in a way that
    follows from two: - and / fold from the left, as right actions, → folds from
    the right, and × is the flat product. *)
-let chains x = is_relation x || List.mem x [ "-"; "/"; "functions"; "product" ]
+let chains x = is_relation x || List.mem x [ "≠"; "-"; "/"; "functions"; "product" ]
+
+(* All ordered pairs of a list: r(a, b, c) is r(a, b) and r(a, c) and r(b, c).
+   For a transitive relation that is the same as its neighbours, and for ≠ it
+   says that all differ. *)
+let rec ordered_pairs = function
+  | [] -> []
+  | x :: rest -> List.map (fun y -> (x, y)) rest @ ordered_pairs rest
 
 let pattern = function [ x ] -> x | xs -> "(" ^ String.concat ", " xs ^ ")"
 

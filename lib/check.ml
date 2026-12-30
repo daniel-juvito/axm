@@ -2989,6 +2989,24 @@ and apply_builtin st name partial arg =
         | ("-" | "/"), Tuple (x :: (_ :: _ :: _ as args)) ->
           let pos = st.pos in
           List.fold_left (fun acc a -> st.pos <- pos; apply st (Builtin { name; arg = None }) (Tuple [ acc; a ])) x args
+        | "≠", Tuple (_ :: _ :: _ :: _ as args) ->
+          let pos = st.pos in
+          let one (x, y) =
+            st.pos <- pos;
+            match strict st (apply st (Builtin { name; arg = None }) (Tuple [ x; y ])) with
+            | Bool b -> b
+            | _ -> unsure st; None
+          in
+          (* As in Eval: from the left, and the first pair that is equal decides *)
+          let rec go sure = function
+            | [] -> Bool (if sure then Some true else None)
+            | p :: rest -> (
+              match one p with
+              | Some false -> Bool (Some false)
+              | Some true -> go sure rest
+              | None -> go false rest)
+          in
+          go true (Ast.ordered_pairs args)
         | "functions", Tuple (a :: (_ :: _ :: _ as rest)) ->
           let pos = st.pos in
           let tail = apply st (Builtin { name; arg = None }) (Tuple rest) in

@@ -293,7 +293,7 @@ union(map(("debug", false)), map(("debug", true)))("debug")  =  true
 
 ### Binary Functions
 
-`-`, `/`, `<`, `>` and `≠` are written with symbols but are not operators. They have no identity element and are not associative. Each is a function of two arguments, and all but `≠` take more, in a way that follows from the one with two (see Infix below). `<` and `>` are transitive. `-` and `/` fold from the left, because `x - a - b` is `x - (a + b)` and `x / a / b` is `x / (a * b)`: `-` is an action of `(Number, +, 0)` on the numbers from the right, and `/` one of the numbers without 0 with `*`. So no inverse is needed:
+`-`, `/`, `<`, `>` and `≠` are written with symbols but are not operators. They have no identity element and are not associative. Each is a function of two arguments, and each takes more, in a way that follows from the one with two (see Infix below). `<`, `>` and `≠` are relations, so with more values they ask about every pair: `≠(1, 2, 3)` says that all three differ. `-` and `/` fold from the left, because `x - a - b` is `x - (a + b)` and `x / a / b` is `x / (a * b)`: `-` is an action of `(Number, +, 0)` on the numbers from the right, and `/` one of the numbers without 0 with `*`. So no inverse is needed:
 
 ```
 -(10, 3)       =  7
@@ -302,7 +302,8 @@ union(map(("debug", false)), map(("debug", true)))("debug")  =  true
 10(-, 3, 2)    =  5    -- -(10, 3, 2)
 /(12, 3, 2)    =  2    -- (12 / 3) / 2, which is 12 / (3 * 2)
 -(3)                   -- ERROR: needs two arguments, use neg(3)
-≠(1, 2, 3)             -- ERROR: `≠` takes 2 argument(s), got 3
+≠(1, 2, 3)     =  true
+≠(1, 2, 1)     =  false  -- 1 and 1 do not differ
 ```
 
 `/(x, a, b)` is a division by zero if `a` or `b` is 0, which is to say if `a * b` is.
@@ -332,7 +333,7 @@ With more values, `a op b op c` is `op(a, b, c)`, and `x(op, a, b)` is the same 
 (neg .. abs)(3)      =  3
 ```
 
-**It is a transitive relation.** Then it holds for all neighbours, and so for any two of the values in their order. From `a < b < c` follows `a < c`:
+**It is a relation.** Then it asks about every two of the values in their order: `r(a, b, c)` is `and(r(a, b), r(a, c), r(b, c))`. For a transitive relation that is the same as asking the neighbours, since from `a < b < c` follows `a < c`:
 
 ```
 1 < 2 < 3            =  true     -- 1 < 2 and 2 < 3
@@ -342,7 +343,14 @@ With more values, `a op b op c` is `op(a, b, c)`, and `x(op, a, b)` is the same 
 {1} < {1, 2} < Number  =  true
 ```
 
-The built-in transitive relations are `=`, `<`, `>` and `sub`.
+The built-in transitive relations are `=`, `<`, `>` and `sub`. `≠` is not transitive, and there the pairs that are not neighbours count too: `a ≠ b ≠ c` says that all three differ. `/=` is another way to write `≠`. That not all of them are equal is `not(a = b = c)`:
+
+```
+1 ≠ 2 ≠ 3            =  true
+1 ≠ 2 ≠ 1            =  false    -- 1 and 1 do not differ
+1 /= 2               =  true
+not(1 = 1 = 2)       =  true
+```
 
 **It is a right action, folded from the left.** `x op a op b` is `op(op(x, a), b)`, and that is `x op (a ∘ b)` for the operation `∘` of a monoid. So the letters may be combined first, and the form with more arguments follows from the one with two:
 
@@ -368,10 +376,8 @@ Number → Number → Number  =  Number → (Number → Number)
 Anything else needs brackets:
 
 ```
-1 ≠ 2 ≠ 1    -- ERROR: `≠` is not transitive
+7 mod 5 mod 2    -- ERROR: `mod` is not known to be associative or transitive
 ```
-
-`1 ≠ 2 ≠ 1` could be read as saying that all three differ, but `≠` is not transitive and does not say that.
 
 A function of the program can stand in such a chain if it is claimed to be associative or transitive (see User-Defined Operators below), or if it is made by `foldl` or `foldr`. These two turn a function `f` of two arguments into one of any number, folded from the left or from the right, so they say which way to read it:
 
@@ -3575,7 +3581,7 @@ id      =  .()               -- fn(x, x), and nothing else
 
 **Scope:**
 - Calling convention `x(op, args...)` as foldl
-- Infix `a op b`, and `a op b op c` for associative operators and transitive relations
+- Infix `a op b`, and `a op b op c` for associative operators, relations, right actions, folds from the right and `×`
 - Variadic monoid operators with built-in identity
 - Immutable bindings, topological evaluation order
 - Maps as the one data structure

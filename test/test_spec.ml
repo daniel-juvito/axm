@@ -213,7 +213,8 @@ let () =
   holds "-(8, 3, 2)     =  3";
   holds "/(12, 3, 2)    =  2";
   rejects "-(3)" "`-` takes 2 argument(s), got 1";
-  rejects "≠(1, 2, 3)" "`≠` takes 2 argument(s), got 3";
+  holds "≠(1, 2, 3)     =  true";
+  holds "≠(1, 2, 1)     =  false";
   prints "=(false, false, false)" "true";
 
   (* 4. Composition *)
@@ -255,7 +256,11 @@ let () =
   holds "(Number -> Number)(neg)   =  true";
   holds "(Number × Number × Number)((1, 2, 3))   =  true";
   holds "((Number × Number) × Number)((1, 2, 3)) =  false";
-  rejects "1 ≠ 2 ≠ 1" "`≠` is not transitive";
+  holds "1 ≠ 2 ≠ 3            =  true";
+  holds "1 ≠ 2 ≠ 1            =  false";
+  holds "1 /= 2               =  true";
+  holds "not(1 = 1 = 2)       =  true";
+  rejects "7 mod 5 mod 2" "`mod` is not known to be associative or transitive";
   holds "let(minus => foldl(fn((x, y), x - y)), 10 minus 3 minus 2)  =  5";
   holds "let(minus => foldr(fn((x, y), x - y)), 10 minus 3 minus 2)  =  9";
   let avg = "avg  =>  fn((x, y), (x + y) / 2)" in

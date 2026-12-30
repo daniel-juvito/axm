@@ -579,6 +579,13 @@ and apply_builtin ctx b arg =
   | ("-" | "/"), Tuple (x :: (_ :: _ :: _ as args)) when b.made = Itself ->
     let pos = ctx.pos in
     List.fold_left (fun acc a -> ctx.pos <- pos; apply ctx (Builtin b) (Value.Tuple [ acc; a ])) x args
+  (* ≠(a, b, c): all of them differ *)
+  | "≠", Tuple (_ :: _ :: _ :: _ as args) when b.made = Itself ->
+    let pos = ctx.pos in
+    Value.Bool
+      (List.for_all
+         (fun (x, y) -> ctx.pos <- pos; strict ctx (apply ctx (Builtin b) (Value.Tuple [ x; y ])) = Value.Bool true)
+         (Ast.ordered_pairs args))
   | "functions", Tuple (a :: (_ :: _ :: _ as rest)) when b.made = Itself ->
     let pos = ctx.pos in
     let tail = apply ctx (Builtin b) (Value.Tuple rest) in

@@ -2638,6 +2638,9 @@ let run_law ?(assume = false) ?(result = ignore) ?induction w { type_of; letter_
     | "pred", [ a ] -> Poly (Poly.sub (poly a) (Poly.constant Q.one))
     | "=", a :: (_ :: _ as rest) -> Truth (all (List.map (fun b () -> equal a b) rest))
     | "≠", [ a; b ] -> Truth (Option.map not (equal a b))
+    | "≠", (_ :: _ :: _ :: _ as vs) ->
+      let rs = List.map (fun (x, y) -> Option.map not (equal x y)) (Ast.ordered_pairs vs) in
+      Truth (if List.mem (Some false) rs then Some false else if List.for_all (( = ) (Some true)) rs then Some true else None)
     | "<", [ a; b ] -> Truth (negative (difference a b))
     | ">", [ a; b ] -> Truth (negative (difference b a))
     | ("<" | ">"), a :: (b :: _ :: _ as rest) ->

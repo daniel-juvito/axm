@@ -1859,6 +1859,7 @@ let run (type f) ~same ~recursive ?size ?goal ~(side_ok : f -> bool) ~steps:all_
     | "pred", _, [ x ] -> Num (minus (number x) one)
     | "=", _, x :: (_ :: _ as rest) -> Truth (List.for_all (equal x) rest)
     | "≠", _, [ x; y ] -> Truth (not (equal x y))
+    | "≠", _, (_ :: _ :: _ :: _ as vs) -> Truth (List.for_all (fun (x, y) -> not (equal x y)) (Ast.ordered_pairs vs))
     | "<", _, [ x; y ] -> Truth (is_negative (difference x y))
     | ">", _, [ x; y ] -> Truth (is_negative (difference y x))
     | ("<" | ">"), _, x :: (y :: _ :: _ as rest) ->
