@@ -6332,6 +6332,11 @@ let kernel_check () =
   in
   gives "claim(proof(x: Number, (x + x) = (2 * x)), 1)" ~plain:[] ~checked:[];
   gives "claim(Group(Number, +, 0), 1)" ~plain:[] ~checked:[];
+  (* A law that the prover refutes goes to the kernel too, which must say no
+     (see Laws.refuted). This shows that it gets there. *)
+  let before = !Laws.refuted_laws in
+  rejected "claim(proof(x: Number, (x + x) = (3 * x)), 1)" "the law does not hold for";
+  check "a refuted law goes to the kernel" (!Laws.refuted_laws > before) (fun () -> "it does not");
   (* A theorem with conditions that needs a step, and one that needs another
      theorem, are steps themselves. *)
   let squares =

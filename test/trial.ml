@@ -358,6 +358,7 @@ let start () =
         theorem = (fun _ _ _ _ _ -> ());
         assume = (fun _ _ _ -> ());
         answers = (fun w t -> if not !again then answers w t);
+        refuted = (fun _ _ _ _ -> ());
         about_types = types }
 
 let report suite =

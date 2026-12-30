@@ -138,7 +138,7 @@ let trial report : Subtype.trial =
     | Error why -> report !place why
     | exception Stack_overflow -> report !place "the proof is too deep"
   in
-  { at = (fun pos -> place := pos); law; theorem; assume = (fun _ a statement -> add a statement (lazy true)); answers = (fun _ _ -> ()); about_types = (fun w _ _ a b _ -> law w a b) }
+  { at = (fun pos -> place := pos); law; theorem; assume = (fun _ a statement -> add a statement (lazy true)); answers = (fun _ _ -> ()); refuted = (fun _ _ _ _ -> ()); about_types = (fun w _ _ a b _ -> law w a b) }
 
 (* Run f with this. *)
 let checked report f =

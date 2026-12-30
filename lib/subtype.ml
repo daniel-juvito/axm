@@ -4258,6 +4258,8 @@ type trial = {
          type, the law with its steps, and what it says *)
   assume : 'f. 'f world -> 'f -> 'f -> unit;  (* this is assumed for every a *)
   answers : 'f. 'f world -> 'f -> unit;  (* it answers every value, see [is_type] *)
+  refuted : 'f. 'f world -> 'f -> 'f -> Value.t -> unit;
+      (* not every a is a b: the value is an a for which b is false *)
   about_types : 'f. 'f world -> string -> 'f list -> 'f -> 'f -> (unit -> bool) -> unit;
       (* a law about all types: what it is about, its type and the law itself, and
          whether there is a type for which it is false *)
@@ -4298,6 +4300,7 @@ let decide_plain w a b =
   altogether @@ fun () ->
   inside_question @@ fun () ->
   mentioning none @@ fun () ->
+  let shown v = trying w (fun t -> t.refuted w a b v); `Not v in
   match decide_alone w a b with
   | `Proven ->
     (* A step of a law is tried with the law itself. *)
@@ -4307,8 +4310,8 @@ let decide_plain w a b =
     let values = Lazy.force values in
     let tried v = List.exists (equal v) candidates in
     if List.for_all tried values then `Undecided
-    else match search (fun () -> refuted w a b values) with Some v -> `Not v | None -> `Undecided)
-  | r -> r
+    else match search (fun () -> refuted w a b values) with Some v -> shown v | None -> `Undecided)
+  | `Not v -> shown v
 
 (* A law about classes is one about what they are made of. *)
 let decide w a b =
