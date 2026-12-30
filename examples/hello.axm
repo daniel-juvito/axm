@@ -1,7 +1,7 @@
 let(
   -- Effects are descriptions. Nothing happens until the runtime
   -- runs the value of the file.
-  greet  => fn(name, log(cat("hello, ", name))),
+  greet:  fn(name, log(cat("hello, ", name))),
 
   effect(
     greet("axm"),

@@ -1,18 +1,18 @@
 -- What follows from Goldbach's conjecture, which nobody has proven. The checker
 -- says that it is an assumption, and every theorem that uses it says so too.
 let(
-  Big        => fn(n, and(Integer(n), n > 1)),
-  divides    => fn((n, d), if(d < 2, false, or(mod(n, d) = 0, divides(n, d - 1)))),
-  prime      => fn(n, and(n > 1, not(divides(n, n - 1)))),
-  pair       => fn((n, k), if(k < 2, false, or(and(prime(k), prime(n - k)), pair(n, k - 1)))),
-  two_primes => fn(n, pair(n, n - 2)),
+  Big:        fn(n, and(Integer(n), n > 1)),
+  divides:    fn((n, d), if(d < 2, false, or(mod(n, d) = 0, divides(n, d - 1)))),
+  prime:      fn(n, and(n > 1, not(divides(n, n - 1)))),
+  pair:       fn((n, k), if(k < 2, false, or(and(prime(k), prime(n - k)), pair(n, k - 1)))),
+  two_primes: fn(n, pair(n, n - 2)),
 
-  goldbach   => assumption(n => Big, two_primes(2 * n)),
+  goldbach:   assumption(n: Big, two_primes(2 * n)),
 
   -- The next even number is a sum of two primes as well.
-  next       => proof(n => Big, two_primes((2 * n) + 2), goldbach(n + 1)),
+  next:       proof(n: Big, two_primes((2 * n) + 2), goldbach(n + 1)),
 
   -- This one is proven without it.
-  double     => proof(n => Big, (2 * n) > 3),
+  double:     proof(n: Big, (2 * n) > 3),
 
   [two_primes(100), assumptions(next) = [goldbach], assumptions(double) = []])

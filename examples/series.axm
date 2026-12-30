@@ -1,23 +1,23 @@
 -- What lib/series.axm gives. If a claim is false, the program is rejected.
 import(
-  "lib/series" => Series(
+  "lib/series": Series(
     series_with_inverse, plus, minus, times, reciprocal, to_power, monomial, product_all,
     coefficient, terms, slope, exp, sin, cos),
-  "lib/combinatorics" => Combinatorics(choose, factorial, ways),
-  "lib/derivative" => Derivatives(numbers_with_inverse),
-  "lib/prelude" => Prelude(iterate, range),
+  "lib/combinatorics": Combinatorics(choose, factorial, ways),
+  "lib/derivative": Derivatives(numbers_with_inverse),
+  "lib/prelude": Prelude(iterate, range),
 
 let(
-  geometric  => reciprocal([1, -1]),                   -- 1/(1 - x)
-  factors    => fn(f, lmap(f, iterate(succ, 1))),      -- f(1), f(2), f(3), ...
-  less       => fn(n, [1] minus monomial(1, n)),       -- 1 - x^n
+  geometric:  reciprocal([1, -1]),                   -- 1/(1 - x)
+  factors:    fn(f, lmap(f, iterate(succ, 1))),      -- f(1), f(2), f(3), ...
+  less:       fn(n, [1] minus monomial(1, n)),       -- 1 - x^n
 
   -- Series that use themselves
-  fibonacci  => cat([1], defer(times([1, 1], fibonacci))),    -- f = 1 + x(1 + x)f
-  catalan    => cat([1], defer(times(catalan, catalan))),     -- c = 1 + xc²
+  fibonacci:  cat([1], defer(times([1, 1], fibonacci))),    -- f = 1 + x(1 + x)f
+  catalan:    cat([1], defer(times(catalan, catalan))),     -- c = 1 + xc²
 
   -- x/(1 + x²), written for every ring with an inv
-  hill  => fn((S, add, zero, mul, one, inv), fn(x, mul(x, inv(add(one, mul(x, x)))))),
+  hill:  fn((S, add, zero, mul, one, inv), fn(x, mul(x, inv(add(one, mul(x, x)))))),
 
   claim(
     -- ---- polynomials ----
@@ -29,9 +29,9 @@ let(
     -- (gh)' = gh' + g'h, for all polynomials of this size. test/test_check.ml
     -- proves more laws in this way, such as the associative one. For infinite series
     -- there is no proof, because `=` cannot decide them.
-    proof((a => Number, b => Number, c => Number, d => Number), let(
-      g => [a, b],
-      h => [c, d],
+    proof((a: Number, b: Number, c: Number, d: Number), let(
+      g: [a, b],
+      h: [c, d],
       slope(g times h) = ((g times slope(h)) plus (slope(g) times h)))),
 
     -- ---- counting ----

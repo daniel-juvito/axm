@@ -3,19 +3,19 @@
 --
 -- A proof can use it for a claim that is too long for the checker to do by itself:
 --
---   next  => proof((..., k => Nat, <P(k)>), <P(k + 1)>, ...),
---   up    => proof((...), Climbs(fn(k, <P(k)>)), sub(Nat, fn(k, next(..., k)))),
---   all   => proof((..., n => Nat), <P(n)>, (up(...), climb(fn(k, <P(k)>), n))),
+--   next:  proof((..., k: Nat, <P(k)>), <P(k + 1)>, ...),
+--   up:    proof((...), Climbs(fn(k, <P(k)>)), sub(Nat, fn(k, next(..., k)))),
+--   all:   proof((..., n: Nat), <P(n)>, (up(...), climb(fn(k, <P(k)>), n))),
 let(
-  Nat     => fn(n, and(Integer(n), not(n < 0))),
-  Prop    => functions(Nat, {true, false}),
-  Climbs  => fn(P, sub(Nat, fn(k, or(not(P(k)), P(k + 1))))),
+  Nat:     fn(n, and(Integer(n), not(n < 0))),
+  Prop:    functions(Nat, {true, false}),
+  Climbs:  fn(P, sub(Nat, fn(k, or(not(P(k)), P(k + 1))))),
 
-  step_up => proof((P => Prop, k => Nat, Climbs(P), P(k)), P(k + 1)),
+  step_up: proof((P: Prop, k: Nat, Climbs(P), P(k)), P(k + 1)),
   -- The checker does an induction where a function calls itself, so here is one that does.
-  count   => fn(n, if(n = 0, 0, count(n - 1) + 1)),
-  counted => proof((P => Prop, n => Nat, P(0), Climbs(P)), and(not(count(n) < 0), P(n)), step_up),
-  climb   => proof((P => Prop, n => Nat, P(0), Climbs(P)), P(n), counted(P, n)),
+  count:   fn(n, if(n = 0, 0, count(n - 1) + 1)),
+  counted: proof((P: Prop, n: Nat, P(0), Climbs(P)), and(not(count(n) < 0), P(n)), step_up),
+  climb:   proof((P: Prop, n: Nat, P(0), Climbs(P)), P(n), counted(P, n)),
 
   export(Nat, Prop, Climbs, climb)
 )

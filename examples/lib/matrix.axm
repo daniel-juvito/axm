@@ -1,29 +1,29 @@
 -- Matrices over any semiring. A matrix is the list of its rows. What a product
 -- of matrices means depends on the semiring: see examples/graph.axm.
 import(
-  "prelude" => Prelude(concat, range, zip),
+  "prelude": Prelude(concat, range, zip),
 
 let(
-  Natural  => fn(n, and(Integer(n), not(n(<, 0)))),
+  Natural:  fn(n, and(Integer(n), not(n(<, 0)))),
 
   -- The matrix with f(r, c) in row r and column c
-  matrix  => fn((rows, columns, f), lmap(fn(r, lmap(fn(c, f(r, c)), columns)), rows)),
+  matrix:  fn((rows, columns, f), lmap(fn(r, lmap(fn(c, f(r, c)), columns)), rows)),
 
   -- The matrix with one on the diagonal and zero elsewhere, with n rows
-  mat_identity  => on(Semiring, fn((S, add, zero, mul, one), fn(n,
+  mat_identity:  on(Semiring, fn((S, add, zero, mul, one), fn(n,
                      matrix(range(1, n), range(1, n), fn((r, c), if(=(r, c), one, zero)))))),
 
   -- Every row of the product is a sum of rows of B, each scaled by an entry of A.
   -- A must have as many columns as B has rows.
-  mat_mul  => on(Semiring, fn((S, add, zero, mul, one), fn((A, B), let(
-                zeros => lmap(fn(_, zero), concat(take(1, B))),
-                scaled => fn((x, row), lmap(fn(y, mul(x, y)), row)),
-                add_row => fn((sum, part), lmap(add, zip(sum, scaled(part)))),
+  mat_mul:  on(Semiring, fn((S, add, zero, mul, one), fn((A, B), let(
+                zeros: lmap(fn(_, zero), concat(take(1, B))),
+                scaled: fn((x, row), lmap(fn(y, mul(x, y)), row)),
+                add_row: fn((sum, part), lmap(add, zip(sum, scaled(part)))),
                 lmap(fn(row, fold(add_row, zeros, zip(row, B))), A)
               )))),
 
   -- A times itself, k times. A must have as many columns as rows.
-  mat_power  => on(Semiring, fn((S, add, zero, mul, one), on(×(fn(_, true), Natural), fn((A, k),
+  mat_power:  on(Semiring, fn((S, add, zero, mul, one), on(×(fn(_, true), Natural), fn((A, k),
                   if(=(k, 0),
                     mat_identity(S, add, zero, mul, one)(len(A)),
                     mat_mul(S, add, zero, mul, one)(A, mat_power(S, add, zero, mul, one)(A, k(-, 1)))

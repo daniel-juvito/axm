@@ -1,28 +1,28 @@
 -- What lib/quantum.axm gives: states of one and two qubits, exact probabilities,
 -- and theorems about all states. If a claim is false, the program is rejected.
 import(
-  "lib/quantum" => Quantum(
+  "lib/quantum": Quantum(
     Amplitude, mul, size2, real, i, two_qubits, states, sum_in, braket_in, State, Nonzero, up, down,
     plus, minus, scale, braket, ket, bra, norm, X, Y, Z, spin, hadamard, commutator, probability,
     expectation, tensor, entangled, both, cnot),
 
 let(
-  Two         => ×(State, State),
-  Four        => ×(State, State, State, State),
-  Two_qubits  => states(two_qubits),
-  Sign        => {1, -1},
+  Two:         ×(State, State),
+  Four:        ×(State, State, State, State),
+  Two_qubits:  states(two_qubits),
+  Sign:        {1, -1},
 
-  right  => plus(up, down),               -- |+>, or spin to the right
-  left   => minus(up, down),              -- |->
-  front  => plus(up, scale(i, down)),     -- |0> + i|1>
+  right:  plus(up, down),               -- |+>, or spin to the right
+  left:   minus(up, down),              -- |->
+  front:  plus(up, scale(i, down)),     -- |0> + i|1>
 
   -- The Bell state |00> + |11>, made from |00>
-  bell  => cnot(both(hadamard, id)(tensor(up, up))),
+  bell:  cnot(both(hadamard, id)(tensor(up, up))),
 
   -- <w|A⊗B|w> / <w|w>: the mean of the product of two measurements, A on the first
   -- qubit and B on the second
-  together  => fn((A, B, w), let(
-                 inner => braket_in(two_qubits),
+  together:  fn((A, B, w), let(
+                 inner: braket_in(two_qubits),
                  fst(inner(w, both(A, B)(w))) / fst(inner(w, w)))),
 
   claim(
@@ -38,7 +38,7 @@ let(
     -- written without `.`, which the checker does not follow for unknown x and y.
     (bra(right) . ket(front))(real(1)) = (1, 1),
     (ket(up) . bra(up))(front) = up,
-    proof((x => State, y => State, c => Amplitude), bra(x)(ket(y)(c)) = mul(braket(x, y), c)),
+    proof((x: State, y: State, c: Amplitude), bra(x)(ket(y)(c)) = mul(braket(x, y), c)),
 
     -- ---- measuring one qubit ----
 
@@ -53,42 +53,42 @@ let(
     expectation(Z)((real(3), (0, 4))) = (-7 / 25),
 
     -- For every state: it is found as itself, and up and down are all there is
-    proof(x => Nonzero, probability(x, x) = 1),
-    proof(x => Nonzero, (probability(up, x) + probability(down, x)) = 1),
+    proof(x: Nonzero, probability(x, x) = 1),
+    proof(x: Nonzero, (probability(up, x) + probability(down, x)) = 1),
 
     -- A factor changes the numerator and the denominator of a probability in the
     -- same way, so x and cx are the same state
-    proof((x => State, y => State, c => Amplitude), and(
+    proof((x: State, y: State, c: Amplitude), and(
       size2(braket(x, scale(c, y))) = (size2(c) * size2(braket(x, y))),
       norm(scale(c, y)) = (size2(c) * norm(y)))),
 
     -- ---- the Pauli matrices ----
 
     -- X² = Y² = Z² = 1 and XY = iZ
-    proof(x => State, and(X(X(x)) = x, Y(Y(x)) = x, Z(Z(x)) = x)),
-    proof(x => State, X(Y(x)) = scale(i, Z(x))),
+    proof(x: State, and(X(X(x)) = x, Y(Y(x)) = x, Z(Z(x)) = x)),
+    proof(x: State, X(Y(x)) = scale(i, Z(x))),
 
     -- [X, Y] = 2iZ, and so on around. So no two of them can be measured together.
-    proof(x => State, and(
+    proof(x: State, and(
       commutator(X, Y)(x) = scale((0, 2), Z(x)),
       commutator(Y, Z)(x) = scale((0, 2), X(x)),
       commutator(Z, X)(x) = scale((0, 2), Y(x)))),
 
     -- They are Hermitian: <x|Ay> = <Ax|y>
-    proof((x, y) => Two, and(
+    proof((x, y): Two, and(
       braket(x, X(y)) = braket(X(x), y),
       braket(x, Y(y)) = braket(Y(x), y),
       braket(x, Z(y)) = braket(Z(x), y))),
 
     -- The square of a spin in any direction is the square of its length. So for a
     -- direction of length 1 a measurement gives 1 or -1.
-    proof((a => Number, b => Number, c => Number, x => State),
+    proof((a: Number, b: Number, c: Number, x: State),
       spin(a, b, c)(spin(a, b, c)(x)) = scale(real((a * a) + (b * b) + (c * c)), x)),
 
     -- Hadamard turns Z into X. Twice Hadamard is 2 here, because 1/√2 is left out.
     hadamard(up) = right,
     hadamard(down) = left,
-    proof(x => State, hadamard(Z(hadamard(x))) = scale(real(2), X(x))),
+    proof(x: State, hadamard(Z(hadamard(x))) = scale(real(2), X(x))),
 
     -- ---- entanglement ----
 
@@ -106,15 +106,15 @@ let(
     -- Bell's inequality (CHSH). If each measurement had its value 1 or -1 before it
     -- is made, then ab + ab' + a'b - a'b' would always be 2 or -2, and its mean
     -- between those. So the square of the mean would be at most 4.
-    proof((a => Sign, a1 => Sign, b => Sign, b1 => Sign),
-      let(s => ((a * b) + (a * b1) + (a1 * b)) - (a1 * b1), or(s = 2, s = -2))),
+    proof((a: Sign, a1: Sign, b: Sign, b1: Sign),
+      let(s: ((a * b) + (a * b1) + (a1 * b)) - (a1 * b1), or(s = 2, s = -2))),
 
     -- The Bell state gives 8. The directions of b and b' have length √2, so their
     -- mean has to be divided by √2, and its square by 2.
     let(
-      b   => spin(1, 0, 1),
-      b1  => spin(-1, 0, 1),
-      s   => (together(Z, b, bell) + together(Z, b1, bell) + together(X, b, bell))
+      b:   spin(1, 0, 1),
+      b1:  spin(-1, 0, 1),
+      s:   (together(Z, b, bell) + together(Z, b1, bell) + together(X, b, bell))
                - together(X, b1, bell),
       ((s * s) / 2) = 8),
 
@@ -123,7 +123,7 @@ let(
     -- A machine that copies a qubit would send |x>|0> to |x>|x>, for every x. It is
     -- linear, so for x = a|0> + b|1> it gives ap + bq, where p and q are what it
     -- gives for |0> and |1>. No p and q are right for |0>, |1> and |0> + |1>.
-    proof((p => Two_qubits, q => Two_qubits), not(and(
+    proof((p: Two_qubits, q: Two_qubits), not(and(
       p = tensor(up, up),
       q = tensor(down, down),
       sum_in(two_qubits)(p, q) = tensor(right, right)))),

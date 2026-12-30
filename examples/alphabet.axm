@@ -1,28 +1,28 @@
 -- What lib/alphabet.axm gives: moving characters along Unicode and around in an
 -- alphabet. If a claim is false, the program is rejected.
 import(
-  "lib/alphabet" => Alphabets(
+  "lib/alphabet": Alphabets(
     offset, Alphabet, Letters, Places, turn, rotate, lowercase, uppercase, digits, greek),
-  "lib/group" => Groups(Action),
+  "lib/group": Groups(Action),
 
 let(
   -- ---- a secret text ----
 
   -- Every small letter n places further, and the rest as it is
-  caesar  => fn(n, let(
-               Small => Letters(lowercase),
-               move => rotate(lowercase),
+  caesar:  fn(n, let(
+               Small: Letters(lowercase),
+               move: rotate(lowercase),
                fn(text, lmap(fn(c, if(Small(c), move(c, n), c)), text))
              )),
 
-  secret  => caesar(3)("hello, xyz"),
+  secret:  caesar(3)("hello, xyz"),
 
   -- ---- rotate as an action ----
 
-  spin  => rotate(digits),
+  spin:  rotate(digits),
 
   -- The whole numbers from 0 up to n, without n
-  Below  => fn(n, fn(k, and(Integer(k), not(k(<, 0)), k(<, n)))),
+  Below:  fn(n, fn(k, and(Integer(k), not(k(<, 0)), k(<, n)))),
 
   claim(
     -- Along Unicode there is no circle: after z comes {

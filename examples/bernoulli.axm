@@ -1,15 +1,15 @@
 -- What lib/bernoulli.axm gives. If a claim is false, the program is
 -- rejected.
 import(
-  "lib/prelude" => Prelude(all, any, range),
-  "lib/bernoulli" => Bernoulli(bernoulli),
+  "lib/prelude": Prelude(all, any, range),
+  "lib/bernoulli": Bernoulli(bernoulli),
 
 let(
   -- The theorem of von Staudt and Clausen: bernoulli(n) for an even n from 2, plus
   -- 1/p for every prime p where p - 1 divides n, is a whole number.
-  divides   => fn((d, n), =(mod(n, d), 0)),
-  is_prime  => fn(p, and(p(>, 1), not(any(fn(d, divides(d, p)), range(2, p(-, 1)))))),
-  staudt    => fn(n, bernoulli(n)(+, fold(+, 0, lmap(
+  divides:   fn((d, n), =(mod(n, d), 0)),
+  is_prime:  fn(p, and(p(>, 1), not(any(fn(d, divides(d, p)), range(2, p(-, 1)))))),
+  staudt:    fn(n, bernoulli(n)(+, fold(+, 0, lmap(
                   fn(d, if(is_prime(d(+, 1)), 1(/, d(+, 1)), 0)),
                   filter(fn(d, divides(d, n)), range(1, n))
                 )))),

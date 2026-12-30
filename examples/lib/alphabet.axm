@@ -2,78 +2,78 @@
 -- inside an alphabet with rotate. An alphabet is a text in which no character
 -- comes twice, so any script can be one.
 import(
-  "prelude" => Prelude(zip, range),
+  "prelude": Prelude(zip, range),
 
 let(
   -- ---- along Unicode ----
 
   -- The character that is n places after c. It is an error if there is none:
   -- before the first, after the last, or in the gap between 55295 and 57344.
-  offset  => fn((c, n), char(code(c)(+, n))),
+  offset:  fn((c, n), char(code(c)(+, n))),
 
   -- ---- alphabets ----
 
   -- The finite set of the members of a list
-  members  => fn(xs, fold(fn((found, x), union(found, {(x)})), {}, xs)),
+  members:  fn(xs, fold(fn((found, x), union(found, {(x)})), {}, xs)),
 
-  distinct  => fn(xs, fst(fold(
-                 fn((done, x), let((fine, found) => done, (
+  distinct:  fn(xs, fst(fold(
+                 fn((done, x), let((fine, found): done, (
                    and(fine, not(found(x))),
                    union(found, {(x)})
                  ))),
                  (true, {}), xs))),
 
-  Alphabet  => fn(text, and(String(text), not(=(text, "")), distinct(text))),
+  Alphabet:  fn(text, and(String(text), not(=(text, "")), distinct(text))),
 
   -- The letters of an alphabet, and their places, counted from 0
-  Letters  => on(Alphabet, members),
-  Places   => on(Alphabet, fn(text, members(range(0, len(text)(-, 1))))),
+  Letters:  on(Alphabet, members),
+  Places:   on(Alphabet, fn(text, members(range(0, len(text)(-, 1))))),
 
   -- What x is paired with in a list of pairs, or other if it is not there
-  look_up  => fn((pairs, x, other), fold(
-                fn((found, pair), let((key, value) => pair, if(=(key, x), value, found))),
+  look_up:  fn((pairs, x, other), fold(
+                fn((found, pair), let((key, value): pair, if(=(key, x), value, found))),
                 other, pairs)),
 
-  place   => on(Alphabet, fn(text, let(
-               table => zip(text, range(0, len(text))),
+  place:   on(Alphabet, fn(text, let(
+               table: zip(text, range(0, len(text))),
                on(Letters(text), fn(c, look_up(table, c, 0)))
              ))),
-  letter  => on(Alphabet, fn(text, let(
-               table => zip(range(0, len(text)), text),
-               first => head(text),
+  letter:  on(Alphabet, fn(text, let(
+               table: zip(range(0, len(text)), text),
+               first: head(text),
                on(Places(text), fn(k, look_up(table, k, first)))
              ))),
 
   -- ---- around in an alphabet ----
 
   -- n places further, where the first place comes after the last
-  turn  => fn(size, fn((n, k), mod(k(+, n), size))),
+  turn:  fn(size, fn((n, k), mod(k(+, n), size))),
 
   -- The letter n places after c. The first letter comes after the last one.
-  rotate  => on(Alphabet, fn(text, let(
-               Letter => Letters(text),
-               to_place => place(text),
-               to_letter => letter(text),
-               size => len(text),
+  rotate:  on(Alphabet, fn(text, let(
+               Letter: Letters(text),
+               to_place: place(text),
+               to_letter: letter(text),
+               size: len(text),
                on(fn((c, n), and(Letter(c), Integer(n))), fn((c, n),
                  to_letter(turn(size)(n, to_place(c)))
                ))
              ))),
 
-  lowercase  => "abcdefghijklmnopqrstuvwxyz",
-  uppercase  => "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
-  digits     => "0123456789",
-  greek      => "αβγδεζηθικλμνξοπρστυφχψω",    -- without ς, which Unicode has between ρ and σ
+  lowercase:  "abcdefghijklmnopqrstuvwxyz",
+  uppercase:  "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+  digits:     "0123456789",
+  greek:      "αβγδεζηθικλμνξοπρστυφχψω",    -- without ς, which Unicode has between ρ and σ
 
   claim(
     -- n = 0 stays at c, and d - c is what leads from c to d
-    proof(c => Char, =(offset(c, 0), c)),
-    proof((c => Char, d => Char), =(offset(c, d(-, c)), d)),
+    proof(c: Char, =(offset(c, 0), c)),
+    proof((c: Char, d: Char), =(offset(c, d(-, c)), d)),
 
     -- Two steps are one step with the sum, if there is a character after each
-    proof((c => Char, d => Char, e => Char), let(
-      m => d(-, c),
-      n => e(-, d),
+    proof((c: Char, d: Char, e: Char), let(
+      m: d(-, c),
+      n: e(-, d),
       =(offset(offset(c, m), n), offset(c, m(+, n)))
     )),
 

@@ -3,15 +3,15 @@
 -- nearest, then works for all of them. A distance is a Length: a number that is
 -- not negative, or Inf, if there is no way from x to y.
 import(
-  "prelude" => Prelude(zip),
-  "graph" => Graphs(lengths, distance),
+  "prelude": Prelude(zip),
+  "graph": Graphs(lengths, distance),
 
 let(
-  (Length, nearer, Inf, then, _) => lengths,
+  (Length, nearer, Inf, then, _): lengths,
 
   -- d(x, y) is 0 exactly when x = y, it is as far back as it is there, and a
   -- detour by way of y is never shorter.
-  Metric  => fn((S, d), and(
+  Metric:  fn((S, d), and(
                sub(×(S, S), fn((x, y), Length(d(x, y)))),
                sub(×(S, S), fn((x, y), =(=(d(x, y), 0), =(x, y)))),
                sub(×(S, S), fn((x, y), =(d(x, y), d(y, x)))),
@@ -19,36 +19,36 @@ let(
              )),
 
   -- a ≤ b, where Inf is more than every number
-  at_most  => fn((a, b), =(nearer(a, b), a)),
+  at_most:  fn((a, b), =(nearer(a, b), a)),
 
   -- ---- distances ----
 
-  number_distance  => fn((x, y), abs(x(-, y))),
-  char_distance    => fn((x, y), number_distance(code(x), code(y))),
+  number_distance:  fn((x, y), abs(x(-, y))),
+  char_distance:    fn((x, y), number_distance(code(x), code(y))),
 
   -- For every type: all that counts is whether two values are the same
-  discrete  => fn((x, y), if(=(x, y), 0, 1)),
+  discrete:  fn((x, y), if(=(x, y), 0, 1)),
 
   -- Between two points of the plane, along streets that go only straight and across
-  taxicab  => fn((p, q), let(
-                (a, b) => p,
-                (c, d) => q,
+  taxicab:  fn((p, q), let(
+                (a, b): p,
+                (c, d): q,
                 number_distance(a, c)(+, number_distance(b, d))
               )),
 
   -- Lists of n members of a. Word(Char, 3) has the texts of three characters.
-  Word  => fn((a, n), fn(xs, and(List(a)(xs), =(len(xs), n)))),
+  Word:  fn((a, n), fn(xs, and(List(a)(xs), =(len(xs), n)))),
 
   -- In how many places two lists of the same length differ
-  SameLength  => fn((xs, ys), and(
+  SameLength:  fn((xs, ys), and(
                    List(fn(_, true))(xs), List(fn(_, true))(ys), =(len(xs), len(ys))
                  )),
-  hamming     => on(SameLength, fn((xs, ys), len(filter(≠, zip(xs, ys))))),
+  hamming:     on(SameLength, fn((xs, ys), len(filter(≠, zip(xs, ys))))),
 
   -- The least number of steps from u to v in a graph, or Inf if there is no way.
   -- V is the list of the vertices, as for distance(V, edge) itself.
-  graph_distance  => fn((V, edge), fn((u, v), match(
-                       map("just" => id, "nothing" => fn((), Inf)),
+  graph_distance:  fn((V, edge), fn((u, v), match(
+                       map("just": id, "nothing": fn((), Inf)),
                        distance(V, edge)(u, v)
                      ))),
 
@@ -56,7 +56,7 @@ let(
 
   -- The member of xs that is nearest to x: just(y), or nothing if xs is empty.
   -- If several are equally near, it is the first of them. They can all be at Inf.
-  nearest  => on(Metric, fn((S, d), on(×(S, List(S)), fn((x, xs),
+  nearest:  on(Metric, fn((S, d), on(×(S, List(S)), fn((x, xs),
                 if(=(xs, []), nothing, just(fold(
                   fn((best, y), if(at_most(d(x, best), d(x, y)), best, y)),
                   head(xs), tail(xs)
@@ -65,7 +65,7 @@ let(
 
   -- Every y in S that is at most r away from x. It is a type, so that
   -- filter(ball(S, d)(x, r), xs) has the members of xs that are near x.
-  ball  => on(Metric, fn((S, d), on(×(S, Length), fn((x, r), fn(y,
+  ball:  on(Metric, fn((S, d), on(×(S, Length), fn((x, r), fn(y,
              and(S(y), at_most(d(x, y), r))
            ))))),
 

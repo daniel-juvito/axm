@@ -1,22 +1,22 @@
 -- What lib/infinitesimal.axm gives: numbers with an ε that is more than 0 and less
 -- than every positive fraction. If a claim is false, the program is rejected.
 import(
-  "lib/infinitesimal" => Infinitesimals(
+  "lib/infinitesimal": Infinitesimals(
     embed, zero, one, epsilon, plus, minus, times, reciprocal, hyper, hyper_with_inverse,
     less, size, standard, near, steepness, slope_along, slope),
-  "lib/derivative" => Derivatives(numbers, derivative, numbers_with_inverse, rational_derivative),
+  "lib/derivative": Derivatives(numbers, derivative, numbers_with_inverse, rational_derivative),
 
 let(
-  square  => fn(v, v times v),
+  square:  fn(v, v times v),
 
   -- For every ring, and for every field, as lib/derivative.axm wants them
-  cube  => fn((S, add, zero, mul, one), fn(x, mul(x, mul(x, x)))),
-  hill  => fn((S, add, zero, mul, one, inv), fn(x, mul(x, inv(add(one, mul(x, x)))))),
+  cube:  fn((S, add, zero, mul, one), fn(x, mul(x, mul(x, x)))),
+  hill:  fn((S, add, zero, mul, one, inv), fn(x, mul(x, inv(add(one, mul(x, x)))))),
 
   -- 1 at 0, and x everywhere else
-  jump  => fn(v, if(v = zero, one, v)),
+  jump:  fn(v, if(v = zero, one, v)),
 
-  omega  => reciprocal(epsilon),    -- infinite
+  omega:  reciprocal(epsilon),    -- infinite
 
   claim(
     -- ---- small and large ----
@@ -50,15 +50,15 @@ let(
     slope(jump)(2) = just(1),
 
     -- For every x: the slope of x² to the right and to the left, and of |x|
-    proof(x => Number, near(steepness(epsilon)(square)(x), embed(2 * x))),
-    proof(x => Number, near(steepness(zero minus epsilon)(square)(x), embed(2 * x))),
-    proof((x => Number, x > 0), near(steepness(epsilon)(size)(x), one)),
-    proof((x => Number, x < 0), near(steepness(epsilon)(size)(x), embed(-1))),
+    proof(x: Number, near(steepness(epsilon)(square)(x), embed(2 * x))),
+    proof(x: Number, near(steepness(zero minus epsilon)(square)(x), embed(2 * x))),
+    proof((x: Number, x > 0), near(steepness(epsilon)(size)(x), one)),
+    proof((x: Number, x < 0), near(steepness(epsilon)(size)(x), embed(-1))),
 
     -- ---- limits ----
 
     -- (x² - 1)/(x - 1) for x near 1, where x = 1 itself is a division by zero
-    let(x => one plus epsilon,
+    let(x: one plus epsilon,
       standard((square(x) minus one) times reciprocal(x minus one)) = just(2)),
 
     -- (2n + 1)/(n + 3) for an infinite n

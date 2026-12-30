@@ -7,15 +7,15 @@
 open Axm
 open Support
 
-let prelude = {|Any    => fn(_, true)
-Even   => fn(x, and(Number(x), =(mod(x,2), 0)))
-Unit   => fn(x, not(≠(x, ())))
-Maybe  => fn(a, fn(m, and(Tagged(m), match(map(("nothing", Unit), ("just", a), (_, fn(_, false))), m))))
-Effect => fn(a, fn(m, and(Tagged(m), match(map(("err", String), ("ok", a), ("deferred", fn(_, true)), (_, fn(_, false))), m))))
-M      => map(("double", fn(x, x(*, 2))), ("inc", fn(x, x(+, 1))))
-fact   => fn(n, get(map((0, 1), (_, n(*, fact(n(-, 1))))), n))
-count  => fn(n, if(=(n, 0), "done", count(pred(n))))
-nat    => cat([0], defer(lmap(succ, nat)))
+let prelude = {|Any:    fn(_, true)
+Even:   fn(x, and(Number(x), =(mod(x,2), 0)))
+Unit:   fn(x, not(≠(x, ())))
+Maybe:  fn(a, fn(m, and(Tagged(m), match(map(("nothing", Unit), ("just", a), (_, fn(_, false))), m))))
+Effect: fn(a, fn(m, and(Tagged(m), match(map(("err", String), ("ok", a), ("deferred", fn(_, true)), (_, fn(_, false))), m))))
+M:      map(("double", fn(x, x(*, 2))), ("inc", fn(x, x(+, 1))))
+fact:   fn(n, get(map((0, 1), (_, n(*, fact(n(-, 1))))), n))
+count:  fn(n, if(=(n, 0), "done", count(pred(n))))
+nat:    cat([0], defer(lmap(succ, nat)))
 |}
 
 (* Each group runs in its own process, and needs its own file. *)
@@ -85,11 +85,11 @@ let passed ?files src result =
    program (issue 99). *)
 let obligations () =
   let defs =
-    "S => diff(Number, {-1})\nNonZero => diff(Number, {0})\nop => fn((x, y), x + y + (x * y))\n\
-     total => on(Group, fn((T, f, e), fn(xs, fold(f, e, xs))))\n"
+    "S: diff(Number, {-1})\nNonZero: diff(Number, {0})\nop: fn((x, y), x + y + (x * y))\n\
+     total: on(Group, fn((T, f, e), fn(xs, fold(f, e, xs))))\n"
   and closed =
-    "product => proof((a => NonZero, b => NonZero), (a * b) ≠ 0)\n\
-     closed => proof((x => S, y => S), op(x, y) ≠ -1, product(x + 1, y + 1))\n"
+    "product: proof((a: NonZero, b: NonZero), (a * b) ≠ 0)\n\
+     closed: proof((x: S, y: S), op(x, y) ≠ -1, product(x + 1, y + 1))\n"
   in
   let gap = ": the operation stays in the set" in
   let both_ways src want why =
@@ -104,7 +104,7 @@ let obligations () =
   (* A theorem proves only what it says, and nothing that is false. *)
   rejected (defs ^ closed ^ "claim(Group(Number, op, 0), 1)") "the claim Group is false";
   rejected (defs ^ closed ^ "claim(Group(S, op, 1), 1)") "the claim Group is false";
-  rejected (defs ^ "one => proof((x => S), op(x, 0) ≠ -1)\nclaim(Group(S, op, 0), 1)") ("the claim Group is not proven" ^ gap);
+  rejected (defs ^ "one: proof((x: S), op(x, 0) ≠ -1)\nclaim(Group(S, op, 0), 1)") ("the claim Group is not proven" ^ gap);
   (* Names come before claims. *)
   passed (defs ^ "claim(Group(S, op, 0))\n" ^ closed ^ "op(1, 2, 3)") "23";
   rejected (defs ^ "claim(Group(S, op, 0), let(" ^ String.concat ", " (List.filter (( <> ) "") (String.split_on_char '\n' closed)) ^ ", op(1, 2, 3)))")
@@ -115,12 +115,12 @@ let obligations () =
   (* The values that are folded *)
   rejected (defs ^ closed ^ "claim(Group(S, op, 0))\nop(1, -1, 3)") "3 arguments are folded, but they are not in the type of the claim";
   rejected (defs ^ closed ^ "claim(Group(S, op, 0))\nsum(op, [1, -1])") "the elements are not in the type of the claim";
-  let nat = "Nat => fn(x, and(Integer(x), not(x < 0)))\nadd => fn((x, y), x + y)\n" in
+  let nat = "Nat: fn(x, and(Integer(x), not(x < 0)))\nadd: fn((x, y), x + y)\n" in
   passed (nat ^ "claim(Monoid(Nat, add, 0), add(1, 2, 3))") "6";
   rejected (nat ^ "claim(Monoid(Nat, add, 0), add(1, -2, 3))") "they are not in the type of the claim";
   (* The relation of a quotient, and the function that is lifted *)
-  rejected "r => fn((a, b), (1 / a) = (1 / b))\nNumber / r" "";
-  let classes = "cong => fn((a, b), ((a - b) mod 4) = 0)\nZ4 => Integer / cong\nslow => fn(n, if(n = 0, 0, slow(n - 1)))\n" in
+  rejected "r: fn((a, b), (1 / a) = (1 / b))\nNumber / r" "";
+  let classes = "cong: fn((a, b), ((a - b) mod 4) = 0)\nZ4: Integer / cong\nslow: fn(n, if(n = 0, 0, slow(n - 1)))\n" in
   rejected (classes ^ "lift(Z4, fn(x, slow(abs(x))))(class(Z4)(3))") "`lift`: it is not proven that this function gives the same result for equal classes";
   passed (classes ^ "lift(Z4, fn(x, x mod 2))(class(Z4)(3))") "1";
   (* Known only when it runs: a warning, and an error when it gets there. *)
@@ -132,43 +132,43 @@ let obligations () =
 
 (* Laws that are proven before, also when there are many of them (issue 98). *)
 let many_laws () =
-  let nat = "Nat => fn(n, and(Integer(n), not(n < 0)))\n" in
-  let sums = "sum_to => fn(n, if(n = 0, 0, n + sum_to(n - 1)))\nsums => proof(n => Nat, sum_to(n) = ((n * (n + 1)) / 2))\n"
-  and cubes = "cubes => fn(n, if(n = 0, 0, (n * n * n) + cubes(n - 1)))\nproof(n => Nat, cubes(n) = (sum_to(n) * sum_to(n)))" in
+  let nat = "Nat: fn(n, and(Integer(n), not(n < 0)))\n" in
+  let sums = "sum_to: fn(n, if(n = 0, 0, n + sum_to(n - 1)))\nsums: proof(n: Nat, sum_to(n) = ((n * (n + 1)) / 2))\n"
+  and cubes = "cubes: fn(n, if(n = 0, 0, (n * n * n) + cubes(n - 1)))\nproof(n: Nat, cubes(n) = (sum_to(n) * sum_to(n)))" in
   let others n =
     String.concat ""
       (List.init n (fun i ->
-           Printf.sprintf "f%d => fn(n, if(n = 0, 0, %d + f%d(n - 1)))\np%d => proof(n => Nat, f%d(n) = (%d * n))\n" i (i + 1) i i i (i + 1)))
+           Printf.sprintf "f%d: fn(n, if(n = 0, 0, %d + f%d(n - 1)))\np%d: proof(n: Nat, f%d(n) = (%d * n))\n" i (i + 1) i i i (i + 1)))
   in
-  rejected (nat ^ "sum_to => fn(n, if(n = 0, 0, n + sum_to(n - 1)))\n" ^ cubes) "this proof has a gap";
+  rejected (nat ^ "sum_to: fn(n, if(n = 0, 0, n + sum_to(n - 1)))\n" ^ cubes) "this proof has a gap";
   List.iter (fun n -> passed (nat ^ sums ^ others n ^ cubes) "Theorem") [ 0; 19; 20; 60 ];
   (* The laws of a structure that is claimed, or that a proof is about *)
   let lists =
-    "Nums => List(Number)\napp => fn((xs, ys), if(xs = [], ys, [head(xs)] ++ app(tail(xs), ys)))\n\
-     rev => fn(xs, if(xs = [], [], app(rev(tail(xs)), [head(xs)])))\n"
-  and same = "proof(xs => Nums, app(rev(xs), []) = rev(xs))" in
+    "Nums: List(Number)\napp: fn((xs, ys), if(xs = [], ys, [head(xs)] ++ app(tail(xs), ys)))\n\
+     rev: fn(xs, if(xs = [], [], app(rev(tail(xs)), [head(xs)])))\n"
+  and same = "proof(xs: Nums, app(rev(xs), []) = rev(xs))" in
   rejected (lists ^ same) "this proof has a gap";
   passed (lists ^ "claim(Monoid(Nums, app, []))\n" ^ same) "Theorem";
   passed (lists ^ "claim(Monoid(Nums, app, []), " ^ same ^ ")") "Theorem";
-  passed (lists ^ "monoid => proof((), Monoid(Nums, app, []))\n" ^ same) "Theorem";
+  passed (lists ^ "monoid: proof((), Monoid(Nums, app, []))\n" ^ same) "Theorem";
   (* What is built in does what a definition with recursion says. *)
-  let numbers = "Nums => List(Number)\n" in
+  let numbers = "Nums: List(Number)\n" in
   List.iter
-    (fun (f, law) -> passed (numbers ^ "f => " ^ f ^ "\nproof(" ^ law ^ ")") "Theorem")
-    [ ("fn((xs, ys), if(xs = [], ys, [head(xs)] ++ f(tail(xs), ys)))", "(xs => Nums, ys => Nums), f(xs, ys) = (xs ++ ys)");
-      ("fn(xs, if(xs = [], 0, 1 + f(tail(xs))))", "xs => Nums, f(xs) = len(xs)");
-      ("fn(xs, if(xs = [], [], if(head(xs) > 0, [head(xs)] ++ f(tail(xs)), f(tail(xs)))))", "xs => Nums, f(xs) = filter(fn(x, x > 0), xs)") ];
-  rejected (numbers ^ "f => fn((xs, ys), if(xs = [], ys, f(tail(xs), [head(xs)] ++ ys)))\nproof((xs => Nums, ys => Nums), f(xs, ys) = (xs ++ ys))")
+    (fun (f, law) -> passed (numbers ^ "f: " ^ f ^ "\nproof(" ^ law ^ ")") "Theorem")
+    [ ("fn((xs, ys), if(xs = [], ys, [head(xs)] ++ f(tail(xs), ys)))", "(xs: Nums, ys: Nums), f(xs, ys) = (xs ++ ys)");
+      ("fn(xs, if(xs = [], 0, 1 + f(tail(xs))))", "xs: Nums, f(xs) = len(xs)");
+      ("fn(xs, if(xs = [], [], if(head(xs) > 0, [head(xs)] ++ f(tail(xs)), f(tail(xs)))))", "xs: Nums, f(xs) = filter(fn(x, x > 0), xs)") ];
+  rejected (numbers ^ "f: fn((xs, ys), if(xs = [], ys, f(tail(xs), [head(xs)] ++ ys)))\nproof((xs: Nums, ys: Nums), f(xs, ys) = (xs ++ ys))")
     "the law does not hold for";
   (* A law about something else does not get in the way. *)
-  let rev = "Nums => List(Number)\nrev => fn(xs, if(xs = [], [], rev(tail(xs)) ++ [head(xs)]))\n"
-  and cat = "cats => proof((xs => Nums, ys => Nums), rev(xs ++ ys) = (rev(ys) ++ rev(xs)))\n"
-  and length = "length => proof(xs => Nums, len(rev(xs)) = len(xs))\n" in
-  List.iter (fun laws -> passed (rev ^ laws ^ "proof(xs => Nums, rev(rev(xs)) = xs)") "Theorem") [ cat; cat ^ length; length ^ cat ];
-  passed (rev ^ length ^ "proof(xs => Nums, rev(rev(xs)) = xs)") "Theorem";
-  rejected (rev ^ "proof(xs => Nums, rev(rev(xs)) = xs)") "this proof has a gap";
+  let rev = "Nums: List(Number)\nrev: fn(xs, if(xs = [], [], rev(tail(xs)) ++ [head(xs)]))\n"
+  and cat = "cats: proof((xs: Nums, ys: Nums), rev(xs ++ ys) = (rev(ys) ++ rev(xs)))\n"
+  and length = "length: proof(xs: Nums, len(rev(xs)) = len(xs))\n" in
+  List.iter (fun laws -> passed (rev ^ laws ^ "proof(xs: Nums, rev(rev(xs)) = xs)") "Theorem") [ cat; cat ^ length; length ^ cat ];
+  passed (rev ^ length ^ "proof(xs: Nums, rev(rev(xs)) = xs)") "Theorem";
+  rejected (rev ^ "proof(xs: Nums, rev(rev(xs)) = xs)") "this proof has a gap";
   (* A question is not a claim: what a program gives does not depend on it. *)
-  rejected (lists ^ "is => Monoid(Nums, app, [])\n(is, " ^ same ^ ")") "this proof has a gap"
+  rejected (lists ^ "is: Monoid(Nums, app, [])\n(is, " ^ same ^ ")") "this proof has a gap"
 
 let fixtures () =
   (* The line between rejected and warned: the bad value is never looked up,
@@ -178,15 +178,15 @@ let fixtures () =
 
   passed "" "";
   (* A recursive call in the first branch does not make an `if` a set. *)
-  passed "f => fn((p, xs), if(p(xs), cat([1], f(p, xs)), []))" "";
-  passed "f => fn((p, n), if(p(n), 1(+, f(p, n(-, 1))), 0))\nf(fn(x, x(>, 0)), 3)" "3";
-  warned "f => fn(n, if(=(n, 0), true, snd(if(5, f(n(-, 1)), true), true)))\nasync(read(\"in\"), fn(s, log(f(len(s)))))"
+  passed "f: fn((p, xs), if(p(xs), cat([1], f(p, xs)), []))" "";
+  passed "f: fn((p, n), if(p(n), 1(+, f(p, n(-, 1))), 0))\nf(fn(x, x(>, 0)), 3)" "3";
+  warned "f: fn(n, if(=(n, 0), true, snd(if(5, f(n(-, 1)), true), true)))\nasync(read(\"in\"), fn(s, log(f(len(s)))))"
     "" "";
-  passed "f => fn(x, if(x(>, 3), f(x(-, 1)), true))\nf(9)" "true";
+  passed "f: fn(x, if(x(>, 3), f(x(-, 1)), true))\nf(9)" "true";
   (* Operators and argument counts *)
   rejected "1(+, true)" "`+` expects Number, got Boolean true";
   rejected {|1(<, "a")|} "`<` is not defined for Number 1 and List \"a\"";
-  rejected "x => 1\ny => x(cat, [2])" "`cat` expects a List";
+  rejected "x: 1\ny: x(cat, [2])" "`cat` expects a List";
   rejected "and(true, 1)" "`and` expects Boolean";
   rejected "M(\"double\")(1, 2)(+, true)" "`*` expects Number";
   rejected "fn((a, b), a)(1, 2, 3)" "takes 2 argument(s), got 3";
@@ -198,8 +198,8 @@ let fixtures () =
   passed "fst(divmod(7, 2))" "3";
   passed "and(false, 1(+, true))" "false";
   (* `=` gives a Boolean, also for values that are not known. *)
-  passed "same => fn((x, y), if(=(x, y), 1, 2))\nsame(1, 3)" "2";
-  passed "one => fn(x, and(=(x), =()))\none(false)" "true";
+  passed "same: fn((x, y), if(=(x, y), 1, 2))\nsame(1, 3)" "2";
+  passed "one: fn(x, and(=(x), =()))\none(false)" "true";
   passed "async(read(\"in\"), fn(s, log(show(and(=(head(cat(s, \"x\")), 'd'), true)))))" "";
   rejected "=(1, 2)(+, 1)" "`+` expects Number, got Boolean false";
   rejected "=(_, 10)" "`_` is not a value";
@@ -216,15 +216,15 @@ let fixtures () =
   rejected "match(map((\"ok\", neg)), 1)" "expected a tagged value";
   rejected "claim(sub(set(\"double\", \"triple\"), domain(M)))" "unification of false and true fails";
   rejected "claim(=(1(+, 1), 3))" "unification of 2 and 3 fails";
-  rejected "import(\"no such module\" => M, 1)" "cannot load module";
+  rejected "import(\"no such module\": M, 1)" "cannot load module";
   passed "match(map((\"ok\", neg)), ok(1))" "-1";
 
   (* A bare name is a variable, and a key that is a text has quotes. *)
-  passed "let(m => map(\"k\" => 1, \"x\" => 2), f => fn(k, m(k)), f(\"x\"))" "2";
-  passed "let(k => \"x\", map(k => 1))" "map((\"x\", 1))";
-  passed "let(m => map(\"ab\" => 1), m(cat(\"a\", \"b\")))" "1";
-  passed "map(cat(\"a\", \"b\") => 1) = map(\"ab\" => 1)" "true";
-  passed "map(\"ab\" => 1)(['a', 'b'])" "1";
+  passed "let(m: map(\"k\": 1, \"x\": 2), f: fn(k, m(k)), f(\"x\"))" "2";
+  passed "let(k: \"x\", map(k: 1))" "map((\"x\", 1))";
+  passed "let(m: map(\"ab\": 1), m(cat(\"a\", \"b\")))" "1";
+  passed "map(cat(\"a\", \"b\"): 1) = map(\"ab\": 1)" "true";
+  passed "map(\"ab\": 1)(['a', 'b'])" "1";
   passed "force(defer(3)(\"deferred\"))" "3";
   passed "force(defer(3)(cat(\"defer\", \"red\")))" "3";
   passed "tag(ok(1)) = \"ok\"" "true";
@@ -232,41 +232,41 @@ let fixtures () =
   passed "sub({\"a\"}, {\"a\", \"b\"})" "true";
   passed "sub({\"a\", \"c\"}, {\"a\", \"b\"})" "false";
   passed "sub({\"a\", \"b\"}, String)" "true";
-  passed "claim(proof(x => {\"a\", \"b\"}, len(x) = 1), 1)" "1";
-  rejected "claim(proof(x => {\"a\", \"bc\"}, len(x) = 1), 1)" "the law does not hold";
-  rejected "map(double => 1)(\"double\")" "`double` is not bound; a key that is a text needs quotes, as in \"double\"";
-  rejected "map(\"a\" => 1, cat(\"\", \"a\") => 2)" "key \"a\" is bound twice";
-  passed "let(x => 1, y => 2, export(x, y))" "export(x, y)";
+  passed "claim(proof(x: {\"a\", \"b\"}, len(x) = 1), 1)" "1";
+  rejected "claim(proof(x: {\"a\", \"bc\"}, len(x) = 1), 1)" "the law does not hold";
+  rejected "map(double: 1)(\"double\")" "`double` is not bound; a key that is a text needs quotes, as in \"double\"";
+  rejected "map(\"a\": 1, cat(\"\", \"a\"): 2)" "key \"a\" is bound twice";
+  passed "let(x: 1, y: 2, export(x, y))" "export(x, y)";
   rejected "export(1)" "`export` takes names";
-  rejected "let(x => 1, export(x, x))" "`x` is exported twice";
-  rejected "let(x => 1, export(x, z))" "`z` is not bound";
-  rejected "let(export => 1, 2)" "export";
+  rejected "let(x: 1, export(x, x))" "`x` is exported twice";
+  rejected "let(x: 1, export(x, z))" "`z` is not bound";
+  rejected "let(export: 1, 2)" "export";
 
   (* `export` gives a Theory, which is no map. *)
-  let theory body = "let(a => 1, b => 2, yes => true, M => export(a, b), T => export(yes), " ^ body ^ ")" in
+  let theory body = "let(a: 1, b: 2, yes: true, M: export(a, b), T: export(yes), " ^ body ^ ")" in
   let is body want = passed (theory body) want and not_ body why = rejected (theory body) why in
   is "M(\"b\")" "2";
   is "M(cat(\"\", \"b\"))" "2";
   is "get(M, \"a\")" "1";
-  is "(Theory(M), Theory(map(\"a\" => 1)), Theory({1}), Theory(ok(1)), Theory(id), Theory(export()))"
+  is "(Theory(M), Theory(map(\"a\": 1)), Theory({1}), Theory(ok(1)), Theory(id), Theory(export()))"
     "(true, false, false, false, false, true)";
-  is "(M = export(b, a), M = export(a), M = map(\"a\" => 1, \"b\" => 2), T = {\"yes\"}, export() = map())"
+  is "(M = export(b, a), M = export(a), M = map(\"a\": 1, \"b\": 2), T = {\"yes\"}, export() = map())"
     "(true, false, false, false, false)";
   is "domain(M) = {\"a\", \"b\"}" "true";
   is "(domain(export()) = {}, {M}(M), {M}(T))" "(true, true, false)";
-  is "let(a => 3, M(\"a\"))" "1";
+  is "let(a: 3, M(\"a\"))" "1";
   is "(Tagged(T), (Number → Number)(M), List(Theory)([M, T]))" "(false, false, true)";
   is "(sub(Theory, Theory), sub(Theory, Number), sub(Theory, Tagged), sub(Tagged, Theory), sub({M}, Theory), sub({1}, Theory))"
     "(true, false, false, false, true, false)";
   is "(sub(inter(Theory, Number), {}), sub(inter(Theory, String), {}), sub(inter(Theory, Tagged), {}), sub(inter(Theory, union(Theory, Number)), {}))"
     "(true, true, true, false)";
-  passed "claim(proof(t => Theory, not(Number(t))), 1)" "1";
-  rejected "claim(proof(t => Theory, t = export()), 1)" "the law does not hold";
+  passed "claim(proof(t: Theory, not(Number(t))), 1)" "1";
+  rejected "claim(proof(t: Theory, t = export()), 1)" "the law does not hold";
   not_ "T(\"no\")" "the Theory does not export \"no\"";
-  not_ "let(f => fn(k, T(k)), f(\"no\"))" "the Theory does not export \"no\"";
+  not_ "let(f: fn(k, T(k)), f(\"no\"))" "the Theory does not export \"no\"";
   not_ "T(1)" "the Theory does not export 1";
   not_ "export()(\"a\")" "the Theory does not export \"a\"";
-  not_ "union(M, map(1 => 1))" "got Theory export(a, b)";
+  not_ "union(M, map(1: 1))" "got Theory export(a, b)";
   not_ "sub(T, Any)" "got Theory export(yes)";
   not_ "neg . M" "composition expects functions";
   not_ "on(Number, M)" "`on` expects a function";
@@ -281,21 +281,21 @@ let fixtures () =
   passed {|List(Even)([2, "a", 4])|} "false";
 
   (* Functions: only a call can fail *)
-  warned "f => fn(x, +(x, true))" "`+` expects Number, got Boolean true" "";
-  rejected "f => fn(x, +(x, true))\nf(1)" "`+` expects Number, got Boolean true";
-  warned "f => fn(x, if(Number(x), x(+, 1), +(head(x), true)))\nf(1)" "`+` expects Number" "2";
-  passed "f => fn(x, if(Number(x), x(+, 1), 0))\nf(1)" "2";
-  passed "f => fn(xs, get(map(([], 0), (_, head(xs))), xs))\nf([7])" "7";
-  passed "twice => fn(f, .(f, f))\ntwice(neg)(1)\ntwice(tail)([1,2,3])" "1;[3]";
-  warned "d => defer(head(1))" "`head` expects a List, got Number 1" "";
-  rejected "d => defer(head(1))\nforce(d)" "`head` expects a List, got Number 1";
+  warned "f: fn(x, +(x, true))" "`+` expects Number, got Boolean true" "";
+  rejected "f: fn(x, +(x, true))\nf(1)" "`+` expects Number, got Boolean true";
+  warned "f: fn(x, if(Number(x), x(+, 1), +(head(x), true)))\nf(1)" "`+` expects Number" "2";
+  passed "f: fn(x, if(Number(x), x(+, 1), 0))\nf(1)" "2";
+  passed "f: fn(xs, get(map(([], 0), (_, head(xs))), xs))\nf([7])" "7";
+  passed "twice: fn(f, .(f, f))\ntwice(neg)(1)\ntwice(tail)([1,2,3])" "1;[3]";
+  warned "d: defer(head(1))" "`head` expects a List, got Number 1" "";
+  rejected "d: defer(head(1))\nforce(d)" "`head` expects a List, got Number 1";
 
   (* Recursion *)
   passed "fact(5)" "120";
   rejected "fact(5)(+, true)" "`+` expects Number, got Boolean true";
   passed "take(3, filter(Even, nat))" "[0, 2, 4]";
   rejected "take(3, lmap(fn(n, cat(n, [1])), nat))" "`cat` expects a List, got Number 0";
-  rejected "a => b\nb => a" "circular dependency";
+  rejected "a: b\nb: a" "circular dependency";
   passed "count(200000)" {|"done"|};
   (* An error after recursion is only certain if the recursion ends. *)
   let after ?(defs = "") call want =
@@ -314,32 +314,32 @@ let fixtures () =
   let ends ?defs call = after ?defs call true and open_ ?defs call = after ?defs call false in
   ends "count(200000)";
   rejected "[count(200000), 1(+, true)]" "`+` expects Number, got Boolean true";
-  ends "f(200)" ~defs:"f => fix(fn(self, fn(n, get(map((0, 1), (_, n(*, self(n(-, 1))))), n))))";
-  ends "f(0)" ~defs:"f => fn(n, if(>(n, 1000), 1, f(n(+, 1))))";
-  ends "f(1000)" ~defs:"f => fn(n, if(<(n, 1), 0, f(n(-, 0.5))))";
-  ends "f(fact(60))" ~defs:"f => fn(n, if(<(n, 1), 0, f(div(n, 2))(+, 1)))";
-  ends "f(1000000, 7)" ~defs:"f => fn((a, b), if(=(b, 0), a, f(b, mod(a, b))))";
+  ends "f(200)" ~defs:"f: fix(fn(self, fn(n, get(map((0, 1), (_, n(*, self(n(-, 1))))), n))))";
+  ends "f(0)" ~defs:"f: fn(n, if(>(n, 1000), 1, f(n(+, 1))))";
+  ends "f(1000)" ~defs:"f: fn(n, if(<(n, 1), 0, f(n(-, 0.5))))";
+  ends "f(fact(60))" ~defs:"f: fn(n, if(<(n, 1), 0, f(div(n, 2))(+, 1)))";
+  ends "f(1000000, 7)" ~defs:"f: fn((a, b), if(=(b, 0), a, f(b, mod(a, b))))";
   ends "f(+, 0, mk(100, []))"
-    ~defs:"f => fn((op, a, xs), get(map(([], a), (_, f(op, op(a, head(xs)), tail(xs)))), xs))\nmk => fn((n, xs), if(=(n, 0), xs, mk(n(-, 1), cat([n], xs))))";
+    ~defs:"f: fn((op, a, xs), get(map(([], a), (_, f(op, op(a, head(xs)), tail(xs)))), xs))\nmk: fn((n, xs), if(=(n, 0), xs, mk(n(-, 1), cat([n], xs))))";
   (* Two functions that call each other, and two arguments that take turns *)
   ends "f(1000)"
-    ~defs:"f => fn(n, if(=(n, 0), true, g(n(-, 1))))\ng => fn(n, if(=(n, 0), false, f(n(-, 1))))";
+    ~defs:"f: fn(n, if(=(n, 0), true, g(n(-, 1))))\ng: fn(n, if(=(n, 0), false, f(n(-, 1))))";
   ends "f(2, 60)"
-    ~defs:"f => fn((m, n), if(=(m, 0), n(+, 1), if(=(n, 0), f(m(-, 1), 1), f(m(-, 1), f(m, n(-, 1))))))";
+    ~defs:"f: fn((m, n), if(=(m, 0), n(+, 1), if(=(n, 0), f(m(-, 1), 1), f(m(-, 1), f(m, n(-, 1))))))";
   rejected {|async(read("in"), fn(s, log(f(s)(+, true))))
-f => fn(xs, if(=(xs, []), 0, f(tail(xs))(+, 1)))|} "`+` expects Number, got Boolean true";
+f: fn(xs, if(=(xs, []), 0, f(tail(xs))(+, 1)))|} "`+` expects Number, got Boolean true";
   (* These may not end, or it takes more to see that they do. *)
-  open_ "f(1001)" ~defs:"f => fn(n, if(=(n, 0), 1, if(=(n, 5000), 1, f(n(-, 2)))))";
-  open_ "f(1000)" ~defs:"f => fn(n, if(<(n, 1), 1, f(n(/, 1))))";
-  open_ "f(0.3)" ~defs:"f => fn(n, if(=(n, 0), 1, f(n(/, 2))))";
-  open_ "f(0)" ~defs:"f => fn(n, if(>(n, 1000), 1, f(n(-, 1))))";
-  open_ "f(3, 4)" ~defs:"f => fn((a, b), if(=(a, 0), 1, f(b, a)))";
+  open_ "f(1001)" ~defs:"f: fn(n, if(=(n, 0), 1, if(=(n, 5000), 1, f(n(-, 2)))))";
+  open_ "f(1000)" ~defs:"f: fn(n, if(<(n, 1), 1, f(n(/, 1))))";
+  open_ "f(0.3)" ~defs:"f: fn(n, if(=(n, 0), 1, f(n(/, 2))))";
+  open_ "f(0)" ~defs:"f: fn(n, if(>(n, 1000), 1, f(n(-, 1))))";
+  open_ "f(3, 4)" ~defs:"f: fn((a, b), if(=(a, 0), 1, f(b, a)))";
   open_ "f(300, 4)"
-    ~defs:"f => fn((a, b), if(=(a, 0), 1, if(>(a, b), f(a(-, 1), b(+, 1)), f(a(+, 1), b(-, 1)))))";
+    ~defs:"f: fn((a, b), if(=(a, 0), 1, if(>(a, b), f(a(-, 1), b(+, 1)), f(a(+, 1), b(-, 1)))))";
   open_ "f(1000)"
-    ~defs:"f => fn(n, if(=(n, 0), true, g(n(-, 1))))\ng => fn(n, if(=(n, 0), false, f(n(+, 1))))";
-  open_ "f(1000)" ~defs:"f => fn(n, if(=(n, 0), 1, g(fn(n, f(n(-, 1))), n(+, 1))))\ng => fn((h, m), h(m))";
-  open_ "f(nat)" ~defs:"f => fn(xs, if(=(xs, []), 0, f(tail(xs))(+, 1)))";
+    ~defs:"f: fn(n, if(=(n, 0), true, g(n(-, 1))))\ng: fn(n, if(=(n, 0), false, f(n(+, 1))))";
+  open_ "f(1000)" ~defs:"f: fn(n, if(=(n, 0), 1, g(fn(n, f(n(-, 1))), n(+, 1))))\ng: fn((h, m), h(m))";
+  open_ "f(nat)" ~defs:"f: fn(xs, if(=(xs, []), 0, f(tail(xs))(+, 1)))";
 
   (* Effects. What a file contains is not known, only that it is text. *)
   rejected {|async(read("in"), fn(s, log(s(+, 1))))|} "`+` expects Number, got List";
@@ -385,7 +385,7 @@ f => fn(xs, if(=(xs, []), 0, f(tail(xs))(+, 1)))|} "`+` expects Number, got Bool
 (* `/`, `head` and `get` need a proof that they are safe. [s] is the content of
    a file, so nothing is known about its length. *)
 let proofs () =
-  let main body = {|async(read("in"), fn(s, log(p(s))))|} ^ "\np => fn(s, " ^ body ^ ")" in
+  let main body = {|async(read("in"), fn(s, log(p(s))))|} ^ "\np: fn(s, " ^ body ^ ")" in
   let proven ?(defs = "") body = passed (main body ^ "\n" ^ defs) "" in
   let unproven ?(defs = "") body want = warned (main body ^ "\n" ^ defs) want "" in
   (* A condition on the number itself *)
@@ -394,9 +394,9 @@ let proofs () =
   proven "if(and(Number(len(s)), not(=(len(s), 0))), 1(/, len(s)), 0)";
   proven "if(or(=(len(s), 0), =(len(s), 1)), 0, 1(/, len(s)(-, 1)))";
   proven "if(=(fold(+, 0, lmap(code, s)), 0), 0, 1(/, fold(+, 0, lmap(code, s))))";
-  proven "q(len(s))" ~defs:"q => fn(n, if(>(n, 0), 1(/, n), 0))";
-  proven "q(len(s))" ~defs:"q => fn(n, get(map((0, 0), (_, 1(/, n))), n))";
-  proven "q(len(s))" ~defs:"q => fn(n, if(=(n, 0), 0, 1(/, n)(+, q(n(-, 1)))))";
+  proven "q(len(s))" ~defs:"q: fn(n, if(>(n, 0), 1(/, n), 0))";
+  proven "q(len(s))" ~defs:"q: fn(n, get(map((0, 0), (_, 1(/, n))), n))";
+  proven "q(len(s))" ~defs:"q: fn(n, if(=(n, 0), 0, 1(/, n)(+, q(n(-, 1)))))";
   (* No condition needed *)
   proven "1(/, len(s)(+, 1))";
   proven "let((n, len(s)), if(n(>, 0), 1(/, n), 0))";
@@ -410,19 +410,19 @@ let proofs () =
   proven "1(/, len(cat(s, [1])))";
   proven {|get(map((0, "a"), (1, "b")), mod(len(s), 2))|};
   proven {|=(tag(safe_div(10, len(s))), ok)|}
-    ~defs:{|safe_div => fn((x, y), if(=(y, 0), err("division by zero"), ok(x(/, y))))|};
+    ~defs:{|safe_div: fn((x, y), if(=(y, 0), err("division by zero"), ok(x(/, y))))|};
   (* Lists *)
   proven "get(map(([], 0), (_, head(s))), s)";
   proven {|if(=(s, ""), 0, head(s))|};
   proven "if(=(len(s), 0), 0, head(s))";
   proven "if(>(len(s), 2), head(tail(tail(s))), 0)";
   proven "lm(succ, lmap(code, s))"
-    ~defs:"lm => fn((f, xs), get(map(([], []), (_, cat([f(head(xs))], defer(lm(f, tail(xs)))))), xs))";
+    ~defs:"lm: fn((f, xs), get(map(([], []), (_, cat([f(head(xs))], defer(lm(f, tail(xs)))))), xs))";
   proven "fl(+, 0, lmap(code, s))"
-    ~defs:"fl => fn((op, a, xs), get(map(([], a), (_, fl(op, op(a, head(xs)), tail(xs)))), xs))";
+    ~defs:"fl: fn((op, a, xs), get(map(([], a), (_, fl(op, op(a, head(xs)), tail(xs)))), xs))";
   proven "q(len(s))"
-    ~defs:{|q => fn(k, if(sub(set(k), domain(t)), get(t, k), "none"))
-t => map((1, "a"), (2, "b"))|};
+    ~defs:{|q: fn(k, if(sub(set(k), domain(t)), get(t, k), "none"))
+t: map((1, "a"), (2, "b"))|};
   (* Not proven: a warning, and the program still runs *)
   unproven "1(/, len(s))" "division by zero is possible";
   unproven "let((n, len(s)), 1(/, n))" "division by zero is possible";
@@ -434,7 +434,7 @@ t => map((1, "a"), (2, "b"))|};
     "division by zero is possible";
   unproven "mod(1, len(s)(-, 1))" "division by zero is possible";
   unproven "mean(lmap(code, s))" "division by zero"
-    ~defs:"mean => fn(xs, fold(+, 0, xs)(/, len(xs)))";
+    ~defs:"mean: fn(xs, fold(+, 0, xs)(/, len(xs)))";
   unproven "if(=(s, []), 0, 1(/, code(head(s))(-, 60000)))" "division by zero is possible";
   (* Both ways of the inner `if` fail, and each failure is reported. *)
   unproven "if(=(len(s), 4), 1, 1(/, if(=(s, []), true, 0)))" "division by zero";
@@ -443,15 +443,15 @@ t => map((1, "a"), (2, "b"))|};
   unproven "if(=(len(s), 1), 0, tail(s))" "`tail` of an empty list";
   unproven {|get(map((3, "a"), (4, "b")), len(s))|} "is not in the domain of the map";
   (* A function may count on its callers. *)
-  passed "ratio => fn((x, y), x(/, y))\nfirst => fn(xs, head(xs))\nratio(1, 2)" "1/2";
+  passed "ratio: fn((x, y), x(/, y))\nfirst: fn(xs, head(xs))\nratio(1, 2)" "1/2";
   (* Where the checker stops following, it says so. What is left to do grows here
      with every round. *)
   warned {|effect(loop(400), async(ok([]), fn(xs, log(xs))))
-loop => fn(n, if(=(n, 0), ok(()), effect(defer(loop(n(-, 1))), ok(n))))|}
+loop: fn(n, if(=(n, 0), ok(()), effect(defer(loop(n(-, 1))), ok(n))))|}
     "too long to follow" "";
   (* Issue 15 *)
   passed
-    {|safe_div => fn((x, y), if(=(y, 0), err("division by zero"), ok(x(/, y))))
+    {|safe_div: fn((x, y), if(=(y, 0), err("division by zero"), ok(x(/, y))))
 match(map(("ok", fn(v, log("ok"))), ("err", fn(msg, log(msg))), ("deferred", fn(f, force(f)))), safe_div(10, 0))|}
     ""
 
@@ -460,51 +460,51 @@ match(map(("ok", fn(v, log("ok"))), ("err", fn(msg, log(msg))), ("deferred", fn(
 let infix () =
   passed "1 + 2 + 3" "6";
   passed "fn(x, x + x)(4)" "8";
-  passed "f => fn((op, a), a op a)\nf(+, 3)" "6";
+  passed "f: fn((op, a), a op a)\nf(+, 3)" "6";
   passed "[1] ++ [2] ++ []" "[1, 2]";
-  passed "f => fn((op, a), a op a)\nf(++, \"ab\")" "\"abab\"";
+  passed "f: fn((op, a), a op a)\nf(++, \"ab\")" "\"abab\"";
   passed "[Monoid(List(Number), ++, []), ++ = cat]" "[true, true]";
   rejected "\"a\" ++ 1" "`cat` expects a List, got Number 1";
-  passed "proof(x => Number, =((x + 1) * (x + 1), (x * x) + (2 * x) + 1))" "Theorem";
-  passed "proof((S, op, e) => Monoid, sub(S, fn(x, =(x op e, x))))" "Theorem";
-  passed "proof((S, add, z, mul, one) => Ring, sub(×(S, S), fn((x, y), =(x mul (x add y), (x mul x) add (x mul y)))))" "Theorem";
-  passed "f => fn((x, y), x + y + (x * y))\nclaim(Monoid(Number, f, 0), 1 f 2 f 3)" "23";
+  passed "proof(x: Number, =((x + 1) * (x + 1), (x * x) + (2 * x) + 1))" "Theorem";
+  passed "proof((S, op, e): Monoid, sub(S, fn(x, =(x op e, x))))" "Theorem";
+  passed "proof((S, add, z, mul, one): Ring, sub(×(S, S), fn((x, y), =(x mul (x add y), (x mul x) add (x mul y)))))" "Theorem";
+  passed "f: fn((x, y), x + y + (x * y))\nclaim(Monoid(Number, f, 0), 1 f 2 f 3)" "23";
   passed "on(Monoid, fn((S, op, e), fn((a, b), a op b op e)))(Number, +, 0)(4, 5)" "9";
-  passed "total => fn(n, if(=(n, 0), 0, n + total(n + -1)))\ntotal(10)" "55";
+  passed "total: fn(n, if(=(n, 0), 0, n + total(n + -1)))\ntotal(10)" "55";
   (* Not proven to be associative, so this is rejected, as for f(1, 2, 3). *)
-  rejected "f => fn((x, y), fold(fn((l, c), [c] ++ l), y, fold(fn((l, c), [c] ++ l), [], x)))\nclaim(Semigroup(List(Number), f), [1] f [2] f [3])" "the claim Semigroup is not proven";
+  rejected "f: fn((x, y), fold(fn((l, c), [c] ++ l), y, fold(fn((l, c), [c] ++ l), [], x)))\nclaim(Semigroup(List(Number), f), [1] f [2] f [3])" "the claim Semigroup is not proven";
   rejected "1 + true" "`+` expects Number, got Boolean true";
   passed "[7 mod 5, 8 - 3]" "[2, 5]";
-  passed "f => fn((op, a), a op a)\nf(-, 3)" "0";
+  passed "f: fn((op, a), a op a)\nf(-, 3)" "0";
   rejected "7 mod 5 mod 2" "`mod` is not known to be associative";
-  rejected "f => fn((x, y), x + y)\n1 f 2 f 3" "or claim Semigroup(T, f)";
-  passed "f => fn((op, a), a op a op a)\nf(-, 3)" "-3";
+  rejected "f: fn((x, y), x + y)\n1 f 2 f 3" "or claim Semigroup(T, f)";
+  passed "f: fn((op, a), a op a op a)\nf(-, 3)" "-3";
   passed "[8 - 3 - 2, 12 / 3 / 2, 8(-, 3, 2), 1(<, 2, 3)]" "[3, 2, 3, true]";
   passed "[1 ≠ 2 ≠ 3, 1 ≠ 2 ≠ 1, 1 /= 2]" "[true, false, true]";
-  passed "g => foldl(fn((x, y), x - y))\n[10 g 3 g 2, 10(g, 3, 2)]" "[5, 5]";
+  passed "g: foldl(fn((x, y), x - y))\n[10 g 3 g 2, 10(g, 3, 2)]" "[5, 5]";
   rejected "12 / 3 / 0" "division by zero";
-  rejected "f => fn((x, y), x - y)\n10(f, 3, 2)" "takes 2 argument(s), got 3";
-  rejected "f => fn((op, a), a op a op a)\nf(mod, 3)" "`op` is not known to be associative";
+  rejected "f: fn((x, y), x - y)\n10(f, 3, 2)" "takes 2 argument(s), got 3";
+  rejected "f: fn((op, a), a op a op a)\nf(mod, 3)" "`op` is not known to be associative";
   (* Relations *)
-  passed "f => fn(n, if(0 < n < 5, 10 / n, 0))\nf(3)" "10/3";
+  passed "f: fn(n, if(0 < n < 5, 10 / n, 0))\nf(3)" "10/3";
   passed "async(read(\"in\"), fn(s, log(show(if(0 < len(s) < 5, 10 / len(s), 0)))))" "";
   passed "sub(fn(x, Number(x) and (0 < x < 10)), fn(x, Number(x) and (-1 < x < 11)))" "true";
   passed "sub(fn(x, Number(x) and (0 < x < 12)), fn(x, Number(x) and (-1 < x < 11)))" "false";
-  passed "proof(x => fn(x, Number(x) and (0 < x < 10)), x > 0)" "Theorem";
-  passed "proof(x => Number, not(x < x < 3))" "Theorem";
-  rejected "proof(x => Number, not(1 < x < 3))" "";
-  passed "le => fn((x, y), not(x > y))\nclaim(Transitive(Number, le), 1 le 2 le 2 le 5)" "true";
-  passed "cong => fn((x, y), ((x - y) mod 3) = 0)\nclaim(Transitive(Integer, cong), 1 cong 4 cong 7)" "true";
-  passed "Six => {1, 2, 3, 6}\ndivides => fn((x, y), (y mod x) = 0)\nclaim(Transitive(Six, divides), 1 divides 2 divides 6)" "true";
-  rejected "Six => {1, 2, 3, 6}\ndivides => fn((x, y), (y mod x) = 0)\nclaim(Transitive(Six, divides), 1 divides 4 divides 8)"
+  passed "proof(x: fn(x, Number(x) and (0 < x < 10)), x > 0)" "Theorem";
+  passed "proof(x: Number, not(x < x < 3))" "Theorem";
+  rejected "proof(x: Number, not(1 < x < 3))" "";
+  passed "le: fn((x, y), not(x > y))\nclaim(Transitive(Number, le), 1 le 2 le 2 le 5)" "true";
+  passed "cong: fn((x, y), ((x - y) mod 3) = 0)\nclaim(Transitive(Integer, cong), 1 cong 4 cong 7)" "true";
+  passed "Six: {1, 2, 3, 6}\ndivides: fn((x, y), (y mod x) = 0)\nclaim(Transitive(Six, divides), 1 divides 2 divides 6)" "true";
+  rejected "Six: {1, 2, 3, 6}\ndivides: fn((x, y), (y mod x) = 0)\nclaim(Transitive(Six, divides), 1 divides 4 divides 8)"
     "3 arguments are in a chain, but they are not in the type of the claim";
-  rejected "P => fn(n, and(Integer(n), n > 0))\ndivides => fn((x, y), (y mod x) = 0)\nclaim(Transitive(P, divides), 2 divides 4 divides 12)"
+  rejected "P: fn(n, and(Integer(n), n > 0))\ndivides: fn((x, y), (y mod x) = 0)\nclaim(Transitive(P, divides), 2 divides 4 divides 12)"
     "the claim Transitive is not proven";
-  rejected "near => fn((x, y), abs(x - y) < 2)\nclaim(Transitive(Number, near), 1 near 2 near 3)" "the claim Transitive is false";
-  rejected "eq => fn((x, y), x = y)\nB => {true, false}\nclaim(Semigroup(B, eq), Transitive(B, eq), false eq true eq false)" "both associative and transitive";
+  rejected "near: fn((x, y), abs(x - y) < 2)\nclaim(Transitive(Number, near), 1 near 2 near 3)" "the claim Transitive is false";
+  rejected "eq: fn((x, y), x = y)\nB: {true, false}\nclaim(Semigroup(B, eq), Transitive(B, eq), false eq true eq false)" "both associative and transitive";
   passed "[Transitive(Number, <), Transitive(Number, =), Transitive(Number, ≠)]" "[true, true, false]";
   (* Equivalence relations are transitive, so they chain too. *)
-  let cong = "cong => fn((x, y), ((x - y) mod 12) = 0)\n" and kernel = "kernel => fn(f, fn((x, y), f(x) = f(y)))\n" in
+  let cong = "cong: fn((x, y), ((x - y) mod 12) = 0)\n" and kernel = "kernel: fn(f, fn((x, y), f(x) = f(y)))\n" in
   passed (cong ^ "claim(Equivalence(Integer, cong), [1 cong 13 cong 25, 1 cong 13 cong 14, cong(1, 13, 25)])") "[true, false, true]";
   rejected (cong ^ "1 cong 13 cong 25") "or claim Semigroup(T, cong) or Transitive(T, cong)";
   rejected "claim(Equivalence(Number, <), 1)" "the claim Equivalence is false: it is not reflexive for";
@@ -524,10 +524,10 @@ let infix () =
   rejected (kernel ^ "claim(Equivalence(Number, kernel(fn(x, 1 / x))), 1)") "the claim Equivalence is not proven";
   passed (kernel ^ "claim(Equivalence(diff(Number, {0}), kernel(fn(x, 1 / x))), 1)") "1";
   (* Fractions as pairs *)
-  passed "frac => fn((p, q), let((a, b) => p, (c, d) => q, (a * d) = (b * c)))\nclaim(Equivalence(×(Integer, diff(Integer, {0})), frac), 1)" "1";
-  rejected "frac => fn((p, q), let((a, b) => p, (c, d) => q, (a * d) = (b * c)))\nclaim(Equivalence(×(Number, Number), frac), 1)"
+  passed "frac: fn((p, q), let((a, b): p, (c, d): q, (a * d) = (b * c)))\nclaim(Equivalence(×(Integer, diff(Integer, {0})), frac), 1)" "1";
+  rejected "frac: fn((p, q), let((a, b): p, (c, d): q, (a * d) = (b * c)))\nclaim(Equivalence(×(Number, Number), frac), 1)"
     "it is not transitive for";
-  let same = "same_by => on(Equivalence, fn((S, r), fn((x, y), r(x, y))))\n" in
+  let same = "same_by: on(Equivalence, fn((S, r), fn((x, y), r(x, y))))\n" in
   passed (same ^ "same_by(Number, =)(1, 1)") "true";
   rejected (same ^ "same_by(Number, <)(1, 1)") "is not in the domain Equivalence: it is not reflexive for";
   (* The same program with a op b op c and with op(a, b, c) *)
@@ -561,7 +561,7 @@ let infix () =
     let a, b = gen 3 (pick kinds) in
     let given = pick [| "0, true"; "2, false"; "-1, true" |] in
     let program e =
-      p "max => fn((x, y), if(x(>, y), x, y))\ng => fn((x, y), abs(x + y))\nle => fn((x, y), not(x > y))\nclaim(Semigroup(Number, max), Transitive(Number, le), fn((n, b), %s)(%s))" e given
+      p "max: fn((x, y), if(x(>, y), x, y))\ng: fn((x, y), abs(x + y))\nle: fn((x, y), not(x > y))\nclaim(Semigroup(Number, max), Transitive(Number, le), fn((n, b), %s)(%s))" e given
     in
     let one = program a in
     let v, r, t = both one and v', r', t' = both (program b) in
@@ -668,40 +668,40 @@ let ranges () =
    function may never be called. *)
 let claims_together () =
   let both = "cannot both be true" and all = "cannot all be true" in
-  warned "f => fn(a, claim(=(a, 1), =(a, 2), a))" both "";
-  warned "f => fn(a, claim(a = 1, a = 2, a))" both "";
-  warned "f => fn(a, claim(<(3, a), <(a, 2), a))" both "";
-  warned "f => fn(a, claim(=(a, 5), <(a, 2), a))" both "";
-  warned "f => fn(a, claim(=(a, 1), not(=(a, 1)), a))" both "";
-  warned "f => fn(a, claim(<(0, a), =(a, 1), =(a, 3), a))" ":27 cannot both be true" "";
-  warned "f => fn((a, b), claim(=(a, b), =(a, 1), =(b, 2), a))" all "";
+  warned "f: fn(a, claim(=(a, 1), =(a, 2), a))" both "";
+  warned "f: fn(a, claim(a = 1, a = 2, a))" both "";
+  warned "f: fn(a, claim(<(3, a), <(a, 2), a))" both "";
+  warned "f: fn(a, claim(=(a, 5), <(a, 2), a))" both "";
+  warned "f: fn(a, claim(=(a, 1), not(=(a, 1)), a))" both "";
+  warned "f: fn(a, claim(<(0, a), =(a, 1), =(a, 3), a))" ":25 cannot both be true" "";
+  warned "f: fn((a, b), claim(=(a, b), =(a, 1), =(b, 2), a))" all "";
   (* Texts and lists, which narrowing alone does not pin down *)
-  warned "f => fn(s, claim(=(s, \"x\"), =(s, \"y\"), s))" both "";
-  warned "f => fn(s, claim(s = [1, 2], s = [1, 3], s))" both "";
-  warned "f => fn((s, t), claim(=(s, t), =(s, \"x\"), =(t, \"y\"), s))" all "";
+  warned "f: fn(s, claim(=(s, \"x\"), =(s, \"y\"), s))" both "";
+  warned "f: fn(s, claim(s = [1, 2], s = [1, 3], s))" both "";
+  warned "f: fn((s, t), claim(=(s, t), =(s, \"x\"), =(t, \"y\"), s))" all "";
   (* A claim(...) inside another, in the same function *)
-  warned "f => fn(a, claim(=(a, 1), claim(=(a, 2), a)))" both "";
-  warned "f => fn(a, claim(3 < a, claim(a < 2, a)))" both "";
-  warned "f => fn(s, claim(s = \"x\", claim(s = \"y\", s)))" both "";
-  warned "f => fn(a, let(b => 2, claim(=(a, 1), claim(=(a, b), a))))" both "";
+  warned "f: fn(a, claim(=(a, 1), claim(=(a, 2), a)))" both "";
+  warned "f: fn(a, claim(3 < a, claim(a < 2, a)))" both "";
+  warned "f: fn(s, claim(s = \"x\", claim(s = \"y\", s)))" both "";
+  warned "f: fn(a, let(b: 2, claim(=(a, 1), claim(=(a, b), a))))" both "";
   (* What can be true together passes, and a call decides as before. *)
-  passed "f => fn(a, claim(<(0, a), <(a, 10), a))\nf(5)" "5";
-  passed "f => fn((a, b), claim(=(a, b), =(a, 1), a))\nf(1, 1)" "1";
-  passed "f => fn(a, claim(=(a, 1), a))\nf(1)" "1";
-  passed "f => fn(s, claim(s = \"x\", s = ['x'], s))\nf(\"x\")" "\"x\"";
-  passed "f => fn(a, claim(0 < a, claim(a < 10, a)))\nf(5)" "5";
+  passed "f: fn(a, claim(<(0, a), <(a, 10), a))\nf(5)" "5";
+  passed "f: fn((a, b), claim(=(a, b), =(a, 1), a))\nf(1, 1)" "1";
+  passed "f: fn(a, claim(=(a, 1), a))\nf(1)" "1";
+  passed "f: fn(s, claim(s = \"x\", s = ['x'], s))\nf(\"x\")" "\"x\"";
+  passed "f: fn(a, claim(0 < a, claim(a < 10, a)))\nf(5)" "5";
   (* A name bound in between may mean something else, so that claim is left alone. *)
-  passed "f => fn(a, claim(=(a, 1), let(a => 2, claim(=(a, 2), a))))\nf(1)" "2";
-  passed "f => fn(s, claim(=(s, \"x\"), Tagged(s), s))\nforce(f(defer(\"x\")))" "\"x\"";
+  passed "f: fn(a, claim(=(a, 1), let(a: 2, claim(=(a, 2), a))))\nf(1)" "2";
+  passed "f: fn(s, claim(=(s, \"x\"), Tagged(s), s))\nforce(f(defer(\"x\")))" "\"x\"";
   (* A deferred value is forced by =, but Tagged looks at it as it is: defer(1)
      makes both true. *)
-  passed "f => fn(a, claim(=(a, 1), Tagged(a), a))\nforce(f(defer(1)))" "1";
-  rejected "f => fn(a, claim(=(a, 1), =(a, 2), a))\nf(1)" "unification of 1 and 2 fails"
+  passed "f: fn(a, claim(=(a, 1), Tagged(a), a))\nforce(f(defer(1)))" "1";
+  rejected "f: fn(a, claim(=(a, 1), =(a, 2), a))\nf(1)" "unification of 1 and 2 fails"
 
 (* A law that is not proven is false if a claim next to it is about a value for
    which it is false. *)
 let contradictions () =
-  let law = "P => fn(x, ≠(x(*, x)(*, x), 1000003(*, 1000003)(*, 1000003)))\n" in
+  let law = "P: fn(x, ≠(x(*, x)(*, x), 1000003(*, 1000003)(*, 1000003)))\n" in
   let not_proven = "this proof has a gap" in
   let wrong ?(defs = "") claims why =
     rejected (law ^ defs ^ "claim(" ^ claims ^ ", 1)") why;
@@ -710,44 +710,44 @@ let contradictions () =
   in
   let open_ ?(defs = "") claims = rejected (law ^ defs ^ "claim(" ^ claims ^ ", 1)") not_proven in
   let why = "the law does not hold for Number 1000003" in
-  rejected (law ^ "proof(x => Number, P(x))") not_proven;
+  rejected (law ^ "proof(x: Number, P(x))") not_proven;
   (* In either order, and in any form that tells the value *)
-  wrong "proof(x => Number, P(x)), proof(x => {1000003}, not(P(x)))" why;
-  wrong "proof(x => {1000003}, not(P(x))), proof(x => Number, P(x))" why;
-  wrong "proof(x => Number, P(x)), =(P(1000003), false)" why;
-  wrong ~defs:"c => 1000003\n" "proof(x => Number, P(x)), =(P(c), false)" why;
-  wrong ~defs:"c => succ(1000002)\n" "proof(x => Number, P(x)), =(P(c), false)" why;
-  wrong "proof(x => Number, P(x)), =(P(1000000(+, 3)), false)" why;
-  wrong "P(1000003)(=, false), proof(x => Number, P(x))" why;
-  rejected (law ^ "f => fn(n, claim(P(1000003)(=, false), proof(x => Number, P(x)), n))\nf(1)") why;
+  wrong "proof(x: Number, P(x)), proof(x: {1000003}, not(P(x)))" why;
+  wrong "proof(x: {1000003}, not(P(x))), proof(x: Number, P(x))" why;
+  wrong "proof(x: Number, P(x)), =(P(1000003), false)" why;
+  wrong ~defs:"c: 1000003\n" "proof(x: Number, P(x)), =(P(c), false)" why;
+  wrong ~defs:"c: succ(1000002)\n" "proof(x: Number, P(x)), =(P(c), false)" why;
+  wrong "proof(x: Number, P(x)), =(P(1000000(+, 3)), false)" why;
+  wrong "P(1000003)(=, false), proof(x: Number, P(x))" why;
+  rejected (law ^ "f: fn(n, claim(P(1000003)(=, false), proof(x: Number, P(x)), n))\nf(1)") why;
   wrong "sub(Number, P), =(P(1000003), false)" "unification of false and true fails";
   (* As a part of what the law is about *)
-  wrong "proof((x => Number, y => Number), or(P(x), =(y, 1))), =(P(1000003), false)" "tuple (1000003, ";
-  wrong "proof(l => List(Number), or(=(l, []), P(head(l)))), =(P(1000003), false)" "1000003";
+  wrong "proof((x: Number, y: Number), or(P(x), =(y, 1))), =(P(1000003), false)" "tuple (1000003, ";
+  wrong "proof(l: List(Number), or(=(l, []), P(head(l)))), =(P(1000003), false)" "1000003";
   (* The claims of a structure *)
-  let near = "max => fn((x, y), if(x(>, y), x, y))\nm => fn((x, y), if(and(=(x, 1000003), =(y, 1000003)), 0, max(x, y)))\n" in
+  let near = "max: fn((x, y), if(x(>, y), x, y))\nm: fn((x, y), if(and(=(x, 1000003), =(y, 1000003)), 0, max(x, y)))\n" in
   wrong ~defs:near "Semigroup(Number, m), =(m(1000003, 1000003), 0)" "it is not associative for";
   (* Nothing is made up: what is not known to fail is only a gap. *)
-  open_ "proof(x => Number, P(x)), P(1000002)";
+  open_ "proof(x: Number, P(x)), P(1000002)";
   (* This one is proven: x^2 + 1000003 x + 1000003^2 is never 0. *)
-  passed (law ^ "claim(proof(x => Number, or(P(x), =(x, 1000003))), =(P(1000003), false), 1)") "1";
-  rejected (law ^ "claim(proof(x => Number, P(x)), [1000003])") not_proven;
-  rejected (law ^ "claim(=(P(1000003), false), claim(proof(x => Number, P(x)), 1))") not_proven;
-  rejected (law ^ "f => fn((c, n), claim(proof(x => Number, P(x)), n))\nf(1000003, 1)") not_proven;
-  open_ "proof(x => diff(Number, {1000003}), P(x)), =(P(1000003), false)";
+  passed (law ^ "claim(proof(x: Number, or(P(x), =(x, 1000003))), =(P(1000003), false), 1)") "1";
+  rejected (law ^ "claim(proof(x: Number, P(x)), [1000003])") not_proven;
+  rejected (law ^ "claim(=(P(1000003), false), claim(proof(x: Number, P(x)), 1))") not_proven;
+  rejected (law ^ "f: fn((c, n), claim(proof(x: Number, P(x)), n))\nf(1000003, 1)") not_proven;
+  open_ "proof(x: diff(Number, {1000003}), P(x)), =(P(1000003), false)";
   (* A value that is not computed is not computed for this either. *)
-  open_ "proof(x => Number, P(x)), =(if(true, 1, 5(/, 0)), 1)";
-  open_ ~defs:"far => cat([1], defer([1(/, 0)]))\n" "proof(x => Number, P(x)), =(head(far), 1)";
+  open_ "proof(x: Number, P(x)), =(if(true, 1, 5(/, 0)), 1)";
+  open_ ~defs:"far: cat([1], defer([1(/, 0)]))\n" "proof(x: Number, P(x)), =(head(far), 1)";
   (* The search does not use up what the rest of the program needs. *)
-  rejected (law ^ "slow => fn((x, n), if(=(n, 0), P(x), slow(x, n(-, 1))))\nQ => fn(x, or(slow(x, 30), =(x, 1000003)))\nclaim(proof(x => Number, Q(x)), =(P(1000003), false), 1(/, 0))")
+  rejected (law ^ "slow: fn((x, n), if(=(n, 0), P(x), slow(x, n(-, 1))))\nQ: fn(x, or(slow(x, 30), =(x, 1000003)))\nclaim(proof(x: Number, Q(x)), =(P(1000003), false), 1(/, 0))")
     "division by zero";
   (* In a library: its claims are its own. *)
   let lib = Filename.temp_file "axm" ".axm" in
   let write src = Out_channel.with_open_bin lib (fun oc -> output_string oc (library_of (law ^ src))) in
-  let import = Printf.sprintf "import(\"%s\" => L)\n" lib in
-  write "proof(x => Number, P(x))\nproof(x => {1000003}, not(P(x)))";
+  let import = Printf.sprintf "import(\"%s\": L)\n" lib in
+  write "proof(x: Number, P(x))\nproof(x: {1000003}, not(P(x)))";
   rejected (import ^ "1") why;
-  write "proof(x => Number, P(x))";
+  write "proof(x: Number, P(x))";
   rejected (law ^ import ^ "claim(=(P(1000003), false), 1)") not_proven;
   Sys.remove lib;
   (* Generated: laws that fail for one far value, next to claims about others. *)
@@ -760,16 +760,16 @@ let contradictions () =
     let bad = p "fn(x, ≠(x(*, x)(*, x), %d(*, %d)(*, %d)))" c c c in
     let claim v =
       pick
-        [ p "=(Q(%d), %b)" v (v <> c); p "proof(x => {%d}, =(Q(x), %b))" v (v <> c);
+        [ p "=(Q(%d), %b)" v (v <> c); p "proof(x: {%d}, =(Q(x), %b))" v (v <> c);
           p "=(Q(%d(+, %d)), %b)" (v - 5) 5 (v <> c) ]
     in
     let use =
       pick
-        [ "proof(x => Number, Q(x))"; "proof(x => Integer, Q(x))"; "sub(Integer, Q)";
-          "proof((x => Number, b => Bool), or(b, Q(x)))"; "proof(l => List(Number), or(=(l, []), Q(head(l))))" ]
+        [ "proof(x: Number, Q(x))"; "proof(x: Integer, Q(x))"; "sub(Integer, Q)";
+          "proof((x: Number, b: Bool), or(b, Q(x)))"; "proof(l: List(Number), or(=(l, []), Q(head(l))))" ]
     in
     let claims = pick [ [ use; claim other ]; [ claim other; use ] ] in
-    let src = p "Bool => {true, false}\nQ => %s\nclaim(%s, 1)" bad (String.concat ", " claims) in
+    let src = p "Bool: {true, false}\nQ: %s\nclaim(%s, 1)" bad (String.concat ", " claims) in
     let v, r, _ = both (prelude ^ "\n" ^ src) in
     agree src v r;
     check ("contradiction: " ^ src)
@@ -813,12 +813,12 @@ let subtypes () =
     (fun () -> match w with Some v -> Eval.show_value ctx v | None -> "none");
   (* Types that depend on values: bounds and lengths *)
   let given defs src want = passed (defs ^ "\n" ^ src) want in
-  let types = {|Range => fn((a, b), fn(x, and(Number(x), <(a, x), <(x, b))))
-Vec => fn(n, fn(xs, and(List(Any)(xs), =(len(xs), n))))
-VecOf => fn((T, n), fn(xs, and(List(T)(xs), =(len(xs), n))))
-Positive => fn(x, and(Number(x), >(x, 0)))
-NonZero => fn(x, and(Number(x), ≠(x, 0)))
-Filled => fn(xs, and(List(Any)(xs), not(=(len(xs), 0))))|} in
+  let types = {|Range: fn((a, b), fn(x, and(Number(x), <(a, x), <(x, b))))
+Vec: fn(n, fn(xs, and(List(Any)(xs), =(len(xs), n))))
+VecOf: fn((T, n), fn(xs, and(List(T)(xs), =(len(xs), n))))
+Positive: fn(x, and(Number(x), >(x, 0)))
+NonZero: fn(x, and(Number(x), ≠(x, 0)))
+Filled: fn(xs, and(List(Any)(xs), not(=(len(xs), 0))))|} in
   let types = given types in
   types "sub(Range(1, 5), Range(0, 9))" "true";
   types "sub(Range(0, 9), Range(1, 5))" "false";
@@ -840,11 +840,11 @@ Filled => fn(xs, and(List(Any)(xs), not(=(len(xs), 0))))|} in
   types "sub(fn(x, and(Number(x), x(>, 3))), fn(x, 2(<, x)))" "true";
   types "sub(fn(x, ≠(x, 0)), Number)" "false";
   (* Type algebra *)
-  let types = given {|Positive => fn(x, and(Number(x), >(x, 0)))
-Zero => fn(x, and(Number(x), =(x, 0)))
-Empty => fn(xs, not(≠(xs, [])))
-NonEmpty => fn(T, diff(T, Empty))
-OneOrTwo => map((1, true), (2, true), (_, false))|} in
+  let types = given {|Positive: fn(x, and(Number(x), >(x, 0)))
+Zero: fn(x, and(Number(x), =(x, 0)))
+Empty: fn(xs, not(≠(xs, [])))
+NonEmpty: fn(T, diff(T, Empty))
+OneOrTwo: map((1, true), (2, true), (_, false))|} in
   types {|union(Number, String)("a")|} "true";
   types "union(Number, String)(())" "false";
   types "inter(Even, Positive)(4)" "true";
@@ -963,7 +963,7 @@ OneOrTwo => map((1, true), (2, true), (_, false))|} in
   types {|sub(map(("a", true), ("b", true), (_, false)), String)|} "true";
   types "sub(String, comp(Number))" "true";
   (* `=` on types is `sub` both ways *)
-  let vec = "Vec => fn(n, fn(xs, and(List(Any)(xs), =(len(xs), n))))\n" in
+  let vec = "Vec: fn(n, fn(xs, and(List(Any)(xs), =(len(xs), n))))\n" in
   types (vec ^ "=(Vec(3), Vec(3))") "true";
   types (vec ^ "=(Vec(3), Vec(4))") "false";
   types (vec ^ "=(Vec(1(+, 2)), Vec(3))") "true";
@@ -991,8 +991,8 @@ OneOrTwo => map((1, true), (2, true), (_, false))|} in
   rejected "=(Number, neg)" "cannot decide whether two functions are equal";
   (* also if no value that is tried shows it *)
   let hidden =
-    "A => fn(x, and(Number(x), ≠(x, 1000003)))\n\
-     B => fn(x, and(Number(x), 1(/, x(-, 1000003))(≠, 0), ≠(x, 1000003)))\n"
+    "A: fn(x, and(Number(x), ≠(x, 1000003)))\n\
+     B: fn(x, and(Number(x), 1(/, x(-, 1000003))(≠, 0), ≠(x, 1000003)))\n"
   in
   List.iter
     (fun q ->
@@ -1011,14 +1011,14 @@ OneOrTwo => map((1, true), (2, true), (_, false))|} in
   types "sub(List(defer(Number)), List(Number))" "true";
   types "sub(List(Number), List(defer(Number)))" "true";
   types "sub(List(defer(Number)), List(Char))" "false";
-  let nest = "Nest => fn(n, get(map((0, Number), (_, defer(List(Nest(n(-, 1)))))), n))\n" in
+  let nest = "Nest: fn(n, get(map((0, Number), (_, defer(List(Nest(n(-, 1)))))), n))\n" in
   types (nest ^ "=(Nest(2), List(List(Number)))") "true";
   types (nest ^ "sub(Nest(3), Nest(2))") "false";
   let trees =
-    "Tree => fn(a, fn(x, or(a(x), List(defer(Tree(a)))(x))))\n\
-     Lists => List(defer(Lists))\n\
-     A => fn(x, or(Number(x), List(B)(x)))\n\
-     B => fn(x, or(Number(x), List(A)(x)))\n"
+    "Tree: fn(a, fn(x, or(a(x), List(defer(Tree(a)))(x))))\n\
+     Lists: List(defer(Lists))\n\
+     A: fn(x, or(Number(x), List(B)(x)))\n\
+     B: fn(x, or(Number(x), List(A)(x)))\n"
   in
   types (trees ^ "sub(Tree(Integer), Tree(Number))") "true";
   types (trees ^ "sub(Tree(Number), Tree(Integer))") "false";
@@ -1033,8 +1033,8 @@ OneOrTwo => map((1, true), (2, true), (_, false))|} in
   types "sub(List(List(List(Number))), List(List(Number)))" "false";
   types "sub(List(List(List(List(Number)))), List(List(List(Number))))" "false";
   (* Neither provable nor refutable: an error, not a guess. *)
-  types "P => fn(x, and(Number(x), =(mod(x, 4), 0)))\nQ => fn(x, and(Number(x), =(mod(x, 2), 0)))\n[sub(P, Q), sub(Q, P)]" "[true, false]";
-  let r, _ = run "P => fn(x, and(Number(x), ≠(x(*, x), 2)))\nsub(Number, P)" in
+  types "P: fn(x, and(Number(x), =(mod(x, 4), 0)))\nQ: fn(x, and(Number(x), =(mod(x, 2), 0)))\n[sub(P, Q), sub(Q, P)]" "[true, false]";
+  let r, _ = run "P: fn(x, and(Number(x), ≠(x(*, x), 2)))\nsub(Number, P)" in
   check "undecided" (match r with Error m -> contains m "cannot decide whether" | _ -> false)
     (fun () -> show r)
 
@@ -1063,7 +1063,7 @@ let random_types () =
           let v = Eval.eval ctx (Interp.env_of m) e in
           Hashtbl.replace m.binds x (Value.ready v)
         | _ -> ())
-      (Parser.session "" "Any => fn(_, true)\nEven => fn(x, and(Number(x), =(mod(x,2), 0)))");
+      (Parser.session "" "Any: fn(_, true)\nEven: fn(x, and(Number(x), =(mod(x,2), 0)))");
     Interp.env_of m
   in
   let parse src =
@@ -1114,7 +1114,7 @@ let random_types () =
 
 (* `product` and `proof`. *)
 let laws_of_types () =
-  let bool src = passed ("Bool => {true, false}\n" ^ src) in
+  let bool src = passed ("Bool: {true, false}\n" ^ src) in
   bool "×(Number, Bool)(1, true)" "true";
   bool "×(Number, Bool)(1, 2)" "false";
   bool "×(Number, Bool)(1, true, 3)" "false";
@@ -1140,78 +1140,78 @@ let laws_of_types () =
   bool "sub(inter(×(Even, Number), ×(Number, Even)), ×(Even, Even))" "true";
   bool "sub(×(Number, Number), ×(Number, inter(Number, Even)))" "false";
   bool "sub({(1, 2), (3, 4)}, ×(Number, Even))" "true";
-  bool "S => {(true, true), (true, false), (false, true), (false, false)}\n[sub(×(Bool, Bool), S), sub(S, ×(Bool, Bool))]" "[true, true]";
+  bool "S: {(true, true), (true, false), (false, true), (false, false)}\n[sub(×(Bool, Bool), S), sub(S, ×(Bool, Bool))]" "[true, true]";
   bool "sub(List(×(Even, Bool)), List(×(Number, Bool)))" "true";
-  let tree = "Tree => fn(a, fn(x, or(a(x), ×(defer(Tree(a)), defer(Tree(a)))(x))))\n" in
+  let tree = "Tree: fn(a, fn(x, or(a(x), ×(defer(Tree(a)), defer(Tree(a)))(x))))\n" in
   bool (tree ^ "Tree(Number)((1, 2), 3)") "true";
   bool (tree ^ "sub(Tree(Even), Tree(Number))") "true";
   bool (tree ^ "sub(Tree(Number), Tree(Even))") "false";
   bool (tree ^ "sub(×(Tree(Bool), Tree(Bool)), Tree(Bool))") "true";
   (* Finite types: every member is asked. *)
-  let open_ src = rejected ("Bool => {true, false}\n" ^ src) "this proof has a gap" in
+  let open_ src = rejected ("Bool: {true, false}\n" ^ src) "this proof has a gap" in
   let wrong src value =
-    let src = prelude ^ "\nBool => {true, false}\n" ^ src in
+    let src = prelude ^ "\nBool: {true, false}\n" ^ src in
     let v, r, _ = both src in
     let want = "the law does not hold for " ^ value in
     let ok = match v, r with Rejected i, Error m -> i.text = want && m = Check.message i | _ -> false in
     check ("wrong law: " ^ src) ok (fun () -> shown v ^ "\n     interpreter: " ^ show r)
   in
-  bool "proof(x => Bool, =(or(x, false), x))" "Theorem";
-  wrong "proof(x => Bool, =(or(x, true), x))" "Boolean false";
-  wrong "proof(x => ×(Bool, Bool), (\n fn((x, y), or(x, y)))(x))" "tuple (false, false)";
-  bool "proof(x => {}, false)" "Theorem";
-  bool "proof(x => ×({}, Number), false)" "Theorem";
-  bool "proof(x => {1, 2, 3}, ({1, 2, 3, 4})(x))" "Theorem";
-  wrong "proof(x => {1, 2, 3}, ({1, 2})(x))" "Number 3";
-  bool "proof(x => inter({1, 2, 3, 4}, Even), >(x, 1))" "Theorem";
-  bool "proof(x => fn(x, and(Even(x), or(=(x, 2), =(x, 4)))), >(x, 1))" "Theorem";
-  wrong "proof(x => diff({1, 2, 3}, {1}), =(x, 2))" "Number 3";
-  bool "proof(x => map((1, true), (2, false)), =(x, 1))" "Theorem";
-  bool "proof(x => ×(), =(x, ()))" "Theorem";
-  bool "proof(x => List({}), =(x, []))" "Theorem";
-  let digits = "D => {0, 1, 2, 3, 4, 5, 6, 7, 8, 9}\nadd => fn((x, y), mod(x(+, y), 10))\n" in
-  bool (digits ^ "proof((x => D, y => D, z => D), =(add(add(x, y), z), add(x, add(y, z))))") "Theorem";
-  wrong (digits ^ "sb => fn((x, y), mod(x(-, y), 10))\nproof((x => D, y => D), =(sb(x, y), sb(y, x)))") "tuple (0, 1)";
+  bool "proof(x: Bool, =(or(x, false), x))" "Theorem";
+  wrong "proof(x: Bool, =(or(x, true), x))" "Boolean false";
+  wrong "proof(x: ×(Bool, Bool), (\n fn((x, y), or(x, y)))(x))" "tuple (false, false)";
+  bool "proof(x: {}, false)" "Theorem";
+  bool "proof(x: ×({}, Number), false)" "Theorem";
+  bool "proof(x: {1, 2, 3}, ({1, 2, 3, 4})(x))" "Theorem";
+  wrong "proof(x: {1, 2, 3}, ({1, 2})(x))" "Number 3";
+  bool "proof(x: inter({1, 2, 3, 4}, Even), >(x, 1))" "Theorem";
+  bool "proof(x: fn(x, and(Even(x), or(=(x, 2), =(x, 4)))), >(x, 1))" "Theorem";
+  wrong "proof(x: diff({1, 2, 3}, {1}), =(x, 2))" "Number 3";
+  bool "proof(x: map((1, true), (2, false)), =(x, 1))" "Theorem";
+  bool "proof(x: ×(), =(x, ()))" "Theorem";
+  bool "proof(x: List({}), =(x, []))" "Theorem";
+  let digits = "D: {0, 1, 2, 3, 4, 5, 6, 7, 8, 9}\nadd: fn((x, y), mod(x(+, y), 10))\n" in
+  bool (digits ^ "proof((x: D, y: D, z: D), =(add(add(x, y), z), add(x, add(y, z))))") "Theorem";
+  wrong (digits ^ "sb: fn((x, y), mod(x(-, y), 10))\nproof((x: D, y: D), =(sb(x, y), sb(y, x)))") "tuple (0, 1)";
   (* 10,000 members are asked, and the rest of the program is still checked. *)
-  let four = "proof((a => D, b => D, c => D, d => D), <(a(+, b)(+, c)(+, d), 37))" in
-  bool (digits ^ "proof((a => D, b => D, c => D, d => D), <(a(+, b)(+, c)(+, d), 37))") "Theorem";
+  let four = "proof((a: D, b: D, c: D, d: D), <(a(+, b)(+, c)(+, d), 37))" in
+  bool (digits ^ "proof((a: D, b: D, c: D, d: D), <(a(+, b)(+, c)(+, d), 37))") "Theorem";
   rejected (digits ^ four ^ "\n" ^ four ^ "\n1(+, true)") "`+` expects Number";
-  open_ (digits ^ "proof((a => D, b => D, c => D, d => D, e => D), <(+(a, b, c, d, e), 46))");
-  bool (digits ^ "proof((a => D, b => D, c => D, d => D, e => D), Number(a))") "Theorem";
+  open_ (digits ^ "proof((a: D, b: D, c: D, d: D, e: D), <(+(a, b, c, d, e), 46))");
+  bool (digits ^ "proof((a: D, b: D, c: D, d: D, e: D), Number(a))") "Theorem";
   (* Infinite types: a counterexample, a definition, or no answer. *)
-  let law = "law => fn((x, y), or(not(x(<, y)), not(y(<, x(+, 1)))))\n" in
-  wrong (law ^ "proof(x => ×(Number, Number), law(x))") "tuple (0, 1/2)";
-  bool (law ^ "proof(x => ×(fn(x, and(Number(x), =(mod(x, 1), 0))), Even), law(x))") "Theorem";
-  bool (law ^ "proof(x => ×(Integer, Integer), law(x))") "Theorem";
-  bool "proof(x => ×(Even, Even), ×(Number, Number)(x))" "Theorem";
-  bool "proof(x => Number, =(x(+, 0), x))" "Theorem";
-  bool "proof(x => Number, not(Char(x(+, 1))))" "Theorem";
-  wrong "proof(x => Number, ≠(x, 123456))" "Number 123456";
+  let law = "law: fn((x, y), or(not(x(<, y)), not(y(<, x(+, 1)))))\n" in
+  wrong (law ^ "proof(x: ×(Number, Number), law(x))") "tuple (0, 1/2)";
+  bool (law ^ "proof(x: ×(fn(x, and(Number(x), =(mod(x, 1), 0))), Even), law(x))") "Theorem";
+  bool (law ^ "proof(x: ×(Integer, Integer), law(x))") "Theorem";
+  bool "proof(x: ×(Even, Even), ×(Number, Number)(x))" "Theorem";
+  bool "proof(x: Number, =(x(+, 0), x))" "Theorem";
+  bool "proof(x: Number, not(Char(x(+, 1))))" "Theorem";
+  wrong "proof(x: Number, ≠(x, 123456))" "Number 123456";
   (* The law has no answer for 1, so it is not proven. *)
-  open_ "proof(x => {1, 2}, Number(1(/, x(-, 1))))";
-  wrong "proof(x => {1, 2}, =(1(/, x(-, 1)), 0))" "Number 2";
-  open_ "proof(x => {1, 2}, x)";
+  open_ "proof(x: {1, 2}, Number(1(/, x(-, 1))))";
+  wrong "proof(x: {1, 2}, =(1(/, x(-, 1)), 0))" "Number 2";
+  open_ "proof(x: {1, 2}, x)";
   (* The same if the part without an answer is inside another function *)
   List.iter
     (fun hole ->
-      let p = Printf.sprintf "P => fn(x, 1(/, x(-, %s)) = 0)\nB => fn(x, and(Number(x), >(x, 3)))\n" hole in
+      let p = Printf.sprintf "P: fn(x, 1(/, x(-, %s)) = 0)\nB: fn(x, and(Number(x), >(x, 3)))\n" hole in
       List.iter
         (fun (t, law) -> open_ (p ^ proof t law))
         [ ("Number", "fn(x, or(P(x), true))"); ("Number", "fn(x, not(and(P(x), false)))");
           ("Number", "fn(x, or(not(P(x)), P(x)))"); ("Number", "fn(x, or(union(P, B)(x), true))");
           ("Number", "fn(x, or(comp(P)(x), true))"); ("List(Number)", "fn(xs, or(List(P)(xs), true))");
           ("×(Number, Number)", "fn((x, y), or(P(x), true))") ];
-      bool (p ^ "proof(x => Number, or(true, P(x)))") "Theorem";
+      bool (p ^ "proof(x: Number, or(true, P(x)))") "Theorem";
       bool (p ^ "sub(B, union(B, P))") "true")
     [ "0"; "1000003" ];
-  bool "Odd => fn(x, and(Number(x), =(mod(x, 2), 1)))\nproof(x => Number, or(Odd(x), true))" "Theorem";
-  warned {|async(read("in"), fn(s, log(Theorem(proof(x => {(s)}, true)))))|} "this proof has a gap" "";
-  passed "check => fn(T, proof(x => T, false))" "";
+  bool "Odd: fn(x, and(Number(x), =(mod(x, 2), 1)))\nproof(x: Number, or(Odd(x), true))" "Theorem";
+  warned {|async(read("in"), fn(s, log(Theorem(proof(x: {(s)}, true)))))|} "this proof has a gap" "";
+  passed "check: fn(T, proof(x: T, false))" "";
   (* Polynomials *)
-  let two = "sq => fn(x, x(*, x))\nN2 => ×(Number, Number)\n" in
-  let holds law = bool (two ^ "proof((x, y) => N2, " ^ law ^ ")") "Theorem" in
-  let fails law value = wrong (two ^ "proof((x, y) => N2, " ^ law ^ ")") value in
-  let unknown law = open_ (two ^ "proof((x, y) => N2, " ^ law ^ ")") in
+  let two = "sq: fn(x, x(*, x))\nN2: ×(Number, Number)\n" in
+  let holds law = bool (two ^ "proof((x, y): N2, " ^ law ^ ")") "Theorem" in
+  let fails law value = wrong (two ^ "proof((x, y): N2, " ^ law ^ ")") value in
+  let unknown law = open_ (two ^ "proof((x, y): N2, " ^ law ^ ")") in
   holds "=(sq(x(+, y)), +(sq(x), *(2, x, y), sq(y)))";
   holds "=(*(x(-, y), x(+, y)), sq(x)(-, sq(y)))";
   holds "=(x(/, 2)(+, x(/, 2)), x)";
@@ -1231,9 +1231,9 @@ let laws_of_types () =
   holds "=(.(neg, sq)(x), neg(sq(x)))";
   holds "=(..(neg, sq)(x), sq(x))";
   holds "not(Bool(1))";
-  bool "proof(x => Even, and(Even(x), =(x(*, 3), +(x, x, x))))" "Theorem";
-  bool "proof((x => Number, s => String), and(String(s), =(x(+, 0), x)))" "Theorem";
-  bool "proof((p => ×(Number, Number), z => Number), =(+(p)(+, z), z(+, +(p))))" "Theorem";
+  bool "proof(x: Even, and(Even(x), =(x(*, 3), +(x, x, x))))" "Theorem";
+  bool "proof((x: Number, s: String), and(String(s), =(x(+, 0), x)))" "Theorem";
+  bool "proof((p: ×(Number, Number), z: Number), =(+(p)(+, z), z(+, +(p))))" "Theorem";
   fails "=(sq(x(+, y)), sq(x)(+, sq(y)))" "tuple (1, 2)";
   fails "=(x(id, y, 1), x)" "tuple (1, 2)";
   unknown "≠(sq(x), 2)";
@@ -1248,16 +1248,16 @@ let laws_of_types () =
   holds "or(not(x(<, y)), x(*, y)(<, x(*, y)(+, 1)))";
   fails "or(not(x(>, 1000)), x(<, y), y(<, 998), y(>, 999))" "tuple (55296, 998)";
   fails "or(not(x(>, 1000)), not(x(<, 1001)))" "tuple (2001/2, 0)";
-  bool "proof(x => diff(Number, {0}), or(x(>, 0), x(<, 0)))" "Theorem";
-  bool "proof(x => Number, or(x(<, 1), x(>, 0)))" "Theorem";
-  bool "proof(x => Number, let((y, x(+, 1)), =(y(*, y), x(*, x)(+, x(*, 2))(+, 1))))" "Theorem";
-  wrong "k => 2001(/, 2)\nproof(x => diff(Number, {(k)}), or(x(<, k), not(x(<, 1001))))" "Number 4003/4";
-  wrong "k => 2001(/, 2)\nproof(x => diff(Number, {(k)}), or(x(>, k), not(x(>, 1000))))" "Number 4001/4";
-  bool "k => 2001(/, 2)\nproof(x => diff(Number, {(k)}), or(x(>, k), x(<, k)))" "Theorem";
-  bool "proof((x => {0, 1}, y => Number), =(*(x, x, y), x(*, y)))" "Theorem";
-  wrong "proof((x => {0, 1, 2}, y => Number), =(*(x, x, y), x(*, y)))" "tuple (2, 1)";
-  bool "proof((x => fn(x, >(x, 10)), y => fn(x, >(x, 10))), x(+, y)(>, 20))" "Theorem";
-  wrong "proof((x => Even, y => Number), or(not(x(>, 10)), not(x(<, 14)), y(<, x)))" "tuple (12, 12)";
+  bool "proof(x: diff(Number, {0}), or(x(>, 0), x(<, 0)))" "Theorem";
+  bool "proof(x: Number, or(x(<, 1), x(>, 0)))" "Theorem";
+  bool "proof(x: Number, let((y, x(+, 1)), =(y(*, y), x(*, x)(+, x(*, 2))(+, 1))))" "Theorem";
+  wrong "k: 2001(/, 2)\nproof(x: diff(Number, {(k)}), or(x(<, k), not(x(<, 1001))))" "Number 4003/4";
+  wrong "k: 2001(/, 2)\nproof(x: diff(Number, {(k)}), or(x(>, k), not(x(>, 1000))))" "Number 4001/4";
+  bool "k: 2001(/, 2)\nproof(x: diff(Number, {(k)}), or(x(>, k), x(<, k)))" "Theorem";
+  bool "proof((x: {0, 1}, y: Number), =(*(x, x, y), x(*, y)))" "Theorem";
+  wrong "proof((x: {0, 1, 2}, y: Number), =(*(x, x, y), x(*, y)))" "tuple (2, 1)";
+  bool "proof((x: fn(x, >(x, 10)), y: fn(x, >(x, 10))), x(+, y)(>, 20))" "Theorem";
+  wrong "proof((x: Even, y: Number), or(not(x(>, 10)), not(x(<, 14)), y(<, x)))" "tuple (12, 12)";
   holds "or(=(x, 0), =(x(/, x), 1))";
   holds "or(not({0, 1}(x)), =(x(*, x), x))";
   holds "or({0, 1}(x), =(x, 0), ≠(x, y), {5}(y), ≠(y, 1))";
@@ -1265,14 +1265,14 @@ let laws_of_types () =
   holds "or(not(x(>, 0)), 1(/, x)(>, 0))";
   unknown "=(x(/, x), 1)";
   (* The zeros are the values that are always tried. Others are found. *)
-  wrong "proof(x => Number, =(*(x, x(-, 1), x(+, 1), x(-, 2), x(+, 2), x(-, 3), x(-, 1(/, 2)), x(-, 97), x(-, 55296), x(-, 1114112), x(-, 4)), 0))"
+  wrong "proof(x: Number, =(*(x, x(-, 1), x(+, 1), x(-, 2), x(+, 2), x(-, 3), x(-, 1(/, 2)), x(-, 97), x(-, 55296), x(-, 1114112), x(-, 4)), 0))"
     "Number -3";
   bool "sub(Number, fn(x, =(x(*, 0), 0)))" "true";
   bool "=(Number, fn(x, and(Number(x), =(x(+, 1), 1(+, x)))))" "true";
   (* Too large to follow *)
-  open_ "sq => fn(x, x(*, x))\nproof(x => Number, =(sq(sq(sq(sq(sq(sq(sq(x(+, 1)))))))), sq(sq(sq(sq(sq(sq(sq(1(+, x)))))))))) ";
-  open_ "f => fn((n, x), if(=(n, 0), x, f(n(-, 1), x(+, 1))))\nproof(x => Number, =(f(100000, x), x(+, 100000)))";
-  bool "f => fn((n, x), if(=(n, 0), x, f(n(-, 1), x(+, 1))))\nproof(x => Number, =(f(50, x), x(+, 50)))" "Theorem";
+  open_ "sq: fn(x, x(*, x))\nproof(x: Number, =(sq(sq(sq(sq(sq(sq(sq(x(+, 1)))))))), sq(sq(sq(sq(sq(sq(sq(1(+, x)))))))))) ";
+  open_ "f: fn((n, x), if(=(n, 0), x, f(n(-, 1), x(+, 1))))\nproof(x: Number, =(f(100000, x), x(+, 100000)))";
+  bool "f: fn((n, x), if(=(n, 0), x, f(n(-, 1), x(+, 1))))\nproof(x: Number, =(f(50, x), x(+, 50)))" "Theorem";
   (* Random laws about finite types. The members are known here, so the answer
      is too. *)
   Random.init 10;
@@ -1334,25 +1334,25 @@ let membership () =
   let key k = "key " ^ k ^ " is not in the domain of the map" in
   passed "[{1, 2}(1), {1, 2}(3), {}(1), {(1, 2)}(1, 2), {(1, 2)}(2, 1), {[1]}([2])]"
     "[true, false, false, true, false, false]";
-  passed "s => {1, 2}\n[s([]), s(\"a\"), get(s, 3), get({1, 2}, 3), set(1)(2)]"
+  passed "s: {1, 2}\n[s([]), s(\"a\"), get(s, 3), get({1, 2}, 3), set(1)(2)]"
     "[false, false, false, false, false]";
   (* A set of values never has a function as a member. That is no error, but
      the checker says so. Where that is not certain it says nothing. *)
   let never = "this is always false: a function is never a member of a set of values" in
-  warned "s => {1, 2}\ns(neg)" never "false";
+  warned "s: {1, 2}\ns(neg)" never "false";
   warned "{1}(union)({2})" never "false";
   warned "{1}(<)" never "false";
-  warned "f => fn(g, {1, 2}(g))\nf(abs)" never "false";
+  warned "f: fn(g, {1, 2}(g))\nf(abs)" never "false";
   passed "[{1}(2), map((1, true), (_, false))(neg), {1}(union, {2}), {(1, 2)}(neg, 2)]" "[false, false, false, false]";
   (* A plain value with a set or a map as op is looked up in it *)
-  passed "[3(map(_ => 7)), [1, 2](map(_ => 0)), 3({1, 3}), false({2})]" "[7, 0, true, false]";
+  passed "[3(map(_: 7)), [1, 2](map(_: 0)), 3({1, 3}), false({2})]" "[7, 0, true, false]";
   rejected "{1}(union)(3)" "Boolean false is a value";
   passed "map((1, true))(2)" "false";
   passed "map((1, =(1, 1)))(2)" "false";
   passed "[union({1}, {2})(3), inter({1}, {2})(1), diff({1, 2}, {2})(2), domain(map((1, 5)))(2)]"
     "[false, false, false, false]";
   passed "filter({1, 2}, [1, 2, 3, 1])" "[1, 2, 1]";
-  passed "f => fn((T, x), T(x))\n[f(Number, 1), f({1}, 2)]" "[true, false]";
+  passed "f: fn((T, x), T(x))\n[f(Number, 1), f({1}, 2)]" "[true, false]";
   rejected "map((1, 2))(3)" (key "3");
   rejected "map((1, true), (2, false))(3)" (key "3");
   rejected "map((1, true), (2, 1(/, 0)))(3)" (key "3");
@@ -1366,12 +1366,12 @@ let membership () =
   let condition = "an `if` condition that is not a Boolean is possible" in
   warned "if(5, true, true)" condition "false";
   warned "get(map((false, true), (true, true)), 5)" condition "false";
-  warned "f => fn(c, if(c, true, true))\n[f(true), f(3)]" condition "[true, false]";
-  passed "f => fn(c, if(c, 1, 2))\n[f(true), f(false)]" "[1, 2]";
-  passed "f => fn(c, if(c, true, true))\n1" "1";
+  warned "f: fn(c, if(c, true, true))\n[f(true), f(3)]" condition "[true, false]";
+  passed "f: fn(c, if(c, 1, 2))\n[f(true), f(false)]" "[1, 2]";
+  passed "f: fn(c, if(c, true, true))\n1" "1";
   passed "get(map((true, true), (7, true)), 5)" "false";
   let main body =
-    Printf.sprintf "async(read(\"in\"), fn(s, log(p(s))))\np => fn(s, %s)" body
+    Printf.sprintf "async(read(\"in\"), fn(s, log(p(s))))\np: fn(s, %s)" body
   in
   passed (main "{0, 1}(len(s))") "";
   passed (main "if({0, 1}(len(s)), 1, 2)") "";
@@ -1403,8 +1403,8 @@ let membership () =
     let map = p "map(%s)" (String.concat ", " (List.map (fun (k, (v, _)) -> p "(%d, %s)" k v) entries)) in
     let call = p (pick [| format_of_string "%s(%s)"; "get(%s, %s)"; "fn((m, k), m(k))(%s, %s)" |]) map k in
     let src =
-      if Random.int 3 = 0 then p "n => %d\n%s" n call
-      else p "async(read(\"in\"), fn(s, f(len(s))))\nf => fn(n, write(\"out\", if(=(%s, true), \"y\", \"n\")))" call
+      if Random.int 3 = 0 then p "n: %d\n%s" n call
+      else p "async(read(\"in\"), fn(s, f(len(s))))\nf: fn(n, write(\"out\", if(=(%s, true), \"y\", \"n\")))" call
     in
     let v, r, trace = both ~files:[ ("in", String.make n 'x') ] src in
     let file = contains src "write" in
@@ -1490,7 +1490,7 @@ let polynomials () =
     let side s = if hidden then p "zeros(x)(*, %s)" s else s in
     let a = side a and b = side b in
     let src =
-      p "add => fn((x, y), x(+, y))\nzeros => fn(x, *(x, x(-, 1), x(+, 1), x(-, 2), x(+, 2), x(-, 3), x(-, 1(/, 2)), x(-, 97), x(-, 55296), x(-, 1114112)))\nproof((x => %s, y => %s, z => %s), %s(%s, %s)%s)"
+      p "add: fn((x, y), x(+, y))\nzeros: fn(x, *(x, x(-, 1), x(+, 1), x(-, 2), x(+, 2), x(-, 3), x(-, 1(/, 2)), x(-, 97), x(-, 55296), x(-, 1114112)))\nproof((x: %s, y: %s, z: %s), %s(%s, %s)%s)"
         (t ()) (t ()) (t ()) op a b law
     in
     let v, r, _ = both (prelude ^ "\n" ^ src) in
@@ -1569,9 +1569,9 @@ let comparisons () =
     (* Most values that are always tried are far from what matters here. *)
     let at = if Random.bool () then "0" else "1000(/, 7)" in
     let src =
-      p "max => fn((x, y), if(x(>, y), x, y))\nmin => fn((x, y), if(x(<, y), x, y))\n\
-         law => fn((u, v, w), %s)\nk => %s\n\
-         proof((x => Number, y => Number, z => Number), law(x(-, k), y(-, k), z(-, k)))" a at
+      p "max: fn((x, y), if(x(>, y), x, y))\nmin: fn((x, y), if(x(<, y), x, y))\n\
+         law: fn((u, v, w), %s)\nk: %s\n\
+         proof((x: Number, y: Number, z: Number), law(x(-, k), y(-, k), z(-, k)))" a at
     in
     let v, r, _ = both src in
     let ok =
@@ -1586,19 +1586,19 @@ let comparisons () =
 
 (* Integer, and laws that need whole numbers. *)
 let integers () =
-  let bool src want = passed ("Odd => fn(x, and(Number(x), =(mod(x, 2), 1)))\nNat => fn(x, and(Integer(x), not(<(x, 0))))\n" ^ src) want in
+  let bool src want = passed ("Odd: fn(x, and(Number(x), =(mod(x, 2), 1)))\nNat: fn(x, and(Integer(x), not(<(x, 0))))\n" ^ src) want in
   bool "[Integer(3), Integer(-3), Integer(1(/, 2)), Integer(\"a\"), Integer((1, 2)), Integer(neg)]"
     "[true, true, false, false, false, false]";
   bool "[=(Integer, fn(x, and(Number(x), =(mod(x, 1), 0)))), =(Integer, fn(x, and(Number(x), =(0, mod(x, 1))))), <(Integer, Number), <(Nat, Integer), <(Even, Integer), <({1, 2}, Integer), sub(Number, Integer), =(Integer, Even)]"
     "[true, true, true, true, true, true, false, false]";
   bool "[sub(List(Integer), List(Number)), sub(inter(Integer, Even), Nat), sub(Nat, Integer), sub(diff(Number, Integer), Number)]"
     "[true, false, true, true]";
-  bool "Integer => {1, 2}\nInteger(3)" "false";
+  bool "Integer: {1, 2}\nInteger(3)" "false";
   bool "async(read(\"in\"), fn(s, log(if(Integer(len(s)), 1, 2))))" "";
   bool "[Magma(Integer, +), Monoid(Integer, *, 1), Magma(Even, +), Magma(Even, *), Magma(Odd, +), Magma(Odd, *), Magma(Integer, /)]"
     "[true, true, true, true, false, true, false]";
-  bool "add => fn((x, y), mod(x(+, y), 5))\nclaim(Monoid({0, 1, 2, 3, 4}, add, 0))\nclaim(Semigroup(Integer, add))\nadd(4, 4, 4)" "2";
-  let holds t law = bool ("proof(x => " ^ t ^ ", (" ^ law ^ ")(x))") "Theorem" in
+  bool "add: fn((x, y), mod(x(+, y), 5))\nclaim(Monoid({0, 1, 2, 3, 4}, add, 0))\nclaim(Semigroup(Integer, add))\nadd(4, 4, 4)" "2";
+  let holds t law = bool ("proof(x: " ^ t ^ ", (" ^ law ^ ")(x))") "Theorem" in
   holds "Integer" "fn(x, or(Even(x), Odd(x)))";
   holds "Number" "fn(x, =(x, div(x, 3)(*, 3)(+, mod(x, 3))))";
   holds "Number" "fn(x, =(x, div(x, -3)(*, -3)(+, mod(x, -3))))";
@@ -1613,14 +1613,14 @@ let integers () =
   let omega = "fn((x, y), or(<(*(11, x)(+, *(13, y)), 27), >(*(11, x)(+, *(13, y)), 45), <(*(7, x)(-, *(9, y)), -10), >(*(7, x)(-, *(9, y)), 4)))" in
   holds "×(Integer, Integer)" omega;
   bool ("sub(×(Number, Number), " ^ omega ^ ")") "false";
-  rejected "proof(x => Number, or(not(Integer(x)), ≠(mod(x, 1000), 567), <(x, 5000)))" "the law does not hold for Number 5567";
-  rejected "proof(x => Integer, ≠(mod(x, 77), 60))" "the law does not hold for Number";
+  rejected "proof(x: Number, or(not(Integer(x)), ≠(mod(x, 1000), 567), <(x, 5000)))" "the law does not hold for Number 5567";
+  rejected "proof(x: Integer, ≠(mod(x, 77), 60))" "the law does not hold for Number";
   (* Congruence, as in examples/lib/prelude.axm. Its laws are proven there. *)
-  let congruent = "congruent => fn(n, fn((a, b), =(mod(a(-, b), n), 0)))\n" in
+  let congruent = "congruent: fn(n, fn((a, b), =(mod(a(-, b), n), 0)))\n" in
   bool (congruent ^ "[congruent(5)(12, 2), congruent(12)(-7, 5), congruent(-5)(12, 2), congruent(12)(5, 6)]")
     "[true, true, true, false]";
   let implies n m =
-    Printf.sprintf "%sproof((a => Integer, b => Integer, congruent(%d)(a, b)), congruent(%d)(a, b))" congruent n m
+    Printf.sprintf "%sproof((a: Integer, b: Integer, congruent(%d)(a, b)), congruent(%d)(a, b))" congruent n m
   in
   bool (implies 6 3) "Theorem";
   rejected (implies 3 6) "the law does not hold for tuple (0, 3)";
@@ -1724,7 +1724,7 @@ let integers () =
       | _ -> (p "or(=(%s, %s), ≠(mod(%s, %d), mod(%s, %d)), >(abs(%s(-, %s)), %d))" a b a n b n a b (n - 1),
               fun v -> Q.equal (f v) (g v) || not (Q.equal (modulo (f v)) (modulo (g v))) || Q.gt (Q.abs (Q.sub (f v) (g v))) (Q.of_int (n - 1)))
     in
-    let src = p "Nat => fn(x, and(Integer(x), not(<(x, 0))))\nproof((x => %s, y => %s), %s)" s t src in
+    let src = p "Nat: fn(x, and(Integer(x), not(<(x, 0))))\nproof((x: %s, y: %s), %s)" s t src in
     let v, r, _ = both (prelude ^ "\n" ^ src) in
     let true_ =
       List.for_all
@@ -1765,7 +1765,7 @@ let solutions () =
     in
     let text k c = p "x(*, %s)(+, %s)" (Q.to_string k) (Q.to_string c) in
     let src =
-      p "proof(x => %s, not(sub(inter(%s, fn(y, =(%s(*, y)(+, %s), 0))), {})))" s t (text a1 a0) (text b1 b0)
+      p "proof(x: %s, not(sub(inter(%s, fn(y, =(%s(*, y)(+, %s), 0))), {})))" s t (text a1 a0) (text b1 b0)
     in
     let v, r, _ = both (prelude ^ "\n" ^ src) in
     let ok =
@@ -1788,8 +1788,8 @@ let solutions () =
 (* Category (section 16) *)
 let functions () =
   let defs =
-    "Two => {0, 1}\nBits => {true, false}\nff => →(Bits, Bits)\nbelow => fn(n, fn(x, and(Integer(x), not(<(x, 0)), <(x, n))))\n\
-     FinSet => ({1, 2}, fn((a, b), →(below(a), below(b))), ., fn(a, id))\nI => (fn(a, a), fn(f, f))\n"
+    "Two: {0, 1}\nBits: {true, false}\nff: →(Bits, Bits)\nbelow: fn(n, fn(x, and(Integer(x), not(<(x, 0)), <(x, n))))\n\
+     FinSet: ({1, 2}, fn((a, b), →(below(a), below(b))), ., fn(a, id))\nI: (fn(a, a), fn(f, f))\n"
   in
   let is src want = passed (defs ^ src) (string_of_bool want) in
   let wrong src why = rejected (defs ^ src) why in
@@ -1821,23 +1821,23 @@ let functions () =
   wrong "→(Number, 3)" "`functions` expects a type or a set, got Number 3";
   wrong "→(Number)" "`functions` takes 2 argument(s), got 1";
   (* All functions between finite types *)
-  passed (defs ^ "proof((f => ff, x => Bits), =(f(f(f(x))), f(x)))") "Theorem";
-  passed (defs ^ "proof(x => ff, ff(x))") "Theorem";
-  passed (defs ^ "proof((f => →(Two, Two), g => →(Two, Two)), →(Two, Two)(.(f, g)))") "Theorem";
-  passed (defs ^ "proof(x => below(3), or(=(x, 0), =(x, 1), =(x, 2)))") "Theorem";
-  wrong "proof((f => ff, x => Bits), =(f(f(x)), x))" "the law does not hold for tuple (fn(x, map((true, true), (false, true))(x)), false)";
-  wrong "proof((f => ff, x => Bits), =(f(f(x)), f(x)))" "the law does not hold for tuple (fn(x, map((true, false), (false, true))(x)), true)";
-  wrong "proof(f => ff, sub(f, Bits))" "the law does not hold for function fn(_, true)";
+  passed (defs ^ "proof((f: ff, x: Bits), =(f(f(f(x))), f(x)))") "Theorem";
+  passed (defs ^ "proof(x: ff, ff(x))") "Theorem";
+  passed (defs ^ "proof((f: →(Two, Two), g: →(Two, Two)), →(Two, Two)(.(f, g)))") "Theorem";
+  passed (defs ^ "proof(x: below(3), or(=(x, 0), =(x, 1), =(x, 2)))") "Theorem";
+  wrong "proof((f: ff, x: Bits), =(f(f(x)), x))" "the law does not hold for tuple (fn(x, map((true, true), (false, true))(x)), false)";
+  wrong "proof((f: ff, x: Bits), =(f(f(x)), f(x)))" "the law does not hold for tuple (fn(x, map((true, false), (false, true))(x)), true)";
+  wrong "proof(f: ff, sub(f, Bits))" "the law does not hold for function fn(_, true)";
   (* A member may do anything with other values: these laws are false. *)
-  wrong "proof(f => →(Two, Two), not(→(Number, Number)(f)))" "the law does not hold for function fn(_, 0)";
-  wrong "proof(f => ff, not(→(Number, Bits)(f)))" "the law does not hold for";
+  wrong "proof(f: →(Two, Two), not(→(Number, Number)(f)))" "the law does not hold for function fn(_, 0)";
+  wrong "proof(f: ff, not(→(Number, Bits)(f)))" "the law does not hold for";
   (* ... and nothing is known about this one. *)
-  rejected (defs ^ "proof(f => →(Two, Two), not(→({5}, {6})(f)))") "this proof has a gap";
-  rejected (defs ^ "proof(f => →(Two, Two), =(domain(f), Two))") "this proof has a gap";
+  rejected (defs ^ "proof(f: →(Two, Two), not(→({5}, {6})(f)))") "this proof has a gap";
+  rejected (defs ^ "proof(f: →(Two, Two), =(domain(f), Two))") "this proof has a gap";
   (* A map with these results may have more entries, or be compared to a map. *)
   let more = "map((0, 0), (1, 0), (2, 5))" in
   List.iter
-    (fun law -> rejected (defs ^ "proof(f => →(Two, Two), " ^ law ^ ")") "this proof has a gap")
+    (fun law -> rejected (defs ^ "proof(f: →(Two, Two), " ^ law ^ ")") "this proof has a gap")
     [ "not(=(f, " ^ more ^ "))"; "≠(" ^ more ^ ", f)"; "not({" ^ more ^ "}(f))"; "not({(1, " ^ more ^ ")}(1, f))";
       "map((" ^ more ^ ", false), (_, true))(f)"; "not(→({0}, {3})(fn(x, len(domain(f)))))" ];
   List.iter
@@ -1845,10 +1845,10 @@ let functions () =
       let r, _ = run (defs ^ "sub(→(Two, Two), fn(f, " ^ law ^ "))") in
       check ("not decided: " ^ law) (match r with Error m -> contains m "cannot decide whether" | _ -> false) (fun () -> show r))
     [ "not(=(f, " ^ more ^ "))"; "map((" ^ more ^ ", false), (_, true))(f)" ];
-  wrong "proof(f => →({}, Two), not(Tagged(f)))" "the law does not hold for Map map((\"ok\", 1))";
-  passed (defs ^ "proof(f => →(Two, Two), not(=(f, 3)))") "Theorem";
-  passed (defs ^ "proof(f => →({}, Two), →({}, {})(f))") "Theorem";
-  (let r, _ = run (defs ^ "T => fn(x, or(=(x, 1), →(Two, defer(T))(x)))\nU => fn(x, or(=(x, 1), →(Two, defer(U))(x), =(x, 2)))\nsub(T, U)") in
+  wrong "proof(f: →({}, Two), not(Tagged(f)))" "the law does not hold for Map map((\"ok\", 1))";
+  passed (defs ^ "proof(f: →(Two, Two), not(=(f, 3)))") "Theorem";
+  passed (defs ^ "proof(f: →({}, Two), →({}, {})(f))") "Theorem";
+  (let r, _ = run (defs ^ "T: fn(x, or(=(x, 1), →(Two, defer(T))(x)))\nU: fn(x, or(=(x, 1), →(Two, defer(U))(x), =(x, 2)))\nsub(T, U)") in
    check "a loop of functions" (match r with Error m -> contains m "cannot decide whether" | _ -> false) (fun () -> show r));
   (* Morphisms are compared pointwise, but only there. *)
   passed (defs ^ "claim(Category(FinSet))") "";
@@ -1866,14 +1866,14 @@ let functions () =
 
 let axm () =
   let defs =
-    "Either => fn((e, a), fn(m, and(Tagged(m), match(map((\"left\", e), (\"right\", a), (_, fn(_, false))), m))))\n\
-     may => fn(f, fn(m, match(map((\"just\", .(just, f)), (\"nothing\", fn((), nothing))), m)))\n\
-     eit => fn(f, fn(m, match(map((\"right\", .(right, f)), (\"left\", left)), m)))\n\
-     eff => fn(f, fn(e, match(map((\"ok\", .(ok, f)), (\"err\", err), (\"deferred\", fn(d, async(d, .(ok, f))))), e)))\n\
-     lis => fn(f, fn(xs, lmap(f, xs)))\nLL => (List, lis)\n\
-     duo => fn(f, fn((x, y), (f(x), f(y))))\nDuo => fn(a, ×(a, a))\nDD => (Duo, duo)\nMM => (Maybe, may)\nII => (fn(a, a), fn(f, f))\n\
-     Obj => fn((o, h, c, i), o)(Axm)\nOne => ({1}, fn((a, b), {()}), fn((f, g), ()), fn(a, ()))\n\
-     Or => fn(t, (fn(a, fn(m, and(Tagged(m), match(map((\"left\", t), (\"right\", a)), m)))), eit))\n"
+    "Either: fn((e, a), fn(m, and(Tagged(m), match(map((\"left\", e), (\"right\", a), (_, fn(_, false))), m))))\n\
+     may: fn(f, fn(m, match(map((\"just\", .(just, f)), (\"nothing\", fn((), nothing))), m)))\n\
+     eit: fn(f, fn(m, match(map((\"right\", .(right, f)), (\"left\", left)), m)))\n\
+     eff: fn(f, fn(e, match(map((\"ok\", .(ok, f)), (\"err\", err), (\"deferred\", fn(d, async(d, .(ok, f))))), e)))\n\
+     lis: fn(f, fn(xs, lmap(f, xs)))\nLL: (List, lis)\n\
+     duo: fn(f, fn((x, y), (f(x), f(y))))\nDuo: fn(a, ×(a, a))\nDD: (Duo, duo)\nMM: (Maybe, may)\nII: (fn(a, a), fn(f, f))\n\
+     Obj: fn((o, h, c, i), o)(Axm)\nOne: ({1}, fn((a, b), {()}), fn((f, g), ()), fn(a, ()))\n\
+     Or: fn(t, (fn(a, fn(m, and(Tagged(m), match(map((\"left\", t), (\"right\", a)), m)))), eit))\n"
   in
   let is claim = passed (defs ^ claim) "true"; passed (defs ^ "claim(" ^ claim ^ ")") "" in
   let wrong claim why = passed (defs ^ claim) "false"; rejected (defs ^ "claim(" ^ claim ^ ")") why in
@@ -1882,7 +1882,7 @@ let axm () =
   is "Category(Axm)";
   (* A number with a set or a map as op, in the prover. A claim that passes is
      also followed by the kernel. *)
-  is (functor_ "fn(a, Number), fn(f, fn(n, 3(map(_ => n))))");
+  is (functor_ "fn(a, Number), fn(f, fn(n, 3(map(_: n))))");
   is (functor_ "fn(a, Number), fn(f, fn(n, if(3({3}), n, 0)))");
   List.iter
     (fun f -> is (functor_ f))
@@ -1976,12 +1976,12 @@ let axm () =
 
 let categories () =
   let defs =
-    "under => fn((a, b), if(>(a, b), {}, {()}))\nbefore => fn((a, b), if(<(a, b), {()}, {}))\n\
-     near => fn((a, b), if(<(abs(-(a, b)), 2), {()}, {}))\nonly => fn((f, g), ())\ntop => fn(a, ())\n\
-     one => fn((T, op, e), ({()}, fn((a, b), T), op, fn(a, e)))\nfirst => fn((x, y), x)\n\
-     mid => fn((x, y), if(=(x, 0), y, if(=(y, 0), x, x(-, y))))\n\
-     M2 => ×(Number, Number, Number, Number)\nmm => fn((p, q), row(p)(q))\n\
-     row => fn((a, b, c, d), fn((e, f, g, h), (+(*(a, e), *(b, g)), +(*(a, f), *(b, h)), +(*(c, e), *(d, g)), +(*(c, f), *(d, h)))))\n"
+    "under: fn((a, b), if(>(a, b), {}, {()}))\nbefore: fn((a, b), if(<(a, b), {()}, {}))\n\
+     near: fn((a, b), if(<(abs(-(a, b)), 2), {()}, {}))\nonly: fn((f, g), ())\ntop: fn(a, ())\n\
+     one: fn((T, op, e), ({()}, fn((a, b), T), op, fn(a, e)))\nfirst: fn((x, y), x)\n\
+     mid: fn((x, y), if(=(x, 0), y, if(=(y, 0), x, x(-, y))))\n\
+     M2: ×(Number, Number, Number, Number)\nmm: fn((p, q), row(p)(q))\n\
+     row: fn((a, b, c, d), fn((e, f, g, h), (+(*(a, e), *(b, g)), +(*(a, f), *(b, h)), +(*(c, e), *(d, g)), +(*(c, f), *(d, h)))))\n"
   in
   let is cat want =
     passed (defs ^ "Category(" ^ cat ^ ")") (string_of_bool want);
@@ -2023,14 +2023,14 @@ let categories () =
   rejected (defs ^ "claim(Category({1}, 3, only, top))") "`Category` expects a function, got Number 3";
   rejected (defs ^ "claim(Category(3, under, only, top))") "`Category` expects a type or a set, got Number 3";
   rejected (defs ^ "claim(Category({1}, under, only))") "`Category` takes 4 argument(s), got 3";
-  rejected (defs ^ "claim(Category({1}, under, plus, top))\nplus => fn((x, y), ())\nplus(1, 2, 3)") "takes 2 argument(s), got 3";
+  rejected (defs ^ "claim(Category({1}, under, plus, top))\nplus: fn((x, y), ())\nplus(1, 2, 3)") "takes 2 argument(s), got 3";
   (* Functors and natural transformations between them *)
   let defs =
     defs
-    ^ "Order => ({1, 2, 3}, under, only, top)\nNear => ({1, 2, 3}, near, only, top)\nBefore => ({1, 2, 3}, before, only, top)\n\
-       Add => one(Number, +, 0)\nMul => one(Number, *, 1)\nMat => ({2}, fn((a, b), M2), mm, fn(a, (1, 0, 0, 1)))\n\
-       det => fn(m, d(m))\nd => fn((a, b, c, d), a(*, d)(-, b(*, c)))\ni => fn(a, a)\nturn => fn((a, b, c, d), (a, c, b, d))\nflip => fn((a, b, c, d), (d, c, b, a))\nI => (i, i)\n\
-       Pairs => ({1, 2, 3}, fn((a, b), if(>(a, b), {}, {(a, b)})), fn((f, g), (fst(g), snd(f))), fn(a, (a, a)))\n"
+    ^ "Order: ({1, 2, 3}, under, only, top)\nNear: ({1, 2, 3}, near, only, top)\nBefore: ({1, 2, 3}, before, only, top)\n\
+       Add: one(Number, +, 0)\nMul: one(Number, *, 1)\nMat: ({2}, fn((a, b), M2), mm, fn(a, (1, 0, 0, 1)))\n\
+       det: fn(m, d(m))\nd: fn((a, b, c, d), a(*, d)(-, b(*, c)))\ni: fn(a, a)\nturn: fn((a, b, c, d), (a, c, b, d))\nflip: fn((a, b, c, d), (d, c, b, a))\nI: (i, i)\n\
+       Pairs: ({1, 2, 3}, fn((a, b), if(>(a, b), {}, {(a, b)})), fn((f, g), (fst(g), snd(f))), fn(a, (a, a)))\n"
   in
   let is claim =
     passed (defs ^ claim) "true";
@@ -2075,13 +2075,13 @@ let categories () =
   rejected (defs ^ "claim(Functor(Add, ({1}, fn((a, b), fn(f, =(f, neg))), ., fn(a, id)), fn(a, 1), fn(x, neg)))")
     "the claim Functor is not proven: the identities in the second category are morphisms";
   (* A set that depends on something unknown is one of several sets. *)
-  passed "f => fn(a, sub({1, 2}, fn(b, has(if(>(a, b), {}, {3}), 3))))\nsub({0, 1}, f)" "true";
-  passed "f => fn(a, sub({1, 2}, fn(b, sub(if(>(a, b), {}, {3}), Number))))\nsub({0, 1, 2}, f)" "true"
+  passed "f: fn(a, sub({1, 2}, fn(b, has(if(>(a, b), {}, {3}), 3))))\nsub({0, 1}, f)" "true";
+  passed "f: fn(a, sub({1, 2}, fn(b, sub(if(>(a, b), {}, {3}), Number))))\nsub({0, 1, 2}, f)" "true"
 
 let claims () =
   let defs =
-    "Bool => {true, false}\nZ => {0, 1, 2, 3, 4}\nxor => fn((x, y), ≠(x, y))\n\
-     add => fn((x, y), mod(x(+, y), 5))\nmax => fn((x, y), if(x(>, y), x, y))\n"
+    "Bool: {true, false}\nZ: {0, 1, 2, 3, 4}\nxor: fn((x, y), ≠(x, y))\n\
+     add: fn((x, y), mod(x(+, y), 5))\nmax: fn((x, y), if(x(>, y), x, y))\n"
   in
   let arity = "takes 2 argument(s), got 3" in
   let ok src want = passed (defs ^ src) want in
@@ -2090,49 +2090,49 @@ let claims () =
   (* No claim: no fold. *)
   no "max(1, 3, 2)" arity;
   no "claim(Magma(Z, max))\nmax(1, 3, 2)" arity;
-  no "m => max\nclaim(Semigroup(Z, m))\nmax(1, 3, 2)" arity;
+  no "m: max\nclaim(Semigroup(Z, m))\nmax(1, 3, 2)" arity;
   no "claim(=(Semigroup(Z, max), Bool(true)))\nmax(1, 3, 2)" arity;
-  no "Semigroup => fn((S, op), true)\nclaim(Semigroup(Z, max))\nmax(1, 3, 2)" arity;
+  no "Semigroup: fn((S, op), true)\nclaim(Semigroup(Z, max))\nmax(1, 3, 2)" arity;
   no "claim(Semigroup(Z, max))\nmax(1)" "takes 2 argument(s), got 1";
   no "claim(Semigroup(Z, max))\nmax()" "takes 2 argument(s), got 0";
   (* Proven *)
   ok "claim(Semigroup(Z, max))\nmax(1, 3, 2)" "3";
-  ok "claim(Semigroup(Z, max), let(f => fn(x, max(x, 1, 2)), y => f(4), y))" "4";
+  ok "claim(Semigroup(Z, max), let(f: fn(x, max(x, 1, 2)), y: f(4), y))" "4";
   ok "claim(Semigroup((Z, max)))\nmax(1, 3, 2)" "3";
   ok "claim(Monoid(Z, max, 0))\nmax(1, 3, 2, 4, 1)" "4";
   ok "claim(Abelian(Z, add, 0))\nadd(4, 4, 4)" "2";
-  ok "claim(Abelian(Bool, xor, false), let(f => xor, fn(g, g(true, true, true))(f)))" "true";
+  ok "claim(Abelian(Bool, xor, false), let(f: xor, fn(g, g(true, true, true))(f)))" "true";
   ok "[Group(Z, add, 0), Monoid(Z, add, 1), Group(Z, max, 0), Magma(Z, +)]" "[true, false, false, false]";
   ok "claim(Monoid(Z, max, 0))\nclaim(Semigroup(Bool, xor))\nxor(xor(true, false), max(0, 1, 2)(=, 2), true)" "true";
-  ok "s => fn((x, y), +(x, y, x(*, y)))\nclaim(Monoid(Number, s, 0))\ns(1, 2, 3)" "23";
+  ok "s: fn((x, y), +(x, y, x(*, y)))\nclaim(Monoid(Number, s, 0))\ns(1, 2, 3)" "23";
   ok "[Semigroup(Number, +), Monoid(Number, *, 1), Monoid(Number, +, 1), Semigroup(Number, -)]" "[true, true, false, false]";
   (* claim(..., body) marks the function in its body only. *)
   ok "claim(Semigroup(Z, max), max(1, 3, 2))" "3";
   ok "claim(Semigroup(Z, max), =(max(1, 3, 2), 3), max(1, 2)(+, max(0, 1, 2)))" "4";
-  ok "k => max\nclaim(Semigroup(Z, max), [=(max, k), =(k, max), =(max, max)])" "[true, true, true]";
-  ok "f => fn(n, claim(Semigroup(Number, max), max(1, 2, n)))\nf(9)" "9";
+  ok "k: max\nclaim(Semigroup(Z, max), [=(max, k), =(k, max), =(max, max)])" "[true, true, true]";
+  ok "f: fn(n, claim(Semigroup(Number, max), max(1, 2, n)))\nf(9)" "9";
   ok "claim(Monoid(Z, max, 0), (max(), sum((max, [1, 4, 2]))))" "(0, 4)";
   no "claim(Semigroup(Z, max), max(1, 3, 2))\nmax(1, 3, 2)" arity;
-  no "g => fn(x, max(x, 1, 2))\nclaim(Semigroup(Z, max), g(1))" arity;
-  no "m => max\nclaim(Semigroup(Z, m), max(1, 3, 2))" arity;
+  no "g: fn(x, max(x, 1, 2))\nclaim(Semigroup(Z, max), g(1))" arity;
+  no "m: max\nclaim(Semigroup(Z, m), max(1, 3, 2))" arity;
   no "claim(Semigroup(Number, fn((x, y), x(-, y))), 1)" "the claim Semigroup is false";
   no "claim(=(max(1, 3), 1), 5)" "unification of 3 and 1 fails";
   no "claim(5, 1)" "unification of 5 and true fails";
   no "claim(Semigroup(Z, max), max(1, 9, 2))" "they are not in the type of the claim";
   let known = "the claim Semigroup is not proven" in
-  ok "f => fn((T, op), claim(Semigroup(T, op), op(1, 3, 2)))\nf(Z, max)" "3";
-  no "f => fn((T, op), claim(Semigroup(T, op), op(1, 3, 2)))\nf(Z, fn((x, y), x(-, y)))" "the claim Semigroup is false";
-  open_ "f => fn((op, n), if(=(n, 0), op(1, 3, 2), claim(Semigroup(Z, op), f(op, n(-, 1)))))\nf(max, 40)" known "3";
-  open_ "f => fn((op, n), if(=(n, 0), 0, if(=(n, 1), op(1, 3, 2), claim(Semigroup(Z, op), f(op, n(-, 1))))))\n[f(max, 0), f(max, 3000)]" known "[0, 3]";
-  let complex = "C => ×(Number, Number)\nm => fn((p, q), t(fst(p), snd(p), fst(q), snd(q)))\nt => fn((a, b, c, d), (a(*, c)(-, b(*, d)), a(*, d)(+, b(*, c))))\n" in
-  ok (complex ^ "claim(Monoid(C, m, (1, 0)))\ni => (0, 1)\nm(i, i, i)") "(0, -1)";
+  ok "f: fn((T, op), claim(Semigroup(T, op), op(1, 3, 2)))\nf(Z, max)" "3";
+  no "f: fn((T, op), claim(Semigroup(T, op), op(1, 3, 2)))\nf(Z, fn((x, y), x(-, y)))" "the claim Semigroup is false";
+  open_ "f: fn((op, n), if(=(n, 0), op(1, 3, 2), claim(Semigroup(Z, op), f(op, n(-, 1)))))\nf(max, 40)" known "3";
+  open_ "f: fn((op, n), if(=(n, 0), 0, if(=(n, 1), op(1, 3, 2), claim(Semigroup(Z, op), f(op, n(-, 1))))))\n[f(max, 0), f(max, 3000)]" known "[0, 3]";
+  let complex = "C: ×(Number, Number)\nm: fn((p, q), t(fst(p), snd(p), fst(q), snd(q)))\nt: fn((a, b, c, d), (a(*, c)(-, b(*, d)), a(*, d)(+, b(*, c))))\n" in
+  ok (complex ^ "claim(Monoid(C, m, (1, 0)))\ni: (0, 1)\nm(i, i, i)") "(0, -1)";
   let structures defs l =
     ok (defs ^ "[" ^ String.concat ", " (List.map fst l) ^ "]")
       ("[" ^ String.concat ", " (List.map (fun (_, b) -> string_of_bool b) l) ^ "]")
   in
   let types =
-    "Pos => fn(x, and(Number(x), >(x, 0)))\nNat => fn(x, and(Integer(x), not(<(x, 0))))\nN0 => diff(Number, {0})\n\
-     mul => fn((x, y), mod(x(*, y), 5))\nmul4 => fn((x, y), mod(x(*, y), 4))\nadd4 => fn((x, y), mod(x(+, y), 4))\nZ4 => {0, 1, 2, 3}\n"
+    "Pos: fn(x, and(Number(x), >(x, 0)))\nNat: fn(x, and(Integer(x), not(<(x, 0))))\nN0: diff(Number, {0})\n\
+     mul: fn((x, y), mod(x(*, y), 5))\nmul4: fn((x, y), mod(x(*, y), 4))\nadd4: fn((x, y), mod(x(+, y), 4))\nZ4: {0, 1, 2, 3}\n"
   in
   structures types
     [ ("Group(Number, +, 0)", true); ("Abelian(Number, +, 0)", true); ("Group(Number, *, 1)", false);
@@ -2149,12 +2149,12 @@ let claims () =
       ("Semiring(Number, +, 0, -, 0)", false) ];
   ok (types ^ "claim(Field(Z, add, 0, mul, 1))\n[add(3, 3, 3), mul(3, 3, 3)]") "[4, 2]";
   ok (types ^ "claim(Field((Z, add, 0, mul, 1)))\nmul(2, 2, 2)") "3";
-  ok "plus => fn((p, q), (fst(p)(+, fst(q)), snd(p)(+, snd(q))))\nclaim(Abelian(×(Number, Integer), plus, (0, 0)))\nplus((1, 2), (3, 4), (5, 6))" "(9, 12)";
+  ok "plus: fn((p, q), (fst(p)(+, fst(q)), snd(p)(+, snd(q))))\nclaim(Abelian(×(Number, Integer), plus, (0, 0)))\nplus((1, 2), (3, 4), (5, 6))" "(9, 12)";
   let vectors =
-    "V => ×(Number, Number)\nplus => fn((p, q), (fst(p)(+, fst(q)), snd(p)(+, snd(q))))\n\
-     scale => fn((r, p), (r(*, fst(p)), r(*, snd(p))))\nG => (V, plus, (0, 0))\nR => (Number, +, 0, *, 1)\n\
-     I => (Integer, +, 0, *, 1)\nF5 => (Z, add, 0, mul, 1)\nF2 => (Bool, xor, false, and, true)\n\
-     half => fn((r, p), (r(*, fst(p)), snd(p)))\ntwist => fn((r, p), (r(*, snd(p)), r(*, fst(p))))\n"
+    "V: ×(Number, Number)\nplus: fn((p, q), (fst(p)(+, fst(q)), snd(p)(+, snd(q))))\n\
+     scale: fn((r, p), (r(*, fst(p)), r(*, snd(p))))\nG: (V, plus, (0, 0))\nR: (Number, +, 0, *, 1)\n\
+     I: (Integer, +, 0, *, 1)\nF5: (Z, add, 0, mul, 1)\nF2: (Bool, xor, false, and, true)\n\
+     half: fn((r, p), (r(*, fst(p)), snd(p)))\ntwist: fn((r, p), (r(*, snd(p)), r(*, fst(p))))\n"
   in
   List.iter (fun one -> structures (types ^ vectors) [ one ])
     [ ("Module(G, R, scale)", true); ("VectorSpace(G, R, scale)", true); ("Module(G, I, scale)", true);
@@ -2165,10 +2165,10 @@ let claims () =
       ("Module(G, R, half)", false); ("Module(G, R, twist)", false); ("Module(G, R, fn((r, p), p))", false);
       ("Module(G, R, fn((r, p), (0, 0)))", false); ("Module((Z, max, 0), F5, mul)", false);
       ("Module((V, fst, (0, 0)), R, scale)", false); ("Module(G, (Number, +, 0, -, 0), scale)", false) ];
-  let pairs = "plus => fn((p, q), (fst(p)(+, fst(q)), snd(p)(+, snd(q))))\nclaim(Field(C, plus, (0, 0), m, (1, 0)))" in
+  let pairs = "plus: fn((p, q), (fst(p)(+, fst(q)), snd(p)(+, snd(q))))\nclaim(Field(C, plus, (0, 0), m, (1, 0)))" in
   ok (complex ^ pairs) "";
   (* a + b√2 is a field too, but only because no fraction is the root of 2. *)
-  no ("C => ×(Number, Number)\nm => fn((p, q), t(fst(p), snd(p), fst(q), snd(q)))\nt => fn((a, b, c, d), (a(*, c)(+, *(2, b, d)), a(*, d)(+, b(*, c))))\n" ^ pairs)
+  no ("C: ×(Number, Number)\nm: fn((p, q), t(fst(p), snd(p), fst(q), snd(q)))\nt: fn((a, b, c, d), (a(*, c)(+, *(2, b, d)), a(*, d)(+, b(*, c))))\n" ^ pairs)
     "the claim Field is not proven: inverses of the multiplication";
   (* Broken: the error says which law, and for what. *)
   let wrong src why =
@@ -2178,7 +2178,7 @@ let claims () =
     check ("wrong claim: " ^ src) ok (fun () -> shown v ^ "\n     interpreter: " ^ show r)
   in
   wrong "claim(Magma(Z, +))" "the claim Magma is false: the operation leaves the set for tuple (1, 4)";
-  wrong "s => fn((x, y), x(-, y))\nclaim(Semigroup(Number, s))\ns(3, 2, 1)" "it is not associative for tuple (0, 0, 1)";
+  wrong "s: fn((x, y), x(-, y))\nclaim(Semigroup(Number, s))\ns(3, 2, 1)" "it is not associative for tuple (0, 0, 1)";
   wrong "claim(Monoid(Z, max, 7))" "the identity is not in the set";
   wrong "claim(Monoid(Z, max, 1))" "the identity is not neutral for Number 0";
   wrong "claim(Group(Bool, or, false))" "there is no inverse for Boolean true";
@@ -2189,7 +2189,7 @@ let claims () =
   wrong "claim(Semiring(Number, +, 0, -, 0))" "the multiplication is not associative for tuple";
   wrong "claim(Semiring({0, 1}, max, 0, max, 0))" "zero times it is not zero for Number 1";
   (* Only from one side *)
-  let near = "near => fn((x, y), if(or(=(x, 0), =(y, 0)), 0, if(=(x, 1), y, x)))\nraen => fn((x, y), near(y, x))\n" in
+  let near = "near: fn((x, y), if(or(=(x, 0), =(y, 0)), 0, if(=(x, 1), y, x)))\nraen: fn((x, y), near(y, x))\n" in
   wrong (near ^ "claim(Semiring({0, 1, 2, 3}, max, 0, near, 1))") "the multiplication is not distributive for tuple";
   wrong (near ^ "claim(Semiring({0, 1, 2, 3}, max, 0, raen, 1))") "the multiplication is not distributive for tuple";
   wrong "claim(Field({0}, +, 0, *, 0))" "zero and one are the same";
@@ -2207,16 +2207,16 @@ let claims () =
   no "claim(VectorSpace(Number, *))" "`VectorSpace` takes 3 argument(s), got 2";
   (* The identity: op() and sum *)
   ok "claim(Monoid(Z, max, 0))\n[max(), sum(max, []), sum(max, [1, 3, 2])]" "[0, 0, 3]";
-  ok "claim(Monoid((Z, max, 0)), let(f => max, f()))" "0";
+  ok "claim(Monoid((Z, max, 0)), let(f: max, f()))" "0";
   ok "claim(Abelian(Bool, xor, false))\nsum(xor, [true, true, true])" "true";
-  ok "claim(Monoid(Z, max, low))\nlow => 0\nmax()" "0";
+  ok "claim(Monoid(Z, max, low))\nlow: 0\nmax()" "0";
   ok "claim(Monoid(Z, max, 0))\nclaim(Monoid({0, 1}, max, 0))\nmax()" "0";
   ok (types ^ "claim(Field(Z, add, 0, mul, 1))\n[add(), mul(), sum(add, [3, 3]), sum(mul, [3, 3])]") "[0, 1, 1, 4]";
-  ok (types ^ vectors ^ "s => fn((x, y), x(+, y))\nclaim(VectorSpace((V, plus, (0, 0)), (Number, s, 0, *, 1), scale))\n\
+  ok (types ^ vectors ^ "s: fn((x, y), x(+, y))\nclaim(VectorSpace((V, plus, (0, 0)), (Number, s, 0, *, 1), scale))\n\
       [plus(), plus((1, 1), (2, 2), (3, 3)), sum(plus, [(1, 2), (3, 4)]), (s(), s(1, 2, 3))]")
     "[(0, 0), (6, 6), (4, 6), (0, 6)]";
-  ok "e => fn(p, if(=(p, ()), 0, max(p)))\nclaim(Monoid(Z, e, 0))\n[e(), e(1, 2), sum(e, [1, 3, 2])]" "[0, 2, 3]";
-  ok "claim(Monoid(Z, max, 0), let(f => fn(x, max(x, max())), sub(Z, fn(x, =(f(x), x)))))" "true";
+  ok "e: fn(p, if(=(p, ()), 0, max(p)))\nclaim(Monoid(Z, e, 0))\n[e(), e(1, 2), sum(e, [1, 3, 2])]" "[0, 2, 3]";
+  ok "claim(Monoid(Z, max, 0), let(f: fn(x, max(x, max())), sub(Z, fn(x, =(f(x), x)))))" "true";
   no "claim(Semigroup(Z, max))\nmax()" "takes 2 argument(s), got 0";
   no "claim(Semigroup(Z, max))\nsum(max, [1])" "`sum` needs a monoid";
   no "sum(max, [1])" "`sum` needs a monoid, and function fn((x, y), ...) is not one";
@@ -2225,14 +2225,14 @@ let claims () =
   no "claim(Monoid(Z, max, 0))\nsum(max, 3)" "expects a List, got Number 3";
   no "claim(Monoid(Z, max, 0))\nsum(max, [1, 9])" "`sum` needs a monoid, but the elements are not in the type of the claim";
   (* The type of the claim is not known here, so it is proven for no type. *)
-  open_ "steps => fn(n, if(=(n, 0), 0, steps(n(-, 1))(+, 1)))\nT => if(steps(300)(=, 300), {0, 1}, {0, 1, 9})\n\
+  open_ "steps: fn(n, if(=(n, 0), 0, steps(n(-, 1))(+, 1)))\nT: if(steps(300)(=, 300), {0, 1}, {0, 1, 9})\n\
          claim(Semigroup(T, max))\nmax(1, 0, 0)"
     "3 arguments are folded, but `max` is not proven to be associative" "1";
   no "claim(Monoid({0, 1}, max, 0))\nclaim(Semigroup(Number, max))\nsum(max, [1, 9])"
     "`sum` needs a monoid, but the elements are not in the type of the claim";
   no "claim(Ring(Number, 1, 0, *, 1))" "`Ring` expects a function, got Number 1";
   no "claim(Ring(Number, +, 0))" "`Ring` takes 5 argument(s), got 3";
-  let words = "S => {(0, 1), (1, 0), (0, 0), (1, 1)}\nf => fn((p, q), p)\n" in
+  let words = "S: {(0, 1), (1, 0), (0, 0), (1, 1)}\nf: fn((p, q), p)\n" in
   wrong (words ^ "claim(Semigroup(S, f))\nclaim(Abelian(S, f, (0, 1)))") "not neutral for tuple";
   no "claim(Semigroup(3, max))" "`Semigroup` expects a type or a set, got Number 3";
   no "claim(Semigroup(Z, 3))" "`Semigroup` expects a function, got Number 3";
@@ -2240,9 +2240,9 @@ let claims () =
   no "claim(=(Semigroup(Z, max), false))" "unification of true and false fails";
   (* Open: rejected, as a false claim is. *)
   ok "claim(Semigroup(Number, max))\nmax(1, 3, 2)" "3";
-  ok "P => fn(x, x(>, 0))\n[Magma(P, +), Monoid(P, +, 0), Magma(P, -)]" "[true, false, false]";
-  let g = "g => fn((x, y), if(=(x(*, x), 2), 0, if(x(>, y), x, y)))\nclaim(Semigroup(Number, g))\n" in
-  no "g => fn((x, y), if(=(x(*, x), 2), 0, if(x(>, y), x, y)))\nclaim(Monoid(fn(x, and(Number(x), not(<(x, 0)))), g, 0))\nsum(g, [1, 5])"
+  ok "P: fn(x, x(>, 0))\n[Magma(P, +), Monoid(P, +, 0), Magma(P, -)]" "[true, false, false]";
+  let g = "g: fn((x, y), if(=(x(*, x), 2), 0, if(x(>, y), x, y)))\nclaim(Semigroup(Number, g))\n" in
+  no "g: fn((x, y), if(=(x(*, x), 2), 0, if(x(>, y), x, y)))\nclaim(Monoid(fn(x, and(Number(x), not(<(x, 0)))), g, 0))\nsum(g, [1, 5])"
     "the claim Monoid is not proven: associativity, the identity is neutral";
   no (g ^ "g(1, 3, 2)") "the claim Semigroup is not proven: associativity; a `proof` of that, before this claim, can help";
   no "claim(Semigroup(Z, max))\nmax(1, 9, 2)" "3 arguments are folded, but they are not in the type of the claim";
@@ -2253,14 +2253,14 @@ let claims () =
   (* Imported functions keep the mark, and a claim gives it in its body. *)
   let lib = Filename.temp_file "axm" ".axm" in
   let write src = let oc = open_out_bin lib in output_string oc (library_of src); close_out oc in
-  let import = Printf.sprintf "import(\"%s\" => L)\nZ => {0, 1, 2}\n" lib in
-  let max = "max => fn((x, y), if(x(>, y), x, y))\n" in
-  write "let(max => fn((x, y), if(x(>, y), x, y)), claim(Semigroup({0, 1, 2}, max), export(max)))";
+  let import = Printf.sprintf "import(\"%s\": L)\nZ: {0, 1, 2}\n" lib in
+  let max = "max: fn((x, y), if(x(>, y), x, y))\n" in
+  write "let(max: fn((x, y), if(x(>, y), x, y)), claim(Semigroup({0, 1, 2}, max), export(max)))";
   passed (import ^ "get(L, \"max\")(1, 2, 0)") "2";
   write max;
-  passed (import ^ "m => get(L, \"max\")\nclaim(Semigroup(Z, m))\nm(1, 2, 0)") "2";
+  passed (import ^ "m: get(L, \"max\")\nclaim(Semigroup(Z, m))\nm(1, 2, 0)") "2";
   (* As lines of a session, only for the functions that the session defines. *)
-  rejected (import ^ "m => get(L, \"max\")\nclaim(Semigroup(Z, m))\n1\nm(1, 2, 0)") arity;
+  rejected (import ^ "m: get(L, \"max\")\nclaim(Semigroup(Z, m))\n1\nm(1, 2, 0)") arity;
   Sys.remove lib;
   (* A session can claim it later, and a claim that fails leaves no mark. *)
   let c = Check.session () in
@@ -2278,7 +2278,7 @@ let claims () =
     check ("session with claims: " ^ src) ok (fun () ->
         shown v ^ "\n     " ^ show (Result.map (String.concat ";") r))
   in
-  step "s => fn((x, y), x(-, y))" (Ok []);
+  step "s: fn((x, y), x(-, y))" (Ok []);
   step max (Ok []);
   step "claim(Semigroup({1, 2}, s))" (Error "leaves the set");
   step "s(1, 2, 3)" (Error arity);
@@ -2320,7 +2320,7 @@ let claims () =
     let table = String.concat ", " (List.init 9 (fun i -> p "((%d, %d), %d)" (i / 3) (i mod 3) op.(i))) in
     let x = Random.int 3 and y = Random.int 3 and z = Random.int 3 in
     let call = if name = "Magma" then "0" else p "op(%d, %d, %d)" x y z in
-    let src = p "T => map(%s, (_, 9))\nop => fn((x, y), T(x, y))\nclaim(%s({0, 1, 2}, op%s))\n%s" table name args call in
+    let src = p "T: map(%s, (_, 9))\nop: fn((x, y), T(x, y))\nclaim(%s({0, 1, 2}, op%s))\n%s" table name args call in
     let v, r, _ = both src in
     Hashtbl.replace seen (name, truth) ();
     let ok =
@@ -2337,9 +2337,9 @@ let claims () =
 
 let restrictions () =
   let defs =
-    "Positive => fn(x, and(Number(x), x(>, 0)))\nnonzero => fn((a, b), ≠(b, 0))\nNat => fn(x, and(Integer(x), not(<(x, 0))))\n\
-     total => on(Monoid, fn((S, op, e), fn(xs, fold(op, e, xs))))\ninv => on(Positive, fn(x, 1(/, x)))\n\
-     join => fn((x, y), fold(fn((l, c), [c] ++ l), y, fold(fn((l, c), [c] ++ l), [], x)))\nduo => fn((p, q), (join(fst(p), fst(q)), join(snd(p), snd(q))))\nD => (×(String, String), duo, ([], []))\n"
+    "Positive: fn(x, and(Number(x), x(>, 0)))\nnonzero: fn((a, b), ≠(b, 0))\nNat: fn(x, and(Integer(x), not(<(x, 0))))\n\
+     total: on(Monoid, fn((S, op, e), fn(xs, fold(op, e, xs))))\ninv: on(Positive, fn(x, 1(/, x)))\n\
+     join: fn((x, y), fold(fn((l, c), [c] ++ l), y, fold(fn((l, c), [c] ++ l), [], x)))\nduo: fn((p, q), (join(fst(p), fst(q)), join(snd(p), snd(q))))\nD: (×(String, String), duo, ([], []))\n"
   in
   let ok src want = passed (defs ^ src) want in
   let no src why = rejected (defs ^ src) why in
@@ -2348,7 +2348,7 @@ let restrictions () =
   ok "inv(4)" "1/4";
   no "inv(0)" "Number 0 is not in the domain fn(x, ...)";
   no "inv(true)" "Boolean true is not in the domain";
-  no "f => fn(x, inv(x(-, 1)))\nf(1)" "Number 0 is not in the domain";
+  no "f: fn(x, inv(x(-, 1)))\nf(1)" "Number 0 is not in the domain";
   ok "on({1, 2}, neg)(2)" "-2";
   no "on({1, 2}, neg)(3)" "Number 3 is not in the domain map((1, true), (2, true))";
   ok "[on({1, 2}, neg)]" "[on(map((1, true), (2, true)), neg)]";
@@ -2378,11 +2378,11 @@ let restrictions () =
   one (later "on(diff(List(Any), {([])}), head)(s)") "is not proven to be in the domain";
   open_ (later "if(≠(len(s), 4), inv(len(s)), inv(len(s)(-, 3)))") "Number is not proven to be in the domain" "";
   (* Recursion *)
-  ok "loop => on(Number, fn(n, if(=(n, 0), 0, loop(n(-, 1)))))\nloop(100)" "0";
-  let r, _ = run "loop => on(Number, fn(n, if(=(n, 0), 0, loop(n(-, 1)))))\nloop(30000)" in
+  ok "loop: on(Number, fn(n, if(=(n, 0), 0, loop(n(-, 1)))))\nloop(100)" "0";
+  let r, _ = run "loop: on(Number, fn(n, if(=(n, 0), 0, loop(n(-, 1)))))\nloop(30000)" in
   check "a tail call through on" (r = Ok "0") (fun () -> show r);
-  ok ("fac => on(Nat, fn(n, if(=(n, 0), 1, n(*, fac(n(-, 1))))))\n" ^ later "fac(len(s))") "";
-  no ("fac => on(Nat, fn(n, if(=(n, 0), 1, n(*, fac(n(-, 1))))))\n" ^ later "(fac(len(s)), 1(+, true))") "`+` expects Number";
+  ok ("fac: on(Nat, fn(n, if(=(n, 0), 1, n(*, fac(n(-, 1))))))\n" ^ later "fac(len(s))") "";
+  no ("fac: on(Nat, fn(n, if(=(n, 0), 1, n(*, fac(n(-, 1))))))\n" ^ later "(fac(len(s)), 1(+, true))") "`+` expects Number";
   (* Structures *)
   ok "total(Number, +, 0)([1, 2, 3])" "6";
   ok "total(String, cat, \"\")([\"a\", \"b\"])" "\"ab\"";
@@ -2394,27 +2394,27 @@ let restrictions () =
   no "total(3, +, 0)([1])" "`Monoid` expects a type or a set, got Number 3";
   let undecided = "is not proven to be in the domain Monoid: associativity, the identity is neutral" in
   no "total(D)([(\"a\", \"b\"), (\"c\", \"d\")])" undecided;
-  no "u => total(D)([])\nproof(x => {1, 2}, =(u, u))\nu" undecided;
-  no "MM => map((1, on(Monoid, fn((S, op, e), true))(D)))\nMM(1)" undecided;
+  no "u: total(D)([])\nproof(x: {1, 2}, =(u, u))\nu" undecided;
+  no "MM: map((1, on(Monoid, fn((S, op, e), true))(D)))\nMM(1)" undecided;
   (* Not a set: whether the value is true is not known. *)
-  no "MM => map((1, on(Monoid, fn((S, op, e), true))(D)))\n[MM(2), MM(1)]" "key 2 is not in the domain of the map";
+  no "MM: map((1, on(Monoid, fn((S, op, e), true))(D)))\n[MM(2), MM(1)]" "key 2 is not in the domain of the map";
   (* Nothing is proven from a structure that cannot be decided. *)
-  let open_domain = "strange => on(fn(x, Monoid(D)), id)\n" in
+  let open_domain = "strange: on(fn(x, Monoid(D)), id)\n" in
   open_ (open_domain ^ "strange(1)") "Number 1 is not proven to be in the domain fn(x, ...)" "1";
   open_ "on(fn(x, =(neg, abs)), id)(1)" "Number 1 is not proven to be in the domain fn(x, ...)" "1";
   let r, _ = run (defs ^ open_domain ^ "sub({1, 2}, fn(x, snd(strange(x), true)))") in
   check "undecided inside a question" (match r with Error m -> contains m "cannot decide" | _ -> false) (fun () -> show r);
-  rejected (defs ^ open_domain ^ "proof(x => {1, 2}, snd(strange(x), true))") "this proof has a gap";
-  rejected (defs ^ "p => proof(x => {1, 2}, snd(u, true))\nu => total(D)([])\nu") "this proof has a gap";
-  ok "G => on(Monoid, fn((S, op, e), fn(x, op(x, e))))\nproof(x => Number, =(G(Number, +, 0)(x), x))" "Theorem";
-  rejected (defs ^ "proof(x => {1, 2}, =(on({1}, id)(x), x))") "this proof has a gap"
+  rejected (defs ^ open_domain ^ "proof(x: {1, 2}, snd(strange(x), true))") "this proof has a gap";
+  rejected (defs ^ "p: proof(x: {1, 2}, snd(u, true))\nu: total(D)([])\nu") "this proof has a gap";
+  ok "G: on(Monoid, fn((S, op, e), fn(x, op(x, e))))\nproof(x: Number, =(G(Number, +, 0)(x), x))" "Theorem";
+  rejected (defs ^ "proof(x: {1, 2}, =(on({1}, id)(x), x))") "this proof has a gap"
 
 let inverses () =
   let defs =
-    "NZ => diff(Number, {(0)})\nV => ×(Number, Number)\nplus => fn((p, q), (fst(p)(+, fst(q)), snd(p)(+, snd(q))))\n\
-     xor => fn((x, y), ≠(x, y))\nBits => {true, false}\nU5 => {1, 2, 3, 4}\ntimes5 => fn((x, y), mod(x(*, y), 5))\n\
-     cmul => fn((p, q), (fst(p)(*, fst(q))(-, snd(p)(*, snd(q))), fst(p)(*, snd(q))(+, snd(p)(*, fst(q)))))\n\
-     solve => on(Field, fn((S, add, zero, mul, one), fn((a, b), mul(a, inverse(diff(S, {(zero)}), mul, one)(b)))))\n"
+    "NZ: diff(Number, {(0)})\nV: ×(Number, Number)\nplus: fn((p, q), (fst(p)(+, fst(q)), snd(p)(+, snd(q))))\n\
+     xor: fn((x, y), ≠(x, y))\nBits: {true, false}\nU5: {1, 2, 3, 4}\ntimes5: fn((x, y), mod(x(*, y), 5))\n\
+     cmul: fn((p, q), (fst(p)(*, fst(q))(-, snd(p)(*, snd(q))), fst(p)(*, snd(q))(+, snd(p)(*, fst(q)))))\n\
+     solve: on(Field, fn((S, add, zero, mul, one), fn((a, b), mul(a, inverse(diff(S, {(zero)}), mul, one)(b)))))\n"
   in
   let ok src want = passed (defs ^ src) want in
   let no src why = rejected (defs ^ src) why in
@@ -2461,18 +2461,18 @@ let inverses () =
   proves "Integer, fn(x, Integer(inverse(Integer, +, 0)(x)))";
   proves "U5, fn(x, =(times5(x, inverse(U5, times5, 1)(x)), 1))";
   proves "NZ, fn(x, =(on(Number, id)(x), x))";
-  no "proof(x => Number, =(inverse(Number, +, 0)(x), x))" "the law does not hold for Number 1";
-  no "proof((a => Number, b => NZ), =(solve(Number, +, 0, *, 1)(a, b), b(/, a)))" "the law does not hold for tuple";
-  rejected (defs ^ "proof(x => Number, =(inverse(NZ, *, 1)(x)(*, x), 1))") "this proof has a gap";
-  rejected (defs ^ "proof(x => Number, =(on(NZ, id)(x), x))") "this proof has a gap";
-  no "proof(x => Number, not(sub(inter(Number, Integer, fn(y, =(y(+, y), x))), {})))" "the law does not hold for Number 1";
+  no "proof(x: Number, =(inverse(Number, +, 0)(x), x))" "the law does not hold for Number 1";
+  no "proof((a: Number, b: NZ), =(solve(Number, +, 0, *, 1)(a, b), b(/, a)))" "the law does not hold for tuple";
+  rejected (defs ^ "proof(x: Number, =(inverse(NZ, *, 1)(x)(*, x), 1))") "this proof has a gap";
+  rejected (defs ^ "proof(x: Number, =(on(NZ, id)(x), x))") "this proof has a gap";
+  no "proof(x: Number, not(sub(inter(Number, Integer, fn(y, =(y(+, y), x))), {})))" "the law does not hold for Number 1";
   (* Equal sets with different members are not mixed up *)
   no "[on(diff(Number, {(0)}), id)(1), on(diff(Number, {(1)}), id)(1)]" "Number 1 is not in the domain";
-  no "f => fn(z, inverse(diff(Number, {(z)}), *, 1))\n[f(0)(1), f(2)(1)]" "is not in the domain Group"
+  no "f: fn(z, inverse(diff(Number, {(z)}), *, 1))\n[f(0)(1), f(2)(1)]" "is not in the domain Group"
 
 (* injective, surjective and iso (section 16) *)
 let between_sets () =
-  let defs = "Two => {0, 1}\nBits => {true, false}\ndouble => fn(x, x(*, 2))\nhalf => fn(x, x(/, 2))\n" in
+  let defs = "Two: {0, 1}\nBits: {true, false}\ndouble: fn(x, x(*, 2))\nhalf: fn(x, x(/, 2))\n" in
   let holds src = passed (defs ^ "claim(" ^ src ^ ")") "" in
   let wrong src why =
     passed (defs ^ src) "false";
@@ -2504,25 +2504,25 @@ let between_sets () =
   rejected "claim(iso(3, Number, id, id))" "`iso` expects a type or a set, got Number 3";
   rejected "claim(surjective(Number, Number, id, 3))" "`surjective` expects a function, got Number 3";
   (* As a domain, and for all groups at once *)
-  let invert = "invert => on(iso, fn((A, B, f, g), (B, A, g, f)))\n" in
+  let invert = "invert: on(iso, fn((A, B, f, g), (B, A, g, f)))\n" in
   passed (invert ^ "iso(invert(Number, Number, succ, pred))") "true";
   rejected (invert ^ "invert(Number, Number, succ, succ)") "is not in the domain iso: g does not undo f for Number 0";
-  let group law = "proof((S, op, e) => Group, " ^ law ^ ")" in
+  let group law = "proof((S, op, e): Group, " ^ law ^ ")" in
   passed (group "sub(S, fn(a, iso(S, S, fn(x, op(a, x)), fn(x, op(inverse(S, op, e)(a), x)))))") "Theorem";
   passed (group "surjective(×(S, S), S, op, fn(x, (x, e)))") "Theorem";
   rejected (group "iso(S, S, inverse(S, op, e), id)") "the law does not hold for the structure ({0, 1, 2}";
   rejected (group "sub(S, fn(a, injective(S, S, fn(x, e))))") "the law does not hold for the structure ({0, 1}";
-  rejected "proof((S, op, e) => Monoid, sub(S, fn(a, injective(S, S, fn(x, op(a, x))))))" "the law does not hold for the structure";
+  rejected "proof((S, op, e): Monoid, sub(S, fn(a, injective(S, S, fn(x, op(a, x))))))" "the law does not hold for the structure";
   (* The names are not reserved. *)
-  passed "iso => fn((a, b), a(+, b))\nclaim(=(iso(1, 2), 3))\nfn(injective, injective(+, 1))(2)" "3"
+  passed "iso: fn((a, b), a(+, b))\nclaim(=(iso(1, 2), 3))\nfn(injective, injective(+, 1))(2)" "3"
 
 (* Laws about Char, where a character stands for its code *)
 let characters () =
   let defs =
-    "Code => fn(n, and(Integer(n), not(n(<, 0)), n(<, 1114112), or(n(<, 55296), n(>, 57343))))\n\
-     Points => fn(n, and(Integer(n), not(n(<, 0)), n(<, 1114112)))\n\
-     Upper => fn(c, and(Char(c), code(c)(>, 64), code(c)(<, 91)))\n\
-     Lower => fn(c, and(Char(c), code(c)(>, 96), code(c)(<, 123)))\n"
+    "Code: fn(n, and(Integer(n), not(n(<, 0)), n(<, 1114112), or(n(<, 55296), n(>, 57343))))\n\
+     Points: fn(n, and(Integer(n), not(n(<, 0)), n(<, 1114112)))\n\
+     Upper: fn(c, and(Char(c), code(c)(>, 64), code(c)(<, 91)))\n\
+     Lower: fn(c, and(Char(c), code(c)(>, 96), code(c)(<, 123)))\n"
   in
   let holds t law = passed (defs ^ proof t law) "Theorem" in
   let open_ t law = rejected (defs ^ proof t law) "this proof has a gap" in
@@ -2606,8 +2606,8 @@ let characters () =
   let proven = ref 0 and refuted = ref 0 in
   for _ = 1 to 400 do
     let t = pick [ "×(Char, Char)"; "×(Upper, Char)"; "×(Lower, Upper)"; "×(diff(Char, {('a')}), Char)" ] and body = law () in
-    let defs = p "%sL => fn((c, d), %s)\nT => %s\n" defs body t in
-    let src = defs ^ "proof(x => T, L(x))" in
+    let defs = p "%sL: fn((c, d), %s)\nT: %s\n" defs body t in
+    let src = defs ^ "proof(x: T, L(x))" in
     let v, r, _ = both src in
     agree src v r;
     match v with
@@ -2625,9 +2625,9 @@ let characters () =
       p "%d proven, %d refuted" !proven !refuted)
 
 let all_structures () =
-  let proves t law = passed (Printf.sprintf "proof((S, op, e) => %s, %s)" t law) "Theorem" in
-  let open_ t law = rejected (Printf.sprintf "proof((S, op, e) => %s, %s)" t law) "this proof has a gap" in
-  let no t law why = rejected (Printf.sprintf "proof((S, op, e) => %s, %s)" t law) ("the law does not hold for the structure " ^ why) in
+  let proves t law = passed (Printf.sprintf "proof((S, op, e): %s, %s)" t law) "Theorem" in
+  let open_ t law = rejected (Printf.sprintf "proof((S, op, e): %s, %s)" t law) "this proof has a gap" in
+  let no t law why = rejected (Printf.sprintf "proof((S, op, e): %s, %s)" t law) ("the law does not hold for the structure " ^ why) in
   let all law = "sub(×(S, S), fn((x, y), " ^ law ^ "))" in
   let inv x = "inverse(S, op, e)(" ^ x ^ ")" in
   let triangle = "({(0, 1), (1, 1), (2, 1), (0, 2), (1, 2), (2, 2)}, fn((p, q), (mod(fst(p)(+, snd(p)(*, fst(q))), 3), mod(snd(p)(*, snd(q)), 3))), (0, 1))" in
@@ -2636,8 +2636,8 @@ let all_structures () =
   passed "[sub(Magma, Semigroup), sub(Monoid, Group), sub(Group, Abelian), <(Abelian, Group), <(Monoid, Group)]"
     "[false, false, false, true, false]";
   passed "[sub(Group, .(Semigroup, fn((S, op, e), (S, op)))), sub(Semigroup, .(Monoid, fn((S, op), (S, op, 0))))]" "[true, false]";
-  passed "proof((G => Group, M => Monoid), and(Monoid(G), Monoid(M)))" "Theorem";
-  rejected "proof((G => Group, M => Monoid), Group(M))" "this proof has a gap";
+  passed "proof((G: Group, M: Monoid), and(Monoid(G), Monoid(M)))" "Theorem";
+  rejected "proof((G: Group, M: Monoid), Group(M))" "this proof has a gap";
   (* Words *)
   proves "Monoid" (all "=(op(op(x, e), op(y, op(e, x))), op(x, op(y, x)))");
   proves "Monoid" "and(=(op(e, e), e), not(sub(S, {})))";
@@ -2648,13 +2648,13 @@ let all_structures () =
   no "Monoid" "sub(S, fn(x, not(sub(inter(S, fn(y, =(op(x, y), e))), {}))))" "({0, 1}, fn((x, y), x(*, y)), 1)";
   open_ "Monoid" (all ("=(" ^ inv "x" ^ ", " ^ inv "x" ^ ")"));
   open_ "Monoid" (all "≠(x, 5)");
-  passed "proof((S, op) => Semigroup, sub(×(S, S, S, S), fn((a, b, c, d), =(op(op(a, b), op(c, d)), op(a, op(op(b, c), d))))))" "Theorem";
+  passed "proof((S, op): Semigroup, sub(×(S, S, S, S), fn((a, b, c, d), =(op(op(a, b), op(c, d)), op(a, op(op(b, c), d))))))" "Theorem";
   (* The elements of a semigroup may be functions, and it may be empty. *)
-  rejected "proof((S, op) => Semigroup, sub(S, fn(x, =(x, x))))" "this proof has a gap";
-  rejected "proof((S, op) => Magma, sub(×(S, S, S), fn((x, y, z), =(op(op(x, y), z), op(op(x, y), z)))))" "this proof has a gap";
-  rejected "proof((S, op) => Semigroup, not(sub(S, {})))" "the law does not hold for the structure ({}, fn((x, y), x))";
-  rejected "proof((S, op) => Semigroup, and(sub(S, fn(x, true)), not(sub(S, {}))))" "does not hold for the structure ({}, ";
-  rejected "proof(x => Magma, Semigroup(x))" "the law does not hold for the structure ({0, 1}, fn((x, y), 1(-, x)))";
+  rejected "proof((S, op): Semigroup, sub(S, fn(x, =(x, x))))" "this proof has a gap";
+  rejected "proof((S, op): Magma, sub(×(S, S, S), fn((x, y, z), =(op(op(x, y), z), op(op(x, y), z)))))" "this proof has a gap";
+  rejected "proof((S, op): Semigroup, not(sub(S, {})))" "the law does not hold for the structure ({}, fn((x, y), x))";
+  rejected "proof((S, op): Semigroup, and(sub(S, fn(x, true)), not(sub(S, {}))))" "does not hold for the structure ({}, ";
+  rejected "proof(x: Magma, Semigroup(x))" "the law does not hold for the structure ({0, 1}, fn((x, y), 1(-, x)))";
   (* Reduced words *)
   proves "Group" (all (Printf.sprintf "=(%s, op(%s, %s))" (inv "op(x, y)") (inv "y") (inv "x")));
   no "Group" (all (Printf.sprintf "=(%s, op(%s, %s))" (inv "op(x, y)") (inv "x") (inv "y"))) triangle;
@@ -2672,34 +2672,34 @@ let all_structures () =
   proves "Abelian" "Abelian(S, .(op, swap), e)";
   no "Group" "Monoid(S, fn((x, y), x), e)" "({0, 1}, fn((x, y), mod(x(+, y), 2)), 0)";
   (* Generic algorithms *)
-  let total = "total => on(Monoid, fn((S, op, e), fn(xs, fold(op, e, xs))))\n" in
-  passed (total ^ "proof((S, op, e) => Monoid, sub(×(S, S), fn((x, y), =(total(S, op, e)([x, y, x]), op(x, op(y, x))))))") "Theorem";
-  passed (total ^ "proof(G => Group, =(total(G)([]), fn((S, op, e), e)(G)))") "Theorem";
-  rejected (total ^ "proof((S, op, e) => Monoid, sub(List(S), fn(xs, S(total(S, op, e)(xs)))))") "this proof has a gap";
+  let total = "total: on(Monoid, fn((S, op, e), fn(xs, fold(op, e, xs))))\n" in
+  passed (total ^ "proof((S, op, e): Monoid, sub(×(S, S), fn((x, y), =(total(S, op, e)([x, y, x]), op(x, op(y, x))))))") "Theorem";
+  passed (total ^ "proof(G: Group, =(total(G)([]), fn((S, op, e), e)(G)))") "Theorem";
+  rejected (total ^ "proof((S, op, e): Monoid, sub(List(S), fn(xs, S(total(S, op, e)(xs)))))") "this proof has a gap";
   open_ "Monoid" "on(Group, fn((S, op, e), true))(S, op, e)";
   (* A number that is known *)
-  let power = "power => fn((S, op, e), fn((x, n), if(=(n, 0), e, op(x, power(S, op, e)(x, n(-, 1))))))\n" in
+  let power = "power: fn((S, op, e), fn((x, n), if(=(n, 0), e, op(x, power(S, op, e)(x, n(-, 1))))))\n" in
   let powers t n =
-    Printf.sprintf "%sproof((S, op, e) => %s, %s)" power t
+    Printf.sprintf "%sproof((S, op, e): %s, %s)" power t
       (all (Printf.sprintf "=(power(S, op, e)(op(x, y), %d), op(power(S, op, e)(x, %d), power(S, op, e)(y, %d)))" n n n))
   in
   passed (powers "Abelian" 5) "Theorem";
   rejected (powers "Group" 2) ("the law does not hold for the structure " ^ triangle);
-  passed (power ^ "proof((S, op, e) => Monoid, sub(S, fn(x, =(power(S, op, e)(x, 3), op(x, op(x, x))))))") "Theorem";
-let pick = "pick => fn((x, y, n), (if(n(<, 3), x, y), if(n(>, 3), x, y), if(=(n(+, 2, 3), 7), x, y), if(=(n(*, 3), 6), x, y)))\n" in
-  passed (pick ^ "proof((S, op, e) => Monoid, sub(×(S, S), fn((x, y), =(pick(x, y, 2), (x, y, x, x)))))") "Theorem";
-  passed (pick ^ "proof((S, op, e) => Monoid, sub(×(S, S), fn((x, y), =(pick(x, y, 3), (y, y, y, y)))))") "Theorem";
+  passed (power ^ "proof((S, op, e): Monoid, sub(S, fn(x, =(power(S, op, e)(x, 3), op(x, op(x, x))))))") "Theorem";
+let pick = "pick: fn((x, y, n), (if(n(<, 3), x, y), if(n(>, 3), x, y), if(=(n(+, 2, 3), 7), x, y), if(=(n(*, 3), 6), x, y)))\n" in
+  passed (pick ^ "proof((S, op, e): Monoid, sub(×(S, S), fn((x, y), =(pick(x, y, 2), (x, y, x, x)))))") "Theorem";
+  passed (pick ^ "proof((S, op, e): Monoid, sub(×(S, S), fn((x, y), =(pick(x, y, 3), (y, y, y, y)))))") "Theorem";
   proves "Group" "on(Monoid, fn((S, op, e), true))(S, op, e)";
   proves "Monoid" (all "=(on(S, id)(op(x, y)), op(x, y))");
   open_ "Group" "sub(S, fn(x, sub(inter(S, fn(y, =(op(x, y), x))), {(e)})))"
 
 let all_rings () =
   let defs =
-    "NZ => fn((S, zero), diff(S, {(zero)}))\nminus => fn((S, add, zero, mul, one), inverse(S, add, zero))\n\
-     rec => fn((S, add, zero, mul, one), inverse(diff(S, {(zero)}), mul, one))\n\
-     two => fn(f, fn((p, q), (f(fst(p), fst(q)), f(snd(p), snd(q)))))\n"
+    "NZ: fn((S, zero), diff(S, {(zero)}))\nminus: fn((S, add, zero, mul, one), inverse(S, add, zero))\n\
+     rec: fn((S, add, zero, mul, one), inverse(diff(S, {(zero)}), mul, one))\n\
+     two: fn(f, fn((p, q), (f(fst(p), fst(q)), f(snd(p), snd(q)))))\n"
   in
-  let law t body = Printf.sprintf "%sproof((S, add, zero, mul, one) => %s, %s)" defs t body in
+  let law t body = Printf.sprintf "%sproof((S, add, zero, mul, one): %s, %s)" defs t body in
   let proves t body = passed (law t body) "Theorem" in
   let open_ t body = rejected (law t body) "this proof has a gap" in
   let no t body why = rejected (law t body) ("the law does not hold for the structure " ^ why) in
@@ -2773,7 +2773,7 @@ let all_rings () =
   proves "Ring" "Module((S, add, zero), (S, add, zero, mul, one), mul)";
   proves "Field"
     "VectorSpace((×(S, S), two(add), (zero, zero)), (S, add, zero, mul, one), fn((r, p), (mul(r, fst(p)), mul(r, snd(p)))))";
-  rejected "proof(x => VectorSpace, Module(x))" "this proof has a gap"
+  rejected "proof(x: VectorSpace, Module(x))" "this proof has a gap"
 
 let random_subtypes () =
   Random.init 5;
@@ -2838,7 +2838,7 @@ let recursive_types () =
   in
   let yes = ref 0 and no = ref 0 in
   for _ = 1 to 1_500 do
-    let src = String.concat "\n" (List.init 3 (fun i -> p "R%d => fn(x, %s)" i (body i 2))) in
+    let src = String.concat "\n" (List.init 3 (fun i -> p "R%d: fn(x, %s)" i (body i 2))) in
     let m = Value.new_module "." in
     List.iter
       (function
@@ -2919,9 +2919,9 @@ let laws () =
       p "%d proven, %d undecided" !proven !open_)
 
 (* The forms that do not evaluate all their arguments, written as functions. *)
-let own_forms = {|If  => fn((c, defer(a), defer(b)), get(map(true => a, false => b), c))
-And => fn((a, defer(b)), and(a, b))
-Or  => fn((a, defer(b)), or(a, b))
+let own_forms = {|If:  fn((c, defer(a), defer(b)), get(map(true: a, false: b), c))
+And: fn((a, defer(b)), and(a, b))
+Or:  fn((a, defer(b)), or(a, b))
 |}
 
 let with_own_forms src =
@@ -2950,55 +2950,55 @@ let deferred () =
   rejected "If(false, 1, 1 / 0)" "division by zero";
   rejected "If(true, 1)" "function fn((c, defer(a), defer(b)), ...) takes 3 argument(s), got 2";
   (* The condition is known in the branches, also through other functions. *)
-  passed "f => fn(x, If(x = 0, 0, 1 / x))\n(f(0), f(2))" "(0, 1/2)";
-  passed "f => fn(xs, If(xs = [], 0, head(xs)))\nf([3])" "3";
-  passed "f => fn(x, If(Or(x = 0, x = 1), 0, 1 / (x * (x - 1))))\nf(3)" "1/6";
-  passed "f => fn(x, And(x ≠ 0, (1 / x) > 2))\nf(0)" "false";
-  warned "f => fn(x, If(x = 1, 0, 1 / x))\nasync(read(\"in\"), fn(s, log(f(len(s)))))" "division by zero" "";
-  passed "unless => fn((c, defer(a), defer(b)), If(c, b, a))\nf => fn(x, unless(x = 0, 1 / x, 0))\nf(4)" "1/4";
+  passed "f: fn(x, If(x = 0, 0, 1 / x))\n(f(0), f(2))" "(0, 1/2)";
+  passed "f: fn(xs, If(xs = [], 0, head(xs)))\nf([3])" "3";
+  passed "f: fn(x, If(Or(x = 0, x = 1), 0, 1 / (x * (x - 1))))\nf(3)" "1/6";
+  passed "f: fn(x, And(x ≠ 0, (1 / x) > 2))\nf(0)" "false";
+  warned "f: fn(x, If(x = 1, 0, 1 / x))\nasync(read(\"in\"), fn(s, log(f(len(s)))))" "division by zero" "";
+  passed "unless: fn((c, defer(a), defer(b)), If(c, b, a))\nf: fn(x, unless(x = 0, 1 / x, 0))\nf(4)" "1/4";
   (* The names of the function and of its call do not mix. *)
-  passed "b => 7\nadd => fn((a, defer(x)), fn(b, (a + x) + b))\nf => fn((a, b), add(b, a * 10)(b))\nf(1, 2)" "14";
-  passed "k => 5\ng => fn(defer(x), let(k => 1, x + k))\nh => fn(k, g(k))\nh(3)" "4";
-  passed "g => fn(defer(x), let(a => b, b => 2, x + a))\nh => fn(a, g(a))\nh(3)" "5";
+  passed "b: 7\nadd: fn((a, defer(x)), fn(b, (a + x) + b))\nf: fn((a, b), add(b, a * 10)(b))\nf(1, 2)" "14";
+  passed "k: 5\ng: fn(defer(x), let(k: 1, x + k))\nh: fn(k, g(k))\nh(3)" "4";
+  passed "g: fn(defer(x), let(a: b, b: 2, x + a))\nh: fn(a, g(a))\nh(3)" "5";
   (* It is computed when its name is used, and that may be never. *)
-  passed "f => fn(defer(x), 5)\nf(1 / 0)" "5";
-  rejected "f => fn(defer(x), [x])\nlet(y => f(1 / 0), 5)" "division by zero";
-  passed "f => fn((c, defer(x)), if(c, x, f(true, x)))\nf(false, 3)" "3";
-  rejected "p => (true, 1, 1 / 0)\nIf(p)" "division by zero";
+  passed "f: fn(defer(x), 5)\nf(1 / 0)" "5";
+  rejected "f: fn(defer(x), [x])\nlet(y: f(1 / 0), 5)" "division by zero";
+  passed "f: fn((c, defer(x)), if(c, x, f(true, x)))\nf(false, 3)" "3";
+  rejected "p: (true, 1, 1 / 0)\nIf(p)" "division by zero";
   rejected "fn((c, a, b), If(c, a, b))(true, 1, 1 / 0)" "division by zero";
   passed "fn((c, a, defer(b)), If(c, a, b))(true, 1, 1 / 0)" "1";
   (* An operator that is claimed to be associative stops early as well. *)
-  let claims = "Bool => {true, false}\nclaim(Monoid(Bool, And, true))\nclaim(Monoid(Bool, Or, false))\n" in
+  let claims = "Bool: {true, false}\nclaim(Monoid(Bool, And, true))\nclaim(Monoid(Bool, Or, false))\n" in
   passed (claims ^ "(And(false, true, (1 / 0) = 1), false And true And ((1 / 0) = 1), And(), Or(true, false, (1 / 0) = 1))")
     "(false, false, true, true)";
   rejected (claims ^ "And(true, true, (1 / 0) = 1)") "division by zero";
   passed (claims ^ "fold(And, true, [true, false])") "false";
   (* Recursion *)
-  passed "f => fn(n, If(n = 0, 0, f(n - 1)))\nf(100)" "0";
-  passed "sum_to => fn(n, If(n = 0, 0, n + sum_to(n - 1)))\nsum_to(10)" "55";
-  passed "then => fn((a, defer(b)), effect(a, b))\ndown => fn(n, If(n = 0, ok(()), then(ok(()), down(n - 1))))\nasync(down(20), ok)" "";
+  passed "f: fn(n, If(n = 0, 0, f(n - 1)))\nf(100)" "0";
+  passed "sum_to: fn(n, If(n = 0, 0, n + sum_to(n - 1)))\nsum_to(10)" "55";
+  passed "then: fn((a, defer(b)), effect(a, b))\ndown: fn(n, If(n = 0, ok(()), then(ok(()), down(n - 1))))\nasync(down(20), ok)" "";
   (* Laws. What is not used may fail. *)
-  let bools = "Bool => {true, false}\nImplies => fn((p, defer(q)), If(p, q, true))\n" in
+  let bools = "Bool: {true, false}\nImplies: fn((p, defer(q)), If(p, q, true))\n" in
   List.iter
-    (fun law -> passed (bools ^ "proof((a => Bool, b => Bool, c => Bool), " ^ law ^ ")") "Theorem")
+    (fun law -> passed (bools ^ "proof((a: Bool, b: Bool, c: Bool), " ^ law ^ ")") "Theorem")
     [ "And(a, b) = and(a, b)"; "And(a, b) = And(b, a)"; "Or(a, b) = or(b, a)"; "Implies(a, b) = or(not(a), b)";
       "Implies(a, Implies(b, c)) = Implies(And(a, b), c)"; "If(a, b, c) = if(a, b, c)" ];
   List.iter
-    (fun law -> passed (bools ^ "proof(x => Number, " ^ law ^ ")") "Theorem")
+    (fun law -> passed (bools ^ "proof(x: Number, " ^ law ^ ")") "Theorem")
     [ "Or(x = 0, (x / x) = 1)"; "If(x = 0, true, (x * (1 / x)) = 1)"; "Implies(x > 1, x > 0)"; "Or(true, (1 / x) = 1)" ];
-  rejected (bools ^ "proof(x => Number, Implies(x > 0, x > 1))") "the law does not hold for";
-  rejected "P => fn(x, (1 / x) = 1)\nproof(x => Number, Or(P(x), true))" "this proof has a gap";
-  passed "P => fn(x, (1 / x) = 1)\nproof(x => Number, Or(true, P(x)))" "Theorem";
-  let natural = "Natural => fn(n, Integer(n) and (n > -1))\nsum_to => fn(n, If(n = 0, 0, n + sum_to(n - 1)))\n" in
-  passed (natural ^ "proof(n => Natural, (2 * sum_to(n)) = (n * (n + 1)))") "Theorem";
-  rejected (natural ^ "proof(n => Natural, (3 * sum_to(n)) = (n * (n + 1)))") "the law does not hold for Number 1";
+  rejected (bools ^ "proof(x: Number, Implies(x > 0, x > 1))") "the law does not hold for";
+  rejected "P: fn(x, (1 / x) = 1)\nproof(x: Number, Or(P(x), true))" "this proof has a gap";
+  passed "P: fn(x, (1 / x) = 1)\nproof(x: Number, Or(true, P(x)))" "Theorem";
+  let natural = "Natural: fn(n, Integer(n) and (n > -1))\nsum_to: fn(n, If(n = 0, 0, n + sum_to(n - 1)))\n" in
+  passed (natural ^ "proof(n: Natural, (2 * sum_to(n)) = (n * (n + 1)))") "Theorem";
+  rejected (natural ^ "proof(n: Natural, (3 * sum_to(n)) = (n * (n + 1)))") "the law does not hold for Number 1";
   (* Such a function gives a value where another one fails, so they differ. *)
   passed "And = And" "true";
-  let types = "T => fn(defer(a), true)\nU => fn(a, true)\n" in
+  let types = "T: fn(defer(a), true)\nU: fn(a, true)\n" in
   List.iter (fun q -> rejected (types ^ q) "cannot decide whether two functions are equal") [ "T = U"; "U = T" ];
   passed (types ^ "(sub(T, U), sub(U, T), T(1 / 0))") "(true, true, true)";
   rejected "fn(defer(1), 2)" "`fn` expects a name";
-  rejected "let(defer(x) => 1, x)" "`let` expects a name"
+  rejected "let(defer(x): 1, x)" "`let` expects a name"
 
 (* Mostly well-typed random programs, with functions, recursion and a file
    whose content the checker does not know. *)
@@ -3111,12 +3111,12 @@ let random ?(library = false) ?(own = false) ?(part = (1, 1)) times () =
     let src =
       if library then begin
         let text =
-          p "%s\nn => 2\ns => \"xyz\"\nf => fn(n, %s)\ng => fn((h, n), %s)\nlater => fn((h, n), cat([n], defer(later(h, h(n)))))"
+          p "%s\nn: 2\ns: \"xyz\"\nf: fn(n, %s)\ng: fn((h, n), %s)\nlater: fn((h, n), cat([n], defer(later(h, h(n)))))"
             prelude (num 2 [| "n" |]) (num 1 [| "h(n)"; "n"; "h(f(n))" |])
         in
         if mine then Out_channel.with_open_bin lib (fun oc -> output_string oc (library_of text));
         let own = [| "n"; "f(n)"; "f(0)"; p "g(fn(v, %s), n)" (num 1 [| "v"; "f(v)" |]); "g(f, n)"; "head(tail(later(f, n)))" |] in
-        p "%s\nm => %s\nasync(read(\"in\"), fn(s, async(ok(%s), fn(m, effect(log(%s), log(%s))))))"
+        p "%s\nm: %s\nasync(read(\"in\"), fn(s, async(ok(%s), fn(m, effect(log(%s), log(%s))))))"
           (if mine then taking lib else "")
           (if Random.int 3 = 0 then num 1 own else "3")
           (num 1 (Array.append own [| "m"; "f(m)"; "f(len(s))" |]))
@@ -3124,7 +3124,7 @@ let random ?(library = false) ?(own = false) ?(part = (1, 1)) times () =
           (any 1 (Array.append own [| "f(m)" |]))
       end
       else
-      p "%s\nn => 2\ns => \"xyz\"\nm => %s\nf => fn(n, %s)\nasync(read(\"in\"), fn(s, async(ok(%s), fn(m, effect(log(%s), log(%s))))))"
+      p "%s\nn: 2\ns: \"xyz\"\nm: %s\nf: fn(n, %s)\nasync(read(\"in\"), fn(s, async(ok(%s), fn(m, effect(log(%s), log(%s))))))"
         prelude
         (if Random.int 3 = 0 then num 2 [| "n" |] else "3")
         (num 2 [| "n" |]) (num 2 vars) (num 3 vars) (any 2 vars)
@@ -3215,7 +3215,7 @@ let endings () =
   for _ = 1 to 300 do
     let size () = pick [| "len(s)"; "len(s)"; "3"; "60"; "len(s)(+, 1)" |] in
     let src =
-      p "f => fn((a, b, xs), %s)\ng => fn((a, b, xs), %s)\nasync(read(\"in\"), fn(s, log([f(%s, %s, s), 1(+, true)])))"
+      p "f: fn((a, b, xs), %s)\ng: fn((a, b, xs), %s)\nasync(read(\"in\"), fn(s, log([f(%s, %s, s), 1(+, true)])))"
         (body (1 + Random.int 3)) (body (1 + Random.int 2)) (size ()) (size ())
     in
     let run n = within 2. (fun () -> both ~files:[ ("in", String.make n 'x') ] src) in
@@ -3243,10 +3243,10 @@ let sessions () =
     let got = match v with Rejected _ -> "rejected" | Warned _ -> "warned" | Passed -> "passed" in
     check ("session: " ^ src) (got = want) (fun () -> shown v)
   in
-  step "x => 1" "passed";
-  step "y => x(+, true)" "rejected";
-  step "y => x(+, 1)" "passed";
-  step "f => fn(a, a(+, y))" "passed";
+  step "x: 1" "passed";
+  step "y: x(+, true)" "rejected";
+  step "y: x(+, 1)" "passed";
+  step "f: fn(a, a(+, y))" "passed";
   step "f(true)" "rejected";
   step "claim(=(f(1), 3))" "passed";
   step "claim(=(f(1), 4))" "rejected";
@@ -3254,12 +3254,12 @@ let sessions () =
   step {|async(read("in"), fn(s, s(+, 1)))|} "warned";
   let lib = Filename.temp_file "axm" ".axm" in
   let oc = open_out_bin lib in
-  output_string oc (library_of "two => 2\nlen => fn(_, 7)\nhalf => fn(n, 1(/, n))");
+  output_string oc (library_of "two: 2\nlen: fn(_, 7)\nhalf: fn(n, 1(/, n))");
   close_out oc;
-  let import names = Printf.sprintf "import(\"%s\" => L(%s))\n" lib names in
+  let import names = Printf.sprintf "import(\"%s\": L(%s))\n" lib names in
   passed (import "len" ^ "len([])") "7";
   passed (import "two" ^ "len([])") "0";
-  passed (import "two" ^ "len => L(\"len\")\nlen([])") "7";
+  passed (import "two" ^ "len: L(\"len\")\nlen([])") "7";
   rejected (import "half" ^ "half(0)") "division by zero";
   warned (import "half" ^ "async(read(\"in\"), fn(s, log(half(len(s)))))") "division by zero is possible" "";
   (* A warning about a library comes once for each call. *)
@@ -3269,11 +3269,11 @@ let sessions () =
   (* One of three functions, two of which fail: each at its own call. *)
   let picked, _, _ =
     let oc = open_out_bin lib in
-    output_string oc (library_of "two => 2\nlen => fn(_, 7)\nhalf => fn(n, 1(/, n))\npick => fn((h, n), h(n))");
+    output_string oc (library_of "two: 2\nlen: fn(_, 7)\nhalf: fn(n, 1(/, n))\npick: fn((h, n), h(n))");
     close_out oc;
     both (import "half, pick" ^ "async(read(\"in\"), fn(s, log(show(pick(if(len(s)(<, 3), fn(v, succ(true)), if(len(s)(<, 5), half, id)), 0)))))")
   in
-  let place = Some { Ast.file = Interp.shown lib; line = 4; col = 15 } in
+  let place = Some { Ast.file = Interp.shown lib; line = 4; col = 13 } in
   check "a warning for each call to a library"
     (match v with
      | Warned [ a; b ] -> a.pos.line = 3 && b.pos.line = 3 && a.pos <> b.pos && a.inside = place && b.inside = place
@@ -3292,7 +3292,7 @@ let sessions () =
     check ("session: " ^ src) (got = want) (fun () -> got)
   in
   step "L" "rejected";
-  step (import "two" ^ "two => 3") "rejected";
+  step (import "two" ^ "two: 3") "rejected";
   (* The bindings of that input are gone. *)
   step "L" "rejected";
   step (import "two, len") "passed";
@@ -3302,16 +3302,16 @@ let sessions () =
 
 (* Loops of more steps than the checker follows one by one. *)
 let library =
-  {|max      => fn((x, y), if(x(>, y), x, y))
-reverse  => fn(xs, fold(fn((done, x), cat([x], done)), [], xs))
-foldr    => fn((f, e, xs), fold(fn((acc, x), f(x, acc)), e, reverse(xs)))
-all      => fn((p, xs), fold(and, true, lmap(p, xs)))
-any      => fn((p, xs), fold(or, false, lmap(p, xs)))
-range    => fn((a, b), if(a(>, b), [], cat([a], defer(range(a(+, 1), b)))))
-iterate  => fn((f, x), cat([x], defer(iterate(f, f(x)))))
-fst      => fn((x, _), x)
-zip      => fn((xs, ys), if(or(=(xs, []), =(ys, [])), [], cat([(head(xs), head(ys))], defer(zip(tail(xs), tail(ys))))))
-take_while => fn((p, xs), if(=(xs, []), [], let((x, head(xs)), if(p(x), cat([x], defer(take_while(p, tail(xs)))), []))))
+  {|max:      fn((x, y), if(x(>, y), x, y))
+reverse:  fn(xs, fold(fn((done, x), cat([x], done)), [], xs))
+foldr:    fn((f, e, xs), fold(fn((acc, x), f(x, acc)), e, reverse(xs)))
+all:      fn((p, xs), fold(and, true, lmap(p, xs)))
+any:      fn((p, xs), fold(or, false, lmap(p, xs)))
+range:    fn((a, b), if(a(>, b), [], cat([a], defer(range(a(+, 1), b)))))
+iterate:  fn((f, x), cat([x], defer(iterate(f, f(x)))))
+fst:      fn((x, _), x)
+zip:      fn((xs, ys), if(or(=(xs, []), =(ys, [])), [], cat([(head(xs), head(ys))], defer(zip(tail(xs), tail(ys))))))
+take_while: fn((p, xs), if(=(xs, []), [], let((x, head(xs)), if(p(x), cat([x], defer(take_while(p, tail(xs)))), []))))
 |}
 
 let long_loops () =
@@ -3349,28 +3349,28 @@ let long_loops () =
   fails "all(fn(x, x(<, 9)), cat(reverse(range(1, 3000)), [true]))" "`<` is not defined for Boolean true";
   rejected "len(lmap(succ, cat(range(1, 300), [true])))" "`succ` expects Number, got Boolean true";
   (* Recursion *)
-  let steps = "steps => fn(n, if(=(n, 1), 0, 1(+, steps(if(=(mod(n, 2), 0), n(/, 2), n(*, 3)(+, 1))))))\n" in
+  let steps = "steps: fn(n, if(=(n, 1), 0, 1(+, steps(if(=(mod(n, 2), 0), n(/, 2), n(*, 3)(+, 1))))))\n" in
   passed (steps ^ "fold(max, 0, lmap(steps, range(1, 1000)))") "178";
-  fails "f => fn(n, if(=(n, 0), 1(/, 0), f(pred(n))))\nf(100)" "division by zero";
+  fails "f: fn(n, if(=(n, 0), 1(/, 0), f(pred(n))))\nf(100)" "division by zero";
   (* Effects *)
-  let loop last step = Printf.sprintf "loop => fn(n, if(=(n, 0), %s, effect(%s, defer(loop(pred(n))))))\n" last step in
+  let loop last step = Printf.sprintf "loop: fn(n, if(=(n, 0), %s, effect(%s, defer(loop(pred(n))))))\n" last step in
   passed (loop "ok(())" "log(show(n))" ^ "loop(1000)") "";
   passed (loop "ok(())" "ok(1(/, n))" ^ "loop(1000)") "";
   passed (loop "ok(())" "log(show(n))" ^ {|async(read("in"), fn(s, loop(len(s))))|}) "";
-  passed "loop => fn(n, if(=(n, 0), ok(()), async(ok(n), fn(x, loop(pred(x))))))\nloop(1000)" "";
+  passed "loop: fn(n, if(=(n, 0), ok(()), async(ok(n), fn(x, loop(pred(x))))))\nloop(1000)" "";
   passed (loop "ok(5)" "ok(())" ^ {|async(loop(1000), fn(x, log(show(1(/, x)))))|}) "";
   fails (loop "ok(0)" "ok(())" ^ {|async(loop(1000), fn(x, log(show(1(/, x)))))|}) "division by zero";
   fails (loop "log(show(1(/, 0)))" "log(show(n))" ^ "loop(1000)") "division by zero";
   fails (loop "ok(())" "log(show(1(/, n(-, 5))))" ^ "loop(1000)") "division by zero";
   (* The 0 gets to the first argument after three rounds. *)
   fails
-    ("loop => fn((n, a, b, c), if(=(n, 0), ok(()), effect(ok(1(/, a)), defer(loop(pred(n), b, c, if(=(n, 500), 0, 1))))))\n"
+    ("loop: fn((n, a, b, c), if(=(n, 0), ok(()), effect(ok(1(/, a)), defer(loop(pred(n), b, c, if(=(n, 500), 0, 1))))))\n"
      ^ "loop(1000, 1, 1, 1)")
     "division by zero";
   (* An error right where the checker stops following each step. *)
   List.iter
     (fun n ->
-      fails (Printf.sprintf "f => fn(n, if(=(n, %d), 1(/, 0), cat([n], defer(f(succ(n))))))\nlen(f(0))" n)
+      fails (Printf.sprintf "f: fn(n, if(=(n, %d), 1(/, 0), cat([n], defer(f(succ(n))))))\nlen(f(0))" n)
         "division by zero")
     [ 1999; 2000; 2001; 2002; 2003 ];
   for n = 97 to 103 do
@@ -3428,14 +3428,14 @@ let subgroups () =
   let library = Filename.concat (Sys.getcwd ()) "../examples/lib/group" in
   let defs =
     taking library ^ "\n"
-    ^ {|Z6      => {0, 1, 2, 3, 4, 5}
-plus6   => fn((x, y), mod(x(+, y), 6))
-at      => fn((p, i), let(((a, b, c), p), get(map((0, a), (1, b), (2, c)), i)))
-after   => fn((p, q), let(((a, b, c), q), (at(p, a), at(p, b), at(p, c))))
-still   => (0, 1, 2)
-Turns   => {(0, 1, 2), (1, 2, 0), (2, 0, 1)}
-Flip    => {(0, 1, 2), (1, 0, 2)}
-S3      => union(Turns, {(1, 0, 2), (0, 2, 1), (2, 1, 0)})
+    ^ {|Z6:      {0, 1, 2, 3, 4, 5}
+plus6:   fn((x, y), mod(x(+, y), 6))
+at:      fn((p, i), let(((a, b, c), p), get(map((0, a), (1, b), (2, c)), i)))
+after:   fn((p, q), let(((a, b, c), q), (at(p, a), at(p, b), at(p, c))))
+still:   (0, 1, 2)
+Turns:   {(0, 1, 2), (1, 2, 0), (2, 0, 1)}
+Flip:    {(0, 1, 2), (1, 0, 2)}
+S3:      union(Turns, {(1, 0, 2), (0, 2, 1), (2, 1, 0)})
 |}
   in
   let is src want = passed (defs ^ src) want in
@@ -3475,10 +3475,10 @@ S3      => union(Turns, {(1, 0, 2), (0, 2, 1), (2, 1, 0)})
 let alphabets () =
   let library name = Filename.concat (Sys.getcwd ()) ("../examples/lib/" ^ name) in
   let defs =
-    Printf.sprintf "%s\nimport(\"%s\" => Groups(Action))\n" (taking (library "alphabet")) (library "group")
-    ^ {|act   => fn(move, fn((n, c), move(c, n)))
-abc   => rotate("abc")
-Upto  => fn(n, fn(k, and(Integer(k), not(k(<, 0)), k(<, n))))
+    Printf.sprintf "%s\nimport(\"%s\": Groups(Action))\n" (taking (library "alphabet")) (library "group")
+    ^ {|act:   fn(move, fn((n, c), move(c, n)))
+abc:   rotate("abc")
+Upto:  fn(n, fn(k, and(Integer(k), not(k(<, 0)), k(<, n))))
 |}
   in
   let is src want = passed (defs ^ src) want in
@@ -3523,7 +3523,7 @@ Upto  => fn(n, fn(k, and(Integer(k), not(k(<, 0)), k(<, n))))
   is "and(sub(Places(digits), Upto(10)), sub(Upto(10), Places(digits)))" "true";
   is "sub(Places(lowercase), Upto(26))" "true";
   (* Not decided: every whole number on the letters themselves *)
-  rejected (defs ^ "proof((c => Letters(\"abc\"), n => Integer), =(abc(c, n), abc(c, n(+, 3))))") "this proof has a gap"
+  rejected (defs ^ "proof((c: Letters(\"abc\"), n: Integer), =(abc(c, n), abc(c, n(+, 3))))") "this proof has a gap"
 
 let metrics () =
   let library = Filename.concat (Sys.getcwd ()) "../examples/lib/metric" in
@@ -3559,11 +3559,11 @@ let metrics () =
   no "ball(Number, number_distance)(5, -1)" "is not in the domain";
   (* In a graph. Inf is a distance too, but the way back has to be as long. *)
   let graphs =
-    "V => [1, 2, 3, 4]\nS => {1, 2, 3, 4}\n\
-     path => fn((u, v), =(abs(u(-, v)), 1))\n\
-     pairs => fn((u, v), and(path(u, v), ≠(u(+, v), 5)))\n\
-     arrow => fn((u, v), =(v, u(+, 1)))\n\
-     Inf => map((\"inf\", ()))\n"
+    "V: [1, 2, 3, 4]\nS: {1, 2, 3, 4}\n\
+     path: fn((u, v), =(abs(u(-, v)), 1))\n\
+     pairs: fn((u, v), and(path(u, v), ≠(u(+, v), 5)))\n\
+     arrow: fn((u, v), =(v, u(+, 1)))\n\
+     Inf: map((\"inf\", ()))\n"
   in
   is (graphs ^ "[graph_distance(V, path)(1, 4), graph_distance(V, pairs)(1, 2), graph_distance(V, path)(3, 3)]") "[3, 1, 0]";
   is (graphs ^ "=(graph_distance(V, pairs)(1, 3), Inf)") "true";
@@ -3578,13 +3578,13 @@ let metrics () =
   (* For all texts of one length, and for every length at once *)
   is "nearest(Word(Char, 3), hamming)(\"cat\", [\"dog\", \"cot\"])" "map((\"just\", \"cot\"))";
   is "Metric(Word(Char, 5), hamming)" "true";
-  let every_length metric = "proof(n => fn(n, and(Integer(n), not(n < 0))), Metric(Word(" ^ metric ^ "))" in
+  let every_length metric = "proof(n: fn(n, and(Integer(n), not(n < 0))), Metric(Word(" ^ metric ^ "))" in
   is (every_length "Char, n), hamming") "Theorem";
   is (every_length "Number, n), hamming") "Theorem";
   no (every_length "Number, n), fn((x, y), hamming(x, y) + 1)") "the law does not hold for Number 0";
-  is "proof(_ => {0}, Metric(Word(Char, 1), hamming))" "Theorem";
-  is "proof(_ => {0, 1, 2, 3}, Metric(Word(Char, 1), hamming))" "Theorem";
-  is "proof(_ => {0}, Metric(Word({'a', 'b'}, 2), hamming))" "Theorem"
+  is "proof(_: {0}, Metric(Word(Char, 1), hamming))" "Theorem";
+  is "proof(_: {0, 1, 2, 3}, Metric(Word(Char, 1), hamming))" "Theorem";
+  is "proof(_: {0}, Metric(Word({'a', 'b'}, 2), hamming))" "Theorem"
 
 (* Laws about sums of squares, and about inverses. *)
 let squares () =
@@ -3711,14 +3711,14 @@ let hypercomplex () =
   rejected (import ^ "claim(Field(ring(double(4)(real))))") "there is no inverse of the multiplication for";
   rejected (import ^ "claim(Field(ring(quaternion)))") "the multiplication is not commutative for";
   List.iter
-    (fun a -> passed (import ^ p "proof(x => diff(members(%s), {(embed(%s)(0))}), ≠(norm_of(%s)(x), 0))" a a a) "Theorem")
+    (fun a -> passed (import ^ p "proof(x: diff(members(%s), {(embed(%s)(0))}), ≠(norm_of(%s)(x), 0))" a a a) "Theorem")
     [ "complex"; "quaternion"; "octonion" ];
   passed (import ^ "[Field(ring(dual)), Field(ring(split_complex))]") "[false, false]";
   (* The named operations are folds, and the octonions have none. *)
-  let units = "i => ((0, 1), (0, 0))\nj => ((0, 0), (1, 0))\nk => ((0, 0), (0, 1))\n" in
+  let units = "i: ((0, 1), (0, 0))\nj: ((0, 0), (1, 0))\nk: ((0, 0), (0, 1))\n" in
   passed (import ^ units ^ "[quaternion_mul(i, j, k), quaternion_mul()]") "[((-1, 0), (0, 0)), ((1, 0), (0, 0))]";
   passed (import ^ "complex_mul((0, 1), (0, 1), (0, 1))") "(0, -1)";
-  rejected (import ^ units ^ "o => (i, j)\ntimes(octonion)(o, o, o)") "takes 2 argument(s), got 3";
+  rejected (import ^ units ^ "o: (i, j)\ntimes(octonion)(o, o, o)") "takes 2 argument(s), got 3";
   (* A number without an inverse. *)
   passed (import ^ "=([reciprocal(dual)((0, 1)), reciprocal(split_complex)((1, 1)), reciprocal(complex)((0, 0))], [nothing, nothing, nothing])")
     "true";
@@ -3731,26 +3731,26 @@ let derivatives () =
   let import = taking (lib "derivative") ^ "\n" in
   let defs =
     import
-    ^ "cube => fn((S, add, zero, mul, one), fn(x, mul(x, mul(x, x))))\n\
-       rec => fn((S, add, zero, mul, one, inv), inv)\n"
+    ^ "cube: fn((S, add, zero, mul, one), fn(x, mul(x, mul(x, x))))\n\
+       rec: fn((S, add, zero, mul, one, inv), inv)\n"
   in
   let holds src = passed (defs ^ src) "Theorem" and wrong src = rejected (defs ^ src) "the law does not hold for" in
   passed (defs ^ "[Ring(dual(numbers)), Ring(dual(dual(numbers)))]") "[true, true]";
   passed (defs ^ "Field(dual(numbers))") "false";
-  holds "proof(R => Ring, Ring(dual(R)))";
-  wrong "proof(R => Field, Field(dual(R)))";
-  holds "proof(x => Number, =(derivative(cube)(numbers)(x), 3(*, x)(*, x)))";
-  wrong "proof(x => Number, =(derivative(cube)(numbers)(x), 2(*, x)(*, x)))";
-  holds "proof(x => Number, =(derivative(derivative(cube))(numbers)(x), 6(*, x)))";
+  holds "proof(R: Ring, Ring(dual(R)))";
+  wrong "proof(R: Field, Field(dual(R)))";
+  holds "proof(x: Number, =(derivative(cube)(numbers)(x), 3(*, x)(*, x)))";
+  wrong "proof(x: Number, =(derivative(cube)(numbers)(x), 2(*, x)(*, x)))";
+  holds "proof(x: Number, =(derivative(derivative(cube))(numbers)(x), 6(*, x)))";
   let in_ring rhs =
-    "proof((S, add, zero, mul, one) => Ring, sub(S, fn(x, =(derivative(cube)(S, add, zero, mul, one)(x), "
+    "proof((S, add, zero, mul, one): Ring, sub(S, fn(x, =(derivative(cube)(S, add, zero, mul, one)(x), "
     ^ rhs ^ "))))"
   in
   holds (in_ring "add(mul(x, x), add(mul(x, x), mul(x, x)))");
   wrong (in_ring "add(mul(x, x), mul(x, x))");
   (* (1/x)' x² = c, in every field: c is -1, and not 1 *)
   let in_field sum =
-    "proof((S, add, zero, mul, one) => Field, sub(diff(S, {(zero)}), fn(x, =(add(mul(\
+    "proof((S, add, zero, mul, one): Field, sub(diff(S, {(zero)}), fn(x, =(add(mul(\
      rational_derivative(rec)(with_inverse(S, add, zero, mul, one))(x), mul(x, x)), one), "
     ^ sum ^ "))))"
   in
@@ -3761,9 +3761,9 @@ let derivatives () =
   rejected (defs ^ "newton(cube)(0)") "division by zero";
   (* The same ring as the dual numbers of hypercomplex.axm. *)
   holds
-    (Printf.sprintf "import(\"%s\" => H)\n" (lib "hypercomplex")
-    ^ "(T, p, z, m, e) => dual(numbers)\n\
-       proof((x => T, y => T), and(=(H(\"plus\")(H(\"dual\"))(x, y), p(x, y)), =(H(\"times\")(H(\"dual\"))(x, y), m(x, y))))")
+    (Printf.sprintf "import(\"%s\": H)\n" (lib "hypercomplex")
+    ^ "(T, p, z, m, e): dual(numbers)\n\
+       proof((x: T, y: T), and(=(H(\"plus\")(H(\"dual\"))(x, y), p(x, y)), =(H(\"times\")(H(\"dual\"))(x, y), m(x, y))))")
 
 (* examples/lib/geometry.axm *)
 let geometry () =
@@ -3833,78 +3833,78 @@ let geometry () =
   in
   holds "×(Direction, Point, Point, Point)" (areas "turn(w)" "id");
   holds "×(Line, Point, Point, Point)" (areas "mirror(w)" "neg");
-  wrong three "fn((p, q, r), let(m => mirror((0, 1, 0)), area(m(p), m(q), m(r)) = area(p, q, r)))"
+  wrong three "fn((p, q, r), let(m: mirror((0, 1, 0)), area(m(p), m(q), m(r)) = area(p, q, r)))"
 
 (* Laws about every function of a type that is not finite *)
 let every_function () =
   let holds given claim = passed (Printf.sprintf "proof((%s), %s)" given claim) "Theorem" in
   let wrong ?(why = "the law does not hold for") given claim = rejected (Printf.sprintf "proof((%s), %s)" given claim) why in
   let gap = wrong ~why:"this proof has a gap" in
-  let f = "f => functions(Number, Number)" and g = "g => functions(Number, Number)" and xs = "xs => List(Number)" in
+  let f = "f: functions(Number, Number)" and g = "g: functions(Number, Number)" and xs = "xs: List(Number)" in
   let all = String.concat ", " in
-  holds (all [ f; "x => Number" ]) "f(x) = f(x)";
-  holds (all [ f; g; "x => Number" ]) "(f(x) + g(x)) = (g(x) + f(x))";
-  holds (all [ f; "x => Number"; "y => Number"; "x = y" ]) "f(x) = f(y)";
-  holds (all [ f; "x => Number" ]) "f(x + x) = f(2 * x)";
-  holds (all [ f; "x => Number"; "f(x) > 1" ]) "f(x) > 0";
+  holds (all [ f; "x: Number" ]) "f(x) = f(x)";
+  holds (all [ f; g; "x: Number" ]) "(f(x) + g(x)) = (g(x) + f(x))";
+  holds (all [ f; "x: Number"; "y: Number"; "x = y" ]) "f(x) = f(y)";
+  holds (all [ f; "x: Number" ]) "f(x + x) = f(2 * x)";
+  holds (all [ f; "x: Number"; "f(x) > 1" ]) "f(x) > 0";
   (* What the result is, also if it is a pair, a list or another function *)
-  holds "f => functions(Number, Integer), x => Number" "Integer(f(x))";
-  holds "f => functions(Number, {1, 2}), x => Number" "f(x) > 0";
-  holds "f => functions(Number, ×(Number, Number)), x => Number" "f(x) = (fst(f(x)), snd(f(x)))";
-  holds "f => functions(Number, List(Number)), x => Number" "len(f(x) ++ f(x)) = (2 * len(f(x)))";
-  holds "f => functions(Number, functions(Number, Number)), x => Number" "f(x)(x) = f(x)(x + 0)";
-  holds "f => functions(×(Number, Number), Number), x => Number, y => Number" "f(x, y) = f(x, y + 0)";
+  holds "f: functions(Number, Integer), x: Number" "Integer(f(x))";
+  holds "f: functions(Number, {1, 2}), x: Number" "f(x) > 0";
+  holds "f: functions(Number, ×(Number, Number)), x: Number" "f(x) = (fst(f(x)), snd(f(x)))";
+  holds "f: functions(Number, List(Number)), x: Number" "len(f(x) ++ f(x)) = (2 * len(f(x)))";
+  holds "f: functions(Number, functions(Number, Number)), x: Number" "f(x)(x) = f(x)(x + 0)";
+  holds "f: functions(×(Number, Number), Number), x: Number, y: Number" "f(x, y) = f(x, y + 0)";
   (* Lists, where induction goes on with the same function *)
   holds (all [ f; xs ]) "len(lmap(f, xs)) = len(xs)";
-  holds (all [ f; xs; "ys => List(Number)" ]) "lmap(f, xs ++ ys) = (lmap(f, xs) ++ lmap(f, ys))";
+  holds (all [ f; xs; "ys: List(Number)" ]) "lmap(f, xs ++ ys) = (lmap(f, xs) ++ lmap(f, ys))";
   holds (all [ f; g; xs ]) "lmap(f, lmap(g, xs)) = lmap(fn(x, f(g(x))), xs)";
-  holds (all [ "p => functions(Number, {true, false})"; xs ]) "not(len(xs) < len(filter(p, xs)))";
+  holds (all [ "p: functions(Number, {true, false})"; xs ]) "not(len(xs) < len(filter(p, xs)))";
   passed
-    "let(map2 => fn((f, xs), if(xs = [], [], [f(head(xs))] ++ map2(f, tail(xs)))), \
-     proof((f => functions(Number, Number), xs => List(Number)), map2(f, xs) = lmap(f, xs)))"
+    "let(map2: fn((f, xs), if(xs = [], [], [f(head(xs))] ++ map2(f, tail(xs)))), \
+     proof((f: functions(Number, Number), xs: List(Number)), map2(f, xs) = lmap(f, xs)))"
     "Theorem";
   (* Two functions, or two values, that may be different *)
-  wrong (all [ f; g; "x => Number" ]) "f(x) = g(x)";
-  wrong (all [ f; g; "x => Number" ]) "f(g(x)) = g(f(x))";
-  wrong (all [ f; "x => Number"; "y => Number"; "x < y" ]) "f(x) < f(y)";
-  gap (all [ f; "x => Number" ]) "f(x) = f(x + 1)";
-  gap (all [ f; "x => Number"; "y => Number" ]) "f(x) = f(y)";
-  gap "f => functions(×(Number, Number), Number), x => Number, y => Number" "f(x, y) = f(y, x)";
+  wrong (all [ f; g; "x: Number" ]) "f(x) = g(x)";
+  wrong (all [ f; g; "x: Number" ]) "f(g(x)) = g(f(x))";
+  wrong (all [ f; "x: Number"; "y: Number"; "x < y" ]) "f(x) < f(y)";
+  gap (all [ f; "x: Number" ]) "f(x) = f(x + 1)";
+  gap (all [ f; "x: Number"; "y: Number" ]) "f(x) = f(y)";
+  gap "f: functions(×(Number, Number), Number), x: Number, y: Number" "f(x, y) = f(y, x)";
   wrong (all [ f; g; xs ]) "lmap(f, lmap(g, xs)) = lmap(g, lmap(f, xs))";
   (* Nothing is known where the function need not have a value. *)
-  gap "f => functions(Integer, Number), x => Number" "f(x) = f(x)";
-  gap "f => functions(diff(Number, {0}), Number), x => Number" "f(x) = f(x)";
-  holds "f => functions(diff(Number, {0}), Number), x => Number, x ≠ 0" "f(x) = f(x)"
+  gap "f: functions(Integer, Number), x: Number" "f(x) = f(x)";
+  gap "f: functions(diff(Number, {0}), Number), x: Number" "f(x) = f(x)";
+  holds "f: functions(diff(Number, {0}), Number), x: Number, x ≠ 0" "f(x) = f(x)"
 
 (* Laws in which another law is about all values, sub(T, p), as a condition or as
    what is proven. *)
 let every_value () =
   let defs =
-    "Accuracy => fn(e, and(Number(e), e > 0)), Approx => functions(Accuracy, Number), \
-     near => fn(e, fn((a, x), and(not(e < (a - x)), not(e < (x - a))))), \
-     same => fn((x, y), sub(×(Accuracy, Accuracy), fn((d, e), near(d + e)(x(d), y(e))))), \
-     Regular => fn(x, and(Approx(x), same(x, x))), rational => fn(q, fn(e, q)), \
-     add => fn((x, y), fn(e, x(e / 2) + y(e / 2))), \
-     Positive => fn(f, sub(Accuracy, fn(e, f(e) > 0))), "
+    "Accuracy: fn(e, and(Number(e), e > 0)), Approx: functions(Accuracy, Number), \
+     near: fn(e, fn((a, x), and(not(e < (a - x)), not(e < (x - a))))), \
+     same: fn((x, y), sub(×(Accuracy, Accuracy), fn((d, e), near(d + e)(x(d), y(e))))), \
+     Regular: fn(x, and(Approx(x), same(x, x))), rational: fn(q, fn(e, q)), \
+     add: fn((x, y), fn(e, x(e / 2) + y(e / 2))), \
+     Positive: fn(f, sub(Accuracy, fn(e, f(e) > 0))), "
   in
   let law given claim = Printf.sprintf "let(%sproof((%s), %s))" defs given claim in
   let holds given claim = passed (law given claim) "Theorem" in
   let wrong given claim = rejected (law given claim) "the law does not hold for" in
   let gap given claim = rejected (law given claim) "this proof has a gap" in
-  let x = "x => Approx" and xy = "x => Approx, y => Approx" and regular = "x => Regular, y => Regular" in
+  let x = "x: Approx" and xy = "x: Approx, y: Approx" and regular = "x: Regular, y: Regular" in
   (* The condition is used for one value *)
   holds (x ^ ", Positive(x)") "x(1) > 0";
-  holds (x ^ ", d => Accuracy, Positive(x)") "Positive(fn(e, x(e / 2) + x(e + d)))";
-  holds (xy ^ ", d => Accuracy, same(x, y)") "near(2 * d)(x(d), y(d))";
-  gap (xy ^ ", d => Accuracy, same(x, y)") "near(d)(x(d), y(d))";
-  gap (xy ^ ", d => Accuracy, same(x, y)") "x(d) = y(d)";
+  holds (x ^ ", d: Accuracy, Positive(x)") "Positive(fn(e, x(e / 2) + x(e + d)))";
+  holds (xy ^ ", d: Accuracy, same(x, y)") "near(2 * d)(x(d), y(d))";
+  gap (xy ^ ", d: Accuracy, same(x, y)") "near(d)(x(d), y(d))";
+  gap (xy ^ ", d: Accuracy, same(x, y)") "x(d) = y(d)";
   wrong (x ^ ", Positive(x)") "x(1) > 1";
   wrong x "Positive(x)";
   (* and for a value that shows that two others are apart *)
   holds (xy ^ ", same(x, y)") "same(y, x)";
-  holds (xy ^ ", z => Approx, same(x, y), same(y, z)") "same(x, z)";
-  holds "q => Number, r => Number, same(rational(q), rational(r))" "not(q < r)";
-  wrong (xy ^ ", z => Approx, same(x, y)") "same(x, z)";
+  holds (xy ^ ", z: Approx, same(x, y), same(y, z)") "same(x, z)";
+  holds "q: Number, r: Number, same(rational(q), rational(r))" "not(q < r)";
+  wrong (xy ^ ", z: Approx, same(x, y)") "same(x, z)";
   gap xy "same(x, x)";
   wrong xy "same(x, y)";
   wrong xy "or(same(x, y), same(y, x))";
@@ -3916,22 +3916,22 @@ let every_value () =
   (* A quotient of functions, and functions of its classes *)
   holds regular "Regular(add(x, y))";
   gap regular "same(add(x, y), x)";
-  let real claim = law "x => Real, y => Real, z => Real" claim |> fun law -> Printf.sprintf "let(%sReal => Regular / same, real => class(Real), plus => lift(×(Real, Real), fn((x, y), real(add(x, y)))), %s)" defs law in
+  let real claim = law "x: Real, y: Real, z: Real" claim |> fun law -> Printf.sprintf "let(%sReal: Regular / same, real: class(Real), plus: lift(×(Real, Real), fn((x, y), real(add(x, y)))), %s)" defs law in
   passed (real "plus(plus(x, y), z) = plus(x, plus(y, z))") "Theorem";
   rejected (real "plus(x, y) = plus(x, z)") "this proof has a gap";
-  rejected (Printf.sprintf "let(%sReal => Regular / same, lift(Real, fn(x, x(1))))" defs) "gives the same result for equal classes";
+  rejected (Printf.sprintf "let(%sReal: Regular / same, lift(Real, fn(x, x(1))))" defs) "gives the same result for equal classes";
   rejected (Printf.sprintf "let(%sApprox / same)" defs) "reflexivity";
   (* A theorem for all values, as a step *)
-  let near_enough = "close => proof((x => Regular, d => Accuracy, e => Accuracy), near(d + e)(x(d), x(e / 2) + 0), (0 < (e / 2))), " in
-  let by claim = Printf.sprintf "let(%s%sproof((x => Regular), %s, (sub(×(Accuracy, Accuracy), fn((d, e), close(x, d, e))))))" defs near_enough claim in
+  let near_enough = "close: proof((x: Regular, d: Accuracy, e: Accuracy), near(d + e)(x(d), x(e / 2) + 0), (0 < (e / 2))), " in
+  let by claim = Printf.sprintf "let(%s%sproof((x: Regular), %s, (sub(×(Accuracy, Accuracy), fn((d, e), close(x, d, e))))))" defs near_enough claim in
   passed (by "same(x, fn(e, x(e / 2)))") "Theorem";
   rejected (by "same(x, fn(e, x(e / 2) + 1))") "";
   (* A theorem about a function, for one that is made from others. Its condition
      has to be shown too. *)
   let made h steps =
     Printf.sprintf
-      "let(%spos => proof((g => Approx, sub(Accuracy, fn(e, 0 < g(e)))), 0 < (g(1) * g(2)), (0 < g(1), 0 < g(2))), \
-       h => fn(x, fn(e, %s)), proof((x => Approx), 0 < (h(x)(1) * h(x)(2)), (%spos(h(x)))))"
+      "let(%spos: proof((g: Approx, sub(Accuracy, fn(e, 0 < g(e)))), 0 < (g(1) * g(2)), (0 < g(1), 0 < g(2))), \
+       h: fn(x, fn(e, %s)), proof((x: Approx), 0 < (h(x)(1) * h(x)(2)), (%spos(h(x)))))"
       defs h steps
   in
   let shown = "sub(Accuracy, fn(e, 0 < h(x)(e))), " in
@@ -3942,11 +3942,11 @@ let every_value () =
      claim of another theorem that is a step. *)
   let chain given claim steps =
     Printf.sprintf
-      "let(%sTwice => fn(f, sub(Accuracy, fn(e, (2 * f(e)) > 0))), Sum => fn(f, sub(Accuracy, fn(e, (f(e) + f(e)) > 0))), \
-       up => fn(f, fn(e, f(e) + 1)), \
-       twice => proof((f => Approx, Positive(f)), Twice(f)), \
-       sum => proof((f => Approx, Twice(f)), Sum(f)), \
-       proof((x => Approx, y => Approx%s), %s, (%s)))"
+      "let(%sTwice: fn(f, sub(Accuracy, fn(e, (2 * f(e)) > 0))), Sum: fn(f, sub(Accuracy, fn(e, (f(e) + f(e)) > 0))), \
+       up: fn(f, fn(e, f(e) + 1)), \
+       twice: proof((f: Approx, Positive(f)), Twice(f)), \
+       sum: proof((f: Approx, Twice(f)), Sum(f)), \
+       proof((x: Approx, y: Approx%s), %s, (%s)))"
       defs given claim steps
   in
   passed (chain ", Positive(up(x))" "Twice(up(x))" "Approx(up(x)), twice(up(x))") "Theorem";
@@ -3960,13 +3960,13 @@ let every_value () =
      function runs. *)
   let words claim steps =
     Printf.sprintf
-      "let(%sNat => fn(n, and(Integer(n), not(n < 0))), Small => fn(r, and(r > 0, r < 9)), \
-       go => fn((x, n), if(n = 0, x, go((x + 1) / 2, n - 1))), \
-       ran => proof((n => Nat, x => Accuracy, x < 9), and(go(x, n) > 0, go(x, n) < 9)), \
-       whole => proof((a => Accuracy), Nat(div(a, 1))), \
-       run => fn(x, go(1, div(x, 1))), later => fn(x, fn(e, run(x + e))), \
-       ran_on => proof((x => Accuracy), and(run(x) > 0, run(x) < 9), (whole(x), ran(div(x, 1), 1))), \
-       proof((x => Accuracy, y => Accuracy), %s, (%s)))"
+      "let(%sNat: fn(n, and(Integer(n), not(n < 0))), Small: fn(r, and(r > 0, r < 9)), \
+       go: fn((x, n), if(n = 0, x, go((x + 1) / 2, n - 1))), \
+       ran: proof((n: Nat, x: Accuracy, x < 9), and(go(x, n) > 0, go(x, n) < 9)), \
+       whole: proof((a: Accuracy), Nat(div(a, 1))), \
+       run: fn(x, go(1, div(x, 1))), later: fn(x, fn(e, run(x + e))), \
+       ran_on: proof((x: Accuracy), and(run(x) > 0, run(x) < 9), (whole(x), ran(div(x, 1), 1))), \
+       proof((x: Accuracy, y: Accuracy), %s, (%s)))"
       defs claim steps
   in
   passed (words "run(x) > 0" "whole(x), ran(div(x, 1), 1)") "Theorem";
@@ -3980,38 +3980,38 @@ let every_value () =
   (* A law about classes, from what is proven about their members *)
   let turns claim =
     Printf.sprintf
-      "let(Mod => Integer / fn((a, b), mod(a - b, 5) = 0), in => class(Mod), Marks => functions(Mod, {true, false}), \
-       member => proof((S => Marks, n => Integer, S(in(n))), or(S(in(n)), n = 0)), \
-       proof((S => Marks, x => Mod, S(x)), %s, member))" claim
+      "let(Mod: Integer / fn((a, b), mod(a - b, 5) = 0), in: class(Mod), Marks: functions(Mod, {true, false}), \
+       member: proof((S: Marks, n: Integer, S(in(n))), or(S(in(n)), n = 0)), \
+       proof((S: Marks, x: Mod, S(x)), %s, member))" claim
   in
   passed (turns "or(S(x), x = in(0))") "Theorem";
   rejected (turns "S(in(0))") "";
   (* claim(f(x) = false, ...) does not say f(x). *)
   let denied claim =
     Printf.sprintf
-      "let(high => fn(x, x > 100), some => fn(x, x > 99), thm => proof((x => Number, high(x)), some(x)), \
-       proof((x => Number, not(high(x))), claim(%s, thm(x), some(x))))" claim
+      "let(high: fn(x, x > 100), some: fn(x, x > 99), thm: proof((x: Number, high(x)), some(x)), \
+       proof((x: Number, not(high(x))), claim(%s, thm(x), some(x))))" claim
   in
   rejected (denied "=(high(x), false)") "";
   rejected (denied "high(x)") "";
   (* What is proven about the members, for a law about their classes. A step in
      a function that is lifted says that its result is a member. *)
   let squares =
-    "Pair => ×(Number, Number), like => fn((p, q), and(fst(p) = fst(q), 0 = 0)), P => Pair / like, \
-     fine => proof((p => Pair), Pair((fst(p), 0))), "
+    "Pair: ×(Number, Number), like: fn((p, q), and(fst(p) = fst(q), 0 = 0)), P: Pair / like, \
+     fine: proof((p: Pair), Pair((fst(p), 0))), "
   in
-  passed (Printf.sprintf "let(%sf => lift(P, fn(p, claim(fine(p), class(P)((fst(p), 0))))), proof((x => P), f(f(x)) = f(x)))" squares) "Theorem";
+  passed (Printf.sprintf "let(%sf: lift(P, fn(p, claim(fine(p), class(P)((fst(p), 0))))), proof((x: P), f(f(x)) = f(x)))" squares) "Theorem";
   rejected (Printf.sprintf "let(%slift(P, fn(p, claim(fine(p), snd(p)))))" squares) "`lift`"
 
 (* examples/lib/real.axm, and what its theorems need from the prover. The library
    is proven again for each program that takes it, so these are few. *)
 let reals () =
   let lib = Filename.concat (Sys.getcwd ()) "../examples/lib/real" in
-  let defs = taking lib ^ "\ntiny => 1 / 1000000000000\nroot2 => sqrt(rational(2))\n" in
-  let inverse x = Printf.sprintf "match(map(\"just\" => fn(y, y(1 / 1000)), \"nothing\" => fn((), \"too near 0\")), inverse(1 / 10)(%s))" x in
+  let defs = taking lib ^ "\ntiny: 1 / 1000000000000\nroot2: sqrt(rational(2))\n" in
+  let inverse x = Printf.sprintf "match(map(\"just\": fn(y, y(1 / 1000)), \"nothing\": fn((), \"too near 0\")), inverse(1 / 10)(%s))" x in
   let values =
     [ (* The square shows that a root is as near as it was asked to be. *)
-      ("let(r => root2(1 / 1000), h => 1 / 1000, and(((r - h) * (r - h)) < 2, 2 < ((r + h) * (r + h))))", "true");
+      ("let(r: root2(1 / 1000), h: 1 / 1000, and(((r - h) * (r - h)) < 2, 2 < ((r + h) * (r + h))))", "true");
       ("[root(2, 1), root(0, 1)]", "[3/4, 0]");
       ("rational(1 / 3)(tiny)", "1/3");
       ("equal_within(tiny)(multiply(root2, root2), rational(2))", "true");
@@ -4029,22 +4029,22 @@ let reals () =
   passed (defs ^ tuple (List.map fst values)) (tuple (List.map snd values));
   (* The theorems are steps too, and say no more than is true. *)
   let sum near_enough steps =
-    Printf.sprintf "%sproof((a => Number, b => Number, x => Number, y => Number, near(1)(a, x), near(1)(b, y)), near(%s)(a + b, x + y)%s)" defs near_enough steps
+    Printf.sprintf "%sproof((a: Number, b: Number, x: Number, y: Number, near(1)(a, x), near(1)(b, y)), near(%s)(a + b, x + y)%s)" defs near_enough steps
   in
   passed (sum "2" ", add_near(a, b, x, y, 2)") "Theorem";
   rejected (sum "1" "") "the law does not hold for";
   (* An inequality between products, together with another one *)
   let holds src = passed src "Theorem" in
-  holds "proof((p => Number, q => Number, a => Number, b => Number, not(p < (q * a)), not((q * a) < (q * b))), not(p < (q * b)))";
-  holds "proof((a => Number, b => Number, x => Number, not(((a * x) - (a * b)) < 0), not((a * b) < (b * b))), not((a * x) < (b * b)))";
-  rejected "proof((p => Number, q => Number, a => Number, b => Number, not(p < (q * a)), not((q * a) < (q * b))), p > (q * b))" "the law does not hold for"
+  holds "proof((p: Number, q: Number, a: Number, b: Number, not(p < (q * a)), not((q * a) < (q * b))), not(p < (q * b)))";
+  holds "proof((a: Number, b: Number, x: Number, not(((a * x) - (a * b)) < 0), not((a * b) < (b * b))), not((a * x) < (b * b)))";
+  rejected "proof((p: Number, q: Number, a: Number, b: Number, not(p < (q * a)), not((q * a) < (q * b))), p > (q * b))" "the law does not hold for"
 
 (* examples/lib/real_laws.axm. It takes some seconds to prove, so this is one program. *)
 let real_laws () =
   let lib = Filename.concat (Sys.getcwd ()) "../examples/lib/real_laws" in
   passed
     (taking lib
-     ^ "\ntwo => plus(one, one)\n\
+     ^ "\ntwo: plus(one, one)\n\
         [two = one, two = plus(two, zero), plus(one, negative(one)) = zero, times(two, zero) = zero, times(two, one) = plus(one, one), \
          times(two, real(fn(e, 1 / 2))) = one, times(two, times(two, two)) = times(times(two, two), two), \
          times(two, plus(two, one)) = plus(times(two, two), two), \
@@ -4071,7 +4071,7 @@ let real_complete () =
   let lib name = Filename.concat (Sys.getcwd ()) ("../examples/lib/" ^ name) in
   passed
     (taking (lib "real_complete")
-     ^ "\nroot2 => sup(fn(q, or(q < 0, (q * q) < 2)), 0, 2)(1 / 100)\n\
+     ^ "\nroot2: sup(fn(q, or(q < 0, (q * q) < 2)), 0, 2)(1 / 100)\n\
         [(root2 * root2) < 2, 2 < ((root2 + (1 / 100)) * (root2 + (1 / 100))), complete = complete, complete = least_upper_bound]")
     "[true, true, true, false]"
 
@@ -4081,7 +4081,7 @@ let real_exp () =
   let lib name = Filename.concat (Sys.getcwd ()) ("../examples/lib/" ^ name) in
   passed
     (taking (lib "real_exp")
-     ^ "\ne => exp(fn(d, 1))(1 / 1000)\n\
+     ^ "\ne: exp(fn(d, 1))(1 / 1000)\n\
         [2718 < (1000 * e), (1000 * e) < 2719, exp(fn(d, 0))(1), exponential_zero = exponential_zero, exponential_zero = exponential_is]")
     "[true, true, 1, true, false]"
 
@@ -4123,7 +4123,7 @@ let real_sin () =
   let lib name = Filename.concat (Sys.getcwd ()) ("../examples/lib/" ^ name) in
   passed
     (taking (lib "real_sin")
-     ^ "\ns => sin(fn(d, 1))(1 / 10000)\nc => cos(fn(d, 1))(1 / 10000)\n\
+     ^ "\ns: sin(fn(d, 1))(1 / 10000)\nc: cos(fn(d, 1))(1 / 10000)\n\
         [841 < (1000 * s), (1000 * s) < 842, 540 < (1000 * c), (1000 * c) < 541, sine_zero = sine_zero, sine_zero = cosine_zero]")
     "[true, true, true, true, true, false]"
 
@@ -4201,18 +4201,18 @@ let bisect () =
    P(k) gives the next one. *)
 let climbing () =
   let lib = Filename.concat (Sys.getcwd ()) "../examples/lib/induction" in
-  let defs = taking lib ^ "\npower => fn(n, if(n = 0, 1, 2 * power(n - 1)))\n" in
-  let next = "next => proof((k => Nat, k < power(k)), (k + 1) < power(k + 1))\n" in
-  let up = next ^ "up => proof((n => {1}), Climbs(fn(k, k < power(k))), sub(Nat, fn(k, next(k))))\n" in
-  passed (defs ^ up ^ "proof((n => Nat), n < power(n), (up(1), climb(fn(k, k < power(k)), n)))") "Theorem";
-  rejected (defs ^ "proof((P => Prop, n => Nat, Climbs(P)), P(n), climb(P, n))") "the law does not hold";
-  rejected (defs ^ "proof((P => Prop, n => Nat, P(0)), P(n), climb(P, n))") ""
+  let defs = taking lib ^ "\npower: fn(n, if(n = 0, 1, 2 * power(n - 1)))\n" in
+  let next = "next: proof((k: Nat, k < power(k)), (k + 1) < power(k + 1))\n" in
+  let up = next ^ "up: proof((n: {1}), Climbs(fn(k, k < power(k))), sub(Nat, fn(k, next(k))))\n" in
+  passed (defs ^ up ^ "proof((n: Nat), n < power(n), (up(1), climb(fn(k, k < power(k)), n)))") "Theorem";
+  rejected (defs ^ "proof((P: Prop, n: Nat, Climbs(P)), P(n), climb(P, n))") "the law does not hold";
+  rejected (defs ^ "proof((P: Prop, n: Nat, P(0)), P(n), climb(P, n))") ""
 
 (* examples/lib/quantum.axm *)
 let quantum () =
   let lib name = Filename.concat (Sys.getcwd ()) ("../examples/lib/" ^ name) in
   let defs =
-    taking (lib "quantum") ^ "\nTwo => ×(State, State)\nPairs => states(two_qubits)\n"
+    taking (lib "quantum") ^ "\nTwo: ×(State, State)\nPairs: states(two_qubits)\n"
   in
   let is src want = passed (defs ^ src) want and no src want = rejected (defs ^ src) want in
   let law t body = defs ^ proof t body in
@@ -4221,8 +4221,8 @@ let quantum () =
   is "claim(VectorSpace(vectors(qubit)), 1)" "1";
   (* The same numbers as the complex numbers of hypercomplex.axm. *)
   passed
-    (defs ^ Printf.sprintf "import(\"%s\" => H)\n" (lib "hypercomplex")
-    ^ "proof((x => Amplitude, y => Amplitude), and(mul(x, y) = H(\"complex_mul\")(x, y), \
+    (defs ^ Printf.sprintf "import(\"%s\": H)\n" (lib "hypercomplex")
+    ^ "proof((x: Amplitude, y: Amplitude), and(mul(x, y) = H(\"complex_mul\")(x, y), \
        add(x, y) = H(\"complex_add\")(x, y), conj(x) = H(\"conjugate\")(H(\"complex\"))(x), \
        size2(x) = H(\"norm_of\")(H(\"complex\"))(x)))")
     "Theorem";
@@ -4241,7 +4241,7 @@ let quantum () =
   holds "State" "fn(x, commutator(X, Y)(x) = scale((0, 2), Z(x)))";
   wrong "State" "fn(x, commutator(X, Y)(x) = scale(i, Z(x)))";
   wrong "State" "fn(x, commutator(X, Y)(x) = scale((0, -2), Z(x)))";
-  wrong "Two" "fn((x, y), let(A => fn(v, scale(i, v)), braket(x, A(y)) = braket(A(x), y)))";
+  wrong "Two" "fn((x, y), let(A: fn(v, scale(i, v)), braket(x, A(y)) = braket(A(x), y)))";
   (* Two qubits. *)
   holds "Two" "fn((x, y), both(X, Y)(tensor(x, y)) = tensor(X(x), Y(y)))";
   holds "Two" "fn((x, y), not(entangled(tensor(x, y))))";
@@ -4251,7 +4251,7 @@ let quantum () =
   (* No cloning. A machine that is right for |0> and |1> alone exists. *)
   let machine rest = "fn((p, q), not(and(p = tensor(up, up), q = tensor(down, down)" ^ rest ^ ")))" in
   holds "×(Pairs, Pairs)"
-    (machine ", let(r => plus(up, down), sum_in(two_qubits)(p, q) = tensor(r, r))");
+    (machine ", let(r: plus(up, down), sum_in(two_qubits)(p, q) = tensor(r, r))");
   wrong "×(Pairs, Pairs)" (machine "")
 
 (* examples/lib/algebraic.axm *)
@@ -4260,21 +4260,21 @@ let algebraic () =
   let lib name = Filename.concat (Sys.getcwd ()) ("../examples/lib/" ^ name) in
   let defs =
     taking (lib "algebraic")
-    ^ "\nQ2 => adjoin(rationals, 2)\nQ23 => adjoin(Q2, (3, 0))\nQ235 => adjoin(Q23, ((5, 0), (0, 0)))\n"
+    ^ "\nQ2: adjoin(rationals, 2)\nQ23: adjoin(Q2, (3, 0))\nQ235: adjoin(Q23, ((5, 0), (0, 0)))\n"
   in
   let is src want = passed (defs ^ src) want and no src want = rejected (defs ^ src) want in
   let values =
     [ ("lmap(fn(x, root(rationals)(x) = nothing), [2, 1/2, 8, 4/3, -1, -4])", "[true, true, true, true, true, true]");
       ("lmap(fn((x, r), root(rationals)(x) = just(r)), [(0, 0), (1, 1), (4/9, 2/3), (50/2, 5)])", "[true, true, true, true]");
-      ("let(n => 123456789012345678901234567890, [root(rationals)(n * n) = just(n), root(rationals)((n * n) + 1) = nothing])", "[true, true]");
+      ("let(n: 123456789012345678901234567890, [root(rationals)(n * n) = just(n), root(rationals)((n * n) + 1) = nothing])", "[true, true]");
       ("[lift(Q2, (3, 0))((1, 2)), number_in(Q23)(1/2)]", "[((1, 2), (0, 0)), ((1/2, 0), (0, 0))]");
-      ("let((F, up, r) => with_root(rationals, 9), [r, up(2)])", "[3, 2]");
-      ("let((F, up, r) => with_root(rationals, 7), [r, up(2), times(F)(r, r)])", "[(0, 1), (2, 0), (7, 0)]");
+      ("let((F, up, r): with_root(rationals, 9), [r, up(2)])", "[3, 2]");
+      ("let((F, up, r): with_root(rationals, 7), [r, up(2), times(F)(r, r)])", "[(0, 1), (2, 0), (7, 0)]");
       ("[root(Q2)((1/2, 0)) = just((0, 1/2)), root(Q23)(((6, 0), (0, 0))) = just(((0, 0), (0, 1)))]", "[true, true]");
       ("[root(Q2)((0, 0)) = just((0, 0)), root(Q2)((3, -2)) = just((-1, 1)), root(Q2)((-3, 2)) = nothing]", "[true, true, true]");
       ("lmap(floor(rationals), [0, 1, 3/2, -1, -3/2, 1024, -1024, 1023])", "[0, 1, 1, -1, -2, 1024, -1024, 1023]");
       ("lmap(floor(Q2), [(0, 1), (0, -1), (0, 1000), (0, -1000)])", "[1, -2, 1414, -1415]");
-      ("let(one => number_in(Q23)(1), x => (one, one), root(Q235)(times(Q235)(x, x)) = just(x))", "true") ]
+      ("let(one: number_in(Q23)(1), x: (one, one), root(Q235)(times(Q235)(x, x)) = just(x))", "true") ]
   in
   let tuple parts = "(" ^ String.concat ", " parts ^ ")" in
   is (tuple (List.map fst values)) (tuple (List.map snd values));
@@ -4288,13 +4288,13 @@ let algebraic () =
   no "with_root(rationals, -9)" "is not in the domain";
   (* near(F)(x, e) is a real number of lib/real.axm. *)
   is
-    (p "import(\"%s\" => R, R(\"equal_within\")(1 / 1000000)(fn(e, near(Q2)((1, 1), e)), R(\"add\")(R(\"rational\")(1), R(\"sqrt\")(R(\"rational\")(2)))))"
+    (p "import(\"%s\": R, R(\"equal_within\")(1 / 1000000)(fn(e, near(Q2)((1, 1), e)), R(\"add\")(R(\"rational\")(1), R(\"sqrt\")(R(\"rational\")(2)))))"
        (lib "real"))
     "true";
   (* False laws are rejected. *)
   let wrong src = rejected (defs ^ src) "the law does not hold for" in
-  wrong "proof((x => ×(Number, Number)), times(Q2)(x, x) = (1, 0))";
-  wrong "proof((x => ×(Number, Number), y => ×(Number, Number)), minus(Q2)(x, y) = minus(Q2)(y, x))";
+  wrong "proof((x: ×(Number, Number)), times(Q2)(x, x) = (1, 0))";
+  wrong "proof((x: ×(Number, Number), y: ×(Number, Number)), minus(Q2)(x, y) = minus(Q2)(y, x))";
   (* Random numbers a + b√2 + c√3 + d√6, computed here without the library. *)
   Random.init 85;
   let small () = Q.of_ints (Random.int 13 - 6) (1 + Random.int 3) in
@@ -4339,9 +4339,9 @@ let linear () =
   let lib name = Filename.concat (Sys.getcwd ()) ("../examples/lib/" ^ name) in
   let defs =
     Printf.sprintf
-      "%s\nQ => (Number, +, 0, *, 1)\n\
-       F => ({0, 1, 2, 3, 4}, fn((x, y), mod(x + y, 5)), 0, fn((x, y), mod(x * y, 5)), 1)\n\
-       B => ({0, 1}, fn((x, y), mod(x + y, 2)), 0, *, 1)\n"
+      "%s\nQ: (Number, +, 0, *, 1)\n\
+       F: ({0, 1, 2, 3, 4}, fn((x, y), mod(x + y, 5)), 0, fn((x, y), mod(x * y, 5)), 1)\n\
+       B: ({0, 1}, fn((x, y), mod(x + y, 2)), 0, *, 1)\n"
       (taking (lib "linear"))
   in
   let is src want = passed (defs ^ src) want and no src want = rejected (defs ^ src) want in
@@ -4372,7 +4372,7 @@ let linear () =
   is "[Penrose([[1, 1]], [[1/2], [1/2]]), Penrose([[1, 1]], [[1], [0]]), Penrose([[1, 1]], [[1/2, 1/2]])]"
     "[true, false, false]";
   let inverse s =
-    p "fn((a, b, c, d), let(s => (a * d) - (b * c), or(s = 0, \
+    p "fn((a, b, c, d), let(s: (a * d) - (b * c), or(s = 0, \
        Penrose([[a, b], [c, d]], [[d / s, %s / s], [neg(c) / s, a / s]]))))" s
   in
   holds four (inverse "neg(b)");
@@ -4388,7 +4388,7 @@ let linear () =
   no "fit(-1, [(0, 1)])" "is not in the domain";
   (* No line is better than the best one, and one that is not the best can be. *)
   let best l =
-    p "fn((p, q, r, a, b), let(X => [[1, 0], [1, 1], [1, 2]], m => [p, q, r], \
+    p "fn((p, q, r, a, b), let(X: [[1, 0], [1, 1], [1, 2]], m: [p, q, r], \
        not(squared_error(X, [a, b], m) < squared_error(X, mat_apply(%s, m), m))))" l
   in
   let five = "×(Number, Number, Number, Number, Number)" in
@@ -4436,21 +4436,21 @@ let linear () =
 (* examples/lib/infinitesimal.axm: laws for all fractions, and what is no law. *)
 let infinitesimals () =
   let lib = Filename.concat (Sys.getcwd ()) "../examples/lib/infinitesimal" in
-  let defs = taking lib ^ "\nsquare => fn(v, v times v)\n" in
+  let defs = taking lib ^ "\nsquare: fn(v, v times v)\n" in
   let wrong src = rejected (defs ^ src) "the law does not hold for" in
   (* In one program, because each import checks the laws of the library again. *)
   passed
     (defs
     ^ "claim(\
-         proof((a => Number, b => Number), (embed(a) minus embed(b)) = embed(a - b)),\
-         proof(a => Number, near(embed(a) plus epsilon, embed(a))),\
-         proof(x => Number, near(steepness(epsilon)(fn(v, v times square(v)))(x), embed(3 * x * x))),\
+         proof((a: Number, b: Number), (embed(a) minus embed(b)) = embed(a - b)),\
+         proof(a: Number, near(embed(a) plus epsilon, embed(a))),\
+         proof(x: Number, near(steepness(epsilon)(fn(v, v times square(v)))(x), embed(3 * x * x))),\
          epsilon less one)")
     "true";
-  wrong "proof(a => Number, epsilon less embed(a))";
-  wrong "proof(a => Number, near(embed(a) plus one, embed(a)))";
-  wrong "proof(x => Number, near(steepness(epsilon)(square)(x), embed(3 * x)))";
-  wrong "proof(x => Number, near(steepness(epsilon)(size)(x), one))"
+  wrong "proof(a: Number, epsilon less embed(a))";
+  wrong "proof(a: Number, near(embed(a) plus one, embed(a)))";
+  wrong "proof(x: Number, near(steepness(epsilon)(square)(x), embed(3 * x)))";
+  wrong "proof(x: Number, near(steepness(epsilon)(size)(x), one))"
 
 (* examples/lib/series.axm: laws for all polynomials of a few coefficients, and
    the claims of examples/string_theory.axm with something wrong in them. *)
@@ -4479,23 +4479,23 @@ let series () =
   no "coefficient([1], -1)" "is not in the domain";
   no "monomial(1, -1)" "is not in the domain";
   (* A series that is given by its own reciprocal: f = 1 + x/f. *)
-  is "take(6, let(f => cat([1], defer(reciprocal(f))), f))" "[1, 1, -1, 2, -5, 14]";
+  is "take(6, let(f: cat([1], defer(reciprocal(f))), f))" "[1, 1, -1, 2, -5, 14]";
   (* Over other rings: the numbers modulo 2, and a function for every ring. *)
-  is "(T, p, z, m, e) => series({0, 1}, fn((x, y), mod(x + y, 2)), 0, *, 1)\nm(m([1, 1], [1, 1]), [1, 1])" "[1, 1, 1, 1]";
+  is "(T, p, z, m, e): series({0, 1}, fn((x, y), mod(x + y, 2)), 0, *, 1)\nm(m([1, 1], [1, 1]), [1, 1])" "[1, 1, 1, 1]";
   is
-    (Printf.sprintf "import(\"%s\" => D)\nf => fn((S, add, zero, mul, one), fn(x, mul(x, mul(x, x))))\n\
+    (Printf.sprintf "import(\"%s\": D)\nf: fn((S, add, zero, mul, one), fn(x, mul(x, mul(x, x))))\n\
                      D(\"derivative\")(f)(series(Number, +, 0, *, 1))([1, 1])" (lib "derivative"))
     "[3, 6, 3]";
   (* The dimensions of a string, and its algebra. *)
-  let energy = "bosonic => fn(D, (D - 2) * (-1 / 24))\n" in
-  is (energy ^ "proof(D => Number, ((bosonic(D) + 1) = 0) = (D = 26))") "Theorem";
-  no (energy ^ "proof(D => Number, ((bosonic(D) + 1) = 0) = (D = 25))") "the law does not hold for";
+  let energy = "bosonic: fn(D, (D - 2) * (-1 / 24))\n" in
+  is (energy ^ "proof(D: Number, ((bosonic(D) + 1) = 0) = (D = 26))") "Theorem";
+  no (energy ^ "proof(D: Number, ((bosonic(D) + 1) = 0) = (D = 25))") "the law does not hold for";
   let jacobi extra =
-    "bracket => fn((c, x, y), let((a, m, _) => x, (b, n, _) => y,\n\
+    "bracket: fn((c, x, y), let((a, m, _): x, (b, n, _): y,\n\
     \  (a * b * (m - n), m + n, if((m + n) = 0, a * b * c * " ^ extra ^ ", 0))))\n\
-     third => fn((c, x, y, z), let((_, _, r) => bracket(c, bracket(c, x, y), z), r))\n\
-     proof((c => Number, l => Integer, m => Integer, n => Integer), let(\n\
-    \  (x, y, z) => ((1, l, 0), (1, m, 0), (1, n, 0)),\n\
+     third: fn((c, x, y, z), let((_, _, r): bracket(c, bracket(c, x, y), z), r))\n\
+     proof((c: Number, l: Integer, m: Integer, n: Integer), let(\n\
+    \  (x, y, z): ((1, l, 0), (1, m, 0), (1, n, 0)),\n\
     \  (third(c, x, y, z) + third(c, y, z, x) + third(c, z, x, y)) = 0))"
   in
   is (jacobi "((m * m * m) - m)") "Theorem";
@@ -4504,44 +4504,44 @@ let series () =
 (* Types that are a number or one of a few other values. *)
 let infinities () =
   let defs =
-    "max => fn((x, y), if(x(>, y), x, y))\nmin => fn((x, y), if(x(<, y), x, y))\n\
-     Inf => map((\"inf\", ()))\nNegInf => map((\"neginf\", ()))\n\
-     Up => union(Number, {(Inf)})\nExtended => union(Number, {(Inf), (NegInf)})\n\
-     Length => union(fn(x, and(Number(x), not(x(<, 0)))), {(Inf)})\n\
-     Steps => union(fn(x, and(Integer(x), not(x(<, 0)))), {(Inf)})\n\
-     near => fn((x, y), if(=(x, Inf), y, if(=(y, Inf), x, min(x, y))))\n\
-     plus => fn((x, y), if(or(=(x, Inf), =(y, Inf)), Inf, x(+, y)))\n\
-     join => fn((x, y), if(or(=(x, Inf), =(y, Inf)), Inf, if(=(x, NegInf), y, if(=(y, NegInf), x, max(x, y)))))\n\
-     meet => fn((x, y), if(or(=(x, NegInf), =(y, NegInf)), NegInf, near(x, y)))\n"
+    "max: fn((x, y), if(x(>, y), x, y))\nmin: fn((x, y), if(x(<, y), x, y))\n\
+     Inf: map((\"inf\", ()))\nNegInf: map((\"neginf\", ()))\n\
+     Up: union(Number, {(Inf)})\nExtended: union(Number, {(Inf), (NegInf)})\n\
+     Length: union(fn(x, and(Number(x), not(x(<, 0)))), {(Inf)})\n\
+     Steps: union(fn(x, and(Integer(x), not(x(<, 0)))), {(Inf)})\n\
+     near: fn((x, y), if(=(x, Inf), y, if(=(y, Inf), x, min(x, y))))\n\
+     plus: fn((x, y), if(or(=(x, Inf), =(y, Inf)), Inf, x(+, y)))\n\
+     join: fn((x, y), if(or(=(x, Inf), =(y, Inf)), Inf, if(=(x, NegInf), y, if(=(y, NegInf), x, max(x, y)))))\n\
+     meet: fn((x, y), if(or(=(x, NegInf), =(y, NegInf)), NegInf, near(x, y)))\n"
   in
   let holds src = passed (defs ^ src) "Theorem" and claimed src = passed (defs ^ "claim(" ^ src ^ ", 1)") "1" in
   let wrong src why = rejected (defs ^ src) why in
   let false_ src why = rejected (defs ^ "claim(" ^ src ^ ", 1)") why in
   let open_ src = rejected (defs ^ src) "this proof has a gap" in
-  holds "proof(x => Up, =(near(x, Inf), x))";
-  holds "proof(x => Up, =(plus(x, Inf), Inf))";
-  holds "proof(x => Up, or(=(x, Inf), Number(x)))";
-  holds "proof(x => Up, ≠(x, NegInf))";
-  holds "proof(x => Up, and(Up(x), Extended(x), ≠(x, (x, x)), ≠(x, true)))";
-  holds "proof((x => Up, y => Number), ≠(plus(near(x, y), 1), Inf))";
-  holds "proof((p => ×(Up, Up), z => Up), =(near(near(p), z), near(fst(p), near(snd(p), z))))";
+  holds "proof(x: Up, =(near(x, Inf), x))";
+  holds "proof(x: Up, =(plus(x, Inf), Inf))";
+  holds "proof(x: Up, or(=(x, Inf), Number(x)))";
+  holds "proof(x: Up, ≠(x, NegInf))";
+  holds "proof(x: Up, and(Up(x), Extended(x), ≠(x, (x, x)), ≠(x, true)))";
+  holds "proof((x: Up, y: Number), ≠(plus(near(x, y), 1), Inf))";
+  holds "proof((p: ×(Up, Up), z: Up), =(near(near(p), z), near(fst(p), near(snd(p), z))))";
   (* A condition next to the numbers counts, and so does one on both parts. *)
-  holds "proof(x => Length, ≠(plus(x, 1), 0))";
-  holds "proof(x => Steps, or(=(x, Inf), Integer(x(/, 2)), Integer(x(+, 1)(/, 2))))";
-  holds "proof((x, y) => inter(×(Up, Up), fn((x, y), =(x, y))), =(plus(x, 1), plus(y, 1)))";
+  holds "proof(x: Length, ≠(plus(x, 1), 0))";
+  holds "proof(x: Steps, or(=(x, Inf), Integer(x(/, 2)), Integer(x(+, 1)(/, 2))))";
+  holds "proof((x, y): inter(×(Up, Up), fn((x, y), =(x, y))), =(plus(x, 1), plus(y, 1)))";
   (* Other values than tagged ones *)
-  holds "proof(x => union(Number, {true, false}), or(=(x, true), =(x, false), =(x(-, x), 0)))";
-  holds "proof(x => union(Number, {[]}), if(=(x, []), true, =(x(+, 0), x)))";
-  holds "proof(x => union(Number, {()}), if(=(x, ()), true, =(x(+, 0), x)))";
-  holds "proof(x => union(Number, {(1, 2)}), or(Number(x), =(x, (1, 2))))";
-  holds "proof(x => union(Number, {(just(1)), (just(2))}), or(Number(x), =(x, just(1)), =(x, just(1(+, 1)))))";
-  wrong "proof(x => union(Number, {(just(1)), (just(2))}), or(Number(x), =(x, just(1))))" "just";
-  wrong "proof(x => Up, ≠(x, Inf))" "the law does not hold for Map map((\"inf\", ()))";
-  wrong "proof(x => Up, =(plus(x, 1), x))" "the law does not hold for Number 0";
-  wrong "proof(x => Up, or(=(x, Inf), x(<, 1000003)))" "the law does not hold for Number";
-  wrong "proof((x => Up, y => Up), or(Number(x), Number(y)))" "the law does not hold for tuple (map((\"inf\", ())), map((\"inf\", ())))";
+  holds "proof(x: union(Number, {true, false}), or(=(x, true), =(x, false), =(x(-, x), 0)))";
+  holds "proof(x: union(Number, {[]}), if(=(x, []), true, =(x(+, 0), x)))";
+  holds "proof(x: union(Number, {()}), if(=(x, ()), true, =(x(+, 0), x)))";
+  holds "proof(x: union(Number, {(1, 2)}), or(Number(x), =(x, (1, 2))))";
+  holds "proof(x: union(Number, {(just(1)), (just(2))}), or(Number(x), =(x, just(1)), =(x, just(1(+, 1)))))";
+  wrong "proof(x: union(Number, {(just(1)), (just(2))}), or(Number(x), =(x, just(1))))" "just";
+  wrong "proof(x: Up, ≠(x, Inf))" "the law does not hold for Map map((\"inf\", ()))";
+  wrong "proof(x: Up, =(plus(x, 1), x))" "the law does not hold for Number 0";
+  wrong "proof(x: Up, or(=(x, Inf), x(<, 1000003)))" "the law does not hold for Number";
+  wrong "proof((x: Up, y: Up), or(Number(x), Number(y)))" "the law does not hold for tuple (map((\"inf\", ())), map((\"inf\", ())))";
   (* For Inf this is an error, so there is no answer. *)
-  open_ "proof(x => Up, =(x(+, 0), x))";
+  open_ "proof(x: Up, =(x(+, 0), x))";
   claimed "Monoid(Up, near, Inf)";
   claimed "Monoid(Extended, join, NegInf)";
   claimed "Monoid(Extended, meet, Inf)";
@@ -4553,8 +4553,8 @@ let infinities () =
   false_ "Group(Up, plus, 0)" "there is no inverse for Map map((\"inf\", ()))";
   false_ "Semigroup(Number, fn((x, y), Inf))" "the operation leaves the set for";
   (* Too many forms to look at: no answer. *)
-  let six = "Six => union(Number, {(just(1)), (just(2)), (just(3)), (just(4)), (just(5))})\n" in
-  rejected (defs ^ six ^ "proof((x => Six, y => Six, z => Six), or(≠(x, y), ≠(y, z), =(x, z)))") "this proof has a gap";
+  let six = "Six: union(Number, {(just(1)), (just(2)), (just(3)), (just(4)), (just(5))})\n" in
+  rejected (defs ^ six ^ "proof((x: Six, y: Six, z: Six), or(≠(x, y), ≠(y, z), =(x, z)))") "this proof has a gap";
   (* Generated: what is proven holds for every value that is tried. *)
   Random.init 65;
   let pick l = List.nth l (Random.int (List.length l)) in
@@ -4585,7 +4585,7 @@ let infinities () =
   let proven = ref 0 and refuted = ref 0 in
   for _ = 1 to 300 do
     let t = pick [ "×(Extended, Extended)"; "×(Extended, Number)"; "×(Up, Extended)" ] and body = law () in
-    let src = p "%sL => fn((x, y), %s)\nT => %s\nproof(x => T, L(x))" defs body t in
+    let src = p "%sL: fn((x, y), %s)\nT: %s\nproof(x: T, L(x))" defs body t in
     let v, r, _ = both src in
     agree src v r;
     match v with
@@ -4596,7 +4596,7 @@ let infinities () =
       let session = Interp.session (Interp.create (fst (recorder []))) in
       let r =
         Result.map (String.concat "\n")
-          (Interp.eval_source session (p "%sL => fn((x, y), %s)\nT => %s\nand(%s)" defs body t (String.concat ", " each)))
+          (Interp.eval_source session (p "%sL: fn((x, y), %s)\nT: %s\nand(%s)" defs body t (String.concat ", " each)))
       in
       check ("proven: " ^ src) (r = Ok "true") (fun () -> match r with Ok s | Error s -> s)
     | Rejected i when not (is_gap i) -> incr refuted
@@ -4609,12 +4609,12 @@ let infinities () =
 let unknown_lists () =
   let p = Printf.sprintf in
   let defs =
-    "app => fn((xs, ys), if(=(xs, []), ys, cat([head(xs)], app(tail(xs), ys))))\n\
-     size => fn(xs, if(=(xs, []), 0, 1 + size(tail(xs))))\n\
-     rev => fn(xs, get(map(([], []), (_, cat(rev(tail(xs)), [head(xs)]))), xs))\n\
-     zip => fn((xs, ys), if(or(=(xs, []), =(ys, [])), [], cat([(head(xs), head(ys))], defer(zip(tail(xs), tail(ys))))))\n\
-     Nat => fn(n, and(Integer(n), not(n < 0)))\nInf => map((\"inf\", ()))\nUp => union(Number, {(Inf)})\n\
-     Word => fn((a, n), fn(xs, and(List(a)(xs), =(len(xs), n))))\nBool => {true, false}\n"
+    "app: fn((xs, ys), if(=(xs, []), ys, cat([head(xs)], app(tail(xs), ys))))\n\
+     size: fn(xs, if(=(xs, []), 0, 1 + size(tail(xs))))\n\
+     rev: fn(xs, get(map(([], []), (_, cat(rev(tail(xs)), [head(xs)]))), xs))\n\
+     zip: fn((xs, ys), if(or(=(xs, []), =(ys, [])), [], cat([(head(xs), head(ys))], defer(zip(tail(xs), tail(ys))))))\n\
+     Nat: fn(n, and(Integer(n), not(n < 0)))\nInf: map((\"inf\", ()))\nUp: union(Number, {(Inf)})\n\
+     Word: fn((a, n), fn(xs, and(List(a)(xs), =(len(xs), n))))\nBool: {true, false}\n"
   in
   let law t body = defs ^ proof t body in
   let ok t body = passed (law t body) "Theorem" in
@@ -4716,7 +4716,7 @@ let unknown_lists () =
   let proven = ref 0 and refuted = ref 0 in
   for _ = 1 to 400 do
     let body = law () in
-    let src = p "L => fn((xs, ys, a), %s)\nproof(x => ×(List(Number), List(Number), Number), L(x))" body in
+    let src = p "L: fn((xs, ys, a), %s)\nproof(x: ×(List(Number), List(Number), Number), L(x))" body in
     let v, r, _ = both src in
     agree src v r;
     match v with
@@ -4725,7 +4725,7 @@ let unknown_lists () =
       let session = Interp.session (Interp.create (fst (recorder []))) in
       let r =
         Result.map (String.concat "\n")
-          (Interp.eval_source session (p "L => fn((xs, ys, a), %s)\nand(%s)" body (String.concat ", " values)))
+          (Interp.eval_source session (p "L: fn((xs, ys, a), %s)\nand(%s)" body (String.concat ", " values)))
       in
       check ("proven: " ^ src) (r = Ok "true") (fun () -> match r with Ok s | Error s -> s)
     | Rejected i when not (is_gap i) -> incr refuted
@@ -4738,27 +4738,27 @@ let unknown_lists () =
 let induction () =
   let p = Printf.sprintf in
   let defs =
-    "Nat => fn(n, and(Integer(n), not(n < 0)))\nPos => fn(n, and(Integer(n), n > 0))\n\
-     sum_to => fn(n, if(n = 0, 0, n + sum_to(n - 1)))\n\
-     squares => fn(n, if(n = 0, 0, (n * n) + squares(n - 1)))\n\
-     cubes => fn(n, if(n = 0, 0, (n * n * n) + cubes(n - 1)))\n\
-     factorial => on(Nat, fn(n, if(n = 0, 1, n * factorial(n - 1))))\n\
-     pow2 => fn(n, if(n = 0, 1, 2 * pow2(n - 1)))\n\
-     pw => fn((x, n), if(n = 0, 1, x * pw(x, n - 1)))\n\
-     geo => fn((x, n), if(n = 0, 0, geo(x, n - 1) + pw(x, n - 1)))\n\
-     digits => fn(n, if(n = 0, 0, (2 * digits(div(n, 2))) + mod(n, 2)))\n\
-     acc => fn((a, n), if(n = 0, a, acc(a + n, n - 1)))\n\
-     even => fn(n, if(n = 0, true, odd(n - 1)))\nodd => fn(n, if(n = 0, false, even(n - 1)))\n\
-     fib => fn(n, if(n < 2, n, fib(n - 1) + fib(n - 2)))\n\
-     halves => fn(n, if(n = 0, 0, (1 / 2) + halves(n - 1)))\n\
-     lost => fn(n, lost(n) + 1)\nhole => fn(n, if(n = 0, 0, hole(n - 1) + (1 / (n - 3))))\n\
-     jump => fn(n, if(n = 0, 0, if(n = 1, jump(1) + 1, jump(n - 2))))\n"
+    "Nat: fn(n, and(Integer(n), not(n < 0)))\nPos: fn(n, and(Integer(n), n > 0))\n\
+     sum_to: fn(n, if(n = 0, 0, n + sum_to(n - 1)))\n\
+     squares: fn(n, if(n = 0, 0, (n * n) + squares(n - 1)))\n\
+     cubes: fn(n, if(n = 0, 0, (n * n * n) + cubes(n - 1)))\n\
+     factorial: on(Nat, fn(n, if(n = 0, 1, n * factorial(n - 1))))\n\
+     pow2: fn(n, if(n = 0, 1, 2 * pow2(n - 1)))\n\
+     pw: fn((x, n), if(n = 0, 1, x * pw(x, n - 1)))\n\
+     geo: fn((x, n), if(n = 0, 0, geo(x, n - 1) + pw(x, n - 1)))\n\
+     digits: fn(n, if(n = 0, 0, (2 * digits(div(n, 2))) + mod(n, 2)))\n\
+     acc: fn((a, n), if(n = 0, a, acc(a + n, n - 1)))\n\
+     even: fn(n, if(n = 0, true, odd(n - 1)))\nodd: fn(n, if(n = 0, false, even(n - 1)))\n\
+     fib: fn(n, if(n < 2, n, fib(n - 1) + fib(n - 2)))\n\
+     halves: fn(n, if(n = 0, 0, (1 / 2) + halves(n - 1)))\n\
+     lost: fn(n, lost(n) + 1)\nhole: fn(n, if(n = 0, 0, hole(n - 1) + (1 / (n - 3))))\n\
+     jump: fn(n, if(n = 0, 0, if(n = 1, jump(1) + 1, jump(n - 2))))\n"
   in
   let law t body = defs ^ proof t body in
   let ok t body = passed (law t body) "Theorem" in
   let open_ ?(why = "this proof has a gap") t body = rejected (law t body) why in
   (* n / 2 is a whole number where mod(n, 2) is 0. *)
-  let halving = "twos => fn(n, if(mod(n, 2) = 1, 0, 1 + twos(n / 2)))\n" in
+  let halving = "twos: fn(n, if(mod(n, 2) = 1, 0, 1 + twos(n / 2)))\n" in
   let ok_twos t body = passed (halving ^ law t body) "Theorem" in
   ok_twos "Pos" "fn(n, twos(n) = twos(n))";
   ok_twos "Pos" "fn(n, twos(2 * n) = (1 + twos(n)))";
@@ -4770,34 +4770,34 @@ let induction () =
   rejected (halving ^ law "Number" "fn(n, twos(n) = twos(n))") "this proof has a gap";
   (* That a result is 0 or more is found without a law for it, so a call can
      stand in the argument of another one. *)
-  let nested = "bits => fn(n, if(n < 1, 0, mod(n, 2) + bits(div(n, 2))))\nodd_part => fn(n, if(n < 1, 0, if(mod(n, 2) = 0, odd_part(div(n, 2)), n)))\n\
-                exact => fn(n, if(n < 1, 0, if(mod(n, 2) = 0, 1 + exact(div(n, 2)), 0)))\ndown => fn(n, if(n < 1, 0, down(n - 1) - 1))\n" in
+  let nested = "bits: fn(n, if(n < 1, 0, mod(n, 2) + bits(div(n, 2))))\nodd_part: fn(n, if(n < 1, 0, if(mod(n, 2) = 0, odd_part(div(n, 2)), n)))\n\
+                exact: fn(n, if(n < 1, 0, if(mod(n, 2) = 0, 1 + exact(div(n, 2)), 0)))\ndown: fn(n, if(n < 1, 0, down(n - 1) - 1))\n" in
   let ok_nested s = passed (defs ^ nested ^ s) "Theorem" in
-  ok_nested "proof((n => Nat, mod(n, 8) = 5), Nat(bits(n)))";
-  ok_nested "proof((n => Pos, mod(n, 2) = 0), exact(n) > 0)";
-  ok_nested "proof(n => Nat, (pow2(exact(n)) * odd_part(n)) = n)";
+  ok_nested "proof((n: Nat, mod(n, 8) = 5), Nat(bits(n)))";
+  ok_nested "proof((n: Pos, mod(n, 2) = 0), exact(n) > 0)";
+  ok_nested "proof(n: Nat, (pow2(exact(n)) * odd_part(n)) = n)";
   ok_nested
-    "let(positive => proof(n => Nat, Nat(odd_part(bits(div(n, 8))) + bits(div(n, 2)))), \
-     same => proof((x => Nat, y => Nat, x = y), exact(x) = exact(y)), \
-     sum => fn(n, odd_part(bits(div(n, 8))) + bits(div(n, 2))), \
-     proof(n => Nat, exact(sum(n)) = exact(sum(n)), (positive(n), same(sum(n), sum(n)))))";
+    "let(positive: proof(n: Nat, Nat(odd_part(bits(div(n, 8))) + bits(div(n, 2)))), \
+     same: proof((x: Nat, y: Nat, x = y), exact(x) = exact(y)), \
+     sum: fn(n, odd_part(bits(div(n, 8))) + bits(div(n, 2))), \
+     proof(n: Nat, exact(sum(n)) = exact(sum(n)), (positive(n), same(sum(n), sum(n)))))";
   (* A call inside a call is followed as far as there is only one way to go. *)
-  ok_nested "proof(n => Pos, exact(8 * n) = (3 + exact(n)))";
-  ok_nested "proof((n => Nat, mod(n, 4) = 1), exact(n + 1) = 1)";
+  ok_nested "proof(n: Pos, exact(8 * n) = (3 + exact(n)))";
+  ok_nested "proof((n: Nat, mod(n, 4) = 1), exact(n + 1) = 1)";
   ok_nested
-    "let(part => fn(n, div(n + 1, pow2(exact(n + 1)))), \
-     proof((n => Nat, mod(n, 8) = 5), exact(part(n) + 1) = exact(part(n) + 1)))";
+    "let(part: fn(n, div(n + 1, pow2(exact(n + 1)))), \
+     proof((n: Nat, mod(n, 8) = 5), exact(part(n) + 1) = exact(part(n) + 1)))";
   (* If that is not enough, one more call is looked into, case by case. *)
-  ok_nested "proof((n => Nat, mod(n, 2) = 1), (exact(n + 1) = 1) = (mod(n, 4) = 1))";
-  ok_nested "proof((n => Nat, mod(n, 8) = 5, exact(n - 5) = 3), mod(n, 16) = 13)";
-  rejected (defs ^ nested ^ "proof((n => Nat, mod(n, 8) = 5, exact(n - 5) = 4), mod(n, 16) = 13)") "";
+  ok_nested "proof((n: Nat, mod(n, 2) = 1), (exact(n + 1) = 1) = (mod(n, 4) = 1))";
+  ok_nested "proof((n: Nat, mod(n, 8) = 5, exact(n - 5) = 3), mod(n, 16) = 13)";
+  rejected (defs ^ nested ^ "proof((n: Nat, mod(n, 8) = 5, exact(n - 5) = 4), mod(n, 16) = 13)") "";
   (* Calls with arguments that have to be equal give the same. *)
-  ok_nested "proof((n => Pos, m => Pos, (2 * n) = (3 * m)), exact(2 * n) = exact(3 * m))";
-  ok_nested "proof(n => Nat, exact(3 * n) = exact(n))";
-  rejected (defs ^ nested ^ "proof((n => Pos, m => Pos, (2 * n) = (3 * m)), exact(2 * n) = exact(6 * m))") "the law does not hold for";
-  rejected (defs ^ nested ^ "proof(n => Nat, exact(6 * n) = exact(n))") "the law does not hold for";
-  rejected (defs ^ nested ^ "proof(n => Nat, down(n) > -1)") "the law does not hold for";
-  rejected ("lost_half => fn(n, lost_half(n / 2) + 1)\n" ^ law "Pos" "fn(n, lost_half(2 * n) = lost_half(2 * n))") "this proof has a gap";
+  ok_nested "proof((n: Pos, m: Pos, (2 * n) = (3 * m)), exact(2 * n) = exact(3 * m))";
+  ok_nested "proof(n: Nat, exact(3 * n) = exact(n))";
+  rejected (defs ^ nested ^ "proof((n: Pos, m: Pos, (2 * n) = (3 * m)), exact(2 * n) = exact(6 * m))") "the law does not hold for";
+  rejected (defs ^ nested ^ "proof(n: Nat, exact(6 * n) = exact(n))") "the law does not hold for";
+  rejected (defs ^ nested ^ "proof(n: Nat, down(n) > -1)") "the law does not hold for";
+  rejected ("lost_half: fn(n, lost_half(n / 2) + 1)\n" ^ law "Pos" "fn(n, lost_half(2 * n) = lost_half(2 * n))") "this proof has a gap";
   ok "Nat" "fn(n, (2 * sum_to(n)) = (n * (n + 1)))";
   ok "Nat" "fn(n, (6 * squares(n)) = (n * (n + 1) * ((2 * n) + 1)))";
   ok "Nat" "fn(n, (4 * cubes(n)) = (n * n * (n + 1) * (n + 1)))";
@@ -4855,14 +4855,14 @@ let induction () =
   let proven = ref 0 and refuted = ref 0 in
   for _ = 1 to 400 do
     let low = Random.int 2 in
-    let f = p "f => fn(n, if(n = %d, %s, %s))" low (small ()) (step ()) and body = law () in
-    let src = p "%s\nL => fn(n, %s)\nproof(x => fn(n, and(Integer(n), not(n < %d))), L(x))" f body low in
+    let f = p "f: fn(n, if(n = %d, %s, %s))" low (small ()) (step ()) and body = law () in
+    let src = p "%s\nL: fn(n, %s)\nproof(x: fn(n, and(Integer(n), not(n < %d))), L(x))" f body low in
     match verdict_of src with
     | Passed ->
       incr proven;
       let session = Interp.session (Interp.create (fst (recorder []))) in
       let all = String.concat ", " (List.init 12 (fun i -> p "L(%d)" (i + low))) in
-      let r = Result.map (String.concat "\n") (Interp.eval_source session (p "%s\nL => fn(n, %s)\nand(%s)" f body all)) in
+      let r = Result.map (String.concat "\n") (Interp.eval_source session (p "%s\nL: fn(n, %s)\nand(%s)" f body all)) in
       check ("proven: " ^ src) (r = Ok "true") (fun () -> match r with Ok s | Error s -> s)
     | Rejected i when not (is_gap i) -> incr refuted
     | Rejected _ | Warned _ -> ()
@@ -4874,22 +4874,22 @@ let induction () =
 let list_induction () =
   let p = Printf.sprintf in
   let defs =
-    "Nat => fn(n, and(Integer(n), not(n < 0)))\nNums => List(Number)\nTwo => ×(List(Number), List(Number))\n\
-     size => fn(xs, if(xs = [], 0, 1 + size(tail(xs))))\n\
-     app => fn((xs, ys), if(xs = [], ys, [head(xs)] ++ app(tail(xs), ys)))\n\
-     rev => fn(xs, if(xs = [], [], rev(tail(xs)) ++ [head(xs)]))\n\
-     onto => fn((xs, done), if(xs = [], done, onto(tail(xs), [head(xs)] ++ done)))\n\
-     total => fn(xs, if(xs = [], 0, head(xs) + total(tail(xs))))\n\
-     map2 => fn((f, xs), if(xs = [], [], [f(head(xs))] ++ map2(f, tail(xs))))\n\
-     fmap => fn(f, fn(xs, if(xs = [], [], [f(head(xs))] ++ fmap(f)(tail(xs)))))\n\
-     up_to => fn(n, if(n = 0, [], up_to(n - 1) ++ [n]))\n\
-     copies => fn((n, x), if(n = 0, [], [x] ++ copies(n - 1, x)))\n\
-     sum_to => fn(n, if(n = 0, 0, n + sum_to(n - 1)))\n\
-     evens => fn(xs, if(xs = [], true, and(mod(head(xs), 2) = 0, evens(tail(xs)))))\n\
-     zip2 => fn((xs, ys), if(or(xs = [], ys = []), [], [(head(xs), head(ys))] ++ zip2(tail(xs), tail(ys))))\n\
-     lost => fn(xs, lost(xs) ++ [1])\nhole => fn(xs, if(xs = [], 0, (1 / head(xs)) + hole(tail(xs))))\n\
-     twice => fn(f, fn(xs, if(xs = [], [], [f(head(xs)), f(head(xs))] ++ twice(f)(tail(xs)))))\n\
-     same => fn(xs, if(xs = [], [], [head(xs)] ++ same(tail(xs))))\n"
+    "Nat: fn(n, and(Integer(n), not(n < 0)))\nNums: List(Number)\nTwo: ×(List(Number), List(Number))\n\
+     size: fn(xs, if(xs = [], 0, 1 + size(tail(xs))))\n\
+     app: fn((xs, ys), if(xs = [], ys, [head(xs)] ++ app(tail(xs), ys)))\n\
+     rev: fn(xs, if(xs = [], [], rev(tail(xs)) ++ [head(xs)]))\n\
+     onto: fn((xs, done), if(xs = [], done, onto(tail(xs), [head(xs)] ++ done)))\n\
+     total: fn(xs, if(xs = [], 0, head(xs) + total(tail(xs))))\n\
+     map2: fn((f, xs), if(xs = [], [], [f(head(xs))] ++ map2(f, tail(xs))))\n\
+     fmap: fn(f, fn(xs, if(xs = [], [], [f(head(xs))] ++ fmap(f)(tail(xs)))))\n\
+     up_to: fn(n, if(n = 0, [], up_to(n - 1) ++ [n]))\n\
+     copies: fn((n, x), if(n = 0, [], [x] ++ copies(n - 1, x)))\n\
+     sum_to: fn(n, if(n = 0, 0, n + sum_to(n - 1)))\n\
+     evens: fn(xs, if(xs = [], true, and(mod(head(xs), 2) = 0, evens(tail(xs)))))\n\
+     zip2: fn((xs, ys), if(or(xs = [], ys = []), [], [(head(xs), head(ys))] ++ zip2(tail(xs), tail(ys))))\n\
+     lost: fn(xs, lost(xs) ++ [1])\nhole: fn(xs, if(xs = [], 0, (1 / head(xs)) + hole(tail(xs))))\n\
+     twice: fn(f, fn(xs, if(xs = [], [], [f(head(xs)), f(head(xs))] ++ twice(f)(tail(xs)))))\n\
+     same: fn(xs, if(xs = [], [], [head(xs)] ++ same(tail(xs))))\n"
   in
   let law t body = defs ^ proof t body in
   let ok t body = passed (law t body) "Theorem" in
@@ -4991,17 +4991,17 @@ let list_induction () =
   let proven = ref 0 and refuted = ref 0 in
   for _ = 1 to 400 do
     let f, body =
-      if Random.bool () then (p "f => fn(xs, if(xs = [], %s, %s))" (pick [ "0"; "0"; "1"; small () ]) (number_step ()), number_law ())
-      else (p "f => fn(xs, if(xs = [], %s, %s))" (pick [ "[]"; "[]"; "[]"; "[1]" ]) (list_step ()), list_law ())
+      if Random.bool () then (p "f: fn(xs, if(xs = [], %s, %s))" (pick [ "0"; "0"; "1"; small () ]) (number_step ()), number_law ())
+      else (p "f: fn(xs, if(xs = [], %s, %s))" (pick [ "[]"; "[]"; "[]"; "[1]" ]) (list_step ()), list_law ())
     in
-    let src = p "%s\nL => fn((xs, ys, a), %s)\nproof(x => ×(List(Number), List(Number), Number), L(x))" f body in
+    let src = p "%s\nL: fn((xs, ys, a), %s)\nproof(x: ×(List(Number), List(Number), Number), L(x))" f body in
     match verdict_of src with
     | Passed ->
       incr proven;
       let session = Interp.session (Interp.create (fst (recorder []))) in
       let r =
         Result.map (String.concat "\n")
-          (Interp.eval_source session (p "%s\nL => fn((xs, ys, a), %s)\nand(%s)" f body (String.concat ", " values)))
+          (Interp.eval_source session (p "%s\nL: fn((xs, ys, a), %s)\nand(%s)" f body (String.concat ", " values)))
       in
       check ("proven: " ^ src) (r = Ok "true") (fun () -> match r with Ok s | Error s -> s)
     | Rejected i when not (is_gap i) -> incr refuted
@@ -5013,8 +5013,8 @@ let list_induction () =
 (* S / r, class and lift. *)
 let quotients () =
   let clock body =
-    "cong => fn(n, fn((x, y), mod(x - y, n) = 0))\nZ12 => Integer / cong(12)\nhour => class(Z12)\n\
-     plus => lift(×(Z12, Z12), fn((a, b), hour(a + b)))\ntimes => lift(×(Z12, Z12), fn((a, b), hour(a * b)))\n" ^ body
+    "cong: fn(n, fn((x, y), mod(x - y, n) = 0))\nZ12: Integer / cong(12)\nhour: class(Z12)\n\
+     plus: lift(×(Z12, Z12), fn((a, b), hour(a + b)))\ntimes: lift(×(Z12, Z12), fn((a, b), hour(a * b)))\n" ^ body
   in
   let ok body = passed (clock body) and no body = rejected (clock body) in
   ok "(hour(17) = hour(5), hour(17) = hour(6), hour(-7) = hour(5))" "(true, false, true)";
@@ -5028,17 +5028,17 @@ let quotients () =
   ok "class(Integer / fn((x, y), mod(y - x, 12) = 0))(3) = hour(15)" "true";
   ok "class(Integer / cong(6))(3) = hour(3)" "false";
   (* A class is no other value. *)
-  ok "(hour(5) = 5, hour(5) = cong(12), hour(5) = fn(x, and(Integer(x), cong(12)(5, x))), hour(5) = map(5 => true), hour ≠ hour(5))"
+  ok "(hour(5) = 5, hour(5) = cong(12), hour(5) = fn(x, and(Integer(x), cong(12)(5, x))), hour(5) = map(5: true), hour ≠ hour(5))"
     "(false, false, false, false, true)";
   ok "((hour(1), [hour(2)]) = (hour(13), [hour(14)]), just(hour(1)) = just(hour(13)))" "(true, true)";
   (* Keys *)
-  ok "map(hour(5) => \"five\", hour(3) => \"three\", _ => \"?\")(hour(17))" "\"five\"";
-  ok "let(m => map(hour(5) => 1, 5 => 2, _ => 3), (m(hour(17)), m(5), m(hour(4)), m(17), m(neg)))" "(1, 2, 3, 3, 3)";
+  ok "map(hour(5): \"five\", hour(3): \"three\", _: \"?\")(hour(17))" "\"five\"";
+  ok "let(m: map(hour(5): 1, 5: 2, _: 3), (m(hour(17)), m(5), m(hour(4)), m(17), m(neg)))" "(1, 2, 3, 3, 3)";
   ok "({hour(1), hour(2)} = {hour(14), hour(13)}, {hour(1)}(hour(13)), {hour(1)}(hour(2)), {hour(1)}(1))" "(true, true, false, false)";
-  ok "map((hour(1), 2) => 3)(hour(13), 2)" "3";
-  no "map(hour(5) => 1, hour(17) => 2)" "is bound twice in one map";
-  no "map(hour(5) => 1)(hour(6))" "is not in the domain of the map";
-  rejected "map(fn(x, x) => 1)" "function fn(x, ...) cannot be a map key";
+  ok "map((hour(1), 2): 3)(hour(13), 2)" "3";
+  no "map(hour(5): 1, hour(17): 2)" "is bound twice in one map";
+  no "map(hour(5): 1)(hour(6))" "is not in the domain of the map";
+  rejected "map(fn(x, x): 1)" "function fn(x, ...) cannot be a map key";
   (* A set of classes is a type. *)
   ok "(has({hour(1)}, hour(13)), has({hour(1)}, hour(2)), has({hour(1), 5}, 5), has({hour(1)}, 1), has({(hour(1), 2)}, (hour(13), 2)))"
     "(true, false, true, false, true)";
@@ -5060,8 +5060,8 @@ let quotients () =
   rejected "5 / Number" "`/` expects Number, got function Number";
   rejected "class(Number)" "`class` expects a quotient, got function Number";
   let ratio r body =
-    "Pairs => ×(Integer, fn(n, and(Integer(n), n > 0)))\nRatio => Pairs / fn((p, q), let((a, b) => p, (c, d) => q, " ^ r
-    ^ "))\nratio => class(Ratio)\nvalue => lift(Ratio, fn((a, b), a / b))\n" ^ body
+    "Pairs: ×(Integer, fn(n, and(Integer(n), n > 0)))\nRatio: Pairs / fn((p, q), let((a, b): p, (c, d): q, " ^ r
+    ^ "))\nratio: class(Ratio)\nvalue: lift(Ratio, fn((a, b), a / b))\n" ^ body
   in
   passed (ratio "(a * d) = (b * c)" "(ratio(2, 4) = ratio(1, 2), value(ratio(2, 4)))") "(true, 1/2)";
   passed (ratio "(a / b) = (c / d)" "(ratio(2, 4) = ratio(1, 2), value(ratio(2, 4)))") "(true, 1/2)";
@@ -5080,70 +5080,70 @@ let quotients () =
   no "lift(Z12, 5)" "`lift` expects a function, got Number 5";
   (* It is wrong, but that is not found. *)
   let first body = rejected (ratio "(a / b) = (c / d)" body) "`lift`: it is not proven that this function gives the same result" in
-  first "let(up => lift(Ratio, fst), (up(ratio(2, 4)), up(ratio(1, 2))))";
-  no "lift(Z12, fn(x, let(f => fn(n, if(n = 0, 0, f(n - 1))), f(abs(x)))))(hour(3))" "`lift`: it is not proven";
+  first "let(up: lift(Ratio, fst), (up(ratio(2, 4)), up(ratio(1, 2))))";
+  no "lift(Z12, fn(x, let(f: fn(n, if(n = 0, 0, f(n - 1))), f(abs(x)))))(hour(3))" "`lift`: it is not proven";
   (* Finite sets *)
-  passed "Q => {0, 1, 2, 3} / fn((x, y), mod(x - y, 2) = 0)\n\n(class(Q)(0) = class(Q)(2), lift(Q, fn(x, (x * 2) - (x * 2)))(class(Q)(3)))"
+  passed "Q: {0, 1, 2, 3} / fn((x, y), mod(x - y, 2) = 0)\n\n(class(Q)(0) = class(Q)(2), lift(Q, fn(x, (x * 2) - (x * 2)))(class(Q)(3)))"
     "(true, 0)";
-  rejected "Q => {0, 1, 2, 3} / fn((x, y), mod(x - y, 2) = 0)\nlift(Q, id)" "0 and 2 stand for the same argument";
+  rejected "Q: {0, 1, 2, 3} / fn((x, y), mod(x - y, 2) = 0)\nlift(Q, id)" "0 and 2 stand for the same argument";
   (* A quotient of a quotient *)
-  ok "let(q => class(Z12 / fn((a, b), a = b)), q(hour(1)) = q(hour(13)))" "true";
+  ok "let(q: class(Z12 / fn((a, b), a = b)), q(hour(1)) = q(hour(13)))" "true";
   no "Z12 / fn((a, b), or(a = b, a = hour(0), b = hour(0)))" "it is not transitive for tuple (class(";
   (* Laws about all classes *)
   ok "Ring(Z12, plus, hour(0), times, hour(1))" "true";
   ok "[Group(Z12, times, hour(1)), Field(Z12, plus, hour(0), times, hour(1)), Monoid(Z12, plus, hour(1)), Group({hour(0), hour(4), hour(8)}, plus, hour(0)), Group({hour(0), hour(4)}, plus, hour(0))]"
     "[false, false, false, true, false]";
   (* Only a function that is written with fn can be claimed, as for other operations. *)
-  ok "let(also => fn((g, h), g plus h), claim(Semigroup(Z12, also), (hour(5) also hour(6) also hour(7)) = hour(6)))" "true";
-  ok "proof(c => diff(Z12, {hour(0)}), c ≠ hour(12))" "Theorem";
-  no "proof(c => diff(Z12, {hour(0)}), c ≠ hour(1))" "the law does not hold for class(";
-  no "proof(c => inter(Z12, fn(c, (c plus c) = hour(0))), c = hour(0))" "the law does not hold for class(";
-  ok "proof((c => Z12, n => Number), (c, n + 0) = (c plus hour(12), n))" "Theorem";
-  no "proof((c => Z12, n => Number), (c, n) = (c, n + 1))" "the law does not hold for tuple (class(";
+  ok "let(also: fn((g, h), g plus h), claim(Semigroup(Z12, also), (hour(5) also hour(6) also hour(7)) = hour(6)))" "true";
+  ok "proof(c: diff(Z12, {hour(0)}), c ≠ hour(12))" "Theorem";
+  no "proof(c: diff(Z12, {hour(0)}), c ≠ hour(1))" "the law does not hold for class(";
+  no "proof(c: inter(Z12, fn(c, (c plus c) = hour(0))), c = hour(0))" "the law does not hold for class(";
+  ok "proof((c: Z12, n: Number), (c, n + 0) = (c plus hour(12), n))" "Theorem";
+  no "proof((c: Z12, n: Number), (c, n) = (c, n + 1))" "the law does not hold for tuple (class(";
   ok "[sub(Z12, Integer), sub(Z12, Z12), functions(Z12, Z12)(fn(c, c plus hour(1))), functions(Z12, Integer)(fn(c, c))]"
     "[false, true, true, false]";
   ok "[iso(Z12, Z12, fn(c, c plus hour(1)), fn(c, c plus hour(11))), injective(Z12, Z12, fn(c, c times hour(5))), injective(Z12, Z12, fn(c, c times hour(4)))]"
     "[true, true, false]";
   (* Inverses *)
-  ok "let(i => inverse(Z12, plus, hour(0)), (i(hour(3)) = hour(9), i(hour(0)) = hour(0)))" "(true, true)";
+  ok "let(i: inverse(Z12, plus, hour(0)), (i(hour(3)) = hour(9), i(hour(0)) = hour(0)))" "(true, true)";
   no "inverse(Z12, plus, hour(0))(3)" "is not in the domain";
   no "inverse(Z12, times, hour(1))" "is not in the domain Group";
-  ok "proof(c => Z12, (c plus inverse(Z12, plus, hour(0))(c)) = hour(0))" "Theorem";
-  ok "let(W => ×(Z12, Integer), f => fn((p, q), (fst(p) plus fst(q), snd(p) + snd(q))), \
+  ok "proof(c: Z12, (c plus inverse(Z12, plus, hour(0))(c)) = hour(0))" "Theorem";
+  ok "let(W: ×(Z12, Integer), f: fn((p, q), (fst(p) plus fst(q), snd(p) + snd(q))), \
       (Group(W, f, (hour(0), 0)), inverse(W, f, (hour(0), 0))(hour(3), 4) = (hour(9), -4)))" "(true, true)";
   passed (clock "async(read(\"in\"), fn(s, log(show(inverse(Z12, plus, hour(0))(hour(len(s))) = hour(8)))))") "";
   let mod5 body =
-    "Q => {0, 1, 2, 3, 4} / fn((x, y), mod(x - y, 5) = 0)\nc => class(Q)\nadd => lift(×(Q, Q), fn((a, b), c(mod(a + b, 5))))\n\
-     mul => lift(×(Q, Q), fn((a, b), c(mod(a * b, 5))))\n" ^ body
+    "Q: {0, 1, 2, 3, 4} / fn((x, y), mod(x - y, 5) = 0)\nc: class(Q)\nadd: lift(×(Q, Q), fn((a, b), c(mod(a + b, 5))))\n\
+     mul: lift(×(Q, Q), fn((a, b), c(mod(a * b, 5))))\n" ^ body
   in
   passed (mod5 "Field(Q, add, c(0), mul, c(1))") "true";
   passed (mod5 "inverse(diff(Q, {(c(0))}), mul, c(1))(c(3)) = c(2)") "true";
   (* Turns modulo a whole turn: Number / Integer *)
-  passed "R => Number / fn((a, b), Integer(a - b))\nt => class(R)\nadd => lift(×(R, R), fn((a, b), t(a + b)))\n[Abelian(R, add, t(0)), (t(1 / 2) add t(1 / 2)) = t(0)]"
+  passed "R: Number / fn((a, b), Integer(a - b))\nt: class(R)\nadd: lift(×(R, R), fn((a, b), t(a + b)))\n[Abelian(R, add, t(0)), (t(1 / 2) add t(1 / 2)) = t(0)]"
     "[true, true]";
-  passed "R => Number / fn((a, b), Integer(a - b))\nt => class(R)\nadd => lift(×(R, R), fn((a, b), t(a + b)))\ninverse(R, add, t(0))(t(1 / 3)) = t(2 / 3)" "true";
+  passed "R: Number / fn((a, b), Integer(a - b))\nt: class(R)\nadd: lift(×(R, R), fn((a, b), t(a + b)))\ninverse(R, add, t(0))(t(1 / 3)) = t(2 / 3)" "true";
   (* It is wrong, but that is not found. *)
-  rejected "R => Number / fn((a, b), Integer(a - b))\nt => class(R)\nlift(×(R, R), fn((a, b), t(a * b)))(t(0), t(1 / 2)) = t(0)" "it is not proven that this function";
+  rejected "R: Number / fn((a, b), Integer(a - b))\nt: class(R)\nlift(×(R, R), fn((a, b), t(a * b)))(t(0), t(1 / 2)) = t(0)" "it is not proven that this function";
   (* Laws about members *)
-  ok "proof(x => Integer, hour(x) = hour(x + 12))" "Theorem";
-  no "proof(x => Integer, hour(x) = hour(x + 6))" "the law does not hold for";
-  ok "proof(x => Integer, and(Z12(hour(x)), hour(x)(x), hour(x) ≠ 5))" "Theorem";
-  ok "proof((x => Integer, y => Integer), (hour(x) plus hour(y)) = (hour(y) plus hour(x)))" "Theorem";
+  ok "proof(x: Integer, hour(x) = hour(x + 12))" "Theorem";
+  no "proof(x: Integer, hour(x) = hour(x + 6))" "the law does not hold for";
+  ok "proof(x: Integer, and(Z12(hour(x)), hour(x)(x), hour(x) ≠ 5))" "Theorem";
+  ok "proof((x: Integer, y: Integer), (hour(x) plus hour(y)) = (hour(y) plus hour(x)))" "Theorem";
   ok "(sub(hour(3), Integer), functions(Integer, Z12)(hour))" "(true, true)";
   (* With conditions, and with steps *)
-  ok "proof((x => Z12, x = hour(3)), (x plus x) = hour(6))" "Theorem";
-  no "proof((x => Z12, x = hour(3)), (x plus x) = hour(7))" "(3)";
-  ok "proof(x => Z12, (x plus (x plus hour(0))) = (x plus x), (x plus hour(0)) = x)" "Theorem";
-  no "proof(x => Z12, (x plus hour(0)) = x, x = hour(0))" "the claim at ";
+  ok "proof((x: Z12, x = hour(3)), (x plus x) = hour(6))" "Theorem";
+  no "proof((x: Z12, x = hour(3)), (x plus x) = hour(7))" "(3)";
+  ok "proof(x: Z12, (x plus (x plus hour(0))) = (x plus x), (x plus hour(0)) = x)" "Theorem";
+  no "proof(x: Z12, (x plus hour(0)) = x, x = hour(0))" "the claim at ";
   (* In functions, with values that are not known *)
-  passed "f => fn((x, y), 1 + (x / y))\nf(6, 3)" "3";
-  passed "f => fn((s, r), s / r)\nclass(f(Integer, fn((x, y), true)))(4)(7)" "true";
-  passed "f => fn((s, r, x, y), let(q => class(s / r), q(x) = q(y)))\nf(Integer, fn((x, y), true), 4, 7)" "true";
-  let sum n = Printf.sprintf "sum_to => fn((n, acc), if(n = 0, acc, sum_to(n - 1, acc plus hour(n))))\nsum_to(%d, hour(0)) = hour(%d)" n (n * (n + 1) / 2) in
+  passed "f: fn((x, y), 1 + (x / y))\nf(6, 3)" "3";
+  passed "f: fn((s, r), s / r)\nclass(f(Integer, fn((x, y), true)))(4)(7)" "true";
+  passed "f: fn((s, r, x, y), let(q: class(s / r), q(x) = q(y)))\nf(Integer, fn((x, y), true), 4, 7)" "true";
+  let sum n = Printf.sprintf "sum_to: fn((n, acc), if(n = 0, acc, sum_to(n - 1, acc plus hour(n))))\nsum_to(%d, hour(0)) = hour(%d)" n (n * (n + 1) / 2) in
   ok (sum 20) "true";
   ok (sum 200) "true";
   passed (clock "async(read(\"in\"), fn(s, log(show(hour(len(s)) = hour(4)))))") "";
-  passed (clock "async(read(\"in\"), fn(s, log(show(map(hour(len(s)) => 1, _ => 2)(hour(4))))))") "";
+  passed (clock "async(read(\"in\"), fn(s, log(show(map(hour(len(s)): 1, _: 2)(hour(4))))))") "";
   (* lift(Integer / cong(n), fn(x, k x mod m)) is right only if m divides k n. *)
   for n = 2 to 9 do
     for m = 2 to 9 do
@@ -5161,8 +5161,8 @@ let quotients () =
     let e = if Random.bool () then b + (n * (Random.int 3 - 1)) else r () in
     let src =
       Printf.sprintf
-        "cong => fn(n, fn((x, y), mod(x - y, n) = 0))\nQ => Integer / cong(%d)\nc => class(Q)\nadd => lift(×(Q, Q), fn((a, b), c(a + b)))\n\
-         mul => lift(×(Q, Q), fn((a, b), c(a * b)))\nclaim(proof(x => Q, ((c(%d) mul x) add c(%d)) = ((c(%d) mul x) add c(%d))), 1)"
+        "cong: fn(n, fn((x, y), mod(x - y, n) = 0))\nQ: Integer / cong(%d)\nc: class(Q)\nadd: lift(×(Q, Q), fn((a, b), c(a + b)))\n\
+         mul: lift(×(Q, Q), fn((a, b), c(a * b)))\nclaim(proof(x: Q, ((c(%d) mul x) add c(%d)) = ((c(%d) mul x) add c(%d))), 1)"
         n a b d e
     in
     let holds = (a - d) mod n = 0 && (b - e) mod n = 0 in
@@ -5175,7 +5175,7 @@ let quotients () =
 (* Equations between products, and what follows from them *)
 let products () =
   let law vars given body =
-    let vars = List.map (fun x -> x ^ " => Number") (split_at_commas vars) in
+    let vars = List.map (fun x -> x ^ ": Number") (split_at_commas vars) in
     Printf.sprintf "proof((%s), %s)" (String.concat ", " (vars @ given)) body
   in
   let ok vars given body = passed (law vars given body) "Theorem"
@@ -5189,15 +5189,15 @@ let products () =
   (* Of real numbers: a sum of squares is 0 only if each is. *)
   ok "a, b, x" [ "a ≠ 0"; "(((a * a) + (b * b)) * x) = 0" ] "x = 0";
   (* Points of the projective line *)
-  let two = "Two => fn(v, and(×(Number, Number)(v), v ≠ (0, 0)))\nray => fn((v, w), (fst(v) * snd(w)) = (snd(v) * fst(w)))\n" in
+  let two = "Two: fn(v, and(×(Number, Number)(v), v ≠ (0, 0)))\nray: fn((v, w), (fst(v) * snd(w)) = (snd(v) * fst(w)))\n" in
   passed (two ^ "claim(Equivalence(Two, ray), 1)") "1";
   rejected (two ^ "claim(Equivalence(×(Number, Number), ray), 1)") "it is not transitive for";
   (* The field of the fractions, made from pairs of whole numbers *)
   let ratio ?(below = "n ≠ 0") ?(product = "ratio(a * c, b * d)") body =
     Printf.sprintf
-      "Pairs => ×(Integer, fn(n, and(Integer(n), %s)))\nRatio => Pairs / fn((p, q), (fst(p) * snd(q)) = (snd(p) * fst(q)))\nratio => class(Ratio)\n\
-       plus => lift(×(Ratio, Ratio), fn((p, q), let((a, b) => p, (c, d) => q, ratio((a * d) + (b * c), b * d))))\n\
-       times => lift(×(Ratio, Ratio), fn((p, q), let((a, b) => p, (c, d) => q, %s)))\nzero => ratio(0, 1)\none => ratio(1, 1)\n%s"
+      "Pairs: ×(Integer, fn(n, and(Integer(n), %s)))\nRatio: Pairs / fn((p, q), (fst(p) * snd(q)) = (snd(p) * fst(q)))\nratio: class(Ratio)\n\
+       plus: lift(×(Ratio, Ratio), fn((p, q), let((a, b): p, (c, d): q, ratio((a * d) + (b * c), b * d))))\n\
+       times: lift(×(Ratio, Ratio), fn((p, q), let((a, b): p, (c, d): q, %s)))\nzero: ratio(0, 1)\none: ratio(1, 1)\n%s"
       below product body
   in
   List.iter
@@ -5216,8 +5216,8 @@ let products () =
   rejected (ratio "lift(Ratio, fn((a, b), a + b))") "different results";
   (* The solution has to be made of members: 1 / 3 is no whole number. *)
   let whole body =
-    "W => ×(Integer, Integer) / fn((p, q), fst(p) = fst(q))\nc => class(W)\n\
-     times => lift(×(W, W), fn((p, q), c(fst(p) * fst(q), 0)))\n" ^ body
+    "W: ×(Integer, Integer) / fn((p, q), fst(p) = fst(q))\nc: class(W)\n\
+     times: lift(×(W, W), fn((p, q), c(fst(p) * fst(q), 0)))\n" ^ body
   in
   passed (whole "claim(Monoid(W, times, c(1, 0)), 1)") "1";
   rejected (whole "claim(Group(diff(W, {c(0, 0)}), times, c(1, 0)), 1)") "there is no inverse for";
@@ -5250,7 +5250,7 @@ let sizes () =
   let ok body n = passed body (string_of_int n) in
   ok "size({})" 0;
   ok "size({1, 2, 3})" 3;
-  ok "size(map(1 => true, 2 => false))" 1;
+  ok "size(map(1: true, 2: false))" 1;
   ok "size(union({1, 2}, {2, 3}))" 3;
   ok "size(×({1, 2, 3}, {true, false}))" 6;
   ok "size(fn(n, and(Integer(n), n > 0, n < 5)))" 4;
@@ -5258,7 +5258,7 @@ let sizes () =
   ok "size(functions({}, {0, 1}))" 1;
   ok "size({} / =)" 0;
   (* The name can still be used for something else. *)
-  ok "let(size => fn(x, 7), size(3))" 7;
+  ok "let(size: fn(x, 7), size(3))" 7;
   rejected "size(5)" "`size` expects a type or a set, got Number 5";
   let maybe body =
     let v, interp, _ = both (prelude ^ "\n" ^ body) in
@@ -5282,7 +5282,7 @@ let sizes () =
     ok (Printf.sprintf "size(Integer / fn((x, y), mod(x - y, %d) = 0))" n) n
   done;
   ok "size(Number / fn((x, y), (x < 0) = (y < 0)))" 2;
-  let three = "Q => Integer / fn((x, y), mod(x - y, 3) = 0)\nc => class(Q)\n" in
+  let three = "Q: Integer / fn((x, y), mod(x - y, 3) = 0)\nc: class(Q)\n" in
   ok (three ^ "size(×(Q, Q))") 9;
   ok (three ^ "size(diff(Q, {c(0)}))") 2;
   ok (three ^ "size({c(0), c(1)})") 2
@@ -5291,13 +5291,13 @@ let sizes () =
 let lemmas () =
   let p = Printf.sprintf in
   let defs =
-    [ "Nat => fn(n, and(Integer(n), not(n < 0)))"; "Nums => List(Number)"; "Two => ×(List(Number), List(Number))";
-      "sum_to => fn(n, if(n = 0, 0, n + sum_to(n - 1)))"; "cubes => fn(n, if(n = 0, 0, (n * n * n) + cubes(n - 1)))";
-      "acc => fn((a, n), if(n = 0, a, acc(a + n, n - 1)))"; "pow2 => fn(n, if(n = 0, 1, 2 * pow2(n - 1)))";
-      "pw => fn((x, n), if(n = 0, 1, x * pw(x, n - 1)))"; "fib => fn(n, if(n < 2, n, fib(n - 1) + fib(n - 2)))";
-      "size => fn(xs, if(xs = [], 0, 1 + size(tail(xs))))"; "rev => fn(xs, if(xs = [], [], rev(tail(xs)) ++ [head(xs)]))";
-      "onto => fn((xs, done), if(xs = [], done, onto(tail(xs), [head(xs)] ++ done)))";
-      "total => fn(xs, if(xs = [], 0, head(xs) + total(tail(xs))))"; "known => fn(x, or(x = (), Theorem(x)))"; "lost => fn(n, lost(n) + 1)" ]
+    [ "Nat: fn(n, and(Integer(n), not(n < 0)))"; "Nums: List(Number)"; "Two: ×(List(Number), List(Number))";
+      "sum_to: fn(n, if(n = 0, 0, n + sum_to(n - 1)))"; "cubes: fn(n, if(n = 0, 0, (n * n * n) + cubes(n - 1)))";
+      "acc: fn((a, n), if(n = 0, a, acc(a + n, n - 1)))"; "pow2: fn(n, if(n = 0, 1, 2 * pow2(n - 1)))";
+      "pw: fn((x, n), if(n = 0, 1, x * pw(x, n - 1)))"; "fib: fn(n, if(n < 2, n, fib(n - 1) + fib(n - 2)))";
+      "size: fn(xs, if(xs = [], 0, 1 + size(tail(xs))))"; "rev: fn(xs, if(xs = [], [], rev(tail(xs)) ++ [head(xs)]))";
+      "onto: fn((xs, done), if(xs = [], done, onto(tail(xs), [head(xs)] ++ done)))";
+      "total: fn(xs, if(xs = [], 0, head(xs) + total(tail(xs))))"; "known: fn(x, or(x = (), Theorem(x)))"; "lost: fn(n, lost(n) + 1)" ]
   in
   let claimed law =
     match split_at_commas law with
@@ -5314,22 +5314,22 @@ let lemmas () =
   ok [ sums; squares ];
   ok [ reversed; twice ];
   (* The laws before it can be in any order. *)
-  let functions = "let(twos => fn(n, if(n < 1, 0, if(mod(n, 2) = 0, 1 + twos(div(n, 2)), 0))), Pos => fn(n, Nat(n) and (n > 0)), " in
-  let doubled = "proof(k => Pos, twos(2 * k) = (1 + twos(k)))" and odd = "proof(k => Nat, twos((2 * k) + 1) = 0)"
-  and low = "proof(k => Nat, twos(k) > -1)" in
+  let functions = "let(twos: fn(n, if(n < 1, 0, if(mod(n, 2) = 0, 1 + twos(div(n, 2)), 0))), Pos: fn(n, Nat(n) and (n > 0)), " in
+  let doubled = "proof(k: Pos, twos(2 * k) = (1 + twos(k)))" and odd = "proof(k: Nat, twos((2 * k) + 1) = 0)"
+  and low = "proof(k: Nat, twos(k) > -1)" in
   let with_laws laws law = String.concat "\n" (defs @ [ functions ^ "claim(" ^ String.concat ", " (laws @ [ law; "1))" ]) ]) in
   List.iter
     (fun laws ->
-      passed (with_laws laws "proof(k => Nat, twos((12 * k) + 4) = (2 + twos((3 * k) + 1)))") "1")
+      passed (with_laws laws "proof(k: Nat, twos((12 * k) + 4) = (2 + twos((3 * k) + 1)))") "1")
     [ [ doubled; odd; low ]; [ doubled; low; odd ]; [ odd; doubled; low ]; [ odd; low; doubled ]; [ low; doubled; odd ]; [ low; odd; doubled ] ];
-  passed (with_laws [ doubled; low ] "proof((k => Pos, twos(8 * k) = 3), twos(k) = 0)") "1";
-  passed (with_laws [ doubled; low ] "proof(q => Nat, twos((24 * q) + 16) > 2)") "1";
-  rejected (with_laws [ doubled; low ] "proof((n => Pos, m => Pos), twos(n * m) = (twos(n) + twos(m)))") "all 12 uses of the laws before it were taken";
+  passed (with_laws [ doubled; low ] "proof((k: Pos, twos(8 * k) = 3), twos(k) = 0)") "1";
+  passed (with_laws [ doubled; low ] "proof(q: Nat, twos((24 * q) + 16) > 2)") "1";
+  rejected (with_laws [ doubled; low ] "proof((n: Pos, m: Pos), twos(n * m) = (twos(n) + twos(m)))") "all 12 uses of the laws before it were taken";
   (* A Theorem as a step does not count. *)
   let steps = "(double((12 * q) + 8), double((6 * q) + 4), double((3 * q) + 2), low((3 * q) + 2))" in
   passed
     (String.concat "\n"
-       (defs @ [ p "%slet(double => %s, low => %s, claim(%s, %s, proof(q => Nat, twos((24 * q) + 16) > 2, %s), 1)))"
+       (defs @ [ p "%slet(double: %s, low: %s, claim(%s, %s, proof(q: Nat, twos((24 * q) + 16) > 2, %s), 1)))"
                   functions doubled low doubled low steps ]))
     "1";
   (* A law that is more general, for one value of a variable *)
@@ -5368,9 +5368,9 @@ let lemmas () =
   let for_zero last =
     String.concat "\n"
       (defs
-       @ [ "kept => fn((k, n), if(n = 0, k, kept(k, n - 1)))";
-           "g => fn(k, claim(known(if(k = 0, proof(n => Nat, kept(k, n) = 0), ())), \
-            claim(known(proof(n => Nat, (kept(k, n) + 0) = 0)), 1)))"; last ])
+       @ [ "kept: fn((k, n), if(n = 0, k, kept(k, n - 1)))";
+           "g: fn(k, claim(known(if(k = 0, proof(n: Nat, kept(k, n) = 0), ())), \
+            claim(known(proof(n: Nat, (kept(k, n) + 0) = 0)), 1)))"; last ])
   in
   passed (for_zero "g(0)") "1";
   rejected (for_zero "g(0) + g(1)") "the law does not hold for Number 0";
@@ -5410,7 +5410,7 @@ let lemmas () =
     let rec go i missing = function
       | [] -> Some (List.rev missing)
       | law :: rest -> (
-        match line (p "claim(proof(%s => %s, %s))" vars t law) with
+        match line (p "claim(proof(%s: %s, %s))" vars t law) with
         | Passed -> go (i + 1) missing rest
         | Rejected i when not (is_gap i) -> None
         | Rejected _ | Warned _ -> go (i + 1) (i :: missing) rest)
@@ -5421,7 +5421,7 @@ let lemmas () =
   for i = 1 to 24 do
     let steps, laws, func, t, vars, values = if i mod 2 = 0 then numbers else lists in
     let own_steps = List.filter (fun s -> not (contains s "g(")) steps in
-    let own = [ p "g => %s" (func (as_g (pick own_steps))); p "f => %s" (func (pick steps)) ] in
+    let own = [ p "g: %s" (func (as_g (pick own_steps))); p "f: %s" (func (pick steps)) ] in
     let alone = List.filter_map (fun l -> Option.map (fun w -> (l, w = [])) (lemmas_of own t vars [ l ])) laws in
     let laws = shuffled alone in
     match lemmas_of own t vars (List.map fst laws) with
@@ -5434,7 +5434,7 @@ let lemmas () =
             if not by_itself then incr only_after;
             let session = Interp.session (Interp.create (fst (recorder []))) in
             let src =
-              p "%s\nL => fn(%s, %s)\nand(%s)" (String.concat "\n" (defs @ own)) vars law (String.concat ", " values)
+              p "%s\nL: fn(%s, %s)\nand(%s)" (String.concat "\n" (defs @ own)) vars law (String.concat ", " values)
             in
             let r = Result.map (String.concat "\n") (Interp.eval_source session src) in
             check ("proven: " ^ src) (r = Ok "true") (fun () -> match r with Ok s | Error s -> s)
@@ -5445,14 +5445,14 @@ let lemmas () =
   check "generated laws after other laws" (!proven > 80 && !only_after > 5) (fun () ->
       p "%d proven, %d of them only after others" !proven !only_after)
 
-(* proof((x => T, p), claim, steps), and the Theorem that it gives *)
+(* proof((x: T, p), claim, steps), and the Theorem that it gives *)
 (* What is assumed needs no proof, but every theorem that uses it says so. *)
 let assumptions () =
-  let nat = "Nat => fn(n, and(Integer(n), not(n < 0)))\n" in
+  let nat = "Nat: fn(n, and(Integer(n), not(n < 0)))\n" in
   let sums =
-    nat ^ "sum_to => fn(n, if(n = 0, 0, n + sum_to(n - 1)))\ncubes => fn(n, if(n = 0, 0, (n * n * n) + cubes(n - 1)))\n"
+    nat ^ "sum_to: fn(n, if(n = 0, 0, n + sum_to(n - 1)))\ncubes: fn(n, if(n = 0, 0, (n * n * n) + cubes(n - 1)))\n"
   in
-  let square = sums ^ "square => assumption(n => Nat, cubes(n) = (sum_to(n) * sum_to(n)))\n" in
+  let square = sums ^ "square: assumption(n: Nat, cubes(n) = (sum_to(n) * sum_to(n)))\n" in
   let later = "(cubes(n) + 1) = ((sum_to(n) * sum_to(n)) + 1)" in
   let note = "this is an assumption, not an axiom: nothing proves it" and gap = "this proof has a gap" in
   let one = "Theorem with 1 assumption" in
@@ -5461,65 +5461,65 @@ let assumptions () =
   warned (square ^ "square(3)") note "true";
   warned (square ^ "assumptions(square) = [square]") note "true";
   (* A value shows that it is false, or there is a proof. *)
-  rejected (sums ^ "assumption(n => Nat, (3 * sum_to(n)) = (n * (n + 1)))") "this assumption is false: the law does not hold for Number 1";
-  rejected "assumption((n => Integer, n > 1), n ≠ 4)" "this assumption is false: the law does not hold for Number 4";
+  rejected (sums ^ "assumption(n: Nat, (3 * sum_to(n)) = (n * (n + 1)))") "this assumption is false: the law does not hold for Number 1";
+  rejected "assumption((n: Integer, n > 1), n ≠ 4)" "this assumption is false: the law does not hold for Number 4";
   rejected "assumption((), 1 = 2)" "this assumption is false";
   rejected "assumption((), Group(Number, *, 1))" "this assumption is false: ";
-  passed (sums ^ "assumption(n => Nat, (2 * sum_to(n)) = (n * (n + 1)))") "Theorem";
+  passed (sums ^ "assumption(n: Nat, (2 * sum_to(n)) = (n * (n + 1)))") "Theorem";
   passed "assumption((), Group(Number, +, 0))" "Theorem";
-  passed "assumptions(assumption(n => Integer, (n + n) = (2 * n)))" "[]";
+  passed "assumptions(assumption(n: Integer, (n + n) = (2 * n)))" "[]";
   (* So a proof does not become weaker by an assumption that was not needed. *)
-  passed (sums ^ "sums => assumption(n => Nat, (2 * sum_to(n)) = (n * (n + 1)))\nproof(n => Nat, cubes(n) = (sum_to(n) * sum_to(n)))") "Theorem";
+  passed (sums ^ "sums: assumption(n: Nat, (2 * sum_to(n)) = (n * (n + 1)))\nproof(n: Nat, cubes(n) = (sum_to(n) * sum_to(n)))") "Theorem";
   (* It is used only where it is named, and so is what follows from it. *)
-  let named = Printf.sprintf "proof(n => Nat, %s, square)" later in
-  rejected (square ^ Printf.sprintf "proof(n => Nat, %s)" later) gap;
+  let named = Printf.sprintf "proof(n: Nat, %s, square)" later in
+  rejected (square ^ Printf.sprintf "proof(n: Nat, %s)" later) gap;
   warned (square ^ named) note one;
-  warned (square ^ Printf.sprintf "proof(n => Nat, %s, square(n))" later) note one;
-  rejected (square ^ Printf.sprintf "next => %s\nproof(n => Nat, %s)" named later) gap;
-  rejected (square ^ Printf.sprintf "next => %s\nproof(n => Nat, %s)" named "cubes(n) = (sum_to(n) * sum_to(n))") gap;
-  warned (square ^ Printf.sprintf "next => %s\nassumptions(proof(n => Nat, %s, next)) = [square]" named "((2 * cubes(n)) + 2) = ((2 * (sum_to(n) * sum_to(n))) + 2)") note "true";
+  warned (square ^ Printf.sprintf "proof(n: Nat, %s, square(n))" later) note one;
+  rejected (square ^ Printf.sprintf "next: %s\nproof(n: Nat, %s)" named later) gap;
+  rejected (square ^ Printf.sprintf "next: %s\nproof(n: Nat, %s)" named "cubes(n) = (sum_to(n) * sum_to(n))") gap;
+  warned (square ^ Printf.sprintf "next: %s\nassumptions(proof(n: Nat, %s, next)) = [square]" named "((2 * cubes(n)) + 2) = ((2 * (sum_to(n) * sum_to(n))) + 2)") note "true";
   (* Also if a step is a function that gives the theorem *)
-  warned (square ^ Printf.sprintf "pick => fn(n, square)\nassumptions(proof(n => Nat, %s, let(t => square, t)(n)))" later) note "[Assumption]";
+  warned (square ^ Printf.sprintf "pick: fn(n, square)\nassumptions(proof(n: Nat, %s, let(t: square, t)(n)))" later) note "[Assumption]";
   (* What does not need it says nothing about it. *)
   let spare = "this proof does not need the assumption on line " in
-  warned (square ^ "proof(n => Nat, (n + 1) > 0, square)") spare "Theorem";
-  warned (square ^ "proof(n => Nat, (n + 1) > 0, square(n))") spare "Theorem";
+  warned (square ^ "proof(n: Nat, (n + 1) > 0, square)") spare "Theorem";
+  warned (square ^ "proof(n: Nat, (n + 1) > 0, square(n))") spare "Theorem";
   warned (square ^ "assumptions(proof((), (355 / 113) > 3, square))") spare "[]";
   (* A theorem that needs an assumption is not the same as one that does not. *)
-  let proven = "proof(n => Nat, cubes(n) = (sum_to(n) * sum_to(n)), (2 * sum_to(n)) = (n * (n + 1)))" in
+  let proven = "proof(n: Nat, cubes(n) = (sum_to(n) * sum_to(n)), (2 * sum_to(n)) = (n * (n + 1)))" in
   warned (square ^ proven ^ " = square") note "false";
   warned (square ^ "square = square") note "true";
-  warned (square ^ "proof(n => Nat, cubes(n) = (sum_to(n) * sum_to(n)), square) = square") "" "true";
+  warned (square ^ "proof(n: Nat, cubes(n) = (sum_to(n) * sum_to(n)), square) = square") "" "true";
   (* The function does not have to be one that the checker can follow. *)
   let goldbach =
-    "Big => fn(n, and(Integer(n), n > 1))\nfound => fn((n, d), if(d < 2, false, or(mod(n, d) = 0, found(n, d - 1))))\n\
-     prime => fn(n, and(n > 1, not(found(n, n - 1))))\npair => fn((n, k), if(k < 2, false, or(and(prime(k), prime(n - k)), pair(n, k - 1))))\n\
-     two_primes => fn(n, pair(n, n - 2))\ngoldbach => assumption(n => Big, two_primes(2 * n))\n"
+    "Big: fn(n, and(Integer(n), n > 1))\nfound: fn((n, d), if(d < 2, false, or(mod(n, d) = 0, found(n, d - 1))))\n\
+     prime: fn(n, and(n > 1, not(found(n, n - 1))))\npair: fn((n, k), if(k < 2, false, or(and(prime(k), prime(n - k)), pair(n, k - 1))))\n\
+     two_primes: fn(n, pair(n, n - 2))\ngoldbach: assumption(n: Big, two_primes(2 * n))\n"
   in
-  warned (goldbach ^ "proof(n => Big, two_primes((2 * n) + 2), goldbach(n + 1))") note one;
-  warned (square ^ goldbach ^ Printf.sprintf "assumptions(proof(n => Nat, %s, (goldbach, square))) = [square]" later) spare "true";
-  warned (goldbach ^ "proof((n => Big, n > 7), two_primes((2 * n) - 4), goldbach(n - 2))") note one;
-  rejected (goldbach ^ "proof(n => Big, two_primes((2 * n) + 2))") gap;
-  rejected (goldbach ^ "proof(n => Big, two_primes((2 * n) + 2), goldbach(n))") gap;
-  rejected (goldbach ^ "proof(n => Big, two_primes((2 * n) + 4), goldbach(n + 1))") gap;
-  rejected (goldbach ^ "proof(n => Big, two_primes((2 * n) - 2), goldbach(n - 1))") "";
-  rejected (goldbach ^ "proof(n => Big, prime((2 * n) + 2), goldbach(n + 1))") "";
-  rejected (goldbach ^ "proof(n => Big, pair((2 * n) + 2, 2 * n), goldbach(n + 1))") gap;
-  let even = goldbach ^ "all => assumption((n => Big, k => Big, n = (2 * k)), two_primes(n))\n" in
-  warned (even ^ "proof(n => Big, two_primes((2 * n) + 2), all((2 * n) + 2, n + 1))") note one;
-  rejected (even ^ "proof(n => Big, two_primes((2 * n) + 2), all((2 * n) + 2, n))") gap;
+  warned (goldbach ^ "proof(n: Big, two_primes((2 * n) + 2), goldbach(n + 1))") note one;
+  warned (square ^ goldbach ^ Printf.sprintf "assumptions(proof(n: Nat, %s, (goldbach, square))) = [square]" later) spare "true";
+  warned (goldbach ^ "proof((n: Big, n > 7), two_primes((2 * n) - 4), goldbach(n - 2))") note one;
+  rejected (goldbach ^ "proof(n: Big, two_primes((2 * n) + 2))") gap;
+  rejected (goldbach ^ "proof(n: Big, two_primes((2 * n) + 2), goldbach(n))") gap;
+  rejected (goldbach ^ "proof(n: Big, two_primes((2 * n) + 4), goldbach(n + 1))") gap;
+  rejected (goldbach ^ "proof(n: Big, two_primes((2 * n) - 2), goldbach(n - 1))") "";
+  rejected (goldbach ^ "proof(n: Big, prime((2 * n) + 2), goldbach(n + 1))") "";
+  rejected (goldbach ^ "proof(n: Big, pair((2 * n) + 2, 2 * n), goldbach(n + 1))") gap;
+  let even = goldbach ^ "all: assumption((n: Big, k: Big, n = (2 * k)), two_primes(n))\n" in
+  warned (even ^ "proof(n: Big, two_primes((2 * n) + 2), all((2 * n) + 2, n + 1))") note one;
+  rejected (even ^ "proof(n: Big, two_primes((2 * n) + 2), all((2 * n) + 2, n))") gap;
   (* The laws of a structure *)
-  let defs = "S => diff(Number, {-1})\nop => fn((x, y), x + y + (x * y))\n" in
-  let closed = defs ^ "closed => assumption((x => S, y => S), op(x, y) ≠ -1)\n"
-  and group = defs ^ "group => assumption((), Group(S, op, 0))\n" in
+  let defs = "S: diff(Number, {-1})\nop: fn((x, y), x + y + (x * y))\n" in
+  let closed = defs ^ "closed: assumption((x: S, y: S), op(x, y) ≠ -1)\n"
+  and group = defs ^ "group: assumption((), Group(S, op, 0))\n" in
   warned (closed ^ "proof((), Group(S, op, 0), closed)") note one;
   rejected (closed ^ "proof((), Group(S, op, 0))") gap;
   warned (group ^ "proof((), Monoid(S, op, 0), group)") note one;
-  warned (group ^ "proof((x => S, y => S), op(x, y) ≠ -1, group)") note one;
+  warned (group ^ "proof((x: S, y: S), op(x, y) ≠ -1, group)") note one;
   (* A claim has to be proven, and an assumption is no proof. *)
   rejected (closed ^ "claim(Group(S, op, 0), op(1, 2, 3))") "the claim Group is not proven";
   rejected (group ^ "claim(Group(S, op, 0), op(1, 2, 3))") "the claim Group is not proven";
-  rejected (group ^ "monoid => proof((), Monoid(S, op, 0), group)\nclaim(Monoid(S, op, 0), sum(op, [1, 2, 3]))") "the claim Monoid is not proven";
+  rejected (group ^ "monoid: proof((), Monoid(S, op, 0), group)\nclaim(Monoid(S, op, 0), sum(op, [1, 2, 3]))") "the claim Monoid is not proven";
   rejected (group ^ "inverse(S, op, 0)(1)") "is not proven to be in the domain Group";
   (* Written in the claim itself, an assumption gives what it says, with its warning. *)
   let assumed = defs ^ "claim(assumption((), Group(S, op, 0)), " in
@@ -5529,77 +5529,77 @@ let assumptions () =
   warned (assumed ^ "op())") note "0";
   warned (defs ^ "claim(assumption((), Group(S, op, 0)))\nop(1, 2, 3)") note "23";
   rejected (assumed ^ "op(1, -1, 2))") "";
-  rejected "minus => fn((x, y), x - y)\nclaim(assumption((), Semigroup(Number, minus)), minus(10, 3, 2))" "this assumption is false";
+  rejected "minus: fn((x, y), x - y)\nclaim(assumption((), Semigroup(Number, minus)), minus(10, 3, 2))" "this assumption is false";
   (* Only there: outside, the function takes two arguments. *)
   rejected (defs ^ "claim(assumption((), Group(S, op, 0)), 1)\nop(1, 2, 3)") "";
   (* It cannot be a step where the checker reads a function. *)
-  rejected (square ^ Printf.sprintf "proof(n => Nat, sub(Nat, fn(n, claim(square(n), %s))))" later) "";
+  rejected (square ^ Printf.sprintf "proof(n: Nat, sub(Nat, fn(n, claim(square(n), %s))))" later) "";
   (* The claims next to it *)
-  let p = "P => fn(x, ≠(x(*, x)(*, x), 27000000))\n" in
-  rejected (p ^ "claim(assumption(x => Number, P(x)), =(P(300), false), 1)") "this assumption is false: the law does not hold for Number 300";
+  let p = "P: fn(x, ≠(x(*, x)(*, x), 27000000))\n" in
+  rejected (p ^ "claim(assumption(x: Number, P(x)), =(P(300), false), 1)") "this assumption is false: the law does not hold for Number 300";
   (* A function that claims it does not hide it from a proof. *)
-  rejected (square ^ "g => fn(n, claim(square(n), n))\nproof(n => Nat, g(n) = n)") gap;
+  rejected (square ^ "g: fn(n, claim(square(n), n))\nproof(n: Nat, g(n) = n)") gap;
   (* How it is written *)
-  rejected "assumption(x => Number, x = x, x = x)" "`assumption` takes conditions and a claim";
-  rejected "assumption => 1" "`assumption` is reserved";
-  rejected "assumption(Number, fn(x, x = x))" "as in assumption(x => Number, f(x))";
+  rejected "assumption(x: Number, x = x, x = x)" "`assumption` takes conditions and a claim";
+  rejected "assumption: 1" "`assumption` is reserved";
+  rejected "assumption(Number, fn(x, x = x))" "as in assumption(x: Number, f(x))";
   rejected "assumptions(1)" "`assumptions` expects a Theorem, got Number 1"
 
 let theorems () =
   let defs =
-    "S => diff(Number, {-1})\nNZ => diff(Number, {0})\nop => fn((x, y), x + y + (x * y))\n\
-     Nat => fn(n, and(Integer(n), not(n < 0)))\nadd => fn((a, b), if(a = 0, b, 1 + add(a - 1, b)))\n\
-     sum_to => fn(n, if(n = 0, 0, n + sum_to(n - 1)))\ncubes => fn(n, if(n = 0, 0, (n * n * n) + cubes(n - 1)))\n\
-     product => proof((a => NZ, b => NZ), (a * b) ≠ 0)\n\
-     closed => proof((x => S, y => S), op(x, y) ≠ -1, product(x + 1, y + 1))\n\
-     is_plus => proof((a => Nat, b => Nat), add(a, b) = (a + b))\n"
+    "S: diff(Number, {-1})\nNZ: diff(Number, {0})\nop: fn((x, y), x + y + (x * y))\n\
+     Nat: fn(n, and(Integer(n), not(n < 0)))\nadd: fn((a, b), if(a = 0, b, 1 + add(a - 1, b)))\n\
+     sum_to: fn(n, if(n = 0, 0, n + sum_to(n - 1)))\ncubes: fn(n, if(n = 0, 0, (n * n * n) + cubes(n - 1)))\n\
+     product: proof((a: NZ, b: NZ), (a * b) ≠ 0)\n\
+     closed: proof((x: S, y: S), op(x, y) ≠ -1, product(x + 1, y + 1))\n\
+     is_plus: proof((a: Nat, b: Nat), add(a, b) = (a + b))\n"
   in
   let ok s = passed (defs ^ s) "Theorem" and gives s v = passed (defs ^ s) v in
   let wrong s why = rejected (defs ^ s) why in
   let gap s = wrong s "this proof has a gap" in
   (* The three parts *)
-  ok "proof(n => Integer, (n + n) = (2 * n))";
-  ok "proof((n => Integer), (n + n) = (2 * n), ())";
-  ok "proof((x => Number, y => Number, x < y, y < x), false)";
-  ok "proof((x, y) => ×(Number, Number), (x * y) = (y * x))";
-  ok "proof(((x, y) => ×(Number, Number), x > y), (x - y) > 0)";
-  ok "proof((n => Integer, k => Integer, n = ((2 * k) + 1)), mod(n * n, 2) = 1)";
-  ok "proof((S, op, e) => Group, op(e, e) = e)";
+  ok "proof(n: Integer, (n + n) = (2 * n))";
+  ok "proof((n: Integer), (n + n) = (2 * n), ())";
+  ok "proof((x: Number, y: Number, x < y, y < x), false)";
+  ok "proof((x, y): ×(Number, Number), (x * y) = (y * x))";
+  ok "proof(((x, y): ×(Number, Number), x > y), (x - y) > 0)";
+  ok "proof((n: Integer, k: Integer, n = ((2 * k) + 1)), mod(n * n, 2) = 1)";
+  ok "proof((S, op, e): Group, op(e, e) = e)";
   ok "proof((), 1 = 1)";
   ok "proof((1 = 1, 2 = 2), 3 = 3)";
   ok "proof((), Nat = fn(n, and(Integer(n), n > -1)))";
-  ok "let(n => 5, proof(n => Integer, (n + n) = (2 * n)))";
-  wrong "proof(n => Integer, n > 3)" "the law does not hold for Number";
+  ok "let(n: 5, proof(n: Integer, (n + n) = (2 * n)))";
+  wrong "proof(n: Integer, n > 3)" "the law does not hold for Number";
   wrong "proof((), 1 = 2)" "the claim is false";
-  wrong "proof((n => Integer, m => fn(x, x = n)), m = n)" "the type of a variable cannot use another one, and this uses `n`";
-  wrong "proof((n => Integer, n => Number), n = n)" "parameter `n` appears twice";
-  wrong "proof(((x, y) => ×(Number, Number), z => Number), x = z)" "stand alone in a proof";
-  wrong "proof(1)" "`proof` takes an assumption, a claim and steps, as in proof((x => Number, x > 0), x > -1)";
+  wrong "proof((n: Integer, m: fn(x, x = n)), m = n)" "the type of a variable cannot use another one, and this uses `n`";
+  wrong "proof((n: Integer, n: Number), n = n)" "parameter `n` appears twice";
+  wrong "proof(((x, y): ×(Number, Number), z: Number), x = z)" "stand alone in a proof";
+  wrong "proof(1)" "`proof` takes an assumption, a claim and steps, as in proof((x: Number, x > 0), x > -1)";
   wrong "proof(Number, fn(x, (x + 0) = x))" "a function is no claim; name its values in the assumption";
-  wrong "proof => 1" "`proof` is reserved";
-  gives "let(assume => 3, assume + 1)" "4";
+  wrong "proof: 1" "`proof` is reserved";
+  gives "let(assume: 3, assume + 1)" "4";
   (* Steps *)
-  let even = "proof((n => Integer, mod(n * n, 2) = 0), mod(n, 2) = 0" in
+  let even = "proof((n: Integer, mod(n * n, 2) = 0), mod(n, 2) = 0" in
   gap (even ^ ")");
   ok (even ^ ", or(mod(n, 2) = 0, mod(n, 2) = 1))");
   wrong (even ^ ", mod(n, 2) = 1)") "the law does not hold for Number 0: the claim at 21:";
-  gap "proof(n => Nat, cubes(n) = (sum_to(n) * sum_to(n)))";
-  ok "proof(n => Nat, cubes(n) = (sum_to(n) * sum_to(n)), (2 * sum_to(n)) = (n * (n + 1)))";
-  ok "proof(n => Nat, cubes(n) = (sum_to(n) * sum_to(n)), proof(k => Nat, (2 * sum_to(k)) = (k * (k + 1))))";
+  gap "proof(n: Nat, cubes(n) = (sum_to(n) * sum_to(n)))";
+  ok "proof(n: Nat, cubes(n) = (sum_to(n) * sum_to(n)), (2 * sum_to(n)) = (n * (n + 1)))";
+  ok "proof(n: Nat, cubes(n) = (sum_to(n) * sum_to(n)), proof(k: Nat, (2 * sum_to(k)) = (k * (k + 1))))";
   wrong "proof((), 1 = 1, 1 = 2)" "a step of this proof is false";
   wrong "proof((), 1 = 1, 7)" "a step of a proof is a claim or a Theorem, got Number 7";
   (* A theorem as a step *)
-  gap "proof((x => S, y => S), op(x, y) ≠ -1)";
+  gap "proof((x: S, y: S), op(x, y) ≠ -1)";
   ok "closed";
-  ok "proof((a => Nat, b => Nat), add(a, b) = add(b, a), is_plus)";
-  gap "proof((x => Number, y => Number), op(x, y) ≠ -1, product(x + 1, y + 1))";
-  gap "let(t => proof(n => Integer, (n + n) = (2 * n)), proof(x => Number, (x + x) = (2 * x), t(x)))";
-  wrong "let(t => proof((n => Integer, n < n), 1 = 2), proof(n => Integer, n > 3, or(n > 3, t(n))))" "the law does not hold for";
-  gap "let(t => proof((n => Integer, n < n), 1 = 2), proof((n => Integer, mod(n * n, 2) = 0), mod(n, 2) = 0, t(n)))";
-  gap "let(t => proof((n => Integer, mod(n * n, 2) = 0), mod(n, 2) = 0, t(n)), t)";
+  ok "proof((a: Nat, b: Nat), add(a, b) = add(b, a), is_plus)";
+  gap "proof((x: Number, y: Number), op(x, y) ≠ -1, product(x + 1, y + 1))";
+  gap "let(t: proof(n: Integer, (n + n) = (2 * n)), proof(x: Number, (x + x) = (2 * x), t(x)))";
+  wrong "let(t: proof((n: Integer, n < n), 1 = 2), proof(n: Integer, n > 3, or(n > 3, t(n))))" "the law does not hold for";
+  gap "let(t: proof((n: Integer, n < n), 1 = 2), proof((n: Integer, mod(n * n, 2) = 0), mod(n, 2) = 0, t(n)))";
+  gap "let(t: proof((n: Integer, mod(n * n, 2) = 0), mod(n, 2) = 0, t(n)), t)";
   wrong
-    "let(t => proof((n => Integer, mod(n * n, 2) = 0), mod(n, 2) = 0, u), \
-     u => proof((n => Integer, mod(n * n, 2) = 0), mod(n, 2) = 0, t), t)"
+    "let(t: proof((n: Integer, mod(n * n, 2) = 0), mod(n, 2) = 0, u), \
+     u: proof((n: Integer, mod(n * n, 2) = 0), mod(n, 2) = 0, t), t)"
     "circular dependency";
   (* A property that the program proves *)
   wrong "proof((), Group(S, op, 0))" "this proof has a gap: the operation stays in the set";
@@ -5608,18 +5608,18 @@ let theorems () =
   wrong "proof((), Group(Number, *, 1))" "the claim Group is false: there is no inverse for Number 0";
   ok "proof((), Group(Number, +, 0))";
   let assoc =
-    "proof((a => Nat, b => Nat, c => Nat), add(add(a, b), c) = add(a, add(b, c)), \
+    "proof((a: Nat, b: Nat, c: Nat), add(add(a, b), c) = add(a, add(b, c)), \
      (is_plus(a, b), is_plus(b, c), is_plus(a + b, c), is_plus(a, b + c)))"
   in
   ok ("proof((), Monoid(Nat, add, 0), " ^ assoc ^ ")");
   (* What is proven above it is known without a step, as before. *)
   ok "proof((), Monoid(Nat, add, 0))";
   rejected
-    "Nat => fn(n, and(Integer(n), not(n < 0)))\nadd => fn((a, b), if(a = 0, b, 1 + add(a - 1, b)))\n\
+    "Nat: fn(n, and(Integer(n), not(n < 0)))\nadd: fn((a, b), if(a = 0, b, 1 + add(a - 1, b)))\n\
      proof((), Monoid(Nat, add, 0))"
     "this proof has a gap: associativity";
   (* One value for which two functions differ *)
-  let far = "W => fn(x, and(Number(x), ((x * x * x) - x) ≠ 1030200))\nf => fn((a, b), a - b)\ng => fn((a, b), b - a)\n" in
+  let far = "W: fn(x, and(Number(x), ((x * x * x) - x) ≠ 1030200))\nf: fn((a, b), a - b)\ng: fn((a, b), b - a)\n" in
   ok (far ^ "proof((), Number ≠ W, 101)");
   ok (far ^ "proof((), W ≠ Number, (101))");
   ok (far ^ "proof((), f ≠ g, (1, 2))");
@@ -5640,31 +5640,31 @@ let theorems () =
   gives "[Theorem(fn(x, true)), Theorem(()), Theorem(true)]" "[false, false, false]";
   gives "product(2, 3)" "true";
   wrong "product(0, 3)" "this theorem is not about tuple (0, 3)";
-  let t = "proof(n => Integer, (n + n) = (2 * n))" in
-  gives (t ^ " = proof(m => Integer, (m + m) = (2 * m))") "true";
-  gives (t ^ " = proof(m => Integer, (2 * m) = (m + m))") "false";
-  gives (t ^ " = proof(m => Number, (m + m) = (2 * m))") "false";
+  let t = "proof(n: Integer, (n + n) = (2 * n))" in
+  gives (t ^ " = proof(m: Integer, (m + m) = (2 * m))") "true";
+  gives (t ^ " = proof(m: Integer, (2 * m) = (m + m))") "false";
+  gives (t ^ " = proof(m: Number, (m + m) = (2 * m))") "false";
   gives (t ^ " = fn(n, true)") "false";
   gives (even ^ ", or(mod(n, 2) = 0, mod(n, 2) = 1)) = " ^ even ^ ", or(mod(n, 2) = 1, mod(n, 2) = 0))") "true";
   gives ("claim(" ^ t ^ ", 5)") "5";
   gives "export(product)(\"product\")(2, 3)" "true";
   (* Something that is only known when the program runs *)
-  warned {|async(read("in"), fn(s, log(Theorem(proof(x => {(s)}, len(x) = 4)))))|} "this proof has a gap" ""
+  warned {|async(read("in"), fn(s, log(Theorem(proof(x: {(s)}, len(x) = 4)))))|} "this proof has a gap" ""
 
 let steps () =
   let p = Printf.sprintf in
   let defs =
-    "Nat => fn(n, and(Integer(n), not(n < 0)))\nTwo => ×(Integer, Integer)\nReals => ×(Number, Number)\n\
-     sum_to => fn(n, if(n = 0, 0, n + sum_to(n - 1)))\ncubes => fn(n, if(n = 0, 0, (n * n * n) + cubes(n - 1)))\n\
-     rev => fn(xs, if(xs = [], [], rev(tail(xs)) ++ [head(xs)]))\nlost => fn(n, lost(n) + 1)\n\
-     above => fn(n, claim(n > 0, n))\n"
+    "Nat: fn(n, and(Integer(n), not(n < 0)))\nTwo: ×(Integer, Integer)\nReals: ×(Number, Number)\n\
+     sum_to: fn(n, if(n = 0, 0, n + sum_to(n - 1)))\ncubes: fn(n, if(n = 0, 0, (n * n * n) + cubes(n - 1)))\n\
+     rev: fn(xs, if(xs = [], [], rev(tail(xs)) ++ [head(xs)]))\nlost: fn(n, lost(n) + 1)\n\
+     above: fn(n, claim(n > 0, n))\n"
   in
   let given = function
-    | "Integer" -> "n => Integer"
-    | "Nat" -> "n => Nat"
-    | "Two" -> "n => Integer, k => Integer"
-    | "Reals" -> "x => Number, y => Number"
-    | "List(Number)" -> "xs => List(Number)"
+    | "Integer" -> "n: Integer"
+    | "Nat" -> "n: Nat"
+    | "Two" -> "n: Integer, k: Integer"
+    | "Reals" -> "x: Number, y: Number"
+    | "List(Number)" -> "xs: List(Number)"
     | t -> t
   in
   let law ?(when_ = []) t body = defs ^ p "proof((%s), %s)" (String.concat ", " (given t :: when_)) body in
@@ -5712,8 +5712,8 @@ let steps () =
   (* Lists, and laws that are known *)
   passed
     (defs
-     ^ "claim(proof((xs => List(Number), ys => List(Number)), rev(xs ++ ys) = (rev(ys) ++ rev(xs))))\n\
-        claim(proof(xs => List(Number), len(rev(rev(xs))) = len(xs), rev(rev(xs)) = xs))\n1")
+     ^ "claim(proof((xs: List(Number), ys: List(Number)), rev(xs ++ ys) = (rev(ys) ++ rev(xs))))\n\
+        claim(proof(xs: List(Number), len(rev(rev(xs))) = len(xs), rev(rev(xs)) = xs))\n1")
     "1";
   (* Generated: a law that is proven holds, and so do its steps. *)
   Random.init 61;
@@ -5755,14 +5755,14 @@ let steps () =
   let proven = ref 0 and refuted = ref 0 in
   for _ = 1 to 400 do
     let body = law () in
-    let src = p "%sL => fn((n, k), %s)\nproof(x => Two, L(x))" defs body in
+    let src = p "%sL: fn((n, k), %s)\nproof(x: Two, L(x))" defs body in
     match verdict_of src with
     | Passed ->
       incr proven;
       let session = Interp.session (Interp.create (fst (recorder []))) in
       let r =
         Result.map (String.concat "\n")
-          (Interp.eval_source session (p "%sL => fn((n, k), %s)\nand(%s)" defs body (String.concat ", " values)))
+          (Interp.eval_source session (p "%sL: fn((n, k), %s)\nand(%s)" defs body (String.concat ", " values)))
       in
       check ("proven: " ^ src) (r = Ok "true") (fun () -> match r with Ok s | Error s -> s)
     | Rejected i when not (is_gap i) -> incr refuted
@@ -5780,9 +5780,9 @@ let trials () =
       | Ast.Bind (_, x, e) -> Hashtbl.replace m.binds x (Value.ready (Eval.eval ctx (Interp.env_of m) e))
       | _ -> ())
     (Parser.session ""
-       "Tree => fn(x, or(Number(x), List(defer(Tree))(x)))\n\
-        depth => fn(t, if(Number(t), 0, fold(fn((n, u), max(n, 1 + depth(u))), 0, t)))\n\
-        max => fn((x, y), if(x > y, x, y))");
+       "Tree: fn(x, or(Number(x), List(defer(Tree))(x)))\n\
+        depth: fn(t, if(Number(t), 0, fold(fn((n, u), max(n, 1 + depth(u))), 0, t)))\n\
+        max: fn((x, y), if(x > y, x, y))");
   let value src = Eval.eval ctx (Interp.env_of m) (Parser.file "" src) in
   let w = Builtins.predicates ctx in
   let finds t law =
@@ -5807,13 +5807,13 @@ let trials () =
 let nested () =
   let p = Printf.sprintf in
   let defs =
-    "Nat => fn(n, and(Integer(n), not(n < 0)))\nBelow => fn(n, fn(m, and(Nat(m), m < n)))\n\
-     Word => fn((a, n), fn(xs, and(List(a)(xs), len(xs) = n)))\nNums => List(Number)\n\
-     Longer => fn(xs, fn(ys, and(List(Number)(ys), len(ys) > len(xs))))\n\
-     total => fn(xs, if(xs = [], 0, head(xs) + total(tail(xs))))\nrev => fn(xs, if(xs = [], [], rev(tail(xs)) ++ [head(xs)]))\n\
-     plus => fn((xs, ys), if(or(xs = [], ys = []), [], [head(xs) + head(ys)] ++ plus(tail(xs), tail(ys))))\n\
-     apart => fn((xs, ys), if(or(xs = [], ys = []), 0, if(head(xs) = head(ys), 0, 1) + apart(tail(xs), tail(ys))))\n\
-     Commutes => fn((T, op), sub(×(T, T), fn((x, y), op(x, y) = op(y, x))))\n"
+    "Nat: fn(n, and(Integer(n), not(n < 0)))\nBelow: fn(n, fn(m, and(Nat(m), m < n)))\n\
+     Word: fn((a, n), fn(xs, and(List(a)(xs), len(xs) = n)))\nNums: List(Number)\n\
+     Longer: fn(xs, fn(ys, and(List(Number)(ys), len(ys) > len(xs))))\n\
+     total: fn(xs, if(xs = [], 0, head(xs) + total(tail(xs))))\nrev: fn(xs, if(xs = [], [], rev(tail(xs)) ++ [head(xs)]))\n\
+     plus: fn((xs, ys), if(or(xs = [], ys = []), [], [head(xs) + head(ys)] ++ plus(tail(xs), tail(ys))))\n\
+     apart: fn((xs, ys), if(or(xs = [], ys = []), 0, if(head(xs) = head(ys), 0, 1) + apart(tail(xs), tail(ys))))\n\
+     Commutes: fn((T, op), sub(×(T, T), fn((x, y), op(x, y) = op(y, x))))\n"
   in
   let law t body = defs ^ proof t body in
   let ok t body = passed (law t body) "Theorem" in
@@ -5874,7 +5874,7 @@ let nested () =
   for _ = 1 to 250 do
     let s = pick types and t = pick types in
     let body = body s t in
-    let src = p "%sproof(n => Nat, sub(×(%s, %s), fn((x, y), %s)))" defs (fst s) (fst t) body in
+    let src = p "%sproof(n: Nat, sub(×(%s, %s), fn((x, y), %s)))" defs (fst s) (fst t) body in
     match verdict_of src with
     | Passed ->
       incr proven;
@@ -5886,7 +5886,7 @@ let nested () =
       let r =
         Result.map (String.concat "\n")
           (Interp.eval_source session
-             (p "%sL => fn((n, x, y), or(not(%s(x)), not(%s(y)), %s))\nand(%s)" defs (fst s) (fst t) body (String.concat ", " all)))
+             (p "%sL: fn((n, x, y), or(not(%s(x)), not(%s(y)), %s))\nand(%s)" defs (fst s) (fst t) body (String.concat ", " all)))
       in
       check ("proven: " ^ src) (r = Ok "true") (fun () -> match r with Ok s | Error s -> s)
     | Rejected i when not (is_gap i) -> incr refuted
@@ -6055,10 +6055,10 @@ let kernel_laws () =
       ("{0, 1, 2}", "fn(x, not(sub(inter({0, 1, 2}, fn(y, mod(x + y, 3) = 0)), {})))");
       ("diff(Number, {0})", "fn(x, not(sub(inter(Number, fn(y, (x * y) = 1)), {})))"); ("Number", "fn(x, (x + inverse(Number, +, 0)(x)) = 0)");
       ("Integer", "fn(x, inverse(Integer, +, 0)(x) = -(0, x))"); ("Number", "fn(x, inverse(Number, +, 0)(inverse(Number, +, 0)(x)) = x)");
-      ("{0}", "let(Q => Integer / fn((a, b), mod(a - b, 3) = 0), fn(x, sub(Q, fn(c, or(c = class(Q)(0), c = class(Q)(1), c = class(Q)(2))))))");
-      ("Integer", "let(Q => Integer / fn((a, b), mod(a - b, 3) = 0), fn(n, class(Q)(n) = class(Q)(n + 3)))");
-      ("Integer", "let(Q => Integer / fn((a, b), mod(a - b, 3) = 0), fn(n, class(Q)(n)(n + 6)))");
-      ("{0}", "let(Q => Integer / fn((a, b), mod(a - b, 3) = 0), fn(x, sub(Q, fn(c, (lift(Q, fn(a, mod(a, 3)))(c) < 3)))))");
+      ("{0}", "let(Q: Integer / fn((a, b), mod(a - b, 3) = 0), fn(x, sub(Q, fn(c, or(c = class(Q)(0), c = class(Q)(1), c = class(Q)(2))))))");
+      ("Integer", "let(Q: Integer / fn((a, b), mod(a - b, 3) = 0), fn(n, class(Q)(n) = class(Q)(n + 3)))");
+      ("Integer", "let(Q: Integer / fn((a, b), mod(a - b, 3) = 0), fn(n, class(Q)(n)(n + 6)))");
+      ("{0}", "let(Q: Integer / fn((a, b), mod(a - b, 3) = 0), fn(x, sub(Q, fn(c, (lift(Q, fn(a, mod(a, 3)))(c) < 3)))))");
       ("{65, 66}", "fn(n, char(n) = map((65, 'A'), (66, 'B'))(n))") ];
   List.iter (law false)
     [ (n, "fn(x, ((x * x) + (2 * x) + 1) > 0)"); (n, "fn(x, (2 * x) ≠ 1)"); (nn, "fn((x, y), ((x + y) * (x + y)) = ((x * x) + (y * y)))");
@@ -6095,18 +6095,18 @@ let kernel_laws () =
       ("{0, 1, 2}", "fn(x, not(sub(inter({0, 1}, fn(y, mod(x + y, 3) = 0)), {})))");
       ("Number", "fn(x, not(sub(inter(fn(y, y > 0), fn(y, (x + y) = 0)), {})))"); ("Number", "fn(x, inverse(Number, +, 0)(x) = x)");
       ("Number", "fn(x, inverse(Integer, +, 0)(x) = -(0, x))");
-      ("{0}", "let(Q => Integer / fn((a, b), mod(a - b, 3) = 0), fn(x, sub(Q, fn(c, or(c = class(Q)(0), c = class(Q)(1))))))");
-      ("Integer", "let(Q => Integer / fn((a, b), mod(a - b, 3) = 0), fn(n, class(Q)(n) = class(Q)(n + 2)))");
-      ("Integer", "let(Q => Integer / fn((a, b), mod(a - b, 3) = 0), fn(n, class(Q)(n)(n + 5)))");
-      ("Number", "let(Q => Integer / fn((a, b), mod(a - b, 3) = 0), fn(n, class(Q)(n) = class(Q)(n + 3)))");
-      ("{0}", "let(Q => Integer / fn((a, b), mod(a - b, 3) = 0), fn(x, sub(Q, fn(c, (lift(Q, fn(a, mod(a, 3)))(c) < 2)))))");
+      ("{0}", "let(Q: Integer / fn((a, b), mod(a - b, 3) = 0), fn(x, sub(Q, fn(c, or(c = class(Q)(0), c = class(Q)(1))))))");
+      ("Integer", "let(Q: Integer / fn((a, b), mod(a - b, 3) = 0), fn(n, class(Q)(n) = class(Q)(n + 2)))");
+      ("Integer", "let(Q: Integer / fn((a, b), mod(a - b, 3) = 0), fn(n, class(Q)(n)(n + 5)))");
+      ("Number", "let(Q: Integer / fn((a, b), mod(a - b, 3) = 0), fn(n, class(Q)(n) = class(Q)(n + 3)))");
+      ("{0}", "let(Q: Integer / fn((a, b), mod(a - b, 3) = 0), fn(x, sub(Q, fn(c, (lift(Q, fn(a, mod(a, 3)))(c) < 2)))))");
       ("{65, 66}", "fn(n, char(n) = 'A')"); ("{-1, 65}", "fn(n, char(n) = char(n))"); ("{1 / 2, 65}", "fn(n, char(n) = char(n))");
       ("{1, 2}", "fn(x, not(map((1, false))(x)))"); ("{1}", "fn(x, map((1, x)) = map((1, x), (2, x)))");
       ("{1}", "fn(x, map((1, x)) = map((1, x), (_, x)))"); ("Number", "fn(x, not(sub(inter(Number, fn(y, (x + y) = 0)), {1})))");
       ("fn(_, true)", "fn(x, or(Number(x), x ≠ {1}))"); ("{1}", "fn(x, map((1, x), (1, 2))(x) > 0)");
-      ("Integer", "let(Q => Integer / fn((a, b), true), fn(n, class(Q)(n)(n / 2)))"); ("Integer", "fn(n, char(n) = char(n))");
-      ("Number", "let(Q => Integer / fn((a, b), mod(a - b, 3) = 0), fn(x, class(Q)(x) = class(Q)(x)))");
-      ("Number", "let(Q => Integer / fn((a, b), mod(a - b, 3) = 0), fn(x, lift(×(Q, Integer), fn((a, n), 0))((class(Q)(0), x)) = 0))");
+      ("Integer", "let(Q: Integer / fn((a, b), true), fn(n, class(Q)(n)(n / 2)))"); ("Integer", "fn(n, char(n) = char(n))");
+      ("Number", "let(Q: Integer / fn((a, b), mod(a - b, 3) = 0), fn(x, class(Q)(x) = class(Q)(x)))");
+      ("Number", "let(Q: Integer / fn((a, b), mod(a - b, 3) = 0), fn(x, lift(×(Q, Integer), fn((a, n), 0))((class(Q)(0), x)) = 0))");
       ("{0, 1, 2}", "fn(x, or(x < 2, inverse({0, 1}, fn((a, b), mod(a + b, 2)), 0)(x) = 0))") ];
   (* A quotient, an inverse or a lift that the prover says is right, though it
      may not be: (7000, S, r) is S / r, (7001, S, op, e) is inverse(S, op, e) and
@@ -6126,29 +6126,29 @@ let kernel_laws () =
   in
   let mod2 = "Integer / fn((a, b), mod(a - b, 2) = 0)" in
   List.iter (told_law true)
-    [ ("Integer", "let(q => (7000, Integer, fn((a, b), mod(a - b, 2) = 0)), fn(x, not(q(x))))");
-      ("Integer", "let(i => (7001, Integer, +, 0), fn(x, (x + i(x)) = 0))");
-      ("Integer", "let(Q => " ^ mod2 ^ ", l => (7002, Q, fn(x, mod(x, 2))), fn(x, l(class(Q)(x)) = mod(x, 2)))") ];
+    [ ("Integer", "let(q: (7000, Integer, fn((a, b), mod(a - b, 2) = 0)), fn(x, not(q(x))))");
+      ("Integer", "let(i: (7001, Integer, +, 0), fn(x, (x + i(x)) = 0))");
+      ("Integer", "let(Q: " ^ mod2 ^ ", l: (7002, Q, fn(x, mod(x, 2))), fn(x, l(class(Q)(x)) = mod(x, 2)))") ];
   List.iter (told_law false)
     [ (* not symmetric *)
-      ("Integer", "let(q => (7000, Integer, fn((a, b), not(a > b))), fn(x, not(q(x))))");
+      ("Integer", "let(q: (7000, Integer, fn((a, b), not(a > b))), fn(x, not(q(x))))");
       (* 1 is no identity for + *)
-      ("Integer", "let(i => (7001, Integer, +, 1), fn(x, (x + i(x)) = 1))");
+      ("Integer", "let(i: (7001, Integer, +, 1), fn(x, (x + i(x)) = 1))");
       (* 0 and 2 are in one class, and x differs for them *)
-      ("Integer", "let(Q => " ^ mod2 ^ ", l => (7002, Q, fn(x, x)), fn(x, l(class(Q)(x)) = x))");
+      ("Integer", "let(Q: " ^ mod2 ^ ", l: (7002, Q, fn(x, x)), fn(x, l(class(Q)(x)) = x))");
       (* a lift on a quotient that is not one *)
-      ("Integer", "let(q => (7000, Integer, fn((a, b), not(a > b))), l => (7002, q, fn(x, 0)), fn(x, l(x) = 0))") ]
+      ("Integer", "let(q: (7000, Integer, fn((a, b), not(a > b))), l: (7002, q, fn(x, 0)), fn(x, l(x) = 0))") ]
 
 (* Laws about all structures of a kind, such as all groups, and about all types. *)
 let kernel_structures () =
   let ctx = Interp.create (fst (recorder [])) in
   let w = Builtins.predicates ctx in
   let definitions =
-    [ "Types => (fn((o, h, c, i), o))(Axm)";
-      "Or2 => fn(a, fn(m, and(Tagged(m), match(map((\"left\", {1}), (\"right\", a)), m))))";
-      "either => fn(f, fn(m, match(map((\"left\", left), (\"right\", fn(x, right(f(x))))), m)))";
-      "F1 => fn((x, F, fmap), Functor(Axm, Axm, F, fn(f, if(x = 1, fmap(f), 0))))";
-      "N1 => fn((x, F, fmap, G, gmap, e), NatTrans(Axm, Axm, (F, fmap), (G, gmap), fn(a, if(x = 1, e(a), 0))))" ]
+    [ "Types: (fn((o, h, c, i), o))(Axm)";
+      "Or2: fn(a, fn(m, and(Tagged(m), match(map((\"left\", {1}), (\"right\", a)), m))))";
+      "either: fn(f, fn(m, match(map((\"left\", left), (\"right\", fn(x, right(f(x))))), m)))";
+      "F1: fn((x, F, fmap), Functor(Axm, Axm, F, fn(f, if(x = 1, fmap(f), 0))))";
+      "N1: fn((x, F, fmap, G, gmap, e), NatTrans(Axm, Axm, (F, fmap), (G, gmap), fn(a, if(x = 1, e(a), 0))))" ]
   in
   let answer t law =
     let src = Printf.sprintf "let(%s, (%s, %s))" (String.concat ", " definitions) t law in
@@ -6328,61 +6328,61 @@ let kernel_check () =
   in
   let hidden = "the kernel cannot follow the proof yet: a recursive function" in
   let pascal =
-    "let(choose => on(×(Number, Integer), fn((n, k), if(k < 0, 0, if(k = 0, 1, (choose(n - 1, k - 1) * n) / k)))), claim(proof((n => Number, k => {0, 1, 2, 3, 4, 5, 6}), choose(n + 1, k) = (choose(n, k) + choose(n, k - 1))), "
+    "let(choose: on(×(Number, Integer), fn((n, k), if(k < 0, 0, if(k = 0, 1, (choose(n - 1, k - 1) * n) / k)))), claim(proof((n: Number, k: {0, 1, 2, 3, 4, 5, 6}), choose(n + 1, k) = (choose(n, k) + choose(n, k - 1))), "
   in
-  gives "claim(proof(x => Number, (x + x) = (2 * x)), 1)" ~plain:[] ~checked:[];
+  gives "claim(proof(x: Number, (x + x) = (2 * x)), 1)" ~plain:[] ~checked:[];
   gives "claim(Group(Number, +, 0), 1)" ~plain:[] ~checked:[];
   (* A theorem with conditions that needs a step, and one that needs another
      theorem, are steps themselves. *)
   let squares =
-    "let(Nonneg => fn(q, and(Number(q), not(q < 0))), \
-     positive => proof((u => Nonneg, v => Nonneg), not((u * v) < 0)), \
-     more => proof((r => Nonneg, s => Nonneg, not(r < s)), not((r * r) < (s * s)), (positive(r, r - s), positive(s, r - s))), \
-     less => proof((r => Nonneg, s => Nonneg, (r * r) < (s * s)), r < s, more), "
+    "let(Nonneg: fn(q, and(Number(q), not(q < 0))), \
+     positive: proof((u: Nonneg, v: Nonneg), not((u * v) < 0)), \
+     more: proof((r: Nonneg, s: Nonneg, not(r < s)), not((r * r) < (s * s)), (positive(r, r - s), positive(s, r - s))), \
+     less: proof((r: Nonneg, s: Nonneg, (r * r) < (s * s)), r < s, more), "
   in
-  gives (squares ^ "proof((r => Nonneg, s => Nonneg, not(r < s)), not(((r * r) + 1) < (s * s)), more(r, s)))") ~plain:[] ~checked:[];
-  gives (squares ^ "proof((r => Nonneg, s => Nonneg, (r * r) < (s * s)), r < (s + 1), less(r, s)))") ~plain:[] ~checked:[];
+  gives (squares ^ "proof((r: Nonneg, s: Nonneg, not(r < s)), not(((r * r) + 1) < (s * s)), more(r, s)))") ~plain:[] ~checked:[];
+  gives (squares ^ "proof((r: Nonneg, s: Nonneg, (r * r) < (s * s)), r < (s + 1), less(r, s)))") ~plain:[] ~checked:[];
   (* A function that counts the steps of another one: only its results are whole. *)
   gives
-    "let(Nat => fn(n, and(Integer(n), not(n < 0))), Pos => fn(e, and(Number(e), e > 0)), \
-     width => fn((w, n), if(n = 0, w, width(w / 2, n - 1))), \
-     halvings => fn((w, k), if(or(not(1 < w), k = 0), 0, 1 + halvings(w / 2, k - 1))), \
-     proof((k => Nat, w => Pos, not((k + 1) < w)), not(1 < width(w, halvings(w, k)))))" ~plain:[] ~checked:[];
+    "let(Nat: fn(n, and(Integer(n), not(n < 0))), Pos: fn(e, and(Number(e), e > 0)), \
+     width: fn((w, n), if(n = 0, w, width(w / 2, n - 1))), \
+     halvings: fn((w, k), if(or(not(1 < w), k = 0), 0, 1 + halvings(w / 2, k - 1))), \
+     proof((k: Nat, w: Pos, not((k + 1) < w)), not(1 < width(w, halvings(w, k)))))" ~plain:[] ~checked:[];
   (* A result of a recursive function, and a function, as the argument of an unknown one *)
   let sets =
-    "let(Nat => fn(n, and(Integer(n), not(n < 0))), Test => functions(Number, {true, false}), F => functions(Number, Number), Set => functions(F, {true, false}), \
-     go => fn((c, x, n), if(n = 0, x, go(c, if(c(x + n), x + n, x), n - 1))), \
-     Has => fn((T, p), sub(F, fn(f, or(not(T(f)), p < f(0))))), "
+    "let(Nat: fn(n, and(Integer(n), not(n < 0))), Test: functions(Number, {true, false}), F: functions(Number, Number), Set: functions(F, {true, false}), \
+     go: fn((c, x, n), if(n = 0, x, go(c, if(c(x + n), x + n, x), n - 1))), \
+     Has: fn((T, p), sub(F, fn(f, or(not(T(f)), p < f(0))))), "
   in
-  gives (sets ^ "proof((n => Nat, c => Test, x => Number, c(x)), c(go(c, x, n))))") ~plain:[] ~checked:[];
-  gives (sets ^ "proof((T => Set, f => F, Has(T, 1), T(f)), 0 < f(0)))") ~plain:[] ~checked:[];
-  gives (sets ^ "proof((T => Set, Has(T, 1)), Has(T, 0)))") ~plain:[] ~checked:[];
-  gives (sets ^ "proof((T => Set, Has(T, 0)), Has(T, 1)))") ~plain:[ "rejected: " ] ~checked:[ "rejected: " ];
-  gives (sets ^ "proof((T => Set, f => F, g => F, T(f)), T(g)))") ~plain:[ "rejected: " ] ~checked:[ "rejected: " ];
+  gives (sets ^ "proof((n: Nat, c: Test, x: Number, c(x)), c(go(c, x, n))))") ~plain:[] ~checked:[];
+  gives (sets ^ "proof((T: Set, f: F, Has(T, 1), T(f)), 0 < f(0)))") ~plain:[] ~checked:[];
+  gives (sets ^ "proof((T: Set, Has(T, 1)), Has(T, 0)))") ~plain:[] ~checked:[];
+  gives (sets ^ "proof((T: Set, Has(T, 0)), Has(T, 1)))") ~plain:[ "rejected: " ] ~checked:[ "rejected: " ];
+  gives (sets ^ "proof((T: Set, f: F, g: F, T(f)), T(g)))") ~plain:[ "rejected: " ] ~checked:[ "rejected: " ];
   (* A function that is only about 0, 1, 2, ..., asked by a recursive one *)
   let first =
-    "let(Nat => fn(n, and(Integer(n), not(n < 0))), Test => functions(Nat, {true, false}), \
-     first => fn((c, k, n), if(k = 0, n, if(c(n), n, first(c, k - 1, n + 1)))), "
+    "let(Nat: fn(n, and(Integer(n), not(n < 0))), Test: functions(Nat, {true, false}), \
+     first: fn((c, k, n), if(k = 0, n, if(c(n), n, first(c, k - 1, n + 1)))), "
   in
-  gives (first ^ "is => proof((k => Nat, c => Test, n => Nat), not(first(c, k, n) < n)), proof((k => Nat, c => Test, n => Nat, c(n + k)), c(first(c, k, n)), is))") ~plain:[] ~checked:[];
-  gives (first ^ "proof((k => Nat, c => Test, n => Nat), c(first(c, k, n))))") ~plain:[ "rejected: " ] ~checked:[ "rejected: " ];
+  gives (first ^ "is: proof((k: Nat, c: Test, n: Nat), not(first(c, k, n) < n)), proof((k: Nat, c: Test, n: Nat, c(n + k)), c(first(c, k, n)), is))") ~plain:[] ~checked:[];
+  gives (first ^ "proof((k: Nat, c: Test, n: Nat), c(first(c, k, n))))") ~plain:[ "rejected: " ] ~checked:[ "rejected: " ];
   (* A step that is easy to prove without what is known about recursive functions *)
   let terms =
-    "let(Nat => fn(n, and(Integer(n), not(n < 0))), Nonneg => fn(q, and(Number(q), not(q < 0))), \
-     term => fn((q, k), if(k = 0, 1, (term(q, k - 1) * q) / k)), series => fn((q, k), if(k = 0, 0, series(q, k - 1) + term(q, k - 1))), \
-     tn => proof((q => Number, k => Nat), Number(term(q, k))), sn => proof((q => Number, k => Nat), Number(series(q, k)), tn), "
+    "let(Nat: fn(n, and(Integer(n), not(n < 0))), Nonneg: fn(q, and(Number(q), not(q < 0))), \
+     term: fn((q, k), if(k = 0, 1, (term(q, k - 1) * q) / k)), series: fn((q, k), if(k = 0, 0, series(q, k - 1) + term(q, k - 1))), \
+     tn: proof((q: Number, k: Nat), Number(term(q, k))), sn: proof((q: Number, k: Nat), Number(series(q, k)), tn), "
   in
   gives
-    (terms ^ "proof((b => Nat, n => Nat, series(b, n) < term(b, n)), not(b < 0), (sn(b, n), tn(b, n), Nonneg(b))))") ~plain:[] ~checked:[];
+    (terms ^ "proof((b: Nat, n: Nat, series(b, n) < term(b, n)), not(b < 0), (sn(b, n), tn(b, n), Nonneg(b))))") ~plain:[] ~checked:[];
   gives
-    (terms ^ "proof((b => Nat, n => Nat, series(b, n) < term(b, n)), 0 < b, (sn(b, n), tn(b, n), 0 < b)))") ~plain:[ "rejected: " ] ~checked:[ "rejected: " ];
+    (terms ^ "proof((b: Nat, n: Nat, series(b, n) < term(b, n)), 0 < b, (sn(b, n), tn(b, n), 0 < b)))") ~plain:[ "rejected: " ] ~checked:[ "rejected: " ];
   (* What follows from an assumption is checked too. *)
-  let slow = "let(Nat => fn(n, and(Integer(n), not(n < 0))), up => fn(n, if(n = 0, 0, (n * n * n) + up(n - 1))), to => fn(n, if(n = 0, 0, n + to(n - 1))), " in
+  let slow = "let(Nat: fn(n, and(Integer(n), not(n < 0))), up: fn(n, if(n = 0, 0, (n * n * n) + up(n - 1))), to: fn(n, if(n = 0, 0, n + to(n - 1))), " in
   let note = "this is an assumption, not an axiom" in
-  gives (slow ^ "law => assumption(n => Nat, up(n) = (to(n) * to(n))), next => proof(n => Nat, (up(n) + 1) = ((to(n) * to(n)) + 1), law), proof(n => Nat, (up(n) + 2) = ((to(n) * to(n)) + 2), next(n)))")
+  gives (slow ^ "law: assumption(n: Nat, up(n) = (to(n) * to(n))), next: proof(n: Nat, (up(n) + 1) = ((to(n) * to(n)) + 1), law), proof(n: Nat, (up(n) + 2) = ((to(n) * to(n)) + 2), next(n)))")
     ~plain:[ note ] ~checked:[ note ];
-  let search = "let(Big => fn(n, and(Integer(n), n > 1)), has => fn((n, d), if(d < 2, false, or(mod(n, d) = 0, has(n, d - 1)))), " in
-  gives (search ^ "odd => assumption(n => Big, not(has((n * n * n * n * n * n) + 1091, 7))), proof(n => Big, has((n * n) + 1, n + 1) = has(1 + (n * n), 1 + n)))") ~plain:[ "rejected: this assumption is false" ] ~checked:[ "rejected: " ];
+  let search = "let(Big: fn(n, and(Integer(n), n > 1)), has: fn((n, d), if(d < 2, false, or(mod(n, d) = 0, has(n, d - 1)))), " in
+  gives (search ^ "odd: assumption(n: Big, not(has((n * n * n * n * n * n) + 1091, 7))), proof(n: Big, has((n * n) + 1, n + 1) = has(1 + (n * n), 1 + n)))") ~plain:[ "rejected: this assumption is false" ] ~checked:[ "rejected: " ];
   gives "claim(Functor(Axm, Axm, List, fn(f, fn(xs, lmap(f, xs)))), 1)" ~plain:[] ~checked:[];
   gives (pascal ^ "1))") ~plain:[] ~checked:[ hidden ];
   (* Next to other warnings, in the order of the program *)
@@ -6395,10 +6395,10 @@ let kernel_check () =
   in
   not_followed (pascal ^ "1))") 1;
   not_followed (pascal ^ "map((1, 1), (2, 1 / 0))(1)))") 1;
-  not_followed "claim(proof(x => Number, (x + x) = (2 * x)), 1)" 0;
+  not_followed "claim(proof(x: Number, (x + x) = (2 * x)), 1)" 0;
   not_followed "map((1, 1), (2, 1 / 0))(1)" 0;
   (* What is rejected stays that way. *)
-  gives "claim(proof(x => Number, (x + x) = (3 * x)), 1)" ~plain:[ "rejected: " ] ~checked:[ "rejected: " ];
+  gives "claim(proof(x: Number, (x + x) = (3 * x)), 1)" ~plain:[ "rejected: " ] ~checked:[ "rejected: " ];
   gives (pascal ^ "1 / 0))") ~plain:[ "rejected: division by zero" ] ~checked:[ "rejected: division by zero" ]
 
 (* Lists of any length, recursive functions and recursive types. The laws that
@@ -6409,25 +6409,25 @@ let kernel_induction () =
   let value ?(ctx = ctx) src = Eval.eval ctx (Interp.env_of (Value.new_module ".")) (Parser.file "" src) in
   let w = Builtins.predicates ctx in
   let functions =
-    [ "Nat => fn(n, and(Integer(n), not(n < 0)))"; "size => fn(xs, if(xs = [], 0, 1 + size(tail(xs))))";
-      "app => fn((xs, ys), if(xs = [], ys, [head(xs)] ++ app(tail(xs), ys)))"; "rev => fn(xs, if(xs = [], [], rev(tail(xs)) ++ [head(xs)]))";
-      "onto => fn((xs, done), if(xs = [], done, onto(tail(xs), [head(xs)] ++ done)))"; "total => fn(xs, if(xs = [], 0, head(xs) + total(tail(xs))))";
-      "map2 => fn((f, xs), if(xs = [], [], [f(head(xs))] ++ map2(f, tail(xs))))";
-      "fmap => fn(f, fn(xs, if(xs = [], [], [f(head(xs))] ++ fmap(f)(tail(xs)))))"; "up_to => fn(n, if(n = 0, [], up_to(n - 1) ++ [n]))";
-      "copies => fn((n, x), if(n = 0, [], [x] ++ copies(n - 1, x)))"; "sum_to => fn(n, if(n = 0, 0, n + sum_to(n - 1)))";
-      "evens => fn(xs, if(xs = [], true, and(mod(head(xs), 2) = 0, evens(tail(xs)))))";
-      "zip2 => fn((xs, ys), if(or(xs = [], ys = []), [], [(head(xs), head(ys))] ++ zip2(tail(xs), tail(ys))))"; "lost => fn(xs, lost(xs) ++ [1])";
-      "hole => fn(xs, if(xs = [], 0, (1 / head(xs)) + hole(tail(xs))))";
-      "twice => fn(f, fn(xs, if(xs = [], [], [f(head(xs)), f(head(xs))] ++ twice(f)(tail(xs)))))";
-      "same => fn(xs, if(xs = [], [], [head(xs)] ++ same(tail(xs))))"; "last_a => fn(n, if(n = 0, 'a', if(n < 0, 0, last_a(n - 1))))";
-      "letter => fn(n, if(n = 0, 'a', n + size([])))"; "forever => fn(n, forever(n + 1))"; "up => fn(n, if(n > 10, 0, up(n + 1)))";
-      "down => fn(n, if(n = 0, 0, down(n - 2)))"; "mixed => fn(n, if((0 - n) < 0, mixed(n - 1) ++ [n], ['a']))"; "pos => fn(x, x > 0)";
-      "inv => fn(x, (1 / x) > 0)"; "Down => fn(n, and(Integer(n), or((0 - n) < 0, n = 0)))"; "bad => fn(n, if(n = 0, 'a', bad(n - 1) + 1))";
-      "mix => fn(n, if(n < 0, 'a', if(n = 0, 0, mix(n - 1) + 1)))"; "frac => fn(n, if(n = 0, 1 / 2, frac(n - 1)))";
-      "zeno => fn(x, if(x = 0, 0, zeno(x / 2)))"; "around => fn(t, if(Number(t), 0, around((snd(t), fst(t)))))";
-      "first_a => fn(n, if(n = 0, 'a', if(n = 1, 0, first_a(n - 1) + 1)))"; "Tree => fn(t, or(Number(t), ×(Tree, Tree)(t)))";
-      "mirror => fn(t, if(Number(t), t, (mirror(snd(t)), mirror(fst(t)))))"; "leaves => fn(t, if(Number(t), 1, leaves(fst(t)) + leaves(snd(t))))";
-      "even => fn(n, if(n = 0, true, if(n = 1, false, even(n - 2))))" ]
+    [ "Nat: fn(n, and(Integer(n), not(n < 0)))"; "size: fn(xs, if(xs = [], 0, 1 + size(tail(xs))))";
+      "app: fn((xs, ys), if(xs = [], ys, [head(xs)] ++ app(tail(xs), ys)))"; "rev: fn(xs, if(xs = [], [], rev(tail(xs)) ++ [head(xs)]))";
+      "onto: fn((xs, done), if(xs = [], done, onto(tail(xs), [head(xs)] ++ done)))"; "total: fn(xs, if(xs = [], 0, head(xs) + total(tail(xs))))";
+      "map2: fn((f, xs), if(xs = [], [], [f(head(xs))] ++ map2(f, tail(xs))))";
+      "fmap: fn(f, fn(xs, if(xs = [], [], [f(head(xs))] ++ fmap(f)(tail(xs)))))"; "up_to: fn(n, if(n = 0, [], up_to(n - 1) ++ [n]))";
+      "copies: fn((n, x), if(n = 0, [], [x] ++ copies(n - 1, x)))"; "sum_to: fn(n, if(n = 0, 0, n + sum_to(n - 1)))";
+      "evens: fn(xs, if(xs = [], true, and(mod(head(xs), 2) = 0, evens(tail(xs)))))";
+      "zip2: fn((xs, ys), if(or(xs = [], ys = []), [], [(head(xs), head(ys))] ++ zip2(tail(xs), tail(ys))))"; "lost: fn(xs, lost(xs) ++ [1])";
+      "hole: fn(xs, if(xs = [], 0, (1 / head(xs)) + hole(tail(xs))))";
+      "twice: fn(f, fn(xs, if(xs = [], [], [f(head(xs)), f(head(xs))] ++ twice(f)(tail(xs)))))";
+      "same: fn(xs, if(xs = [], [], [head(xs)] ++ same(tail(xs))))"; "last_a: fn(n, if(n = 0, 'a', if(n < 0, 0, last_a(n - 1))))";
+      "letter: fn(n, if(n = 0, 'a', n + size([])))"; "forever: fn(n, forever(n + 1))"; "up: fn(n, if(n > 10, 0, up(n + 1)))";
+      "down: fn(n, if(n = 0, 0, down(n - 2)))"; "mixed: fn(n, if((0 - n) < 0, mixed(n - 1) ++ [n], ['a']))"; "pos: fn(x, x > 0)";
+      "inv: fn(x, (1 / x) > 0)"; "Down: fn(n, and(Integer(n), or((0 - n) < 0, n = 0)))"; "bad: fn(n, if(n = 0, 'a', bad(n - 1) + 1))";
+      "mix: fn(n, if(n < 0, 'a', if(n = 0, 0, mix(n - 1) + 1)))"; "frac: fn(n, if(n = 0, 1 / 2, frac(n - 1)))";
+      "zeno: fn(x, if(x = 0, 0, zeno(x / 2)))"; "around: fn(t, if(Number(t), 0, around((snd(t), fst(t)))))";
+      "first_a: fn(n, if(n = 0, 'a', if(n = 1, 0, first_a(n - 1) + 1)))"; "Tree: fn(t, or(Number(t), ×(Tree, Tree)(t)))";
+      "mirror: fn(t, if(Number(t), t, (mirror(snd(t)), mirror(fst(t)))))"; "leaves: fn(t, if(Number(t), 1, leaves(fst(t)) + leaves(snd(t))))";
+      "even: fn(n, if(n = 0, true, if(n = 1, false, even(n - 2))))" ]
   in
   let names e = Printf.sprintf "let(%s, %s)" (String.concat ", " functions) e in
   let answer refute t law =
@@ -6545,10 +6545,10 @@ let kernel_induction () =
   helped "a law with a fact about too few lists" false [ ("×(List(Number), {[]})", two_lists) ];
   helped "a law with a fact about too few values" false [ ("×(List(Number), {0})", at_end) ];
   helped "a fact about nothing" false ~law:"fn(xs, size(xs) = 0)" [ ("{}", "fn(x, false)"); ("{0}", "fn(x, x = 0)") ];
-  let thm = "let(t => proof((n => Nat), sum_to(n) = ((n * (n + 1)) / 2)), fn(n, claim(t(%s), true, (2 * sum_to(%s)) = (n * (n + 1)))))" in
+  let thm = "let(t: proof((n: Nat), sum_to(n) = ((n * (n + 1)) / 2)), fn(n, claim(t(%s), true, (2 * sum_to(%s)) = (n * (n + 1)))))" in
   let with_theorem at = Scanf.format_from_string thm "%s%s" |> fun f -> Printf.sprintf f at "n" in
   helped "a law with a theorem" true ~t:"Nat" ~law:(with_theorem "n") [];
-  let signs = "let(t => proof((k => Integer), or(not(k < 0), mix(k) = 'a')), fn((n, k), claim(t(k), true, %s)))" in
+  let signs = "let(t: proof((k: Integer), or(not(k < 0), mix(k) = 'a')), fn((n, k), claim(t(k), true, %s)))" in
   (* The cases with k < 0 come last. *)
   let late = "fn((n, k), and(Integer(k), or(-(0, k) < 0, true), Nat(n)))" in
   let with_signs law = Printf.sprintf (Scanf.format_from_string signs "%s") law in

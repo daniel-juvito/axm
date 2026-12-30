@@ -1,45 +1,45 @@
 -- What lib/algebraic.axm gives: square roots that are exact, and can be compared.
 -- If a claim is false, the program is rejected.
 import(
-  "lib/algebraic" => Algebraic(
+  "lib/algebraic": Algebraic(
     ring, plus, times, minus, over, less, root, rationals, adjoin, lift, with_root, floor, near),
-  "lib/matrix" => Matrices(mat_mul),
+  "lib/matrix": Matrices(mat_mul),
 
 let(
   -- ---- a + b√2 is (a, b) ----
 
-  Q2     => adjoin(rationals, 2),
-  root2  => (0, 1),
+  Q2:     adjoin(rationals, 2),
+  root2:  (0, 1),
 
   -- ---- a + b√3, where a and b are in Q2 ----
 
-  Q23     => adjoin(Q2, (3, 0)),
-  up      => lift(Q2, (3, 0)),
-  root3   => ((0, 0), (1, 0)),
-  sum     => plus(Q23)(up(root2), root3),    -- √2 + √3
+  Q23:     adjoin(Q2, (3, 0)),
+  up:      lift(Q2, (3, 0)),
+  root3:   ((0, 0), (1, 0)),
+  sum:     plus(Q23)(up(root2), root3),    -- √2 + √3
 
   -- ---- a + b√5, and the golden ratio φ ----
 
-  Q5      => adjoin(rationals, 5),
-  golden  => (1 / 2, 1 / 2),
+  Q5:      adjoin(rationals, 5),
+  golden:  (1 / 2, 1 / 2),
 
   -- The singular values of a matrix A are the roots of the eigenvalues of AᵀA. For
   -- [[1, 1], [0, 1]] these solve x² - tx + d = 0, with the trace t and the
   -- determinant d of AᵀA, so they are (t ± √(t² - 4d)) / 2 = (3 ± √5) / 2.
-  A  => [[1, 1], [0, 1]],
-  B  => mat_mul(ring(rationals))([[1, 0], [1, 1]], A),
-  characteristic  => fn(x, plus(Q5)(minus(Q5)(times(Q5)(x, x), times(Q5)((3, 0), x)), (1, 0))),
-  large  => (3 / 2, 1 / 2),
-  small  => (3 / 2, -1 / 2),
+  A:  [[1, 1], [0, 1]],
+  B:  mat_mul(ring(rationals))([[1, 0], [1, 1]], A),
+  characteristic:  fn(x, plus(Q5)(minus(Q5)(times(Q5)(x, x), times(Q5)((3, 0), x)), (1, 0))),
+  large:  (3 / 2, 1 / 2),
+  small:  (3 / 2, -1 / 2),
 
   -- ---- √2 is not a fraction ----
 
   -- If p² = 2q², then p and q are even, and p/2 and q/2 are such a pair again. That
   -- goes on until p is 0, so p is `halved(p, q)`, which is always 0.
-  Nat     => fn(n, and(Integer(n), not(n < 0))),
-  halved  => fn((p, q), if(p = 0, 0, halved(div(p, 2), div(q, 2)))),
-  halved_zero  => proof((p => Nat, q => Nat), halved(p, q) = 0),
-  halved_same  => proof((p => Nat, q => Nat, (p * p) = (2 * q * q)), p = halved(p, q), (
+  Nat:     fn(n, and(Integer(n), not(n < 0))),
+  halved:  fn((p, q), if(p = 0, 0, halved(div(p, 2), div(q, 2)))),
+  halved_zero:  proof((p: Nat, q: Nat), halved(p, q) = 0),
+  halved_same:  proof((p: Nat, q: Nat, (p * p) = (2 * q * q)), p = halved(p, q), (
                     mod(p * p, 2) = 0,
                     or(mod(p, 2) = 0, mod(p, 2) = 1),
                     mod(p, 2) = 0,
@@ -51,7 +51,7 @@ let(
   claim(
     -- So p² = 2q² only for p = 0. The h stands between the two theorems, because the
     -- checker takes too long to follow `halved` when p = 0 is claimed directly.
-    proof((p => Nat, q => Nat, (p * p) = (2 * q * q)), let(h => halved(p, q), and(p = h, h = 0)),
+    proof((p: Nat, q: Nat, (p * p) = (2 * q * q)), let(h: halved(p, q), and(p = h, h = 0)),
       (halved_same(p, q), halved_zero(p, q))),
 
     -- ---- counting with roots ----
@@ -71,8 +71,8 @@ let(
     root(Q23)(((5, 0), (0, 2))) = just(sum),
 
     -- √(2 + √2) needs a new field. with_root makes one if it has to.
-    let((F, into, r) => with_root(Q2, (2, 1)), times(F)(r, r) = into((2, 1))),
-    let((F, into, r) => with_root(Q2, (3, 2)), r = (1, 1)),
+    let((F, into, r): with_root(Q2, (2, 1)), times(F)(r, r) = into((2, 1))),
+    let((F, into, r): with_root(Q2, (3, 2)), r = (1, 1)),
 
     -- ---- the order ----
 

@@ -88,7 +88,7 @@ let if_ pos c a b =
 (* If p and q are true, body is. The last one comes first. *)
 let assuming pos given body = List.fold_left (fun body p -> if_ pos p body { pos; node = Bool true }) body given
 
-(* x => T, and not (x, T): that one starts at its bracket. *)
+(* x: T, and not (x, T): that one starts at its bracket. *)
 let is_arrow e = match e.node with Tuple [ l; _ ] -> l.pos = e.pos | _ -> false
 
 let rec bare e = match e.node with Paren e -> bare e | _ -> e
@@ -98,9 +98,9 @@ let several e =
   let e = bare e in
   match e.node with Tuple es when not (is_arrow e) -> es | _ -> [ e ]
 
-(* proof((x => T, p), q, (s, thm)) is theorem(T, law, statement, about, facts).
+(* proof((x: T, p), q, (s, thm)) is theorem(T, law, statement, about, facts).
    The statement is a function of the variables, and the law is the same with the
-   steps in it that are about a variable. assumption((x => T, p), q) is
+   steps in it that are about a variable. assumption((x: T, p), q) is
    assumption(T, law, statement, about, ()), without steps. The facts are the other steps. If there
    is nothing before the claim and it is a call f(a), as in Group(S, op, e) or
    f ≠ g, then [about] is f and a function that gives a. *)
@@ -110,7 +110,7 @@ let proof_form ?(form = "proof") pos given claim steps =
   let vars = List.map (fun e -> match e.node with Tuple [ l; t ] -> (l, t) | _ -> assert false) vars in
   (match vars, (bare claim).node with
    | [], Fn _ ->
-     fail_at pos "a function is no claim; name its values in the assumption, as in %s(x => Number, f(x))" form
+     fail_at pos "a function is no claim; name its values in the assumption, as in %s(x: Number, f(x))" form
    | _ -> ());
   let names (l : Ast.t) = match l.node with Tuple es -> es | _ -> [ l ] in
   let bound = params form { pos; node = Tuple (List.concat_map (fun (l, _) -> names l) vars) } in
@@ -126,7 +126,7 @@ let proof_form ?(form = "proof") pos given claim steps =
     | [ (l, t) ] -> (t, params form l)
     | _ when List.for_all (fun (l, _) -> List.length (names l) = 1) vars ->
       (mk (Call (mk (Op "×"), List.map snd vars)), bound)
-    | _ -> fail_at pos "names in brackets, as in (x, y) => T, stand alone in %s; give the others a type of their own"
+    | _ -> fail_at pos "names in brackets, as in (x, y): T, stand alone in %s; give the others a type of their own"
         (if form = "proof" then "a proof" else "an assumption")
   in
   let law body = mk (Fn (shape, if conditions = [] then body else assuming pos conditions body)) in
@@ -153,11 +153,11 @@ let call fn args =
     | Name "proof", [ given; claim ] -> (proof_form pos given claim { pos; node = Tuple [] }).node
     | Name "proof", [ given; claim; steps ] -> (proof_form pos given claim steps).node
     | Name "proof", _ ->
-      fail_at pos "`proof` takes an assumption, a claim and steps, as in proof((x => Number, x > 0), x > -1)"
+      fail_at pos "`proof` takes an assumption, a claim and steps, as in proof((x: Number, x > 0), x > -1)"
     | Name "assumption", [ given; claim ] ->
       (proof_form ~form:"assumption" pos given claim { pos; node = Tuple [] }).node
     | Name "assumption", _ ->
-      fail_at pos "`assumption` takes conditions and a claim, as in assumption((x => Integer, x > 1), P(x)); it has no steps, because nothing proves it"
+      fail_at pos "`assumption` takes conditions and a claim, as in assumption((x: Integer, x > 1), P(x)); it has no steps, because nothing proves it"
     | Name "map", _ -> map_form args
     | Name "set", _ -> set_of args
     | Name "defer", [ e ] -> Defer e
@@ -178,32 +178,32 @@ let call fn args =
       Export args
     | Name "open", [ e ] -> Open e
     | Name "open", _ ->
-      fail_at pos "`open` takes the path of a file, and gives an effect; names come from a file with import(\"m\" => M(x), ...)"
+      fail_at pos "`open` takes the path of a file, and gives an effect; names come from a file with import(\"m\": M(x), ...)"
     | _ -> Call (fn, args)
   in
   { pos; node }
 
 let import_usage pos =
-  fail_at pos "`import` takes files and then a body, as in import(\"m\" => M, M(\"f\")(1)); a path that is computed goes in open(...)"
+  fail_at pos "`import` takes files and then a body, as in import(\"m\": M, M(\"f\")(1)); a path that is computed goes in open(...)"
 
-(* The bindings of an import: "m" => M is one name for the value of the file, and
-   "m" => M(f, g) also takes f and g from its Theory. *)
+(* The bindings of an import: "m": M is one name for the value of the file, and
+   "m": M(f, g) also takes f and g from its Theory. *)
 let imported files =
   let name seen { node; pos } =
     match node with
     | Name x when List.mem x reserved -> fail_at pos "`%s` is reserved" x
     | Name x when List.mem x !seen ->
-      fail_at pos "`%s` is bound twice in one `import`; take one of them through its file, as in let(other => M(\"%s\"), ...)" x x
+      fail_at pos "`%s` is bound twice in one `import`; take one of them through its file, as in let(other: M(\"%s\"), ...)" x x
     | Name x -> seen := x :: !seen; x
-    | Wild -> fail_at pos "`import` has no form for all names; list them, as in \"m\" => M(f, g)"
-    | _ -> fail_at pos "`import` takes only names from a file, as in \"m\" => M(f, g)"
+    | Wild -> fail_at pos "`import` has no form for all names; list them, as in \"m\": M(f, g)"
+    | _ -> fail_at pos "`import` takes only names from a file, as in \"m\": M(f, g)"
   in
   let one seen (l, r) =
     let file =
       match l.node with
       | Str path -> { l with node = Import path }
       | Call ({ node = Str path; _ }, _) ->
-        fail_at l.pos "`import` gives what is in the file; call it in a let, as in import(\"%s\" => K, let(M => K(...), ...))" path
+        fail_at l.pos "`import` gives what is in the file; call it in a let, as in import(\"%s\": K, let(M: K(...), ...))" path
       | _ -> fail_at l.pos "`import` expects the path of a file as a text; a path that is computed goes in open(...)"
     in
     match r.node with
@@ -211,7 +211,7 @@ let imported files =
     | Call (({ node = Name _; _ } as m), (_ :: _ as names)) ->
       let bind = Bind (m.pos, name seen m, file) in
       bind :: List.map (fun f -> let x = name seen f in Bind (f.pos, x, { f with node = From (m, x) })) names
-    | _ -> fail_at r.pos "`import` gives a file a name, and then takes names from it, as in \"m\" => M or \"m\" => M(f, g)"
+    | _ -> fail_at r.pos "`import` gives a file a name, and then takes names from it, as in \"m\": M or \"m\": M(f, g)"
   in
   let seen = ref [] in
   List.concat_map (one seen) files
@@ -237,7 +237,7 @@ let is_names (e : Ast.t) =
   let name = function { node = Name _ | Wild; _ } -> true | _ -> false in
   name e || match e.node with Tuple es -> List.for_all name es | _ -> false
 
-(* l => r, where l is a name or a tuple of names. *)
+(* l: r, where l is a name or a tuple of names. *)
 let binding l r =
   match l.node with
   | Name x when List.mem x reserved -> fail_at l.pos "`%s` is reserved" x
@@ -256,7 +256,7 @@ let entries pos parts =
         fail_at l.pos "`let` expects a name here; claims stand in claim(=(a, b), body)";
       go (binding l r :: acc) rest
     | { node = Open _; pos } :: _ :: _ ->
-      fail_at pos "`open` is an effect and binds no names; use import(\"m\" => M(x), ...), or let(x => M(\"x\"), ...)"
+      fail_at pos "`open` is an effect and binds no names; use import(\"m\": M(x), ...), or let(x: M(\"x\"), ...)"
     | e :: _ :: _ -> usage e.pos
     | _ -> usage pos
   in
@@ -304,7 +304,7 @@ let let_form s pos parts =
 
 (* Nothing follows, so a name before it is no operator: a comma is missing. *)
 let ends : Lexer.token -> bool = function
-  | Punct (")" | "]" | "}" | "," | "=>") | Newline | Blank | Eof -> true
+  | Punct (")" | "]" | "}" | "," | ":") | Newline | Blank | Eof -> true
   | _ -> false
 
 (* The operator that comes next, if there is one. *)
@@ -355,19 +355,19 @@ and operand s =
   in
   postfix (primary s)
 
-(* An expression, or a => b for the pair (a, b). *)
+(* An expression, or a: b for the pair (a, b). *)
 and item s = rest_of_item s (expr s)
 
 and rest_of_item s a =
-  if not (is s (Punct "=>")) then a else { a with node = Tuple [ a; right s ] }
+  if not (is s (Punct ":")) then a else { a with node = Tuple [ a; right s ] }
 
-(* => and what stands to its right, which may start on the next line. *)
+(* `:` and what stands to its right, which may start on the next line. *)
 and right s =
   ignore (next s);
   skip_lines s;
   let b = expr s in
-  if is s (Punct "=>") then
-    fail_at (snd (peek s)) "a => b => c could mean two things; write (a => b) => c or a => (b => c)";
+  if is s (Punct ":") then
+    fail_at (snd (peek s)) "a: b: c could mean two things; write (a: b): c or a: (b: c)";
   b
 
 (* Comma-separated expressions up to and including the closer. *)
@@ -400,7 +400,7 @@ and primary s =
     | Punct "(" -> (
       let first = match s.toks with (_, at) :: _ -> at | [] -> pos in
       match list s ")" with
-      (* (a => b) is (a, b), and starts where a does, see [is_arrow]. In ((a, b)) the
+      (* (a: b) is (a, b), and starts where a does, see [is_arrow]. In ((a, b)) the
          pair starts with a bracket. *)
       | [ { node = Tuple [ a; _ ] as pair; _ } ] when a.pos = first -> at := first; pair
       | [ e ] -> Paren e
@@ -418,7 +418,7 @@ let end_of_line s =
   | t, pos -> fail_at pos "expected end of line, found %s" (Lexer.show t)
 
 (* What is typed in a session, one entry on each line, as if the rest of the
-   session were the body: x => 1, import("m" => M), claim(c), or an expression. *)
+   session were the body: x: 1, import("m": M), claim(c), or an expression. *)
 let entry s =
   match s.toks with
   | (Ident "import", _) :: (Punct "(", _) :: rest -> (
@@ -441,7 +441,7 @@ let entry s =
       [ Expr (item s) ])
   | _ ->
     let l = expr s in
-    if is s (Punct "=>") && is_names l then [ binding l (right s) ] else [ Expr (rest_of_item s l) ]
+    if is s (Punct ":") && is_names l then [ binding l (right s) ] else [ Expr (rest_of_item s l) ]
 
 let session file src =
   let s = start file src in
@@ -472,7 +472,7 @@ let file name src =
   end_of_line s;
   skip_lines s;
   if not (is s Eof) then
-    fail_at (snd (peek s)) "a file is one expression, which ends above; put names in let(x => ..., body)";
+    fail_at (snd (peek s)) "a file is one expression, which ends above; put names in let(x: ..., body)";
   let rec keep e =
     match List.assq_opt e s.lets with
     | Some whole -> keep whole

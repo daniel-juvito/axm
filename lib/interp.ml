@@ -73,7 +73,7 @@ let rec resolve ~bound ~import scope (e : Ast.t) =
         Ast.fail_at e.pos "`%s` is syntax and must be called" x
       else Ast.fail_at e.pos "`%s` is not bound" x
   | Call ({ node = Op "="; _ }, { node = Name x; pos } :: _) when not (is_known x || List.mem x Parser.reserved) ->
-    Ast.fail_at pos "`%s` is not bound; `=` only compares, and a name gets its value in let(%s => ..., body)" x x
+    Ast.fail_at pos "`%s` is not bound; `=` only compares, and a name gets its value in let(%s: ..., body)" x x
   | Infix (_, { node = Name x; _ }) when not (is_known x || List.mem x Parser.reserved) ->
     Ast.fail_at e.pos "`%s` is not bound; it stands where an operator would, so a comma may be missing before it" x
   | Paren e | Infix (_, e) | Defer e | Defers (_, e) | Open e | From (e, _) -> go e

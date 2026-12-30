@@ -2,18 +2,18 @@
 -- lib/statistics.axm answers by trying every way to mix the groups.
 -- If a claim is false, the program is rejected.
 import(
-  "lib/statistics" => Statistics(splits, lead, gap, permutation_test),
+  "lib/statistics": Statistics(splits, lead, gap, permutation_test),
 
 let(
   -- The marks of two groups. Did group A do better?
-  a  => [8, 9, 10],
-  b  => [5, 6, 7],
+  a:  [8, 9, 10],
+  b:  [5, 6, 7],
 
   -- Put the six marks together and divide them again into 3 and 3
-  ways  => splits(3, cat(a, b)),
+  ways:  splits(3, cat(a, b)),
 
   -- `lead` asks whether the first group is higher
-  chance  => permutation_test(lead)(a, b),
+  chance:  permutation_test(lead)(a, b),
 
   claim(
     -- There are 20 ways, and only the real one puts A this far ahead. So if

@@ -903,7 +903,7 @@ let structure_by ctx ~theorems ~proven based name args =
   in
   (answer, List.rev !parts)
 
-(* The value of proof((x => T, p), q, steps), see Parser.proof_form. Only this
+(* The value of proof((x: T, p), q, steps), see Parser.proof_form. Only this
    and assumption(...) make one. Called with values of its set, it gives what it
    says about them. *)
 let theorem thm =
@@ -1033,7 +1033,7 @@ let prove ctx set law statement about facts =
   end;
   theorem { set; statement; assumed = false; rests_on; parts = (if rests_on = [] then [] else !parts) }
 
-(* assumption((x => T, p), q): a theorem that needs no proof. If there is one, it
+(* assumption((x: T, p), q): a theorem that needs no proof. If there is one, it
    is like any other. It is an error if a value shows that it is false. *)
 let assume ctx set law statement about =
   apart ctx @@ fun () ->

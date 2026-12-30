@@ -9,7 +9,7 @@ axm ("axiom") is a small functional language derived from one question: what if 
 ..(square, double)(3)   -- 18, given square and double
 
 let(
-  fact => fn(n, get(map(0 => 1, _ => n(*, fact(n(-, 1)))), n)),
+  fact: fn(n, get(map(0: 1, _: n(*, fact(n(-, 1)))), n)),
   fact(5)               -- 120
 )
 ```

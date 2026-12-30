@@ -1,38 +1,38 @@
 -- What lib/statistics.axm gives: probability and statistics without rounding.
 -- If a claim is false, the program is rejected.
 import(
-  "lib/statistics" => Statistics(
+  "lib/statistics": Statistics(
     distribution, pure, uniform, dist_map, bind, independent, probability, given, collect,
     same_distribution, expectation, distribution_variance, mean, variance, sample_variance, median),
 
 let(
   -- ---- two dice ----
 
-  die  => uniform([1, 2, 3, 4, 5, 6]),
+  die:  uniform([1, 2, 3, 4, 5, 6]),
 
   -- Throw one, then another, and add them
-  two_dice  => bind(die, fn(a, bind(die, fn(b, pure(a(+, b)))))),
+  two_dice:  bind(die, fn(a, bind(die, fn(b, pure(a(+, b)))))),
 
   -- Two coins: `collect` adds up the ways to get the same outcome
-  coin   => uniform([0, 1]),
-  heads  => dist_map(+)(independent(coin, coin)),
+  coin:   uniform([0, 1]),
+  heads:  dist_map(+)(independent(coin, coin)),
 
-  even  => fn(x, =(mod(x, 2), 0)),
+  even:  fn(x, =(mod(x, 2), 0)),
 
   -- ---- Bayes ----
 
   -- 1 in 1000 is ill. The test is right for 99% of the ill and 95% of the
   -- healthy. An outcome is (ill, positive).
-  chance   => fn(p, distribution([(true, p), (false, 1(-, p))])),
-  person   => chance(0.001),
-  test     => fn(ill, chance(if(ill, 0.99, 0.05))),
-  patient  => bind(person, fn(ill, dist_map(fn(positive, (ill, positive)))(test(ill)))),
+  chance:   fn(p, distribution([(true, p), (false, 1(-, p))])),
+  person:   chance(0.001),
+  test:     fn(ill, chance(if(ill, 0.99, 0.05))),
+  patient:  bind(person, fn(ill, dist_map(fn(positive, (ill, positive)))(test(ill)))),
 
-  ill_if_positive  => probability(given(patient, snd), fst),
+  ill_if_positive:  probability(given(patient, snd), fst),
 
   -- ---- lists of numbers ----
 
-  data  => [2, 4, 4, 4, 5, 5, 7, 9],
+  data:  [2, 4, 4, 4, 5, 5, 7, 9],
 
   claim(
     =(probability(two_dice, fn(x, =(x, 7))), 1(/, 6)),

@@ -64,7 +64,7 @@ What is not proven is a warning, or an error if it is a law (section 8 of the sp
 ## Stage 4 — Proof Checker
 
 - [x] `product(A, B, ...)`, the type of tuples, also written `×`
-- [x] `proof(x => T, law(x))` — rejected with a counterexample or a gap, passed when proven (issue 19 in `SPEC-ISSUES.md`)
+- [x] `proof(x: T, law(x))` — rejected with a counterexample or a gap, passed when proven (issue 19 in `SPEC-ISSUES.md`)
 - [x] A law that contradicts a claim next to it is rejected (issue 51)
 - [x] Claims about the parameters of a function that no value makes true together give a warning, also texts and a `claim` inside another (issue 51)
 - [x] Proof by checking every member of a finite type

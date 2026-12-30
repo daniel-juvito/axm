@@ -61,11 +61,11 @@ let proof t law =
     let given =
       match inside "×(" t, inside "(" params with
       | Some ts, Some xs when List.compare_lengths ts xs = 0 ->
-        "(" ^ String.concat ", " (List.map2 (Printf.sprintf "%s => %s") xs ts) ^ ")"
-      | _ -> params ^ " => " ^ t
+        "(" ^ String.concat ", " (List.map2 (Printf.sprintf "%s: %s") xs ts) ^ ")"
+      | _ -> params ^ ": " ^ t
     in
     Printf.sprintf "proof(%s, %s)" given (String.concat ", " body)
-  | _ -> Printf.sprintf "proof(x => %s, (%s)(x))" t law
+  | _ -> Printf.sprintf "proof(x: %s, (%s)(x))" t law
 
 (* A runtime that records effects instead of performing them. *)
 let recorder files =
@@ -249,7 +249,7 @@ let taking ?(name = "Lib") path =
     | _ -> failwith (path ^ " has no names")
   in
   let src = In_channel.with_open_bin (path ^ if Filename.check_suffix path ".axm" then "" else ".axm") In_channel.input_all in
-  Printf.sprintf "import(\"%s\" => %s(%s))" path name (String.concat ", " (exports (Parser.file path src)))
+  Printf.sprintf "import(\"%s\": %s(%s))" path name (String.concat ", " (exports (Parser.file path src)))
 
 (* The text of a file in a test: main.axm is a program, the rest are libraries. *)
 let as_file name src =

@@ -1,35 +1,35 @@
 -- What lib/hypercomplex.axm gives. If one of the claims is false, the program
 -- is rejected.
 import(
-  "lib/hypercomplex" => Hypercomplex(
+  "lib/hypercomplex": Hypercomplex(
     dual, complex, split_complex, quaternion, octonion, sedenion, ring, times, scaled, conjugate,
     norm_of, embed, reciprocal, quaternion_mul, commutative),
-  "lib/prelude" => Prelude(maybe_map),
+  "lib/prelude": Prelude(maybe_map),
 
 let(
   -- ---- quaternions ----
 
-  qmul  => quaternion_mul,
-  i     => ((0, 1), (0, 0)),
-  j     => ((0, 0), (1, 0)),
-  k     => ((0, 0), (0, 1)),
+  qmul:  quaternion_mul,
+  i:     ((0, 1), (0, 0)),
+  j:     ((0, 0), (1, 0)),
+  k:     ((0, 0), (0, 1)),
 
   -- A quaternion that is not 0 turns the vectors (x, y, z): v becomes qv(1/q)
-  vector  => fn((x, y, z), ((0, x), (y, z))),
-  rotate  => fn((q, v), maybe_map(fn(r, qmul(q, vector(v), r)))(reciprocal(quaternion)(q))),
+  vector:  fn((x, y, z), ((0, x), (y, z))),
+  rotate:  fn((q, v), maybe_map(fn(r, qmul(q, vector(v), r)))(reciprocal(quaternion)(q))),
 
   -- ---- octonions and sedenions ----
 
-  omul   => times(octonion),
-  zeroQ  => embed(quaternion)(0),
-  oi     => (i, zeroQ),
-  oj     => (j, zeroQ),
-  ol     => (zeroQ, embed(quaternion)(1)),
+  omul:   times(octonion),
+  zeroQ:  embed(quaternion)(0),
+  oi:     (i, zeroQ),
+  oj:     (j, zeroQ),
+  ol:     (zeroQ, embed(quaternion)(1)),
 
   -- Two sedenions that are not 0, but their product is. So the norm of a product
   -- is not always the product of the norms: here 0 is not 2 * 2.
-  sx  => (oi, oj),
-  sy  => (ol, (zeroQ, scaled(quaternion)(-1, k))),
+  sx:  (oi, oj),
+  sy:  (ol, (zeroQ, scaled(quaternion)(-1, k))),
 
   claim(
     -- ---- pairs a + bu ----
