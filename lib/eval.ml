@@ -452,7 +452,7 @@ and seed_head ctx env e x op next rest =
     args_from ctx env e x [ op ] (List.map (fun e -> Later e) next) rest
   | _ -> args_from ctx env e x [ op ] (List.map (fun e -> Now e) next) rest
 
-(* defer(x) stands for map("deferred" => x), so asking it for "deferred" gives
+(* defer(x) stands for map("deferred": x), so asking it for "deferred" gives
    the suspended computation without running it. *)
 and is_deferred ctx k = equal ctx (Sym "deferred") k
 

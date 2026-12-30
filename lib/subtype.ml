@@ -1287,7 +1287,7 @@ let rec same_function ?(fuel = 2) w f g =
          (names_in a)
   | _ -> false
 
-(* Is f what g gives, as fmap(f) for fmap => fn(f, fn(xs, ...))? *)
+(* Is f what g gives, as fmap(f) for fmap: fn(f, fn(xs, ...))? *)
 let given_by w g f =
   match w.code g, w.code f with
   | Some (_, body, _), Some (_, inside, _) ->

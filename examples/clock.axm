@@ -1,39 +1,39 @@
 -- Quotient types: S / r counts related members of S as one.
 import(
-  "lib/prelude" => M(congruent),
-  "lib/quotient" => Q(modulo, quotient_group, on_kernel),
+  "lib/prelude": M(congruent),
+  "lib/quotient": Q(modulo, quotient_group, on_kernel),
 
 let(
   -- ---- a clock ----
 
   -- The hours of a clock: whole numbers, where 12 more is the same hour.
-  Hours  => Integer / congruent(12),
-  hour   => class(Hours),
+  Hours:  Integer / congruent(12),
+  hour:   class(Hours),
 
   -- The checker proves that it does not matter which number stands for an hour.
-  later  => lift(×(Hours, Integer), fn((h, n), hour(h + n))),
-  name   => fn(h, map(hour(0) => "midnight or noon", hour(3) => "a quarter of the way", _ => "some hour")(h)),
+  later:  lift(×(Hours, Integer), fn((h, n), hour(h + n))),
+  name:   fn(h, map(hour(0): "midnight or noon", hour(3): "a quarter of the way", _: "some hour")(h)),
 
   -- 4 divides 12, so an hour has a remainder by 4. It has none by 5.
-  watch  => lift(Hours, fn(h, mod(h, 4))),
+  watch:  lift(Hours, fn(h, mod(h, 4))),
 
   -- Hours can be added and multiplied, and they are a ring.
-  (H, plus, zero, times, one)  => modulo(12),
+  (H, plus, zero, times, one):  modulo(12),
 
   -- ---- a quotient group ----
 
   -- (a, b, c) moves corner 0 of a triangle to a, 1 to b and 2 to c.
-  at     => fn((p, i), let((a, b, c) => p, get(map(0 => a, 1 => b, 2 => c), i))),
-  after  => fn((p, q), let((a, b, c) => q, (at(p, a), at(p, b), at(p, c)))),
-  still  => (0, 1, 2),
-  Turns  => {(0, 1, 2), (1, 2, 0), (2, 0, 1)},
-  S3     => union(Turns, {(1, 0, 2), (0, 2, 1), (2, 1, 0)}),
+  at:     fn((p, i), let((a, b, c): p, get(map(0: a, 1: b, 2: c), i))),
+  after:  fn((p, q), let((a, b, c): q, (at(p, a), at(p, b), at(p, c)))),
+  still:  (0, 1, 2),
+  Turns:  {(0, 1, 2), (1, 2, 0), (2, 0, 1)},
+  S3:     union(Turns, {(1, 0, 2), (0, 2, 1), (2, 1, 0)}),
 
   -- If all turns count as standing still, only two sides are left: the triangle
   -- lies on its back or it does not.
-  (Sides, then, front)  => quotient_group(S3, after, still)(Turns),
-  back  => class(Sides)(1, 0, 2),
-  sign  => fn(p, if(Turns(p), 1, -1)),
+  (Sides, then, front):  quotient_group(S3, after, still)(Turns),
+  back:  class(Sides)(1, 0, 2),
+  sign:  fn(p, if(Turns(p), 1, -1)),
 
 claim(
   hour(17) = hour(5),
@@ -42,9 +42,9 @@ claim(
   hour(5)(17),
   (hour(9) later 5) = hour(2),
   watch(hour(23)) = 3,
-  proof((h => Integer, n => Integer), (hour(h) later (12 * n)) = hour(h)),
+  proof((h: Integer, n: Integer), (hour(h) later (12 * n)) = hour(h)),
   Ring(H, plus, zero, times, one),
-  proof((g => H, h => H), ((g plus h) times (g plus h)) = (((g times g) plus (g times h)) plus ((h times g) plus (h times h)))),
+  proof((g: H, h: H), ((g plus h) times (g plus h)) = (((g times g) plus (g times h)) plus ((h times g) plus (h times h)))),
   Abelian(Sides, then, front),
   (back then back) = front,
   -- The two sides are the same as 1 and -1.

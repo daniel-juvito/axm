@@ -133,8 +133,10 @@ let tokens file src =
     else if is 0 '-' && is 1 '>' then symbol 2 (Operator "→")
     (* /= is another way to write ≠ *)
     else if is 0 '/' && is 1 '=' then symbol 2 (Operator "≠")
-    else if is 0 '=' && is 1 '>' then symbol 2 (Punct "=>")
-    else if c = 0x21a6 then symbol 1 (Punct "=>")
+    (* a: b is the pair (a, b). => and ↦ wrote it before. *)
+    else if c = 0x3a then symbol 1 (Punct ":")
+    else if (is 0 '=' && is 1 '>') || c = 0x21a6 then
+      fail_at pos "`%s` is no longer a pair; write a: b for the pair (a, b)" (if c = 0x21a6 then "↦" else "=>")
     else if c = 0x2260 then symbol 1 (Operator "≠")
     else if c = 0xd7 then symbol 1 (Operator "×")
     else if c = 0x2192 then symbol 1 (Operator "→")

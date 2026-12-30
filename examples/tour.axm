@@ -1,32 +1,32 @@
 -- A tour of axm. The numbers are sections of SPEC.md. `claim` lists what must
 -- hold: if one of its parts is not true, the program is rejected.
 import(
-  "lib/math" => Math(double, square, inc),    -- 14. Import
+  "lib/math": Math(double, square, inc),    -- 14. Import
 
 let(
   -- 2. Evaluation strategy
-  x  => y(+, 1),
-  y  => 2,
-  naturals  => cat([0], defer(lmap(inc, naturals))),
+  x:  y(+, 1),
+  y:  2,
+  naturals:  cat([0], defer(lmap(inc, naturals))),
 
   -- 8. Types are maps to Boolean
-  Even  => fn(n, and(Number(n), =(mod(n,2), 0))),
+  Even:  fn(n, and(Number(n), =(mod(n,2), 0))),
 
   -- 9. Dependent types, as plain functions
-  Vec  => fn(n, fn(xs, and(List(fn(_, true))(xs), =(len(xs), n)))),
+  Vec:  fn(n, fn(xs, and(List(fn(_, true))(xs), =(len(xs), n)))),
 
   -- 12. Recursion
-  fact  => fn(n, get(map(
-             0 => 1,
-             _ => n(*, fact(n(-, 1)))
+  fact:  fn(n, get(map(
+             0: 1,
+             _: n(*, fact(n(-, 1)))
            ), n)),
-  fact2  => fix(fn(self, fn(n, get(map(
-             0 => 1,
-             _ => n(*, self(n(-, 1)))
+  fact2:  fix(fn(self, fn(n, get(map(
+             0: 1,
+             _: n(*, self(n(-, 1)))
            ), n)))),
 
   -- 14. The interface of a library
-  MathInterface  => set("double", "square", "inc"),
+  MathInterface:  set("double", "square", "inc"),
 
   claim(
     -- 1. Calling convention
@@ -55,10 +55,10 @@ let(
     -- 6. Built-in functions
     =(duplicate(2, 3), (3, 3)),
     =(split([1,2,3,4], 2), ([1,2], [3,4])),
-    =(get(map(1 => 2), 1), 2),
+    =(get(map(1: 2), 1), 2),
 
     -- 7. Everything is a map
-    =({1, 2, 3}, map(1 => true, 2 => true, 3 => true)),
+    =({1, 2, 3}, map(1: true, 2: true, 3: true)),
     =(code('a'), 97),
     =("abc", ['a', 'b', 'c']),
     =("", []),
@@ -84,7 +84,7 @@ let(
     =(*(1, 2, 3, 4), 24),
 
     -- 13. Handling tagged values
-    =(match(map("ok" => fn(v, v(+, 1)), "err" => fn(m, m)), ok(1)), 2),
+    =(match(map("ok": fn(v, v(+, 1)), "err": fn(m, m)), ok(1)), 2),
 
     -- 14. Modules
     sub(MathInterface, domain(Math)),

@@ -1,35 +1,35 @@
 -- What lib/distributions.axm gives. A distribution is the list of what can
 -- happen, each with its chance. If a claim is false, the program is rejected.
 import(
-  "lib/statistics" => Statistics(uniform, dist_map, bind, probability, same_distribution, expectation),
-  "lib/distributions" => Distributions(
+  "lib/statistics": Statistics(uniform, dist_map, bind, probability, same_distribution, expectation),
+  "lib/distributions": Distributions(
     binomial, hypergeometric, geometric, endless_geometric, expected_tries),
-  "lib/combinatorics" => Combinatorics(combinations),
+  "lib/combinatorics": Combinatorics(combinations),
 
 let(
-  half   => 1(/, 2),
-  sixth  => 1(/, 6),
+  half:   1(/, 2),
+  sixth:  1(/, 6),
 
   -- ---- binomial: throw a coin 10 times, how many heads? ----
 
-  heads  => binomial(10, half),
+  heads:  binomial(10, half),
 
   -- The same for 3 throws, by listing all 8 of them: HHH, HHT, HTH, ...
-  coin         => uniform([0, 1]),
-  three_coins  => bind(coin, fn(a, bind(coin, fn(b, dist_map(fn(c, a(+, b)(+, c)))(coin))))),
+  coin:         uniform([0, 1]),
+  three_coins:  bind(coin, fn(a, bind(coin, fn(b, dist_map(fn(c, a(+, b)(+, c)))(coin))))),
 
   -- ---- hypergeometric: take 5 of 52 cards, how many aces? ----
 
-  aces  => hypergeometric(52, 4, 5),
+  aces:  hypergeometric(52, 4, 5),
 
   -- The same for a small pack of 6 cards with 2 aces (1 is an ace, 0 is not),
   -- by listing all ways to take 3 of them
-  small_pack  => dist_map(fn(hand, fold(+, 0, hand)))(uniform(combinations(3, [1, 1, 0, 0, 0, 0]))),
+  small_pack:  dist_map(fn(hand, fold(+, 0, hand)))(uniform(combinations(3, [1, 1, 0, 0, 0, 0]))),
 
   -- ---- geometric: throw a die until the first six ----
 
   -- With at most 3 throws. `nothing` means that no six came.
-  until_six  => geometric(sixth, 3),
+  until_six:  geometric(sixth, 3),
 
   claim(
     -- Exactly 5 heads out of 10 is less likely than one might think: 24.6%

@@ -13,18 +13,18 @@
 --
 -- A series may use itself, if it gives its first coefficient before it does so:
 --
---   fibonacci => cat([1], defer(times([1, 1], fibonacci)))    f = 1 + x(1 + x)f
+--   fibonacci: cat([1], defer(times([1, 1], fibonacci)))    f = 1 + x(1 + x)f
 import(
-  "prelude" => Prelude(range, zip),
+  "prelude": Prelude(range, zip),
 
 let(
-  Natural  => fn(n, and(Integer(n), not(n < 0))),
+  Natural:  fn(n, and(Integer(n), not(n < 0))),
 
   -- ---- over any ring ----
 
   -- The ring of the series over a ring, or the semiring over a semiring. So what
   -- is written for every ring, as in derivative.axm, also takes a series.
-  series  => fn((S, add, zero, mul, one), (
+  series:  fn((S, add, zero, mul, one), (
                List(S),
                add_series(add),
                [],
@@ -32,18 +32,18 @@ let(
                [one]
              )),
 
-  add_series  => fn(add, fn((f, g), if(f = [], g, if(g = [], f,
+  add_series:  fn(add, fn((f, g), if(f = [], g, if(g = [], f,
                     cat([add(head(f), head(g))], defer(add_series(add)(tail(f), tail(g)))))))),
 
   -- Coefficient n of fg is the sum of f(k)g(n - k). `seen` holds f(n), ..., f(0),
   -- so that it pairs with g(0), ..., g(n). After the end of f, g moves on instead.
   -- `take` keeps it from looking at g(n + 1), which g may not know yet.
-  mul_series  => fn((add, zero, mul), let(
-                    pairs => fn((seen, g), fold(add, zero, lmap(mul, zip(seen, take(len(seen), g))))),
-                    slide => fn((seen, g), if(g = [], [],
+  mul_series:  fn((add, zero, mul), let(
+                    pairs: fn((seen, g), fold(add, zero, lmap(mul, zip(seen, take(len(seen), g))))),
+                    slide: fn((seen, g), if(g = [], [],
                       cat([pairs(seen, g)], defer(slide(seen, tail(g)))))),
-                    next => fn((seen, f, g), if(f = [], slide(seen, tail(g)), let(
-                      now => cat([head(f)], seen),
+                    next: fn((seen, f, g), if(f = [], slide(seen, tail(g)), let(
+                      now: cat([head(f)], seen),
                       cat([pairs(now, g)], defer(next(now, tail(f), g)))
                     ))),
                     fn((f, g), if(or(f = [], g = []), [], next([], f, g)))
@@ -52,13 +52,13 @@ let(
   -- The same with 1/f, for a ring with an inv, as in derivative.axm. f must have a
   -- first coefficient with an inverse. If g = 1/f, then f(0)g(n) is minus the sum
   -- of f(k)g(n - k) for k from 1 to n, which needs only what is `found` of g.
-  series_with_inverse  => fn((S, add, zero, mul, one, inv), let(
-                             (T, plus, origin, times, unit) => series(S, add, zero, mul, one),
+  series_with_inverse:  fn((S, add, zero, mul, one, inv), let(
+                             (T, plus, origin, times, unit): series(S, add, zero, mul, one),
                              (T, plus, origin, times, unit, fn(f, let(
-                               r => inv(head(f)),
-                               minus_r => inverse(S, add, zero)(r),
-                               next => fn(found, let(
-                                 c => mul(minus_r, fold(add, zero, lmap(.(mul, swap), zip(found, take(len(found), tail(f)))))),
+                               r: inv(head(f)),
+                               minus_r: inverse(S, add, zero)(r),
+                               next: fn(found, let(
+                                 c: mul(minus_r, fold(add, zero, lmap(.(mul, swap), zip(found, take(len(found), tail(f)))))),
                                  cat([c], defer(next(cat([c], found))))
                                )),
                                cat([r], defer(next([r])))
@@ -67,27 +67,27 @@ let(
 
   -- ---- over the numbers ----
 
-  (Series, plus, _, times, _, reciprocal)
-    => series_with_inverse(Number, +, 0, *, 1, fn(a, 1 / a)),
+  (Series, plus, _, times, _, reciprocal):
+    series_with_inverse(Number, +, 0, *, 1, fn(a, 1 / a)),
 
-  scale  => fn((r, f), lmap(fn(a, r * a), f)),
-  minus  => fn((f, g), f plus scale(-1, g)),
+  scale:  fn((r, f), lmap(fn(a, r * a), f)),
+  minus:  fn((f, g), f plus scale(-1, g)),
 
   -- f times itself, n times. For n < 0 it is the power of 1/f.
-  to_power  => on(×(fn(_, true), Integer), fn((f, n),
+  to_power:  on(×(fn(_, true), Integer), fn((f, n),
                  if(n < 0, reciprocal(f) to_power neg(n), if(n = 0, [1], let(
-                   half => f to_power div(n, 2),
-                   twice => half times half,
+                   half: f to_power div(n, 2),
+                   twice: half times half,
                    if(mod(n, 2) = 0, twice, f times twice)
                  ))))),
 
   -- r x^n
-  monomial  => on(×(Number, Natural), fn((r, n), cat(lmap(fn(_, 0), range(1, n)), [r]))),
+  monomial:  on(×(Number, Natural), fn((r, n), cat(lmap(fn(_, 0), range(1, n)), [r]))),
 
   -- The product of infinitely many series, where number k, from 1, begins with
   -- 1 + 0x + ... + 0x^(k-1). So only the first n of them touch coefficient n.
-  product_all  => fn(fs, let(
-                     next => fn((n, done, fs), cat(
+  product_all:  fn(fs, let(
+                     next: fn((n, done, fs), cat(
                        [coefficient(done, n)],
                        defer(next(n + 1, done times head(fs), tail(fs))))),
                      next(0, [1], fs)
@@ -95,33 +95,33 @@ let(
 
   -- ---- coefficients ----
 
-  coefficient  => on(×(fn(_, true), Natural), fn((f, n), let(
-                     at => fn((f, n), if(f = [], 0, if(n = 0, head(f), at(tail(f), n - 1)))),
+  coefficient:  on(×(fn(_, true), Natural), fn((f, n), let(
+                     at: fn((f, n), if(f = [], 0, if(n = 0, head(f), at(tail(f), n - 1)))),
                      at(f, n)
                    ))),
 
   -- Coefficients 0 to n - 1, with zeros after the end of a polynomial
-  terms  => fn((n, f), lmap(fn(k, coefficient(f, k)), range(0, n - 1))),
+  terms:  fn((n, f), lmap(fn(k, coefficient(f, k)), range(0, n - 1))),
 
   -- ---- derivative and integral ----
 
   -- a + bx + cx² + dx³ + ... becomes b + 2cx + 3dx² + ...
-  slope  => fn(f, if(f = [], [], numbered(*)(tail(f)))),
+  slope:  fn(f, if(f = [], [], numbered(*)(tail(f)))),
 
   -- The series with slope f and first coefficient c
-  integral  => fn((f, c), cat([c], defer(numbered(/)(f)))),
+  integral:  fn((f, c), cat([c], defer(numbered(/)(f)))),
 
   -- op(a, 1), op(b, 2), op(c, 3), ... for the coefficients a, b, c, ...
-  numbered  => fn(op, let(
-                  from => fn((k, f), if(f = [], [],
+  numbered:  fn(op, let(
+                  from: fn((k, f), if(f = [], [],
                     cat([op(head(f), k)], defer(from(k + 1, tail(f)))))),
                   fn(f, from(1, f))
                 )),
 
   -- Series that are given by their slopes: exp' = exp, sin' = cos, cos' = -sin
-  exp  => cat([1], defer(tail(integral(exp, 1)))),
-  sin  => cat([0], defer(tail(integral(cos, 0)))),
-  cos  => cat([1], defer(tail(integral(scale(-1, sin), 1)))),
+  exp:  cat([1], defer(tail(integral(exp, 1)))),
+  sin:  cat([0], defer(tail(integral(cos, 0)))),
+  cos:  cat([1], defer(tail(integral(scale(-1, sin), 1)))),
 
   export(
     series,

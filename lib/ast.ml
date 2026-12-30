@@ -53,7 +53,7 @@ and node =
   | Import of string  (* the value of this file, in an import *)
   | Open of t  (* open(path), an effect *)
   | Let of block
-  | From of t * string  (* what this name is in a Theory, for f in import("m" => M(f), body) *)
+  | From of t * string  (* what this name is in a Theory, for f in import("m": M(f), body) *)
 
 and map = { pairs : (t * t) list; default : t option }
 

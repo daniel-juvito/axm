@@ -3,37 +3,37 @@
 -- every law is a claim that the checker proves.
 let(
   -- The same objects, with every morphism turned around
-  opposite  => fn((Obj, Hom, comp, id),
+  opposite:  fn((Obj, Hom, comp, id),
                  (Obj, fn((a, b), Hom(b, a)), fn((f, g), comp(g, f)), id)),
 
   -- Hom(a, -), from C to Axm: b goes to the morphisms from a to b, and f
   -- composes after them
-  homfrom  => fn((C, a), let(((Obj, Hom, comp, id), C),
+  homfrom:  fn((C, a), let(((Obj, Hom, comp, id), C),
                 (fn(b, Hom(a, b)), fn(f, fn(g, comp(f, g)))))),
 
   -- Hom(-, r), from opposite(C) to Axm: b goes to the morphisms from b to r,
   -- and f composes before them
-  homto  => fn((C, r), let(((Obj, Hom, comp, id), C),
+  homto:  fn((C, r), let(((Obj, Hom, comp, id), C),
               (fn(b, Hom(b, r)), fn(f, fn(g, comp(g, f)))))),
 
   -- x, seen through what it does to functions. For an x that is not a function
   -- or a map, x(f) is the same (section 1).
-  ev  => fn(x, fn(f, f(x))),
+  ev:  fn(x, fn(f, f(x))),
 
   -- ---- examples ----
 
-  below   => fn(n, fn(x, and(Integer(x), not(<(x, 0)), <(x, n)))),
-  FinSet  => ({1, 2}, fn((a, b), →(below(a), below(b))), ., fn(a, id)),
-  under   => fn((a, b), if(>(a, b), {}, {()})),
-  only    => fn((f, g), ()),
-  Order   => ({1, 2, 3}, under, only, fn(a, ())),
-  one_object  => fn((T, op, e), ({()}, fn((a, b), T), op, fn(a, e))),
-  Same    => (fn(a, a), fn(f, f)),
+  below:   fn(n, fn(x, and(Integer(x), not(<(x, 0)), <(x, n)))),
+  FinSet:  ({1, 2}, fn((a, b), →(below(a), below(b))), ., fn(a, id)),
+  under:   fn((a, b), if(>(a, b), {}, {()})),
+  only:    fn((f, g), ()),
+  Order:   ({1, 2, 3}, under, only, fn(a, ())),
+  one_object:  fn((T, op, e), ({()}, fn((a, b), T), op, fn(a, e))),
+  Same:    (fn(a, a), fn(f, f)),
 
   -- A monoid in which the order matters: 0 changes nothing, and any other
   -- value keeps itself. keep(1, 2) is 1, and keep(2, 1) is 2.
-  keep  => fn((x, y), if(x = 0, y, x)),
-  Keep  => one_object({0, 1, 2}, keep, 0),
+  keep:  fn((x, y), if(x = 0, y, x)),
+  Keep:  one_object({0, 1, 2}, keep, 0),
 
   claim(
     -- The opposite of a category is a category
@@ -56,11 +56,11 @@ let(
     NatTrans(Axm, Axm, homfrom(Axm, Number), Same, fn(R, ev(3))),
 
     -- x is known from what it does to functions: ev(x)(id) is x
-    proof(x => Number, ev(x)(id) = x),
-    proof((x => Number, y => Number, ev(x)(id) = ev(y)(id)), x = y),
+    proof(x: Number, ev(x)(id) = x),
+    proof((x: Number, y: Number, ev(x)(id) = ev(y)(id)), x = y),
 
     -- For a number, x(f) is ev(x)(f)
-    proof((x => Number, f => →(Number, Number)), x(f) = ev(x)(f)),
+    proof((x: Number, f: →(Number, Number)), x(f) = ev(x)(f)),
 
     -- Yoneda for a category with one object. Multiplying on the right keeps
     -- the multiplication on the left, so it is natural, and multiplying on

@@ -13,70 +13,70 @@
 -- What follows from them is computed or proven. Energies are in the unit in which
 -- the harmonic n adds n.
 import(
-  "lib/bernoulli" => Bernoulli(bernoulli),
-  "lib/series" => Series(
+  "lib/bernoulli": Bernoulli(bernoulli),
+  "lib/series": Series(
     plus, minus, times, scale, reciprocal, to_power, monomial, product_all, coefficient, terms),
-  "lib/prelude" => Prelude(all, iterate, range),
+  "lib/prelude": Prelude(all, iterate, range),
 
 let(
   -- ---- dimensions ----
 
   -- zeta(-1) = -bernoulli(2)/2
-  all_sum   => neg(bernoulli(2) / 2),       -- "1 + 2 + 3 + ..."
-  even_sum  => 2 * all_sum,                 -- "2 + 4 + 6 + ..."
-  odd_sum   => all_sum - even_sum,          -- "1 + 3 + 5 + ..."
+  all_sum:   neg(bernoulli(2) / 2),       -- "1 + 2 + 3 + ..."
+  even_sum:  2 * all_sum,                 -- "2 + 4 + 6 + ..."
+  odd_sum:   all_sum - even_sum,          -- "1 + 3 + 5 + ..."
 
   -- The energy at rest of one direction. The harmonics of a fermion are here
   -- 1/2, 3/2, 5/2, ...
-  boson    => all_sum / 2,
-  fermion  => neg((odd_sum / 2) / 2),
+  boson:    all_sum / 2,
+  fermion:  neg((odd_sum / 2) / 2),
 
-  bosonic  => fn(D, (D - 2) * boson),
-  super    => fn(D, (D - 2) * (boson + fermion)),
+  bosonic:  fn(D, (D - 2) * boson),
+  super:    fn(D, (D - 2) * (boson + fermion)),
 
   -- ---- states ----
 
-  factors  => fn(f, lmap(f, iterate(succ, 1))),    -- f(1), f(2), f(3), ...
-  less     => fn(n, [1] minus monomial(1, n)),     -- 1 - q^n
-  more     => fn(n, [1] plus monomial(1, n)),      -- 1 + q^n
+  factors:  fn(f, lmap(f, iterate(succ, 1))),    -- f(1), f(2), f(3), ...
+  less:     fn(n, [1] minus monomial(1, n)),     -- 1 - q^n
+  more:     fn(n, [1] plus monomial(1, n)),      -- 1 + q^n
 
   -- A boson may be in a vibration any number of times, so number n gives
   -- 1 + q^n + q^2n + ... = 1/(1 - q^n). A fermion may be in it once: 1 + q^n.
   -- Coefficient k counts the states with energy k above the lowest.
-  bosons  => fn(directions, to_power(product_all(factors(less)), neg(directions))),
+  bosons:  fn(directions, to_power(product_all(factors(less)), neg(directions))),
 
   -- The superstring has 8 directions of each kind. In the first half of its states
   -- the fermions have the energies 1/2, 3/2, ..., so this series is in the root of
   -- q: harmonic n is q^(n/2). Only its odd powers are states of the string.
-  half_steps   => to_power(product_all(factors(fn(n, if(mod(n, 2) = 0, reciprocal(less(n)), more(n))))), 8),
-  first_half   => fn(level, coefficient(half_steps, (2 * level) + 1)),
+  half_steps:   to_power(product_all(factors(fn(n, if(mod(n, 2) = 0, reciprocal(less(n)), more(n))))), 8),
+  first_half:   fn(level, coefficient(half_steps, (2 * level) + 1)),
 
   -- In the other half they have the energies 1, 2, 3, ..., and 8 lowest states.
-  second_half  => scale(8, to_power(product_all(factors(more)), 8) times bosons(8)),
+  second_half:  scale(8, to_power(product_all(factors(more)), 8) times bosons(8)),
 
   -- ---- the Virasoro algebra ----
 
   -- (a, m, z) is a L(m) + z, where z is a number that commutes with everything.
   -- [L(m), L(n)] = (m - n) L(m + n) + (c/12)(m³ - m), the last part only if m + n = 0
-  extra    => fn(m, ((m * m * m) - m) / 12),
-  bracket  => fn(central, fn((x, y), let(
-                (a, m, _) => x,
-                (b, n, _) => y,
+  extra:    fn(m, ((m * m * m) - m) / 12),
+  bracket:  fn(central, fn((x, y), let(
+                (a, m, _): x,
+                (b, n, _): y,
                 (a * b * (m - n), m + n, if((m + n) = 0, a * b * central(m), 0))
               ))),
-  virasoro  => fn(c, bracket(fn(m, c * extra(m)))),
+  virasoro:  fn(c, bracket(fn(m, c * extra(m)))),
 
   -- [[x, y], z] + [[y, z], x] + [[z, x], y] = 0, for x = L(l), y = L(m), z = L(n).
   -- All three have the same number l + m + n, so their parts can be added.
-  jacobi  => fn((op, l, m, n), let(
-               (x, y, z) => ((1, l, 0), (1, m, 0), (1, n, 0)),
-               (a, _, p) => op(op(x, y), z),
-               (b, _, q) => op(op(y, z), x),
-               (d, _, r) => op(op(z, x), y),
+  jacobi:  fn((op, l, m, n), let(
+               (x, y, z): ((1, l, 0), (1, m, 0), (1, n, 0)),
+               (a, _, p): op(op(x, y), z),
+               (b, _, q): op(op(y, z), x),
+               (d, _, r): op(op(z, x), y),
                and((a + b + d) = 0, (p + q + r) = 0)
              )),
 
-  Modes  => ×(Number, Integer, Integer, Integer),
+  Modes:  ×(Number, Integer, Integer, Integer),
 
   claim(
     -- ---- dimensions ----
@@ -86,10 +86,10 @@ let(
 
     -- The first excited state adds 1 to the energy at rest, and must end at 0. That
     -- happens in 26 dimensions and in no other number of them.
-    proof(D => Number, ((bosonic(D) + 1) = 0) = (D = 26)),
+    proof(D: Number, ((bosonic(D) + 1) = 0) = (D = 26)),
 
     -- With fermions the first excited state adds only 1/2
-    proof(D => Number, ((super(D) + (1 / 2)) = 0) = (D = 10)),
+    proof(D: Number, ((super(D) + (1 / 2)) = 0) = (D = 10)),
 
     -- ---- states ----
 
@@ -107,10 +107,10 @@ let(
 
     -- ---- the Virasoro algebra ----
 
-    proof((c, l, m, n) => Modes, jacobi(virasoro(c), l, m, n)),
-    proof((c => Number, m => Integer, n => Integer), let(
-      (a, _, p) => virasoro(c)((1, m, 0), (1, n, 0)),
-      (b, _, q) => virasoro(c)((1, n, 0), (1, m, 0)),
+    proof((c, l, m, n): Modes, jacobi(virasoro(c), l, m, n)),
+    proof((c: Number, m: Integer, n: Integer), let(
+      (a, _, p): virasoro(c)((1, m, 0), (1, n, 0)),
+      (b, _, q): virasoro(c)((1, n, 0), (1, m, 0)),
       and((a + b) = 0, (p + q) = 0))),
 
     -- The third power is needed: with m⁵ the identity fails
