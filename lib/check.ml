@@ -1839,7 +1839,8 @@ and eval_here st env (e : Ast.t) =
         st.pos <- e.pos;
         match pure st v with
         | Op _ -> v
-        | Builtin { name; arg = None } when Ast.is_relation name -> v
+        | Builtin { name; arg = None } when Ast.chains name -> v
+        | Builtin { name = "foldl" | "foldr"; arg = Some _ } -> v
         | Fn { folds = _ :: _; _ } -> v
         | Any | Kind "function" -> unsure st; v
         | w ->
@@ -2405,7 +2406,7 @@ and apply st f arg =
         | k -> missing st pos k)
     | v -> seed_call st v arg)
 
-(* As in Eval: x(op) is op(x), and x(op, a, b) is op(op(x, a), b). *)
+(* As in Eval: x(op) is op(x), and x(op, a, b) is op(x, a, b). *)
 and seed_call st x arg =
   let not_callable () =
     fail st "%s is a value; to combine it, pass an operator first, as in 1(+, 2)" (describe x)
@@ -2414,9 +2415,12 @@ and seed_call st x arg =
   let pure v = let v = pure st v in st.pos <- pos; v in
   each st (pure arg) (function
     | op when is_function op -> apply st op x
+    (* x(m) is m(x) for a set or a map m too *)
+    | Map _ as m -> apply st m x
+    | Kind "Map" -> unsure st; Any
     | Tuple (op :: (_ :: _ as args)) ->
       each st (pure op) (function
-        | op when is_function op -> fold_from st x op (Tuple args)
+        | op when is_function op -> seed_from st x op args
         | Any -> unsure st; Any
         | _ -> not_callable ())
     | Any | Kind "tuple" -> unsure st; Any
@@ -2509,6 +2513,11 @@ and apply_map st m arg =
       | Some t -> Some (fun () -> force st t)
       | None -> (
         match is_set st m.entries, k with
+        | `Yes, k when is_function k && List.for_all (fun (key, _) -> is_plain key) m.entries ->
+          (* A set of values never has a function as a member: whatever the
+             values are, this is false. It is no error, so it is said once. *)
+          warn st (issue st pos "this is always false: a function is never a member of a set of values");
+          Some (fun () -> Bool (Some false))
         | `Yes, _ -> Some (fun () -> Bool (Some false))
         | _, Any -> unproven_key st (List.map fst m.entries); Some (fun () -> Any)
         | `No, _ when soft -> unproven_key st (List.map fst m.entries); None
@@ -2910,20 +2919,11 @@ and combine st o ms =
     | m -> Map m
     | exception Unknown -> unsure st; Kind "Map")
 
-and fold_from st x op arg =
-  match arg with
-  | Tuple [] -> x
-  | Union _ -> each st arg (fold_from st x op)
-  | Any | Kind "tuple" -> (
-    unsure st;
-    match op with
-    | Op o -> (match x with Any | Union _ -> Any | _ -> join_all [ x; unknown_args st o arg ])
-    | _ -> give_up st; Any)
-  | _ -> (
-    let args = match arg with Tuple vs -> vs | v -> [ v ] in
-    match op with
-    | Op o -> apply_operator st o (x :: args)
-    | _ -> List.fold_left (fun acc a -> apply st op (Tuple [ acc; a ])) x args)
+(* x(op, a, b) = op(x, a, b), as in Eval *)
+and seed_from st x op args =
+  match op with
+  | Op o -> apply_operator st o (x :: args)
+  | _ -> apply st op (Tuple (x :: args))
 
 (* ---- builtins ---- *)
 
@@ -2941,6 +2941,18 @@ and apply_builtin st name partial arg =
         | Some None -> Bool None
         | None -> Bool (Some false))
   | "functions", Some (Tuple [ a; b ]) -> is_function_of st a b arg
+  | ("foldl" | "foldr"), None -> Builtin { name; arg = Some arg }
+  | ("foldl" | "foldr"), Some op ->
+    let pos = st.pos in
+    let call a b = st.pos <- pos; apply st op (Tuple [ a; b ]) in
+    each st (pure st arg) (function
+      | Tuple [] -> fail st "a function made by `%s` needs at least one argument" name
+      | Tuple (x :: rest) when name = "foldl" -> List.fold_left call x rest
+      | Tuple xs ->
+        let rec go = function [ x ] -> x | x :: rest -> let r = go rest in call x r | [] -> assert false in
+        go xs
+      | Any | Kind "tuple" -> unsure st; Any
+      | v -> v)
   | "theorem", Some (Tuple (set :: statement :: _)) ->
     (match strict st (apply st set arg) with
      | Bool (Some false) -> fail st "this theorem is not about %s" (describe arg)
@@ -2973,6 +2985,33 @@ and apply_builtin st name partial arg =
         match name, arg with
         | ("duplicate" | "split"), Num _ -> Builtin { name; arg = Some arg }
         | _, Tuple (_ :: _ :: _ :: _ as args) when Ast.is_relation name -> chain st (Builtin { name; arg = None }) args
+        (* As in Eval: - and / fold from the left, → from the right. *)
+        | ("-" | "/"), Tuple (x :: (_ :: _ :: _ as args)) ->
+          let pos = st.pos in
+          List.fold_left (fun acc a -> st.pos <- pos; apply st (Builtin { name; arg = None }) (Tuple [ acc; a ])) x args
+        | "≠", Tuple (_ :: _ :: _ :: _ as args) ->
+          let pos = st.pos in
+          let one (x, y) =
+            st.pos <- pos;
+            match strict st (apply st (Builtin { name; arg = None }) (Tuple [ x; y ])) with
+            | Bool b -> b
+            | _ -> unsure st; None
+          in
+          (* As in Eval: from the left, and the first pair that is equal decides *)
+          let rec go sure = function
+            | [] -> Bool (if sure then Some true else None)
+            | p :: rest -> (
+              match one p with
+              | Some false -> Bool (Some false)
+              | Some true -> go sure rest
+              | None -> go false rest)
+          in
+          go true (Ast.ordered_pairs args)
+        | "functions", Tuple (a :: (_ :: _ :: _ as rest)) ->
+          let pos = st.pos in
+          let tail = apply st (Builtin { name; arg = None }) (Tuple rest) in
+          st.pos <- pos;
+          apply st (Builtin { name; arg = None }) (Tuple [ a; tail ])
         | _ ->
           let args =
             match b.arity, arg with
@@ -3596,6 +3635,7 @@ and predicates st : v Subtype.world =
         | Bool (Some b) -> Some (`Bool b)
         | Tuple vs -> Some (`Tuple vs)
         | Composite fs -> Some (`Chain fs)
+        | Builtin { name = ("foldl" | "foldr") as name; arg = Some op } -> Some (`Fold (op, name = "foldr"))
         | Builtin { name = "on"; arg = Some (Tuple [ a; f ]) } -> Some (`On (a, f))
         | Builtin { name = "inverse"; arg = Some (Tuple [ s; op; e ]) } -> Some (`Inverse (s, op, e))
         | Builtin { name = "quotient"; arg = Some (Tuple [ s; r; Bool (Some proven) ]) } ->
@@ -4919,6 +4959,8 @@ let run_program st v =
        else hole s)
   | _ -> ()
 
+let not_followed_text = "this is proven, but the kernel cannot follow the proof yet"
+
 (* Give everything that counts as proven to the kernel as well. What it does not
    follow is a warning. *)
 let checked_again st f =
@@ -4926,7 +4968,7 @@ let checked_again st f =
   let report pos why =
     (* That it may be false says no more than that the kernel does not follow. *)
     let why = if String.starts_with ~prefix:"it may be" why then "" else ": " ^ why in
-    let i = issue st pos ("this is proven, but the kernel cannot follow the proof yet" ^ why) in
+    let i = issue st pos (not_followed_text ^ why) in
     if not (List.exists (fun (j : issue) -> j.pos = i.pos) !found) then found := i :: !found
   in
   let all more = Warned (List.stable_sort (fun (a : issue) (b : issue) -> compare a.pos b.pos) (more @ List.rev !found)) in
@@ -4947,6 +4989,12 @@ let rec takes st v args =
 
 (* Follow Interp.run_file. Without [args] the file is only checked, and it may
    be a library, so a function is not called. *)
+(* How many proofs the kernel does not follow, for `axm check --strict`, where
+   each of them is an error *)
+let not_followed = function
+  | Warned is -> List.length (List.filter (fun (i : issue) -> String.starts_with ~prefix:not_followed_text i.text) is)
+  | Passed | Rejected _ -> 0
+
 let file ?args ?(kernel = false) path =
   let st = create ~effects_may_err:false in
   st.own <- Interp.shown path;

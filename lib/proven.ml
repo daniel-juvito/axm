@@ -25,6 +25,7 @@ let shape (w : 'f Subtype.world) f : 'f Kernel_law.shape =
   | Some `Empty, _, _ -> List []
   | Some (`Cells fs), _, _ -> List fs
   | Some (`Chain fs), _, _ -> Chain fs
+  | Some (`Fold (op, right)), _, _ -> Folding (op, right)
   | Some (`On (a, f)), _, _ -> On (a, f)
   | Some (`Record ([ (s, get) ], None)), _, _ -> (match get () with Some x -> Tag_of (s, x) | None -> Other "a tag")
   | Some (`Record _), _, _ -> (

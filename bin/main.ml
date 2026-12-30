@@ -1,6 +1,8 @@
-(* axm file.axm a b     check a file and run it, with the arguments a and b
-   axm check file.axm   only check it, and give every proof to the kernel
-   axm                  start the REPL *)
+(* axm file.axm a b              check a file and run it, with the arguments a and b
+   axm check file.axm            only check it, and give every proof to the kernel
+   axm check --strict file.axm   the same, and a proof that the kernel cannot
+                                 follow is an error
+   axm                           start the REPL *)
 open Axm
 
 let os : Value.runtime =
@@ -58,9 +60,19 @@ let () =
     let v = Check.file ~kernel:true path in
     if not (report v) then exit 1;
     if v = Passed then print_endline "passed"
+  | [ _; "check"; "--strict"; path ] ->
+    let v = Check.file ~kernel:true path in
+    if not (report v) then exit 1;
+    (match Check.not_followed v with
+     | 0 -> ()
+     | n ->
+       prerr_endline
+         (Printf.sprintf "rejected: the kernel cannot follow %d proof%s, and --strict makes that an error" n (if n = 1 then "" else "s"));
+       exit 1);
+    if v = Passed then print_endline "passed"
   | _ :: path :: args -> (
     if not (report (Check.file ~args path)) then exit 1;
     match Interp.run_file ~args (Interp.create os) ~print:print_endline path with
     | Ok () -> ()
     | Error msg -> failed msg)
-  | [] -> failed "usage: axm [file.axm arguments | check file.axm]"
+  | [] -> failed "usage: axm [file.axm arguments | check [--strict] file.axm]"

@@ -28,6 +28,7 @@ type 'f shape =
       (* fn((x, ...), body), and the value of a part of body without x, ... *)
   | Builtin of string
   | Chain of 'f list  (* one after the other *)
+  | Folding of 'f * bool  (* foldl(op), or foldr(op) if true *)
   | On of 'f * 'f  (* on(a, f) *)
   | List_type of 'f
   | Product_type of 'f list
@@ -79,6 +80,7 @@ type 'f value =
   | Known of 'f
   | Lambda of string list * Ast.t * 'f scope
   | After of 'f value list  (* one after the other, the last one first *)
+  | Folded of 'f value * bool  (* foldl(op), or foldr(op) if true *)
   | Map of ('f value * (unit -> 'f value)) list * (unit -> 'f value) option
   | Tag of string * 'f value
   | Tagged_value of int  (* its tag is not known yet, see [tagged] *)
@@ -171,7 +173,14 @@ let negative p = (Negative, p)
 let positive p = (Negative, scale Q.minus_one p)
 
 (* One run. [path] says which case to take, for each time that there are some. *)
-let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~laws ~recursive_ones ~(definitions : definitions) (read : f -> f shape) path (a : f) (b : f) =
+let run (type f) ~same ~recursive ?size ?goal ~(side_ok : f -> bool) ~steps:all_steps ~wanted_sizes ~kinds ~laws ~recursive_ones ~(definitions : definitions) (read_shape : f -> f shape) path (a : f) (b : f) =
+  (* A quotient, an inverse or a lift is only what it says if a law holds: the
+     relation is an equivalence, the structure is a group, equal classes give
+     equal results. The prover says so, but the kernel checks it again, with
+     [side_ok], before anything is done with the value. With [goal], this run is
+     such a check: whether the law for that value holds. *)
+  let side : (f -> f shape -> unit) ref = ref (fun _ _ -> ()) in
+  let read f = let shape = read_shape f in !side f shape; shape in
   let path = ref path and facts = ref [] and steps = ref 0 and calls = ref [] in
   let count = ref 0 and whole = ref Set.empty in
   let things : (int, f thing) Hashtbl.t = Hashtbl.create 8 in
@@ -436,8 +445,8 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
   let items v = match now v with Parts vs -> vs | v -> [ v ] in
   let pack = function [ v ] -> v | vs -> Parts vs in
   let is_function = function
-    | Lambda _ | Some_function _ | After _ | Same _ | Operation _ | Primitive _ | Restricted _ -> true
-    | Known f -> (match read f with Function _ | Builtin _ | Chain _ | On _ | Inverse_in _ | Lift _ | Class_of _ -> true | _ -> false)
+    | Lambda _ | Some_function _ | After _ | Folded _ | Same _ | Operation _ | Primitive _ | Restricted _ -> true
+    | Known f -> (match read f with Function _ | Builtin _ | Chain _ | Folding _ | On _ | Inverse_in _ | Lift _ | Class_of _ -> true | _ -> false)
     | _ -> false
   in
   let new_number () = Num (fresh ()) and new_integer () = Num (fresh ~is_whole:true ()) in
@@ -963,16 +972,14 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
     | Lambda (ps, body, scope) as f ->
       let go () = enter ps body scope arg in
       if List.memq body !curried then call ("", f) ~body arg go else go ()
-    (* x(op) is op(x), and x(op, a, b) is op(op(x, a), b), for a plain value x. *)
+    (* x(op) is op(x), and x(op, a, b) is op(x, a, b), for a plain value x. *)
     | (Num _ | Chr _ | Truth _ | Parts _) as x when is_function (now arg) -> apply arg x
+    (* x(m) is m(x) for a set or a map m too *)
+    | (Num _ | Chr _ | Truth _ | Parts _ | Cells _) as x when (match now arg with Map _ -> true | _ -> false) -> apply arg x
     | (Num _ | Chr _ | Truth _ | Parts _) as x
       when (match now arg with Parts (op :: _ :: _) -> is_function (now op) | _ -> false) -> (
       match now arg with
-      | Parts (op :: args) -> (
-        match op with
-        | Known g when (match read g with Builtin ("+" | "*" | "=" | "and" | "or") -> true | _ -> false) ->
-          apply op (pack (x :: args))
-        | _ -> List.fold_left (fun x y -> apply op (Parts [ x; y ])) x args)
+      | Parts (op :: args) -> apply op (pack (x :: args))
       | _ -> assert false)
     | Map (entries, default) -> look_up entries default arg
     | Tag (s, v) -> look_up [ (text s, fun () -> v) ] None arg
@@ -1002,6 +1009,15 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
          given := (arg, y) :: !given;
          y)
     | After fs -> List.fold_right apply fs arg
+    | Folded (op, right) -> (
+      match now arg with
+        | Parts [] -> fail "no arguments"
+        | Parts (x :: rest) when not right -> List.fold_left (fun acc a -> apply op (Parts [ acc; a ])) x rest
+        | Parts xs ->
+          let rec go = function [ x ] -> x | x :: rest -> let r = go rest in apply op (Parts [ x; r ]) | [] -> assert false in
+          go xs
+        | (Num _ | Chr _ | Truth _) as x -> x
+        | _ -> stuck "a fold of an unknown argument")
     | Same t -> (
       match now t, items arg with
       | Functions (a, b), [ f; g ] -> for_all a (fun x -> truth (apply (Same b) (Parts [ apply f x; apply g x ]))); Truth true
@@ -1058,6 +1074,7 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
           | Fn (_, inner) -> curried := inner :: !curried; go ()
           | _ -> call ("", Known f) ~body arg go)
       | Chain fs -> List.fold_left (fun x f -> apply (known f) x) arg fs
+      | Folding (op, right) -> apply (Folded (known op, right)) arg
       | On (a, f) ->
         in_domain (known a) arg;
         apply (known f) arg
@@ -1774,6 +1791,9 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
       if List.for_all (function Map _ -> true | f -> is_function f) fs then After fs else stuck "not known to be a function"
     | "..", _, (_ :: _ :: _ as fs) -> builtin "." (Parts (List.rev fs))
     | "functions", _, [ a; b ] -> Functions (a, b)
+    | "foldl", _, [ op ] -> Folded (op, false)
+    | "foldr", _, [ op ] -> Folded (op, true)
+    | "functions", _, a :: (_ :: _ :: _ as rest) -> Functions (a, builtin name (Parts rest))
     | "inter", _, (_ :: _ as ts) -> Common ts
     | "sub", _, [ a; b ] -> (
       match now a, now b with
@@ -1816,6 +1836,9 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
     | "+", _, vs -> Num (List.fold_left (fun sum v -> add sum (number v)) M.empty vs)
     | "*", _, vs -> Num (List.fold_left (fun product v -> mul product (number v)) one vs)
     | "-", _, [ x; y ] -> Num (difference x y)
+    (* -(x, a, b) is -(-(x, a), b), and the same for /. A → B → C is A → (B → C). *)
+    | ("-" | "/"), _, x :: (_ :: _ :: _ as rest) ->
+      List.fold_left (fun acc y -> builtin name (Parts [ acc; y ])) x rest
     | "/", _, [ x; y ] ->
       let x = number x and y = number y in
       if is_zero y then fail "a division by zero";
@@ -1836,6 +1859,7 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
     | "pred", _, [ x ] -> Num (minus (number x) one)
     | "=", _, x :: (_ :: _ as rest) -> Truth (List.for_all (equal x) rest)
     | "≠", _, [ x; y ] -> Truth (not (equal x y))
+    | "≠", _, (_ :: _ :: _ :: _ as vs) -> Truth (List.for_all (fun (x, y) -> not (equal x y)) (Ast.ordered_pairs vs))
     | "<", _, [ x; y ] -> Truth (is_negative (difference x y))
     | ">", _, [ x; y ] -> Truth (is_negative (difference y x))
     | ("<" | ">"), _, x :: (y :: _ :: _ as rest) ->
@@ -1879,9 +1903,66 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
     | _ -> minus (number x) (number y)
   in
   map_items := lmap;
+  (* The laws without which a quotient, an inverse or a lift means something else *)
+  let side_checked = ref [] in
+  let well_defined a g =
+    (* For each quotient in a, two members x and y with r(x, y); for each other
+       part, one value. *)
+    let rec sides t =
+      match now t with
+      | Known q -> (
+        match read q with
+        | Quotient (s, r) -> `Classes (known s, known r)
+        | _ -> `Plain t)
+      | Tuples ts -> `Parts (List.map sides ts)
+      | t -> `Plain t
+    in
+    let shape = sides a in
+    let rec types = function `Classes (s, _) -> [ s; s ] | `Plain t -> [ t ] | `Parts ss -> List.concat_map types ss in
+    let all = types shape in
+    let t, split = match all with [ t ] -> (t, fun v -> [ v ]) | ts -> (Tuples ts, items) in
+    for_all t (fun v ->
+        let vs = ref (split v) in
+        let next () = match !vs with v :: rest -> vs := rest; v | [] -> stuck "the parts of a lift" in
+        let related = ref true in
+        let rec values = function
+          | `Classes (_, r) ->
+            let x = next () in
+            let y = next () in
+            related := !related && truth (apply r (Parts [ x; y ]));
+            (x, y)
+          | `Plain _ -> let z = next () in (z, z)
+          | `Parts ss -> let l, r = List.split (List.map values ss) in (pack l, pack r)
+        in
+        let x, y = values shape in
+        (not !related) || equal (apply g x) (apply g y));
+    true
+  in
+  let side_law f =
+    match read_shape f with
+    | Quotient (s, r) -> truth (builtin "Equivalence" (Parts [ known s; known r ]))
+    | Inverse_in (s, op, e) -> truth (builtin "Group" (Parts [ known s; known op; known e ]))
+    | Lift (a, g) -> well_defined (known a) (known g)
+    | _ -> false
+  in
+  (side :=
+     fun f shape ->
+       if not (List.memq f !side_checked) then begin
+         side_checked := f :: !side_checked;
+         let what = match shape with Quotient _ -> Some "a quotient" | Inverse_in _ -> Some "an inverse" | Lift _ -> Some "a lift" | _ -> None in
+         match what with
+         | Some what when not (side_ok f) -> raise (Failed (what ^ " that the kernel did not check"))
+         | _ -> ()
+       end);
   (have_types := fun types items -> if not (List.for_all (fun t -> List.for_all (have t) items) types) then raise No_such_value);
   let v = anything () in
   let answer () =
+    match goal with
+    | Some f ->
+      assuming := false;
+      in_type := false;
+      side_law f
+    | None ->
     if truth (apply (known a) v) then begin
       assuming := false;
       in_type := false;
@@ -1911,12 +1992,12 @@ let run (type f) ~same ~recursive ?size ~steps:all_steps ~wanted_sizes ~kinds ~l
 
 (* Is b(v) `true` for every v with a(v) = true? Otherwise why this does not say so.
    [refute] is asked for each case, and what it says is checked. *)
-let check_by ?size ~steps ~wanted_sizes ~kinds ~laws ~recursive_ones ~definitions read ~same ~recursive ~(refute : refute) a b =
+let check_by ?size ?goal ~side_ok ~steps ~wanted_sizes ~kinds ~laws ~recursive_ones ~definitions read ~same ~recursive ~(refute : refute) a b =
   let runs = ref 0 in
   let rec go path =
     incr runs;
     if !runs > max_runs || List.compare_length_with path max_choices > 0 || !steps > max_all_steps then stuck "too many cases";
-    match run ?size ~steps ~wanted_sizes ~kinds ~laws ~recursive_ones ~definitions ~same ~recursive read (List.rev path) a b with
+    match run ?size ?goal ~side_ok ~steps ~wanted_sizes ~kinds ~laws ~recursive_ones ~definitions ~same ~recursive read (List.rev path) a b with
     | `Answer true -> ()
     | `Answer false -> stuck "it may be false"
     | `Cases (whole, cases) ->
@@ -1937,13 +2018,43 @@ let check_by ?size ~steps ~wanted_sizes ~kinds ~laws ~recursive_ones ~definition
   in
   match go [] with () -> Ok () | exception (Stuck why | Failed why) -> Error why
 
+(* What the kernel found about the laws of quotients, inverses and lifts, the
+   last ones first *)
+let sides : (Obj.t list * bool) list ref = ref []
+let max_sides = 100
+
 (* First without induction. If that comes to a recursive function, or to a list
    that is not known, it is tried for each size. After that, all of this is done
    with the help of [facts]: laws that are proven, each with its type. There are
    some choices of them to try. *)
 let check read ~definitions ~same ~recursive ~facts ~refute a b =
   let steps = ref 0 and wanted_sizes = ref [] and kinds = ref [] and recursive_ones = ref [] in
-  let attempt ?size facts = check_by ?size ~steps ~wanted_sizes ~kinds ~laws:facts ~recursive_ones ~definitions read ~same ~recursive ~refute a b in
+  (* Whether the law for a quotient, an inverse or a lift holds, see [run]. Each
+     is checked by runs of its own, with no facts, so the answer is about the
+     value alone and is kept for the next laws. Until there is an answer, it is
+     no. *)
+  let rec side_ok f =
+    (* The same parts are the same law, also in a value made again. *)
+    let key =
+      List.map Obj.repr
+        (match read f with Quotient (s, r) -> [ s; r ] | Inverse_in (s, op, e) -> [ s; op; e ] | Lift (a, g) -> [ a; g ] | _ -> [ f ])
+      @ [ Obj.repr (match read f with Quotient _ -> 0 | Inverse_in _ -> 1 | Lift _ -> 2 | _ -> 3) ]
+    in
+    let is_key k = List.compare_lengths k key = 0 && List.for_all2 ( == ) k key in
+    match List.find_opt (fun (k, _) -> is_key k) !sides with
+    | Some (_, yes) -> yes
+    | None ->
+      let keep yes = sides := (key, yes) :: List.filteri (fun i (k, _) -> i < max_sides && not (is_key k)) !sides in
+      keep false;
+      let yes =
+        check_by ~goal:f ~side_ok ~steps:(ref 0) ~wanted_sizes:(ref []) ~kinds:(ref []) ~laws:[] ~recursive_ones:(ref [])
+          ~definitions read ~same ~recursive ~refute a b
+        = Ok ()
+      in
+      keep yes;
+      yes
+  in
+  let attempt ?size facts = check_by ?size ~side_ok ~steps ~wanted_sizes ~kinds ~laws:facts ~recursive_ones ~definitions read ~same ~recursive ~refute a b in
   let by facts size =
     let rec go () =
       let before = !kinds in

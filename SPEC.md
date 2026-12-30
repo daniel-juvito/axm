@@ -49,12 +49,13 @@ Every value is callable. The universal pattern is:
 x(op, args...)
 ```
 
-`x` is the **seed**, `op` is the **operator**, `args` are folded over `op` starting from `x`. It is one call, so it gives its value at once:
+`x` is the **seed**, `op` is the **operator**, and the call is `op(x, args...)`: the seed is the first argument. What that means with more than one argument is up to `op`, as for any call with more than two values (see Infix below). It is one call, so it gives its value at once:
 
 ```
-1(+, 2)       = 3    -- fold + over [2] starting from 1
-1(+, 2, 3)    = 6    -- fold + over [2,3] starting from 1
-10(-, 3, 2)   = 5    -- (10 - 3) - 2: the seed says where the fold starts
+1(+, 2)       = 3    -- +(1, 2)
+1(+, 2, 3)    = 6    -- +(1, 2, 3)
+10(-, 3, 2)   = 5    -- -(10, 3, 2), which is 10 - (3 + 2)
+1(<, 2, 3)    = true -- <(1, 2, 3), which is 1 < 2 and 2 < 3
 ```
 
 Without arguments, `x(op)` is `op(x)`. For an operator such as `+` that is `x` itself, because `+(x)` is `x`. A function of one argument is called:
@@ -65,7 +66,13 @@ Without arguments, `x(op)` is `op(x)`. For an operator such as `+` that is `x` i
 3(neg)(abs)   = 3    -- abs(neg(3)): read from the left
 ```
 
-So for such an `x`, `x(f)` is `f(x)`, which is `ev(x)(f)` of section 16: what `x` does to every function.
+So for such an `x`, `x(f)` is `f(x)`, which is `ev(x)(f)` of section 16: what `x` does to every function. `op` may be anything that can be called, so also a set or a map, which is then asked about `x`:
+
+```
+3(map(_ => 7))     =  7
+3({1, 3})          =  true
+false({2})         =  false    -- {2}(false)
+```
 
 `1(neg, 2)` is an error, because `neg` does not combine two values.
 
@@ -79,6 +86,35 @@ Results are values. Values are functions. So results are functions — chains fl
 "a"(cat, "b")     = "ab"
 ```
 
+### A Fold Reads a Word
+
+`foldl(op)(x, a, b)` is `op(op(x, a), b)`. It starts in the state `x` and reads the word `[a, b]`, one letter at a time: each letter `a` takes a state `y` to `op(y, a)`. A set of states, a set of letters and such an `op` are a semiautomaton, and the fold gives the state at the end. So `op` needs no law, only a value for each state that it reaches and each letter. It need not be associative, and the letters need not be states. A step is the call `op(y, a)` that it is: the checker rejects it if it surely fails, and warns if it may.
+
+```
+2(fn((s, a), s / a), 0)                  -- rejected: division by zero
+10(foldl(fn((s, a), s - a)), 3, 2)       =  5
+```
+
+A seed does not fold by itself: `x(op, a, b)` is `op(x, a, b)`, so for a function of two arguments it needs `foldl(op)`. `-` and `/` are such folds already (see Binary Functions below).
+
+The prelude names this `act`, for a word that is a list:
+
+```
+act  =>  fn(op, fn((x, w), fold(op, x, w)))
+```
+
+The words act on the states from the right. The empty word changes nothing, and reading `u` and then `v` is reading `u ++ v`. The prelude proves both, and that `foldl(op)` reads its arguments after the first as a word:
+
+```
+proof((op => →(×(Number, Number), Number), x => Number), act(op)(x, []) = x)
+proof((op => →(×(Number, Number), Number), x => Number, u => List(Number), v => List(Number)),
+  act(op)(x, u ++ v) = act(op)(act(op)(x, u), v))
+proof((op => →(×(Number, Number), Number), x => Number, a => Number, b => Number),
+  x(foldl(op), a, b) = act(op)(x, [a, b]))
+```
+
+So lists with `++` are a monoid, the free monoid on the letters, and `act(op)` is an action of it on the states. Nothing here makes `x` the same as anything else: `act` only gives the rule of `foldl` a name. `foldr(op)(a, b, x)` is `op(a, op(b, x))`, the same word read from the other end: an action from the left.
+
 ### A Call Always Wins
 
 `x(y)` has one meaning for every `x`. If `x` is a function or a map, it is an ordinary call, `get(x, y)`, also when `y` is an operator or starts with one. Types and sets are functions and maps too. Only when `x` is neither, as a number or a list is, does `x(op, args...)` fold:
@@ -89,6 +125,12 @@ Results are values. Values are functions. So results are functions — chains fl
 Number(×)          =  false    -- Number is a function: is × a Number? no
 fn(x, 7)(+)        =  7        -- called with +
 {1}(union, {2})    =  false    -- a set is a function too: is (union, {2}) a member? no
+```
+
+A set of values never has a function as a member, so `{1}(union)` is `false` whatever the values are. That is no error, but the checker warns about it, because it is most likely meant as `{1}(union, {2})`. Written with two calls, it is `false({2})`, which is `{2}(false)`, so `false` again:
+
+```
+{1}(union)({2})    =  false    -- warning: this is always false
 ```
 
 So an operator on functions, types, sets or maps is written in front, or between them without brackets (section 3):
@@ -251,14 +293,20 @@ union(map(("debug", false)), map(("debug", true)))("debug")  =  true
 
 ### Binary Functions
 
-`-`, `/`, `<`, `>` and `≠` are written with symbols but are not operators. They have no identity element and are not associative, so they are ordinary functions of two arguments. Only `<` and `>` take more, because they are transitive (see Infix below):
+`-`, `/`, `<`, `>` and `≠` are written with symbols but are not operators. They have no identity element and are not associative. Each is a function of two arguments, and each takes more, in a way that follows from the one with two (see Infix below). `<`, `>` and `≠` are relations, so with more values they ask about every pair: `≠(1, 2, 3)` says that all three differ. `-` and `/` fold from the left, because `x - a - b` is `x - (a + b)` and `x / a / b` is `x / (a * b)`: `-` is an action of `(Number, +, 0)` on the numbers from the right, and `/` one of the numbers without 0 with `*`. So no inverse is needed:
 
 ```
 -(10, 3)       =  7
 10(-, 3)       =  7
-10(-, 3, 2)    =  5    -- the calling convention folds from the seed
+-(8, 3, 2)     =  3    -- (8 - 3) - 2, which is 8 - (3 + 2)
+10(-, 3, 2)    =  5    -- -(10, 3, 2)
+/(12, 3, 2)    =  2    -- (12 / 3) / 2, which is 12 / (3 * 2)
 -(3)                   -- ERROR: needs two arguments, use neg(3)
+≠(1, 2, 3)     =  true
+≠(1, 2, 1)     =  false  -- 1 and 1 do not differ
 ```
+
+`/(x, a, b)` is a division by zero if `a` or `b` is 0, which is to say if `a * b` is.
 
 If the first argument is a type or a set, `/` gives a quotient type (section 15).
 
@@ -274,7 +322,7 @@ Every operator and every function of two arguments can stand between two values.
 (Number × String)((1, "a"))  =  true
 ```
 
-With more values, `a op b op c` is `op(a, b, c)`. That needs a reason why no brackets are needed, and there are two.
+With more values, `a op b op c` is `op(a, b, c)`, and `x(op, a, b)` is the same call. The parser does not need to know what `op` is: the meaning comes from what `op` does with more than two arguments. That form must follow from the one with two, so that no brackets are needed, and there are five ways for it to.
 
 **The operator is associative.** Then it does not matter where the brackets would go:
 
@@ -285,7 +333,7 @@ With more values, `a op b op c` is `op(a, b, c)`. That needs a reason why no bra
 (neg .. abs)(3)      =  3
 ```
 
-**It is a transitive relation.** Then it holds for all neighbours, and so for any two of the values in their order. From `a < b < c` follows `a < c`:
+**It is a relation.** Then it asks about every two of the values in their order: `r(a, b, c)` is `and(r(a, b), r(a, c), r(b, c))`. For a transitive relation that is the same as asking the neighbours, since from `a < b < c` follows `a < c`:
 
 ```
 1 < 2 < 3            =  true     -- 1 < 2 and 2 < 3
@@ -295,20 +343,57 @@ With more values, `a op b op c` is `op(a, b, c)`. That needs a reason why no bra
 {1} < {1, 2} < Number  =  true
 ```
 
-The built-in transitive relations are `=`, `<`, `>` and `sub`. Anything else needs brackets:
+The built-in transitive relations are `=`, `<`, `>` and `sub`. `≠` is not transitive, and there the pairs that are not neighbours count too: `a ≠ b ≠ c` says that all three differ. `/=` is another way to write `≠`. That not all of them are equal is `not(a = b = c)`:
 
 ```
-8 - 3 - 2    -- ERROR: a - b - c needs brackets
-1 ≠ 2 ≠ 1    -- ERROR: `≠` is not known to be associative or transitive
+1 ≠ 2 ≠ 3            =  true
+1 ≠ 2 ≠ 1            =  false    -- 1 and 1 do not differ
+1 /= 2               =  true
+not(1 = 1 = 2)       =  true
 ```
 
-`1 ≠ 2 ≠ 1` could be read as saying that all three differ, but `≠` is not transitive and does not say that. `(A × B) × C` and `×(A, B, C)` are different types, so `A × B × C` is an error too.
+**It is a right action, folded from the left.** `x op a op b` is `op(op(x, a), b)`, and that is `x op (a ∘ b)` for the operation `∘` of a monoid. So the letters may be combined first, and the form with more arguments follows from the one with two:
 
-A function of the program can stand in such a chain if it is claimed to be associative or transitive (see User-Defined Operators below):
+```
+8 - 3 - 2            =  3        -- 8 - (3 + 2)
+12 / 3 / 2           =  2        -- 12 / (3 * 2)
+```
+
+**It is folded from the right.** `A → B → C` is `A → (B → C)`, the functions that take an `A` and give a function from `B` to `C`. `(A × B) → C` takes both at once, and is written with brackets. The two are isomorphic, by currying, but not the same. `->` is another way to write `→`:
+
+```
+Number → Number → Number  =  Number → (Number → Number)
+(Number -> Number)(neg)   =  true
+```
+
+**It is associative up to an isomorphism.** `A × B × C` is `×(A, B, C)`, the triples `(a, b, c)`. It is no fold: `(A × B) × C` and `A × (B × C)` are other types, which are written with brackets, and each is isomorphic to it. A function of three parameters, as `fn((x, y, z), ...)`, takes a member of `A × B × C`:
+
+```
+(Number × Number × Number)((1, 2, 3))   =  true
+((Number × Number) × Number)((1, 2, 3)) =  false    -- its members are ((1, 2), 3)
+```
+
+Anything else needs brackets:
+
+```
+7 mod 5 mod 2    -- ERROR: `mod` is not known to be associative or transitive
+```
+
+A function of the program can stand in such a chain if it is claimed to be associative or transitive (see User-Defined Operators below), or if it is made by `foldl` or `foldr`. These two turn a function `f` of two arguments into one of any number, folded from the left or from the right, so they say which way to read it:
 
 ```
 claim(Semigroup(Number, max), 3 max 5 max 4)  =  5
 claim(Transitive(Number, le), 1 le 2 le 2)    =  true
+let(minus => foldl(fn((x, y), x - y)), 10 minus 3 minus 2)  =  5
+let(minus => foldr(fn((x, y), x - y)), 10 minus 3 minus 2)  =  9
+```
+
+A function of the program that takes any number of arguments in some other way is not chainable, because what it does with three need not follow from what it does with two. The mean of two numbers is an example: the mean of the mean of 1 and 2 and of 3 is 9/4, but the mean of 1, 2 and 3 is 2. So `avg` stays a function that is called:
+
+```
+avg  =>  fn((x, y), (x + y) / 2)
+
+1 avg 2 avg 3    -- ERROR: `avg` is not known to be associative or transitive
 ```
 
 There is no precedence. Two different operators next to each other are an error, and brackets say what is meant:
@@ -364,6 +449,7 @@ max  => fn((x,y), get(map((true, x), (false, y)), x(>, y)))
 
 max(1, 3)          =  3
 1(max, 3)(max, 2)  =  3
+1(foldl(max), 3, 2)  =  3
 ```
 
 An operator is an ordinary function too. What makes `op(x, y, z)` meaningful is that `op` is associative: only then do `op(op(x,y),z)` and `op(x,op(y,z))` agree. For `-` they do not: `(10 - 3) - 2` is 5 and `10 - (3 - 2)` is 9. So a function of two arguments accepts more than two only if the program claims that it is associative. The claim says for which type `T`, and names a structure (section 15):
@@ -398,7 +484,7 @@ A claim that the checker cannot prove by itself needs a proof from the program, 
 
 For a claim `Transitive(T, op)` it is the same, with `and(op(x, y), op(y, z))` in place of the fold. A function that is claimed to be both has two meanings with three arguments, so there that is an error. Equality of Booleans is an example: `=(=(false, true), false)` is `true`, but the three values are not equal.
 
-`x op y op z` means the same. The other forms need no claim. `op(x, y)` and `x op y` are a plain call, and `x(op, y)(op, z)` and `x(op, y, z)` say themselves that they are read from the left. They are for values that are not functions or maps (section 1).
+`x op y op z` and `x(op, y, z)` mean the same. The other forms need no claim. `op(x, y)` and `x op y` are a plain call, `x(op, y)(op, z)` says itself that it is read from the left, and so does `x(foldl(op), y, z)`. The forms with a seed are for values that are not functions or maps (section 1).
 
 **`op()`** is the identity `e` that a claim such as `Monoid(T, op, e)` gives, just as `+()` is 0. Without such a claim it is an error, because `op` takes two arguments. An operation can be a monoid on several types. If the claims then give different identities, `op()` is an error, because it does not say which type is meant. A function of one parameter takes `()` like any other value, so there `op()` stays a plain call.
 
@@ -2553,6 +2639,8 @@ The checker proves both (see "Laws about All Structures" below).
 | Field | Ring, and `*` is Abelian on `S` without `0` |
 | Module | `G = (M, +, 0)` is Abelian, `R` is a Ring, `scale` stays inside `M`, and the four laws of scaling |
 | VectorSpace | Module, and `R` is a Field |
+| RightAction | `M = (S, mul, e)` is a Monoid, `act` stays inside `X`, `act(x, e) = x`, and `act(act(x, a), b) = act(x, mul(a, b))` |
+| LeftAction | the same from the left: `act(e, x) = x`, and `act(a, act(b, x)) = act(mul(a, b), x)` |
 
 The four laws of scaling, for scalars `r` and `s` and for `v` and `w` in `M`:
 
@@ -2564,6 +2652,17 @@ scale(1, v)      =  v
 ```
 
 `Transitive(S, r)` stands apart, because `r` is a relation: it asks that `r(x, y)` and `r(y, z)` together give `r(x, z)`, for all members of `S`.
+
+`RightAction(X, M, act)` says that the monoid `M` acts on the set of states `X` from the right: acting by `a` and then by `b` is acting by `mul(a, b)`. That is the law behind `x - a - b` and `x / a / b`, and the reason why `foldl(act)` may combine the letters first. `LeftAction(X, M, act)` is the same from the left, as for `foldr`. A claim of either is a law for proofs. It is not what makes a chain possible, since `foldl` and `foldr` need no law:
+
+```
+RightAction(Number, (Number, +, 0), -)                      =  true
+RightAction(Number, (inter(Number, fn(x, x ≠ 0)), *, 1), /) =  true
+RightAction(Number, (Number, *, 1), -)                      =  false    -- 0 - 1 is not 0
+LeftAction(List(Number), (List(Number), cat, []), cat)      =  true
+```
+
+A structure with two sides is named `LeftX` or `RightX` when the side matters, and plainly `X` when both are the same, as for a vector space over a field. `Semigroup`, `Monoid`, `Group` and `Ring` have no side.
 
 `Equivalence(S, r)` asks for more. `r` is an equivalence relation if every `x` in `S` is related to itself, if `r(x, y)` gives `r(y, x)`, and if `r` is transitive. Such a relation says which members of `S` count as the same. It includes `Transitive`, so `x r y r z` works in the body of the claim:
 
@@ -3482,7 +3581,7 @@ id      =  .()               -- fn(x, x), and nothing else
 
 **Scope:**
 - Calling convention `x(op, args...)` as foldl
-- Infix `a op b`, and `a op b op c` for associative operators and transitive relations
+- Infix `a op b`, and `a op b op c` for associative operators, relations, right actions, folds from the right and `×`
 - Variadic monoid operators with built-in identity
 - Immutable bindings, topological evaluation order
 - Maps as the one data structure

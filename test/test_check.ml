@@ -478,7 +478,13 @@ let infix () =
   passed "f => fn((op, a), a op a)\nf(-, 3)" "0";
   rejected "7 mod 5 mod 2" "`mod` is not known to be associative";
   rejected "f => fn((x, y), x + y)\n1 f 2 f 3" "or claim Semigroup(T, f)";
-  rejected "f => fn((op, a), a op a op a)\nf(-, 3)" "`op` is not known to be associative";
+  passed "f => fn((op, a), a op a op a)\nf(-, 3)" "-3";
+  passed "[8 - 3 - 2, 12 / 3 / 2, 8(-, 3, 2), 1(<, 2, 3)]" "[3, 2, 3, true]";
+  passed "[1 ≠ 2 ≠ 3, 1 ≠ 2 ≠ 1, 1 /= 2]" "[true, false, true]";
+  passed "g => foldl(fn((x, y), x - y))\n[10 g 3 g 2, 10(g, 3, 2)]" "[5, 5]";
+  rejected "12 / 3 / 0" "division by zero";
+  rejected "f => fn((x, y), x - y)\n10(f, 3, 2)" "takes 2 argument(s), got 3";
+  rejected "f => fn((op, a), a op a op a)\nf(mod, 3)" "`op` is not known to be associative";
   (* Relations *)
   passed "f => fn(n, if(0 < n < 5, 10 / n, 0))\nf(3)" "10/3";
   passed "async(read(\"in\"), fn(s, log(show(if(0 < len(s) < 5, 10 / len(s), 0)))))" "";
@@ -1328,8 +1334,19 @@ let membership () =
   let key k = "key " ^ k ^ " is not in the domain of the map" in
   passed "[{1, 2}(1), {1, 2}(3), {}(1), {(1, 2)}(1, 2), {(1, 2)}(2, 1), {[1]}([2])]"
     "[true, false, false, true, false, false]";
-  passed "s => {1, 2}\n[s([]), s(neg), s(\"a\"), get(s, 3), get({1, 2}, 3), set(1)(2)]"
-    "[false, false, false, false, false, false]";
+  passed "s => {1, 2}\n[s([]), s(\"a\"), get(s, 3), get({1, 2}, 3), set(1)(2)]"
+    "[false, false, false, false, false]";
+  (* A set of values never has a function as a member. That is no error, but
+     the checker says so. Where that is not certain it says nothing. *)
+  let never = "this is always false: a function is never a member of a set of values" in
+  warned "s => {1, 2}\ns(neg)" never "false";
+  warned "{1}(union)({2})" never "false";
+  warned "{1}(<)" never "false";
+  warned "f => fn(g, {1, 2}(g))\nf(abs)" never "false";
+  passed "[{1}(2), map((1, true), (_, false))(neg), {1}(union, {2}), {(1, 2)}(neg, 2)]" "[false, false, false, false]";
+  (* A plain value with a set or a map as op is looked up in it *)
+  passed "[3(map(_ => 7)), [1, 2](map(_ => 0)), 3({1, 3}), false({2})]" "[7, 0, true, false]";
+  rejected "{1}(union)(3)" "Boolean false is a value";
   passed "map((1, true))(2)" "false";
   passed "map((1, =(1, 1)))(2)" "false";
   passed "[union({1}, {2})(3), inter({1}, {2})(1), diff({1, 2}, {2})(2), domain(map((1, 5)))(2)]"
@@ -1863,6 +1880,10 @@ let axm () =
   let open_ claim what = rejected (defs ^ "claim(" ^ claim ^ ")") ("is not proven: " ^ what) in
   let functor_ f = "Functor(Axm, Axm, " ^ f ^ ")" and natural f = "NatTrans(Axm, Axm, " ^ f ^ ")" in
   is "Category(Axm)";
+  (* A number with a set or a map as op, in the prover. A claim that passes is
+     also followed by the kernel. *)
+  is (functor_ "fn(a, Number), fn(f, fn(n, 3(map(_ => n))))");
+  is (functor_ "fn(a, Number), fn(f, fn(n, if(3({3}), n, 0)))");
   List.iter
     (fun f -> is (functor_ f))
     [ "fn(a, a), fn(f, f)"; "Maybe, may"; "fn(a, Either(String, a)), eit"; "Duo, duo";
@@ -6086,7 +6107,37 @@ let kernel_laws () =
       ("Integer", "let(Q => Integer / fn((a, b), true), fn(n, class(Q)(n)(n / 2)))"); ("Integer", "fn(n, char(n) = char(n))");
       ("Number", "let(Q => Integer / fn((a, b), mod(a - b, 3) = 0), fn(x, class(Q)(x) = class(Q)(x)))");
       ("Number", "let(Q => Integer / fn((a, b), mod(a - b, 3) = 0), fn(x, lift(×(Q, Integer), fn((a, n), 0))((class(Q)(0), x)) = 0))");
-      ("{0, 1, 2}", "fn(x, or(x < 2, inverse({0, 1}, fn((a, b), mod(a + b, 2)), 0)(x) = 0))") ]
+      ("{0, 1, 2}", "fn(x, or(x < 2, inverse({0, 1}, fn((a, b), mod(a + b, 2)), 0)(x) = 0))") ];
+  (* A quotient, an inverse or a lift that the prover says is right, though it
+     may not be: (7000, S, r) is S / r, (7001, S, op, e) is inverse(S, op, e) and
+     (7002, a, f) is lift(a, f). The kernel uses them only if it checks their law
+     itself: r is an equivalence, (S, op, e) a group, f the same on equal classes. *)
+  let told f =
+    let is n m = match w.constant m with Some (`Num q) -> Q.equal q (Q.of_int n) | _ -> false in
+    match w.constant f with
+    | Some (`Tuple [ m; s; r ]) when is 7000 m -> Kernel_law.Quotient (s, r)
+    | Some (`Tuple [ m; s; op; e ]) when is 7001 m -> Inverse_in (s, op, e)
+    | Some (`Tuple [ m; a; g ]) when is 7002 m -> Lift (a, g)
+    | _ -> Laws.shape w f
+  in
+  let told_law yes (t, law) =
+    let r = Kernel_law.check told ~definitions:Laws.definitions ~same:w.same ~recursive:(Subtype.recursive w) ~facts:(fun () -> []) ~refute:Laws.refute (value t) (value law) in
+    check ("the kernel checks what it is told: " ^ law) (Result.is_ok r = yes) (fun () -> match r with Ok () -> "it is accepted" | Error why -> why)
+  in
+  let mod2 = "Integer / fn((a, b), mod(a - b, 2) = 0)" in
+  List.iter (told_law true)
+    [ ("Integer", "let(q => (7000, Integer, fn((a, b), mod(a - b, 2) = 0)), fn(x, not(q(x))))");
+      ("Integer", "let(i => (7001, Integer, +, 0), fn(x, (x + i(x)) = 0))");
+      ("Integer", "let(Q => " ^ mod2 ^ ", l => (7002, Q, fn(x, mod(x, 2))), fn(x, l(class(Q)(x)) = mod(x, 2)))") ];
+  List.iter (told_law false)
+    [ (* not symmetric *)
+      ("Integer", "let(q => (7000, Integer, fn((a, b), not(a > b))), fn(x, not(q(x))))");
+      (* 1 is no identity for + *)
+      ("Integer", "let(i => (7001, Integer, +, 1), fn(x, (x + i(x)) = 1))");
+      (* 0 and 2 are in one class, and x differs for them *)
+      ("Integer", "let(Q => " ^ mod2 ^ ", l => (7002, Q, fn(x, x)), fn(x, l(class(Q)(x)) = x))");
+      (* a lift on a quotient that is not one *)
+      ("Integer", "let(q => (7000, Integer, fn((a, b), not(a > b))), l => (7002, q, fn(x, 0)), fn(x, l(x) = 0))") ]
 
 (* Laws about all structures of a kind, such as all groups, and about all types. *)
 let kernel_structures () =
@@ -6336,6 +6387,16 @@ let kernel_check () =
   gives (pascal ^ "1))") ~plain:[] ~checked:[ hidden ];
   (* Next to other warnings, in the order of the program *)
   gives (pascal ^ "map((1, 1), (2, 1 / 0))(1)))") ~plain:[ "division by zero" ] ~checked:[ hidden; "division by zero" ];
+  (* `axm check --strict` counts the proofs that the kernel does not follow, and
+     only those: a division that may be by zero is still only a warning. *)
+  let not_followed src n =
+    let got = Check.not_followed (verdict ~kernel:true src) in
+    check (Printf.sprintf "%d not followed: %s" n src) (got = n) (fun () -> Printf.sprintf "got %d" got)
+  in
+  not_followed (pascal ^ "1))") 1;
+  not_followed (pascal ^ "map((1, 1), (2, 1 / 0))(1)))") 1;
+  not_followed "claim(proof(x => Number, (x + x) = (2 * x)), 1)" 0;
+  not_followed "map((1, 1), (2, 1 / 0))(1)" 0;
   (* What is rejected stays that way. *)
   gives "claim(proof(x => Number, (x + x) = (3 * x)), 1)" ~plain:[ "rejected: " ] ~checked:[ "rejected: " ];
   gives (pascal ^ "1 / 0))") ~plain:[ "rejected: division by zero" ] ~checked:[ "rejected: division by zero" ]

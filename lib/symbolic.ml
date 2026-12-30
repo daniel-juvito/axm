@@ -687,8 +687,10 @@ let run w ~choose sets law =
     | Lambda (ps, body, scope) -> enter ps body scope arg
     | Chain fs -> List.fold_left (fun x f -> apply f x) arg fs
     | Builtin name -> builtin name arg
-    (* x(op) is op(x), and x(op, a, b) folds from x, for a number x. *)
+    (* x(op) is op(x), and x(op, a, b) is op(x, a, b), for a number x. *)
     | Num _ as x when is_named arg -> apply arg x
+    (* x(m) is m(x) also for a set or a map m *)
+    | Num _ as x when is_set_or_map arg -> apply arg x
     | Num _ as x when (match resolve arg with Tuple (op :: _ :: _) -> is_named op | _ -> false) -> (
       match resolve arg with Tuple (op :: args) -> apply op (Tuple (x :: args)) | _ -> assert false)
     | On (a, f) -> require (is_in a arg); apply f arg
@@ -711,6 +713,8 @@ let run w ~choose sets law =
         [ (fun () -> is_in a arg);
           (fun () -> match look (is_in b arg) with Truth b -> Truth (not b) | _ -> raise No_answer) ]
     | Set ts -> Truth (List.exists (equals arg) ts)
+    (* The keys of a record are texts, so a number or a Boolean gets the default *)
+    | Record (_, Some default) when (match resolve arg with Num _ | Truth _ -> true | _ -> false) -> default ()
     | (Type _ | Arrow _ | Product _ | Many _) as t -> member t arg
     | Same t -> (
       let l, r = match items 2 arg with [ l; r ] -> (l, r) | _ -> raise No_answer in
@@ -832,6 +836,12 @@ let run w ~choose sets law =
         match holds w t (value arg) with Some b -> Truth b | None -> raise No_answer)
       | _ -> raise No_answer)
   and is_nil t = match resolve t with Nil -> true | _ -> false
+  (* A set, or a map that has a value for every key *)
+  and is_set_or_map f =
+    match resolve f with
+    | Set _ | Record (_, Some _) -> true
+    | Known f -> (match w.view f with Table _ -> true | _ -> false)
+    | _ -> false
   and is_list = function Nil | Cons _ -> true | _ -> false
   and is_in t arg = match member t arg with r -> r | exception No_answer -> apply t arg
   and builtin name arg =
@@ -849,7 +859,7 @@ let run w ~choose sets law =
       match name, List.map number (all ()) with
       | "+", (_ :: _ as qs) -> Num (List.fold_left Q.add Q.zero qs)
       | "*", (_ :: _ as qs) -> Num (List.fold_left Q.mul Q.one qs)
-      | "-", [ a; b ] -> Num (Q.sub a b)
+      | "-", a :: (_ :: _ as rest) -> Num (List.fold_left Q.sub a rest)
       | "<", [ a; b ] -> Truth (Q.lt a b)
       | ">", [ a; b ] -> Truth (Q.gt a b)
       | _ -> raise No_answer)
@@ -882,7 +892,11 @@ let run w ~choose sets law =
       Truth (equals a b = (name = "="))
     | "has" -> let t, x = two () in is_in t x
     | "same" -> Same arg
-    | "functions" -> let a, b = two () in Arrow (a, b)
+    | "functions" -> (
+      (* A → B → C is A → (B → C) *)
+      match all () with
+      | a :: (_ :: _ :: _ as rest) -> Arrow (a, builtin name (Tuple rest))
+      | _ -> let a, b = two () in Arrow (a, b))
     | "product" -> Product (all ())
     | "List" -> Many arg
     | "inter" -> Inter (all ())

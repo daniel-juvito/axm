@@ -270,6 +270,7 @@ let predicates ctx : t Subtype.world =
         | Bool b -> Some (`Bool b)
         | Tuple vs -> Some (`Tuple vs)
         | Composite fs -> Some (`Chain fs)
+        | Builtin { made = Folded { op; right }; _ } -> Some (`Fold (op, right))
         | Builtin { made = Restricted r; _ } -> Some (`On (r.domain, r.inside))
         | Builtin { made = Inverse_of { set; op; e; proven = true }; _ } -> Some (`Inverse (set, op, e))
         | Builtin { made = Quotient_of { set; rel; proven }; _ } -> Some (`Quotient (set, rel, proven))
@@ -674,6 +675,29 @@ let compare_fn ?types name nums sets =
 
 (* Filled in below. On types, `/` is `quotient`. *)
 let quotient_hook : (ctx -> t -> t -> t) ref = ref (fun _ _ _ -> assert false)
+
+(* foldl(f)(a, b, c) = f(f(a, b), c) and foldr(f)(a, b, c) = f(a, f(b, c)): the
+   two ways to make a function of any number of arguments from one of two, so
+   that a g b g c can be written for g = foldl(f). *)
+let folded right =
+  let name = if right then "foldr" else "foldl" in
+  fn1 name ~strict:false (fun _ op ->
+      let run ctx = function
+        | [ arg ] -> (
+          let pos = ctx.pos in
+          let call a b = ctx.pos <- pos; apply ctx op (Tuple [ a; b ]) in
+          match pure ctx arg with
+          | Tuple [] -> fail ctx "a function made by `%s` needs at least one argument" name
+          | Tuple (x :: rest) when not right -> List.fold_left call x rest
+          | Tuple xs ->
+            let rec go = function [ x ] -> x | x :: rest -> let r = go rest in call x r | [] -> assert false in
+            go xs
+          | v -> v)
+        | _ -> bad_arity ctx ()
+      in
+      Builtin
+        { name = name ^ "(" ^ show (fun _ -> None) op ^ ")"; arity = 1; strict = false;
+          made = Folded { op; right }; run })
 
 let binary =
   let strictly ctx a b = subset ctx a b && not (subset ctx b a) in
@@ -1383,6 +1407,8 @@ let functions =
     fn1 "log" (fun ctx v ->
         let s = if is_text ctx v then string ctx "log" v else text_of ctx "log" v in
         Effects.io (fun () -> effectful (Result.map (fun () -> unit) (ctx.rt.log s))));
+    folded false;
+    folded true;
     fn2 "async" ~strict:false (fun ctx f k ->
         Io (Bind (f, placed ctx (fun x -> apply ctx k x)))) ]
 
