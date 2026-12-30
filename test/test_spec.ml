@@ -154,6 +154,7 @@ let () =
   holds "1(+, 2, 3) = 6";
   holds "1(+) = 1";
   holds "10(-, 3, 2)   = 5";
+  holds "1(<, 2, 3)    = true";
   holds "1(neg)        = -1";
   holds "3(neg)(abs)   = 3";
   holds "1(+, 2)(+, 3) = 6";
@@ -209,7 +210,10 @@ let () =
   holds "-(10, 3)       =  7";
   holds "10(-, 3)       =  7";
   holds "10(-, 3, 2)    =  5";
+  holds "-(8, 3, 2)     =  3";
+  holds "/(12, 3, 2)    =  2";
   rejects "-(3)" "`-` takes 2 argument(s), got 1";
+  rejects "≠(1, 2, 3)" "`≠` takes 2 argument(s), got 3";
   prints "=(false, false, false)" "true";
 
   (* 4. Composition *)
@@ -245,8 +249,18 @@ let () =
   prints "2 = 2 = 2" "true";
   holds "<(1, 2, 3)           =  true";
   holds "{1} < {1, 2} < Number  =  true";
-  rejects "8 - 3 - 2" "a - b - c needs brackets";
-  rejects "1 ≠ 2 ≠ 1" "`≠` is not known to be associative or transitive";
+  holds "8 - 3 - 2            =  3";
+  holds "12 / 3 / 2           =  2";
+  holds "Number → Number → Number  =  Number → (Number → Number)";
+  holds "(Number -> Number)(neg)   =  true";
+  holds "(Number × Number × Number)((1, 2, 3))   =  true";
+  holds "((Number × Number) × Number)((1, 2, 3)) =  false";
+  rejects "1 ≠ 2 ≠ 1" "`≠` is not transitive";
+  holds "let(minus => foldl(fn((x, y), x - y)), 10 minus 3 minus 2)  =  5";
+  holds "let(minus => foldr(fn((x, y), x - y)), 10 minus 3 minus 2)  =  9";
+  let avg = "avg  =>  fn((x, y), (x + y) / 2)" in
+  quoted avg;
+  rejects ~defs:avg "1 avg 2 avg 3" "`avg` is not known to be associative or transitive";
   let le = "le  =>  fn((x, y), not(x > y))" in
   quoted le;
   holds ~defs:le "claim(Transitive(Number, le), 1 le 2 le 2)    =  true";
@@ -255,6 +269,12 @@ let () =
   let cong = "cong  =>  fn((x, y), mod(x - y, 12) = 0)" in
   quoted cong;
   holds ~defs:cong "Equivalence(Integer, cong)    =  true";
+  (* Actions of a monoid, from the right and from the left *)
+  List.iter holds
+    [ "RightAction(Number, (Number, +, 0), -)                      =  true";
+      "RightAction(Number, (inter(Number, fn(x, x ≠ 0)), *, 1), /) =  true";
+      "RightAction(Number, (Number, *, 1), -)                      =  false";
+      "LeftAction(List(Number), (List(Number), cat, []), cat)      =  true" ];
   holds ~defs:cong "claim(Equivalence(Integer, cong), 1 cong 13 cong 25)    =  true";
   holds "Equivalence(Number, <)    =  false";
   holds "Equivalence(Number, fn((x, y), not(x > y)))        =  false";
@@ -834,7 +854,8 @@ let () =
   List.iter quoted extended;
   List.iter (holds ~defs:(String.concat "\n" (max :: extended)))
     [ "emax()      =  NegInf"; "emax(1, 3)  =  3" ];
-  derived ~defs:max "1(max, 3, 2) = 3";
+  holds ~defs:max "1(foldl(max), 3, 2)  =  3";
+  fails ~defs:max "1(max, 3, 2)" "takes 2 argument(s), got 3";
   derived "[10(-, 3)(-, 2), 10(-, 3(-, 2))] = [5, 9]";
   (* Without a claim that it is associative, a function does not fold. *)
   fails ~defs:max "max(1, 3, 2)" "takes 2 argument(s), got 3";
@@ -1261,14 +1282,15 @@ natural   =>  fn((Obj, Hom, comp, id), fn((Obj2, Hom2, comp2, id2), fn((F, fmap)
   derived ~defs
     "sub(→({0, 1, 2}, {0, 1, 2}), fn(η, or(not(sub(×({0, 1, 2}, {0, 1, 2}), fn((m, x), η(keep(m, x)) = keep(m, η(x))))), η(0) = 0))) = false";
   derived ~defs "[ev(2)(fn(x, x(*, 5))), 2(fn(x, x(*, 5))), ev([1, 2])(len)] = [10, 10, 2]";
-  (* A seed reads a word *)
+  (* A fold reads a word *)
   let act = "act  =>  fn(op, fn((x, w), fold(op, x, w)))" in
   quoted act;
   rejects "2(fn((s, a), s / a), 0)" "division by zero";
+  holds "10(foldl(fn((s, a), s - a)), 3, 2)       =  5";
   List.iter (holds ~defs:act)
     [ "proof((op => →(×(Number, Number), Number), x => Number), act(op)(x, []) = x)";
       "proof((op => →(×(Number, Number), Number), x => Number, u => List(Number), v => List(Number)),\n  act(op)(x, u ++ v) = act(op)(act(op)(x, u), v))";
-      "proof((op => →(×(Number, Number), Number), x => Number, a => Number, b => Number),\n  x(op, a, b) = act(op)(x, [a, b]))" ];
+      "proof((op => →(×(Number, Number), Number), x => Number, a => Number, b => Number),\n  x(foldl(op), a, b) = act(op)(x, [a, b]))" ];
   derived ~defs:act "[act(-)(10, [3, 2]), 10(-, 3, 2), act(fn((s, c), s + 1))(0, \"abc\"), act(+)(7, [])] = [5, 5, 3, 7]";
   (* A set or a map as the op of a seed *)
   List.iter holds

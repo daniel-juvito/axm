@@ -687,7 +687,7 @@ let run w ~choose sets law =
     | Lambda (ps, body, scope) -> enter ps body scope arg
     | Chain fs -> List.fold_left (fun x f -> apply f x) arg fs
     | Builtin name -> builtin name arg
-    (* x(op) is op(x), and x(op, a, b) folds from x, for a number x. *)
+    (* x(op) is op(x), and x(op, a, b) is op(x, a, b), for a number x. *)
     | Num _ as x when is_named arg -> apply arg x
     (* x(m) is m(x) also for a set or a map m *)
     | Num _ as x when is_set_or_map arg -> apply arg x
@@ -859,7 +859,7 @@ let run w ~choose sets law =
       match name, List.map number (all ()) with
       | "+", (_ :: _ as qs) -> Num (List.fold_left Q.add Q.zero qs)
       | "*", (_ :: _ as qs) -> Num (List.fold_left Q.mul Q.one qs)
-      | "-", [ a; b ] -> Num (Q.sub a b)
+      | "-", a :: (_ :: _ as rest) -> Num (List.fold_left Q.sub a rest)
       | "<", [ a; b ] -> Truth (Q.lt a b)
       | ">", [ a; b ] -> Truth (Q.gt a b)
       | _ -> raise No_answer)
@@ -892,7 +892,11 @@ let run w ~choose sets law =
       Truth (equals a b = (name = "="))
     | "has" -> let t, x = two () in is_in t x
     | "same" -> Same arg
-    | "functions" -> let a, b = two () in Arrow (a, b)
+    | "functions" -> (
+      (* A → B → C is A → (B → C) *)
+      match all () with
+      | a :: (_ :: _ :: _ as rest) -> Arrow (a, builtin name (Tuple rest))
+      | _ -> let a, b = two () in Arrow (a, b))
     | "product" -> Product (all ())
     | "List" -> Many arg
     | "inter" -> Inter (all ())

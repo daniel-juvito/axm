@@ -151,7 +151,8 @@ let errors () =
   fails "max(1, 3, 2)" "takes 2 argument(s), got 3";
   fails "max()" "takes 2 argument(s), got 0";
   fails "-()" "`-` takes 2 argument(s), got 0";
-  fails "-(3, 2, 1)" "`-` takes 2 argument(s), got 3";
+  prints "-(3, 2, 1)" "0";
+  fails "≠(3, 2, 1)" "`≠` takes 2 argument(s), got 3";
   fails "+(1, true)" "`+` expects Number";
   fails "1(/, 0)" "division by zero";
   fails "head([])" "empty list";
@@ -432,7 +433,7 @@ let infix () =
   prints (top ^ "fn((op, a, b), a op b)(max, 1, 2))") "2";
   prints "claim(Monoid(Number, f, 0), 1 f 2 f 3)\nf => fn((x, y), x + y + (x * y))" "23";
   prints "3 max 5" "5";
-  fails "3 max 5 max 4" "`max` is not known to be associative or transitive, so a max b max c needs brackets, as in (a max b) max c; or claim Semigroup(T, max) or Transitive(T, max)";
+  fails "3 max 5 max 4" "`max` is not known to be associative or transitive, so a max b max c needs brackets, as in (a max b) max c; or claim Semigroup(T, max) or Transitive(T, max), or write foldl(max) or foldr(max)";
   fails "claim(Semigroup(Number, f), 1 f 2)\nf => fn((x, y), x(-, y))" "is not associative";
   (* Two values need no law *)
   prints "[8 - 3, 6 / 4, 7 mod 5, -1 - -1]" "[5, 3/2, 2, 0]";
@@ -469,9 +470,25 @@ let infix () =
   prints "1 < 0 < true" "false";
   fails "k => 5\n1 k 2 k 3" "`k` is not known to be associative or transitive";
   fails "7 mod 5 mod 2" "as in (a mod b) mod c";
-  List.iter
-    (fun o -> fails (Printf.sprintf "1 %s 2 %s 3" o o) (Printf.sprintf "`%s` is not known to be associative" o))
-    [ "-"; "/"; "≠"; "×"; "→" ];
+  (* - and / are right actions, folded from the left; → folds from the right,
+     and × is the flat product *)
+  prints "[1 - 2 - 3, 1 / 2 / 3, 8(-, 3, 2), 12(/, 3, 2)]" "[-4, 1/6, 3, 2]";
+  prints "[(Number × Number × Number)((1, 2, 3)), ((Number × Number) × Number)((1, 2, 3))]" "[true, false]";
+  prints "(Number → Number → Number)(fn(x, fn(y, x + y)))" "true";
+  prints "=(Number → Number → Number, Number → (Number → Number), Number -> Number -> Number)" "true";
+  prints "=(Number → Number → Number, (Number → Number) → Number)" "false";
+  fails "1 ≠ 2 ≠ 3" "`≠` is not transitive";
+  fails "1 / 2 / 0" "division by zero";
+  fails "1 × 2 × 3" "`product` expects a type or a set";
+  (* a seed is the first argument *)
+  prints "[1(<, 2, 3), 1(<, 3, 2), 2(=, 2, 2)]" "[true, false, true]";
+  fails "big => fn((x, y), if(x > y, x, y))\n1(big, 3, 2)" "takes 2 argument(s), got 3";
+  (* foldl and foldr make a function of two arguments chainable *)
+  prints "sub => fn((x, y), x - y)\n[foldl(sub)(10, 3, 2), foldr(sub)(10, 3, 2), foldl(sub)(4)]" "[5, 9, 4]";
+  prints "l => foldl(fn((x, y), x - y))\nr => foldr(fn((x, y), x - y))\n[10 l 3 l 2, 10 r 3 r 2, 10(l, 3, 2)]" "[5, 9, 5]";
+  fails "foldl(max)()" "needs at least one argument";
+  fails "avg => fn((x, y), (x + y) / 2)\n1 avg 2 avg 3" "`avg` is not known to be associative or transitive";
+  prints "avg => fn((x, y), (x + y) / 2)\nfoldl(avg)(1, 2, 3)" "9/4";
   fails "1 < 2 = true" "`=` after `<` needs brackets, as in (a < b) and (b = c)";
   (* Two operators *)
   fails "1 + 2 * 3" "`*` after `+` needs brackets, as in (a + b) * c";

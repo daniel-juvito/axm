@@ -129,6 +129,8 @@ let tokens file src =
     end
     else if is 0 '.' && is 1 '.' then symbol 2 (Operator "..")
     else if is 0 '+' && is 1 '+' then symbol 2 (Operator "++")
+    (* -> is another way to write → *)
+    else if is 0 '-' && is 1 '>' then symbol 2 (Operator "→")
     else if is 0 '=' && is 1 '>' then symbol 2 (Punct "=>")
     else if c = 0x21a6 then symbol 1 (Punct "=>")
     else if c = 0x2260 then symbol 1 (Operator "≠")

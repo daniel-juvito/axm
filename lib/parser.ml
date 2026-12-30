@@ -338,7 +338,7 @@ let rec expr s =
       | None -> List.rev acc
       | Some (p, pos) when p <> o -> mixed pos o p
       | Some (_, pos) ->
-        if List.length acc = 2 && List.mem o [ "-"; "/"; "≠"; "×"; "→" ] then
+        if List.length acc = 2 && o = "≠" then
           fail_at pos "%s" (no_chain o ~claim:false);
         ignore (next s);
         go (operand s :: acc)
