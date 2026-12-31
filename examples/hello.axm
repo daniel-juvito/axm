@@ -1,11 +1,2 @@
-let(
-  -- Effects are descriptions. Nothing happens until the runtime
-  -- runs the value of the file.
-  greet:  fn(name, log(cat("hello, ", name))),
-
-  effect(
-    greet("axm"),
-    async(read("no-such-file"), fn(text, log(text))),
-    log("never printed: err short-circuits")
-  )
-)
+-- An effect is data, and the host outside the language carries it out.
+log("Hello, axm")

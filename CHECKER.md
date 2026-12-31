@@ -1,5 +1,8 @@
 # axm: checker, kernel and proofs
 
+> **On main.** This file describes the checker of the branch `v0`. On main, proofs are checked by the kernel of [CORE.md](CORE.md), section 4.
+
+
 How `axm check` answers a program (rejected, warning, passed), what needs a proof, and how proofs are written and checked. The language itself is in [CORE.md](CORE.md) and [SPEC.md](SPEC.md).
 
 Section numbers are those of [SPEC.md](SPEC.md), so a reference such as "section 10" still finds its place. A section that is split between files keeps its number in each, and [SPEC.md](SPEC.md) says at the old place where each part is now.

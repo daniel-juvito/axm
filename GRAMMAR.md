@@ -35,6 +35,8 @@ A file is one `item` and nothing else. Definitions stand in a `let`, claims in a
 
 ## Sessions
 
+> Not on main: the REPL is on the branch `v0` for now.
+
 What is typed in the REPL is read line by line, as if the rest of the session were the body of a `let` or a `claim`:
 
 ```ebnf

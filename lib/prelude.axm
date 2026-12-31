@@ -1,0 +1,109 @@
+-- The prelude: the names every program sees. All of it is axm, built on the
+-- trusted operations of AXIOMS.md, so none of it is trusted. The kernel opens
+-- these definitions when it checks a proof.
+let(
+  -- ---- Number: four of the seven trusted operations under their own names ----
+  neg: num_neg,
+  inv: num_inv,
+  floor: num_floor,
+  code: char_code,
+  char: code_char,
+
+  -- f(x1, ..., xn) from f of two values, left to right
+  fold: fn((op, xs), let(
+    go: fn((acc, i), if(atom_eq(i, size(xs)), acc, go(op(acc, at(xs, i)), num_add(i, 1)))),
+    go(at(xs, 0), 1))),
+  -- an associative operation of any number of values, with e for none
+  variadic: fn((op, e), fn(x,
+    if(Tuple(x),
+      if(atom_eq(size(x), 2), op(at(x, 0), at(x, 1)), if(atom_eq(size(x), 0), e, fold(op, x))),
+      x))),
+  -- a right action, folded from the left: a - b - c is (a - b) - c
+  action: fn(op, fn(x, if(atom_eq(size(x), 2), op(at(x, 0), at(x, 1)), fold(op, x)))),
+  -- a relation of all ordered pairs: a < b < c is a < b, a < c and b < c
+  relation: fn(r, fn(x,
+    if(atom_eq(size(x), 2), r(at(x, 0), at(x, 1)), let(
+      n: size(x),
+      outer: fn(i, if(atom_eq(i, n), true, and(inner(i, num_add(i, 1)), outer(num_add(i, 1))))),
+      inner: fn((i, j), if(atom_eq(j, n), true, and(r(at(x, i), at(x, j)), inner(i, num_add(j, 1))))),
+      outer(0))))),
+
+  +: variadic(num_add, 0),
+  *: variadic(num_mul, 1),
+  -: action(fn((a, b), num_add(a, num_neg(b)))),
+  /: action(fn((a, b), num_mul(a, num_inv(b)))),
+  -- numbers, and characters by their code
+  less: fn((a, b), if(Char(a), num_less(char_code(a), char_code(b)), num_less(a, b))),
+  <: relation(less),
+  >: relation(fn((a, b), less(b, a))),
+
+  sign: fn(x, if(num_less(x, 0), -1, if(atom_eq(x, 0), 0, 1))),
+  abs: fn(x, if(num_less(x, 0), num_neg(x), x)),
+  -- Euclidean division: the remainder is never negative
+  div: fn((x, y), sign(y) * floor(x / abs(y))),
+  mod: fn((x, y), x - (y * div(x, y))),
+  divmod: fn((x, y), (div(x, y), mod(x, y))),
+  max: variadic(fn((a, b), if(num_less(a, b), b, a)), ()),
+  min: variadic(fn((a, b), if(num_less(a, b), a, b)), ()),
+
+  -- ---- Bool ----
+  and: fn((a, defer(b)), if(a, b, false)),
+  or: fn((a, defer(b)), if(a, true, b)),
+  not: fn(b, if(b, false, true)),
+
+  -- ---- equality: atoms by the trusted atom_eq, tuples by components, maps by content ----
+  eq2: fn((a, b),
+    if(Number(a), and(Number(b), atom_eq(a, b)),
+    if(Char(a), and(Char(b), atom_eq(a, b)),
+    if(Bool(a), and(Bool(b), atom_eq(a, b)),
+    if(Tuple(a), and(Tuple(b), tuple_eq(a, b)),
+    if(Map(a), and(Map(b), map_eq(a, b)),
+    error("two functions cannot be compared"))))))),
+  tuple_eq: fn((a, b), and(atom_eq(size(a), size(b)), let(
+    go: fn(i, if(atom_eq(i, size(a)), true, and(eq2(at(a, i), at(b, i)), go(num_add(i, 1))))),
+    go(0)))),
+  map_eq: fn((a, b), let(
+    ea: entries(a),
+    eb: entries(b),
+    pa: at(ea, 0),
+    pb: at(eb, 0),
+    has: fn((k, v), let(
+      go: fn(i, if(atom_eq(i, size(pb)), false,
+        if(eq2(at(at(pb, i), 0), k), eq2(at(at(pb, i), 1), v), go(num_add(i, 1))))),
+      go(0))),
+    all: fn(i, if(atom_eq(i, size(pa)), true, and(has(at(at(pa, i), 0), at(at(pa, i), 1)), all(num_add(i, 1))))),
+    and(atom_eq(size(pa), size(pb)), all(0), eq2(at(ea, 1), at(eb, 1))))),
+  =: relation(eq2),
+  ≠: relation(fn((a, b), not(eq2(a, b)))),
+
+  -- ---- types: total predicates ----
+  Integer: fn(x, and(Number(x), floor(x) = x)),
+  Natural: fn(n, and(Integer(n), not(n < 0))),
+  List: fn(x, and(Tuple(x), or(atom_eq(size(x), 0), and(atom_eq(size(x), 2), List(at(x, 1)))))),
+  String: fn(x, and(List(x), or(atom_eq(size(x), 0), and(Char(at(x, 0)), String(at(x, 1)))))),
+
+  -- ---- lists: [a, b] is (a, defer((b, defer(())))) ----
+  head: fn(xs, at(xs, 0)),
+  tail: fn(xs, at(xs, 1)),
+  len: fn(xs, let(go: fn((ys, n), if(atom_eq(size(ys), 0), n, go(at(ys, 1), num_add(n, 1)))), go(xs, 0))),
+  cat2: fn((xs, ys), if(atom_eq(size(xs), 0), ys, (at(xs, 0), defer(cat2(at(xs, 1), ys))))),
+  cat: variadic(cat2, []),
+  ++: cat,
+  range: fn((a, b), if(num_less(a, b), (a, defer(range(num_add(a, 1), b))), [])),
+  foldl: fn(f, fn(x, fold(f, x))),
+  foldr: fn(f, fn(x, let(
+    go: fn(i, if(atom_eq(num_add(i, 1), size(x)), at(x, i), f(at(x, i), go(num_add(i, 1))))),
+    go(0)))),
+  .: action(fn((f, g), fn(y, f(g(y))))),
+
+  -- ---- effects are data; the host outside the language carries them out ----
+  ok: fn(x, map("ok": x)),
+  err: fn(e, map("err": e)),
+  log: fn(msg, map("log": msg)),
+  read: fn(path, map("read": path)),
+  then: fn((e, k), map("then": (e, k))),
+  effect: variadic(fn((a, b), then(a, fn(_, b))), ok(())),
+
+  export(neg, inv, floor, code, char, fold, +, *, -, /, <, >, sign, abs, div, mod, divmod, max, min,
+         and, or, not, =, ≠, Integer, Natural, List, String, head, tail, len, cat, ++, range,
+         foldl, foldr, ., ok, err, log, read, then, effect))

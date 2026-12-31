@@ -1,11 +1,8 @@
-(tests
- (names test_spec test_interp test_check)
- (libraries axm unix)
+(test
+ (name test_axm)
+ (libraries axm)
  (deps
-  ../CORE.md
-  ../SPEC.md
-  ../CHECKER.md
-  ../LIBRARY.md
-  ../RATIONALE.md
-  ../ROADMAP.md
-  (source_tree ../examples)))
+  (glob_files *.axm)
+  (glob_files kernel/*.axm)
+  (glob_files ../lib/derived/*.axm)
+  (glob_files ../examples/*.axm)))

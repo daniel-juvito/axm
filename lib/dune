@@ -1,3 +1,14 @@
 (library
  (name axm)
  (libraries zarith))
+
+(rule
+ (targets prelude_src.ml)
+ (deps prelude.axm)
+ (action
+  (with-stdout-to
+   prelude_src.ml
+   (progn
+    (echo "let text = {axm|")
+    (cat prelude.axm)
+    (echo "|axm}\n")))))

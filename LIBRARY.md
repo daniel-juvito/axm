@@ -1,5 +1,8 @@
 # axm: library
 
+> **On main.** This file describes the libraries of the branch `v0`. On main the library is the prelude, [`lib/prelude.axm`](lib/prelude.axm); the rest is to be ported.
+
+
 Laws and structures (`Semigroup`, `Monoid`, `Group`, quotients, categories, functors), and the functions and tagged types that are written in axm itself. The language itself is in [CORE.md](CORE.md) and [SPEC.md](SPEC.md); how laws are proven is in [CHECKER.md](CHECKER.md).
 
 Section numbers are those of [SPEC.md](SPEC.md), so a reference such as "section 10" still finds its place. A section that is split between files keeps its number in each, and [SPEC.md](SPEC.md) says at the old place where each part is now.

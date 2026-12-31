@@ -1,0 +1,6 @@
+-- Char, derived: a character is the number of its code, a Unicode scalar value.
+let(
+  Scalar: fn(n, and(Integer(n), not(n < 0), n < 1114112, or(n < 55296, 57343 < n))),
+  iso: fn(c, code(c)),
+  back: fn(n, char(n)),
+  export(Scalar, iso, back))

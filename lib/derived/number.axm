@@ -1,0 +1,68 @@
+-- Number, derived: what the fast numbers of AXIOMS.md stand for, built from
+-- tuples, defer and Bool only. A natural number is a list of bits, least
+-- first, with no false at the end, so [] is 0. An integer is (negative, size),
+-- and a fraction is (integer, natural) with a natural that is not 0.
+-- test/differential.axm checks that the fast operations agree with these.
+let(
+  nil: fn(xs, atom_eq(size(xs), 0)),
+  tl: fn(xs, if(nil(xs), [], tail(xs))),
+  hd: fn(xs, if(nil(xs), false, head(xs))),
+  xor: fn((a, b), if(a, not(b), b)),
+  cons: fn((b, r), if(and(not(b), nil(r)), [], (b, defer(r)))),
+
+  -- ---- natural numbers ----
+  nadd: fn((x, y, c), if(and(nil(x), nil(y)), if(c, [true], []), let(
+    a: hd(x), b: hd(y),
+    cons(xor(xor(a, b), c), nadd(tl(x), tl(y), or(and(a, b), and(c, xor(a, b)))))))),
+  -- x - y for x >= y, with a borrow
+  nsub: fn((x, y, br), if(nil(x), [], let(
+    a: hd(x), b: hd(y),
+    cons(xor(xor(a, b), br), nsub(tl(x), tl(y), or(and(not(a), or(b, br)), and(b, br))))))),
+  -- "<", "=" or ">"
+  ncmp: fn((x, y), if(and(nil(x), nil(y)), '=', let(
+    r: ncmp(tl(x), tl(y)),
+    a: hd(x), b: hd(y),
+    if(atom_eq(r, '='), if(atom_eq(a, b), '=', if(a, '>', '<')), r)))),
+  nmul: fn((x, y), if(nil(x), [], let(
+    r: cons(false, nmul(tl(x), y)),
+    if(hd(x), nadd(y, r, false), r)))),
+  -- (q, r) with x = q y + r and r < y, for y that is not 0
+  ndivmod: fn((x, y), if(nil(x), ([], []), let(
+    (q, r): ndivmod(tl(x), y),
+    r2: cons(hd(x), r),
+    if(atom_eq(ncmp(r2, y), '<'), (cons(false, q), r2), (cons(true, q), nsub(r2, y, false)))))),
+
+  -- ---- integers ----
+  int: fn((s, m), if(nil(m), (false, []), (s, m))),
+  iadd: fn((x, y), let(
+    s: at(x, 0), a: at(x, 1), t: at(y, 0), b: at(y, 1),
+    if(atom_eq(s, t), int(s, nadd(a, b, false)),
+      if(atom_eq(ncmp(a, b), '<'), int(t, nsub(b, a, false)), int(s, nsub(a, b, false)))))),
+  ineg: fn(x, int(not(at(x, 0)), at(x, 1))),
+  imul: fn((x, y), int(xor(at(x, 0), at(y, 0)), nmul(at(x, 1), at(y, 1)))),
+  ieq: fn((x, y), and(atom_eq(at(x, 0), at(y, 0)), atom_eq(ncmp(at(x, 1), at(y, 1)), '='))),
+  ilt: fn((x, y), let(
+    s: at(x, 0), t: at(y, 0), c: ncmp(at(x, 1), at(y, 1)),
+    if(atom_eq(s, t), if(s, atom_eq(c, '>'), atom_eq(c, '<')), s))),
+  nat: fn(m, (false, m)),
+
+  -- ---- fractions ----
+  radd: fn((x, y), (iadd(imul(at(x, 0), nat(at(y, 1))), imul(at(y, 0), nat(at(x, 1)))), nmul(at(x, 1), at(y, 1)))),
+  rneg: fn(x, (ineg(at(x, 0)), at(x, 1))),
+  rmul: fn((x, y), (imul(at(x, 0), at(y, 0)), nmul(at(x, 1), at(y, 1)))),
+  rinv: fn(x, (int(at(at(x, 0), 0), at(x, 1)), at(at(x, 0), 1))),
+  rlt: fn((x, y), ilt(imul(at(x, 0), nat(at(y, 1))), imul(at(y, 0), nat(at(x, 1))))),
+  req: fn((x, y), ieq(imul(at(x, 0), nat(at(y, 1))), imul(at(y, 0), nat(at(x, 1))))),
+  -- floor, an integer
+  rfloor: fn(x, let(
+    s: at(at(x, 0), 0),
+    (q, r): ndivmod(at(at(x, 0), 1), at(x, 1)),
+    if(not(s), (false, q), if(nil(r), int(true, q), int(true, nadd(q, [true], false)))))),
+
+  -- ---- the iso: a fast number with a denominator d that it has ----
+  nat_of: fn(n, if(n = 0, [], cons(mod(n, 2) = 1, nat_of(div(n, 2))))),
+  int_of: fn(n, int(n < 0, nat_of(abs(n)))),
+  iso: fn((q, d), (int_of(q * d), nat_of(d))),
+
+  export(nat_of, int_of, iso, nadd, nsub, ncmp, nmul, ndivmod, iadd, ineg, imul, ieq, ilt,
+         radd, rneg, rmul, rinv, rlt, req, rfloor))
