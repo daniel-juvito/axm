@@ -13,12 +13,16 @@
       for a whole number k, and a whole x is c*q + r with 0 <= r < c;
    4. rewrite with equations that are facts;
    5. use a Theorem that is already accepted as a fact;
-   6. (induction: not yet);
+   6. induction: a proof may use itself where its measure is smaller, and a
+      call that is not opened stops when a Theorem R(f(x)) says so;
    7. axioms: only AXIOMS.md; an assumption is marked, never proved.
 
    A call that is inside a call of the same function, and whose way the facts do
    not decide, is not opened: its value stays an unknown. That stops the
-   kernel from opening a recursive definition forever. *)
+   kernel from opening a recursive definition forever. Every other step of a
+   case is evaluation that ends, for every value in the case. So a proof is
+   total when every call that is not opened is known to stop (rule 6), and
+   partial when one is not: then it says nothing where that call does not stop. *)
 open Eval
 
 type facts = {
@@ -33,11 +37,13 @@ type facts = {
   said : string list;  (* the facts in words, newest first *)
 }
 
+let names : (int * string) list ref = ref []  (* of functions, for messages *)
+
 let empty = { subst = []; ints = []; bounds = []; ineqs = []; diseqs = []; kinds = []; truths = []; nvars = 0; said = [] }
 let now = ref empty
 
 let is_int q = Z.equal (Q.den q) Z.one
-let int_atom f (k, a, q) = is_int q && (match a with AVar _ -> List.mem k f.ints | AFloor _ -> true | ACall _ -> false)
+let int_atom f (k, a, q) = is_int q && (match a with AVar _ | ACall _ -> List.mem k f.ints | AFloor _ -> true)
 
 (* l with what is known put in: the unknowns that are forms, and floor(...). *)
 let rec norm f l =
@@ -57,7 +63,7 @@ and floor_of f l =
   if rest = [] then lin_add w (const (Q.of_bigint (Z.fdiv (Q.num l.c) (Q.den l.c))))
   else lin_add w (of_atom (AFloor { c = l.c; ts = rest }))
 
-let bound f a = match a with AVar _ -> List.assoc_opt (atom_key a) f.bounds |> Option.value ~default:(None, None) | AFloor _ | ACall _ -> (None, None)
+let bound f a = match a with AVar _ | ACall _ -> List.assoc_opt (atom_key a) f.bounds |> Option.value ~default:(None, None) | AFloor _ -> (None, None)
 
 (* The least and the most that l can be, where it is known. *)
 let range f l =
@@ -75,6 +81,15 @@ let neg l = scale Q.minus_one l
 let gt0 = function Some x -> Q.sign x > 0 | None -> false
 let lt0 = function Some x -> Q.sign x < 0 | None -> false
 
+(* l - m, when it is a number *)
+let offset m l = let d = lin_sub l m in if d.ts = [] then Some d.c else None
+
+(* An inequality fact m <= 0 (m < 0 when strict) with the same unknowns as l:
+   then l = m + d, or l = d - m. *)
+let below_by f l = List.exists (fun (m, s) -> match offset (norm f m) l with Some d -> Q.sign d < 0 || (s && Q.sign d = 0) | None -> false) f.ineqs
+let above_by f l = List.exists (fun (m, s) -> match offset (neg (norm f m)) l with Some d -> Q.sign d > 0 || (s && Q.sign d = 0) | None -> false) f.ineqs
+let not_below f l = List.exists (fun (m, _) -> match offset (neg (norm f m)) l with Some d -> Q.sign d >= 0 | None -> false) f.ineqs
+
 let decide f c =
   match c with
   | Lt l ->
@@ -83,8 +98,10 @@ let decide f c =
     if l.ts = [] then Some (Q.sign l.c < 0)
     else if lt0 hi || (whole f l && (match hi with Some h -> Q.leq h Q.minus_one | None -> false)) then Some true
     else if (match lo with Some x -> Q.sign x >= 0 | None -> false) then Some false
-    else if List.exists (fun (m, s) -> same_lin (norm f m) l && (s || List.exists (fun d -> same_lin (norm f d) l) f.diseqs)) f.ineqs then Some true
+    else if List.exists (fun (m, s) -> same_lin (norm f m) l && (s || List.exists (fun d -> let d = norm f d in same_lin d l || same_lin d (neg l)) f.diseqs)) f.ineqs then Some true
     else if List.exists (fun (m, _) -> same_lin (norm f m) (neg l)) f.ineqs then Some false
+    else if below_by f l then Some true
+    else if not_below f l then Some false
     else None
   | Eq l ->
     let l = norm f l in
@@ -98,13 +115,14 @@ let decide f c =
     then Some false
     else if List.exists (fun d -> let d = norm f d in same_lin d l || same_lin d (neg l)) f.diseqs then Some false
     else if List.exists (fun (m, s) -> s && (let m = norm f m in same_lin m l || same_lin m (neg l))) f.ineqs then Some false
+    else if below_by f l || above_by f l then Some false
     else None
   | Kind (k, a) -> (
     let key = atom_key a in
     match a with
     | AFloor _ -> Some (k = "Number")
     | _ when List.mem_assoc key f.subst -> Some (k = "Number")
-    | AVar _ when List.mem key f.ints || List.mem_assoc key f.bounds -> Some (k = "Number")
+    | (AVar _ | ACall _) when List.mem key f.ints || List.mem_assoc key f.bounds -> Some (k = "Number")
     | _ ->
       if List.exists (fun (x, k', b) -> x = key && k' = k && b) f.kinds then Some true
       else if List.exists (fun (x, k', b) -> x = key && ((k' = k && not b) || (k' <> k && b))) f.kinds then Some false
@@ -131,7 +149,7 @@ let rec add_ineq f l strict =
   let l, strict = if strict && whole f l then (lin_add l (const Q.one), false) else (l, strict) in
   match l.ts with
   | [] -> if (if strict then Q.sign l.c < 0 else Q.sign l.c <= 0) then Some f else None
-  | [ (x, AVar _, q) ] ->
+  | [ (x, (AVar _ | ACall _), q) ] ->
     let v = Q.div (Q.neg l.c) q in
     let f = { f with ineqs = (if strict then [ (l, true) ] else []) @ f.ineqs } in
     if Q.sign q > 0 then set_bound f x None (Some v) else set_bound f x (Some v) None
@@ -157,13 +175,21 @@ let rank f (k, a, q) =
 (* For messages: 3q1 + 2, floor(...), and f(x) for a call that stays unknown. *)
 let rec show_lin l =
   let name x = if String.length x > 1 && x.[0] = '%' then String.sub x 1 (String.length x - 1) else x in
-  let atom = function AVar x -> name x | AFloor l -> "floor(" ^ show_lin l ^ ")" | ACall (_, v, _) -> "f(" ^ show_arg v ^ ")" in
+  let atom = function
+    | AVar x -> name x
+    | AFloor l -> "floor(" ^ show_lin l ^ ")"
+    | ACall (id, v, _) -> Option.value (List.assoc_opt id !names) ~default:"f" ^ "(" ^ show_arg v ^ ")" in
   let term (_, a, q) = (if Q.equal q Q.one then "" else if Q.equal q Q.minus_one then "-" else Q.to_string q) ^ atom a in
   match List.map term l.ts @ (if Q.sign l.c = 0 && l.ts <> [] then [] else [ Q.to_string l.c ]) with
   | [] -> "0"
   | ts -> String.concat " + " ts
 
-and show_arg v = match force v with Sym (Lin l) -> show_lin l | Sym (Neu (AVar x)) -> x | v -> key v
+and show_arg v =
+  match force v with
+  | Sym (Lin l) -> show_lin l
+  | Sym (Neu a) -> show_lin (of_atom a)
+  | Tuple a -> String.concat ", " (Array.to_list (Array.map show_arg a))
+  | v -> key v
 
 let show_cond c b =
   match c, b with
@@ -182,7 +208,8 @@ let assume f c b =
     match l.ts with
     | [] -> if Q.sign l.c = 0 then Some f else None
     (* floor(x) = x: x is a whole number *)
-    | [ (_, AFloor { c; ts = [ (x, AVar _, q1) ] }, q); (x', AVar _, q') ] | [ (x', AVar _, q'); (_, AFloor { c; ts = [ (x, AVar _, q1) ] }, q) ]
+    | [ (_, AFloor { c; ts = [ (x, (AVar _ | ACall _), q1) ] }, q); (x', (AVar _ | ACall _), q') ]
+    | [ (x', (AVar _ | ACall _), q'); (_, AFloor { c; ts = [ (x, (AVar _ | ACall _), q1) ] }, q) ]
       when x = x' && Q.sign c = 0 && Q.equal q1 Q.one && Q.equal (Q.add q q') Q.zero && Q.sign l.c = 0 ->
       ok { f with ints = x :: f.ints }
     | ts ->
@@ -194,7 +221,7 @@ let assume f c b =
     let f = { f with diseqs = l :: f.diseqs } in
     match l.ts with
     | [] -> if Q.sign l.c <> 0 then Some f else None
-    | [ (x, AVar _, q) ] when List.mem x f.ints -> (
+    | [ (x, (AVar _ | ACall _), q) ] when List.mem x f.ints -> (
       let v = Q.div (Q.neg l.c) q in
       match List.assoc_opt x f.bounds with
       | Some (Some lo, hi) when Q.equal lo v -> set_bound f x (Some (Q.add lo Q.one)) hi
@@ -211,7 +238,7 @@ let assume f c b =
    unknowns and some ki = +-1, the cases are k1 x1 + ... = c q + r, r < c. *)
 let floor_split f l =
   let ts = List.filter (fun t -> not (int_atom f t)) l.ts in
-  if ts = [] || not (List.for_all (fun (k, a, _) -> match a with AVar _ -> List.mem k f.ints | _ -> false) ts) then None
+  if ts = [] || not (List.for_all (fun (k, a, _) -> match a with AVar _ | ACall _ -> List.mem k f.ints | AFloor _ -> false) ts) then None
   else
     let c = List.fold_left (fun c (_, _, q) -> Z.lcm c (Q.den q)) Z.one ts in
     let ks = List.map (fun (k, a, q) -> (k, a, Q.mul q (Q.of_bigint c))) ts in
@@ -230,6 +257,88 @@ let floor_split f l =
       in
       Some cases
 
+(* ---- rule 6: induction, and calls that stop ---- *)
+
+(* A Theorem R(f(x)) for its variables x: where its conditions hold, f(x)
+   stops and R holds of its value. [self] while that Theorem is proved: then it
+   may be used only where the measure is smaller. *)
+type stopper = { tid : int; fid : int; vars : pat; env : env; hyps : term list; r : term; self : bool }
+
+let stoppers : stopper list ref = ref []
+let self_id = ref (-1)  (* the proof that is checked, which may use itself *)
+let induction : (pat * term * env) option ref = ref None  (* its variables, measure, env *)
+let stopping : string list ref = ref []  (* calls of this case that are known to stop *)
+let here : string list ref = ref []  (* what is partial in this case *)
+let partial : string list ref = ref []  (* in the cases that are done *)
+
+let rec strip t = match t with Loc (_, t) -> strip t | t -> t
+
+let rec of_pat = function
+  | PVar x | PDefer x -> hooks.resolve (AVar x)
+  | PTuple ps -> Tuple (Array.of_list (List.map of_pat ps))
+  | PWild -> Tuple [||]
+
+let rec pat_term = function PVar x | PDefer x -> Var x | PTuple ps -> Tup (List.map pat_term ps) | PWild -> Tup []
+
+(* The claim R(f(x)), with x exactly the variables. *)
+let stopper_of (p : proof) env (c : clo) ~self =
+  let rec same pat t = match pat, strip t with PVar x, Var y -> x = y | PTuple ps, Tup ts -> List.length ps = List.length ts && List.for_all2 same ps ts | _ -> false in
+  match strip p.claim with
+  | App (r, call) -> (
+    match strip call with
+    | App (Var f, args) when same p.vars args && not (List.mem f (bind_names p.vars)) -> (
+      match force (Env.find f env) with
+      | Clo fc -> Some { tid = c.id; fid = fc.id; vars = p.vars; env; hyps = p.hyps; r; self }
+      | _ -> None
+      | exception _ -> None)
+    | _ -> None)
+  | _ -> None
+
+let ask k = try k () with (Undecided _ | Split _) as e -> raise (Ask e)
+let prim n v = (List.assoc n (Lazy.force prims)) v
+let yes v = match force v with Bool b -> b | _ -> fail "a measure is compared as numbers"
+let components v = match force v with Tuple a -> Array.to_list (Array.map force a) | v -> [ v ]
+let natural v = yes (prim "atom_eq" (Tuple [| prim "num_floor" v; v |])) && not (yes (prim "num_less" (Tuple [| v; Num Q.zero |])))
+
+let rec below xs ys =
+  match xs, ys with
+  | x :: xs, y :: ys -> yes (prim "num_less" (Tuple [| x; y |])) || (yes (prim "atom_eq" (Tuple [| x; y |])) && below xs ys)
+  | _ -> false
+
+(* The measure at [arg] is below the measure at the variables, and that one is a
+   whole number >= 0, or a tuple of them (lexicographic). *)
+let descends arg =
+  match !induction with
+  | None -> fail "no measure"
+  | Some (vars, m, env) ->
+    let mu v = components (eval (bind vars v env) m) in
+    let top = mu (of_pat vars) and low = mu arg in
+    if not (List.for_all natural top) then fail "the measure %s is not a whole number >= 0" (show_arg (Tuple (Array.of_list top)));
+    if List.length top <> List.length low then fail "the measure has another length";
+    if not (below low top) then
+      fail "the measure does not go down: %s is not below %s" (show_arg (Tuple (Array.of_list low))) (show_arg (Tuple (Array.of_list top)))
+
+let note m = if not (List.mem m !here) then here := m :: !here
+
+(* A call f(arg) that is not opened: it stops if a stopper for f holds at arg. *)
+let unopened id arg atom =
+  let k = atom_key atom in
+  let says = show_lin (of_atom atom) ^ " is not known to stop" in
+  if not (List.mem k !stopping) then
+    match List.find_opt (fun s -> s.fid = id) !stoppers with
+    | None -> note says
+    | Some s -> (
+      (* its conditions must be decided by the facts: a split here would let
+         the kernel open the call further, and look for a stopper again *)
+      let env = bind s.vars arg s.env in
+      match List.for_all (fun h -> truth (eval env h)) s.hyps with
+      | false | (exception (Undecided _ | Split _ | Stuck _)) -> note says
+      | true ->
+        ask (fun () ->
+            if s.self then descends arg;
+            stopping := k :: !stopping;
+            if not (truth (apply (force (eval env s.r)) (hooks.resolve atom))) then raise Impossible))
+
 let install () =
   hooks.active <- true;
   hooks.decide <- (fun c -> decide !now c);
@@ -243,9 +352,15 @@ let install () =
   hooks.resolve <- (fun a ->
     match List.assoc_opt (atom_key a) !now.subst with
     | Some l -> number l
-    | None -> Sym (Neu a))
+    | None -> Sym (Neu a));
+  hooks.call <- (fun id a -> if id = !self_id then ask (fun () -> descends a));
+  hooks.unopened <- unopened;
+  hooks.stops <- (fun a -> List.mem (atom_key a) !stopping)
 
-let uninstall () = hooks.active <- false; now := empty; stack := []
+let uninstall () =
+  hooks.active <- false; now := empty; stack := []; Eval.depth := 0;
+  hooks.call <- (fun _ _ -> ()); hooks.unopened <- (fun _ _ _ -> ()); hooks.stops <- (fun _ -> false);
+  stoppers := []; self_id := -1; induction := None; stopping := []; here := []
 
 (* ---- proving ---- *)
 
@@ -259,42 +374,70 @@ let rec all_cases f depth goal =
   else begin
     now := f;
     fuel := 1_000_000;
-    stack := [];
+    stack := []; Eval.depth := 0;
+    stopping := [];
+    here := [];
     let branch fs = List.fold_left (fun r f' -> match r, f' with Error _, _ -> r | Ok (), None -> r | Ok (), Some f' -> all_cases f' (depth + 1) goal) (Ok ()) fs in
+    let leaf () = partial := List.filter (fun m -> not (List.mem m !partial)) !here @ !partial; Ok () in
+    let rec answer = function
+      | Ask e -> answer e
+      | Impossible -> Ok ()
+      | Excluded a -> note (show_lin (of_atom a) ^ " is not known to stop"); leaf ()
+      | Undecided c -> branch [ assume f c true; assume f c false ]
+      | Split l -> (match floor_split f l with Some fs -> branch fs | None -> Error ("cannot split floor", f))
+      | Stuck m -> Error ("cannot decide " ^ m, f)
+      | Fail m -> Error (m, f)
+      | Stack_overflow -> Error ("the evaluation does not stop", f)
+      | e -> raise e
+    in
     match force (goal ()) with
-    | Bool true -> Ok ()
+    | Bool true -> leaf ()
     | v -> Error ("it is " ^ key v, f)
-    | exception Excluded -> Ok ()
-    | exception Undecided c -> branch [ assume f c true; assume f c false ]
-    | exception Split l -> (match floor_split f l with Some fs -> branch fs | None -> Error ("cannot split floor", f))
-    | exception Stuck m -> Error ("cannot decide " ^ m, f)
-    | exception Fail m -> Error (m, f)
-    | exception Stack_overflow -> Error ("the evaluation does not stop", f)
+    | exception e -> answer e
   end
 
+(* Ok with what is partial, [] when the proof is total. *)
 let run goal =
   install ();
   cases := 0;
+  partial := [];
   Fun.protect ~finally:uninstall (fun () ->
       match all_cases empty 0 goal with
-      | Ok () -> Ok ()
+      | Ok () -> Ok (List.rev !partial)
       | Error (m, f) -> Error (m ^ (if f.said = [] then "" else ", in the case " ^ String.concat ", " (List.rev f.said))))
 
-let rec strip t = match t with Loc (_, t) -> strip t | t -> t
+(* A step that uses a Theorem T as a fact: T(e), or if(c, T(e), true). *)
+let rec step_theorem s =
+  match strip s with
+  | App (Var f, _) -> Some f
+  | If (_, a, b) -> (match strip b with Lit (Bool true) -> step_theorem a | _ -> None)
+  | _ -> None
 
 (* The goal of a proof: if the conditions and the steps hold, so does the claim.
    [theorem] says which steps are Theorems that are accepted, and they are
-   facts. Other steps are proved first, under the same conditions. *)
-let prove (p : proof) env ~theorem =
+   facts; the proof itself is one, where its measure is smaller (rule 6). Other
+   steps are proved first, under the same conditions. For a Theorem R(f(x)) the
+   kernel computes f(x) itself, so that R cannot leave it uncomputed. *)
+let prove (p : proof) penv (self : clo) ~theorem ~stops =
   let vars = bind_names p.vars in
-  let env () = List.fold_left (fun e x -> Env.add x (hooks.resolve (AVar x)) e) env vars in
-  let under hyps c = List.fold_right (fun h b -> If (h, b, Lit (Bool true))) hyps c in
-  let used = List.filter (fun s -> match strip s with App (Var f, _) -> theorem f && not (List.mem f vars) | _ -> false) p.steps in
+  names := Env.fold (fun x v acc -> match v with Clo c | Susp { contents = Forced (Clo c) } -> (c.id, x) :: acc | _ -> acc) penv [];
+  let env () = List.fold_left (fun e x -> Env.add x (hooks.resolve (AVar x)) e) penv vars in
+  let own = stopper_of p penv self ~self:true in
+  let setup () =
+    stoppers := Option.to_list own @ List.filter (fun s -> s.tid <> self.id) stops;
+    self_id := self.id;
+    induction := Some (p.vars, Option.value p.measure ~default:(pat_term p.vars), penv)
+  in
+  let claim e = match own, strip p.claim with
+    | Some s, App (_, call) -> apply (force (eval e s.r)) (force (eval e call))
+    | _ -> eval e p.claim in
+  let under conds k () = setup (); let e = env () in if List.for_all (fun h -> truth (eval e h)) conds then k e else Bool true in
+  let used = List.filter (fun s -> match step_theorem s with Some f -> theorem f && not (List.mem f vars) | None -> false) p.steps in
   let others = List.filter (fun s -> not (List.memq s used)) p.steps in
-  let rec go done_ = function
-    | [] -> run (fun () -> eval (env ()) (under (p.hyps @ used @ others) p.claim))
-    | s :: rest -> (match run (fun () -> eval (env ()) (under (p.hyps @ used @ done_) s)) with
-      | Ok () -> go (done_ @ [ s ]) rest
+  let rec go done_ notes = function
+    | [] -> Result.map (fun n -> List.sort_uniq compare (notes @ n)) (run (under (p.hyps @ used @ others) claim))
+    | s :: rest -> (match run (under (p.hyps @ used @ done_) (fun e -> eval e s)) with
+      | Ok n -> go (done_ @ [ s ]) (notes @ n) rest
       | Error m -> Error ("a step is not proved: " ^ m))
   in
-  go [] others
+  go [] [] others

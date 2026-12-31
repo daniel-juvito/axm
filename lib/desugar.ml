@@ -77,12 +77,12 @@ let rec term ctx e =
       let pat = pattern p in
       List.iter (fun x -> if List.mem x !seen then fail_at p.pos "`%s` is bound twice in one let" x; seen := x :: !seen) (E.bind_names pat);
       let name = match p.node with Name x -> x | _ -> "" in
-      (pat, match v.node with Proof (g, c, s, a) -> proof ctx name v.pos g c s a | _ -> term ctx v)
+      (pat, match v.node with Proof (g, c, s, m, a) -> proof ctx name v.pos g c s m a | _ -> term ctx v)
     in
     let bs = List.map bind entries in
     E.Let (bs, term ctx body)
   | Claim (cs, body) -> List.fold_right (fun c b -> E.Claim (loc ctx (where c.pos) (t c), b)) cs (t body)
-  | Proof (g, c, s, a) -> proof ctx "" e.pos g c s a
+  | Proof (g, c, s, m, a) -> proof ctx "" e.pos g c s m a
   | If (c, a, b) -> loc ctx at (E.If (t c, t a, t b))
   | Get (m, k) -> loc ctx (at) (E.App (t m, t k))
   | Defer e -> E.Delay (t e)
@@ -112,7 +112,7 @@ let rec term ctx e =
 and arg ctx = function [] -> E.Tup [] | [ a ] -> term ctx a | args -> E.Tup (List.map (term ctx) args)
 
 (* proof((x: T, p), claim, steps): the variables, their types and conditions. *)
-and proof ctx name pos given claim steps assumed =
+and proof ctx name pos given claim steps measure assumed =
   let vars = ref [] and hyps = ref [] in
   List.iter
     (fun g ->
@@ -130,7 +130,8 @@ and proof ctx name pos given claim steps assumed =
   let vars = match !vars with [ x ] -> E.PVar x | xs -> E.PTuple (List.map (fun x -> E.PVar x) xs) in
   E.Proof
     { name = (if name = "" then "proof at " ^ where pos else name); where = where pos; vars; hyps = !hyps;
-      claim = loc ctx (where claim.pos) (term ctx claim); steps = List.map (fun s -> loc ctx (where s.pos) (term ctx s)) steps; assumed }
+      claim = loc ctx (where claim.pos) (term ctx claim); steps = List.map (fun s -> loc ctx (where s.pos) (term ctx s)) steps;
+      measure = Option.map (term ctx) measure; assumed }
 
 (* ---- files ---- *)
 

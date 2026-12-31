@@ -1,11 +1,13 @@
--- The 2-adic valuation, and three laws about it that the kernel checks.
+-- The 2-adic valuation, and laws about it that the kernel checks. v2_stops says
+-- that v2 stops on every natural number (rule 6), so the other proofs are total.
 -- axm check examples/valuation.axm
 let(
   v2: fn(n, if(and(n ≠ 0, mod(n, 2) = 0), v2(div(n, 2)) + 1, 0)),
 
+  v2_stops: proof(n: Natural, Natural(v2(n))),
   v2_odd: proof((m: Natural, mod(m, 2) = 1), v2(m) = 0),
   v2_double: proof((m: Natural, m ≠ 0), v2(2 * m) = (v2(m) + 1)),
   v2_quad: proof((m: Natural, m ≠ 0), v2(4 * m) = (v2(m) + 2),
                (v2_double(2 * m), v2_double(m))),
 
-  export(v2, v2_odd, v2_double, v2_quad))
+  export(v2, v2_stops, v2_odd, v2_double, v2_quad))

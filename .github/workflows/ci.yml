@@ -34,7 +34,7 @@ jobs:
         run: |
           for f in examples/*.axm; do
             echo "== $f"
-            ./_build/default/bin/main.exe check "$f"
+            ./_build/default/bin/main.exe check --strict "$f"
           done
       - name: Trusted lines
         run: wc -l lib/eval.ml lib/kernel.ml

@@ -3,6 +3,25 @@ let(
   v2: fn(n, if(and(n ≠ 0, mod(n, 2) = 0), v2(div(n, 2)) + 1, 0)),
   pow2: fn(k, if(k = 0, 1, 2 * pow2(k - 1))),
   odd_part: fn(x, if(and(x ≠ 0, mod(x, 2) = 0), odd_part(div(x, 2)), x)),
+  ack: fn((m, n), if(m = 0, n + 1, if(n = 0, ack(m - 1, 1), ack(m - 1, ack(m, n - 1))))),
+  up: fn(n, if(n < 10, up(n + 1), n)),
+  gcd: fn((a, b), if(a = b, a, if(a < b, gcd(a, b - a), gcd(a - b, b)))),
+  even: fn(n, if(n = 0, true, odd(n - 1))),
+  odd: fn(n, if(n = 0, false, even(n - 1))),
+  Positive: fn(x, and(Natural(x), x > 0)),
+
+  -- rule 6: calls that stop, with the variables as the measure ...
+  v2_stops: proof(n: Natural, Natural(v2(n))),
+  pow2_stops: proof(k: Natural, Positive(pow2(k))),
+  odd_part_stops: proof(x: Natural, Natural(odd_part(x))),
+  even_stops: proof(n: Natural, Bool(even(n))),
+  -- ... lexicographic: the inner call goes down in n, the outer one in m
+  ack_stops: proof((m: Natural, n: Natural), Natural(ack(m, n))),
+  -- ... or a measure that is written
+  up_stops: proof(n: Natural, Natural(up(n)), (), if(n < 10, 10 - n, 0)),
+  gcd_stops: proof((a: Positive, b: Positive), Positive(gcd(a, b)), (), a + b),
+  -- induction: the proof uses itself where k is smaller
+  v2_pow2: proof(k: Natural, v2(pow2(k)) = k, if(k ≠ 0, v2_pow2(k - 1), true)),
 
   v2_odd: proof((m: Natural, mod(m, 2) = 1), v2(m) = 0),
   v2_double: proof((m: Natural, m ≠ 0), v2(2 * m) = (v2(m) + 1)),

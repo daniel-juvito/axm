@@ -66,7 +66,7 @@ The trusted operations of [AXIOMS.md](AXIOMS.md) come with it: arithmetic on num
 | `import("m": M(f, g), body)` | `let(M: (the file m), f: at(M, 0)("f"), g: at(M, 0)("g"), body)`; the loader reads the file before it runs (D14) | parser, loader |
 | `export(x, y)` | a Theory: the pair `(map("x": x, "y": y), [the Theorems of the file])` | parser |
 | `claim(c, body)` | `body` when it runs; `axm check` asks the kernel to accept `c` | evaluator, kernel |
-| `proof(given, c, steps)` | a Theorem; when it runs, `fn(vars, if(T(x), if(p, c, true), true))` (D18); only the kernel says it is proved | evaluator, kernel |
+| `proof(given, c, steps)`, `proof(given, c, steps, measure)` | a Theorem; when it runs, `fn(vars, if(T(x), if(p, c, true), true))` (D18); only the kernel says it is proved; the measure is for induction (rule 6) | evaluator, kernel |
 | `assumption(given, c)` | the same, marked as assumed | the same |
 | Group, Monoid, Ring, ... | definitions in a library, not axioms; not on main yet (branch `v0`) | - |
 
@@ -76,30 +76,34 @@ The trusted operations of [AXIOMS.md](AXIOMS.md) come with it: arithmetic on num
 
 ## 4. The kernel
 
-`axm check FILE` evaluates the file and gives every `proof` and `claim` in it to the kernel ([`lib/kernel.ml`](lib/kernel.ml)). The kernel evaluates the claim with the variables as unknowns, with the evaluator of section 2 and nothing else. A number is then a linear form over unknowns. When a question is not decided by what is known, the kernel splits the case in two, adds the answer to each as a fact, and evaluates again. The proof is accepted when every case gives `true`. These are its seven rules:
+`axm check [--strict] FILE` evaluates the file and gives every `proof` and `claim` in it to the kernel ([`lib/kernel.ml`](lib/kernel.ml)). The kernel evaluates the claim with the variables as unknowns, with the evaluator of section 2 and nothing else. A number is then a linear form over unknowns. When a question is not decided by what is known, the kernel splits the case in two, adds the answer to each as a fact, and evaluates again. The proof is accepted when every case gives `true`. These are its seven rules:
 
 1. **Open definitions**: names, `fn` applied to an argument, `at` and patterns, `defer`. This is the evaluator itself.
 2. **Split cases** on a Bool that is not decided; in each case the answer is a fact.
 3. **Arithmetic** of the ordered field of numbers, with `floor(k + y) = k + floor(y)` for a whole number `k`, and a whole number `x` is `c q + r` with `0 ≤ r < c` (so `mod(n, 8) = 5` becomes `n = 8 q + 5`).
 4. **Rewrite** with an equation that is a fact.
 5. **Use a Theorem** in the steps as a fact, when the kernel has accepted it.
-6. **Induction**: not yet.
+6. **Induction, and calls that stop.** A proof may use itself in its steps, as `T(e)` or `if(c, T(e), true)`, where its **measure** at `e` is below its measure at its variables. A call that is not opened (below) stops when a **stop Theorem** says so, and then nothing else is needed.
+   - The measure is a whole number ≥ 0, or a tuple of them compared lexicographically: `(a, b) < (c, d)` when `a < c`, or `a = c` and `b < d`. It is the variables, in the order of `given`, or the fourth part of `proof`, as in `proof(n: Natural, Natural(up(n)), (), if(n < 10, 10 - n, 0))`. Where the proof uses itself, the kernel proves that the measure is whole and ≥ 0 and that it goes down.
+   - A stop Theorem is a proof whose claim is `R(f(x))`, with `x` its variables: `v2_stops: proof(n: Natural, Natural(v2(n)))`. It says that for every `x` of its `given`, `f(x)` stops and `R` holds of its value. The kernel computes `f(x)` itself and then `R`, so an `R` that does not look at its argument proves nothing.
+   - The kernel uses the stop Theorems of the file for every call `f(e)` that it does not open, when the facts decide that the `given` holds at `e`; then `R(f(e))` is a fact. While a stop Theorem is proved, it is used in the same way where its measure goes down: this is how `v2_stops` proves itself.
+   - Theorems never use each other in a circle: a stop Theorem is used only once it is proved without the ones that use it, and `axm check` finds that order.
 7. **Axioms** only from AXIOMS.md. An `assumption` is marked, and never proved; a proof that uses one is "proved, from assumptions".
 
 A step that is not a Theorem is proved first, under the same conditions, and is then a fact. The order of the proofs in a file does not matter.
 
 **A call inside a call of the same function** whose way the facts do not decide is not opened: its value stays unknown, as in `v2(3 q + 2)`. That is how the kernel stops opening a recursive definition forever.
 
-**What a proof says.** The kernel does not prove that a call stops, and it takes an unknown call that is used in arithmetic to be a number. So a proof says: for every value of the variables where the claim gives a value, that value is `true`. Where a call does not stop, the claim says nothing. Proving that calls stop needs rule 6.
+**What a proof says.** Every case that the kernel accepts is an evaluation that ends, for every value in the case, except at the calls that it does not open. So a proof is **total** when every such call stops by rule 6: for every value of the variables where `given` is true, the claim gives `true`. `axm check` then says `proved`. When some call is not known to stop, the proof is **partial**: it says only that where the claim gives a value, that value is `true`, and the kernel may have taken such a call to be a number. `axm check` says `partial` and names the call; with `--strict`, a partial proof fails. Calls nested more than 10,000 deep are an error in the kernel, so a call that does not stop on a known value is found and rejected, not taken as unknown.
 
 ## 5. What is trusted
 
 | Part | File | Trusted | Lines |
 |---|---|---|---|
-| the evaluator and the trusted operations | `lib/eval.ml` | yes | ±400 |
-| the kernel | `lib/kernel.ml` | yes | ±300 |
+| the evaluator and the trusted operations | `lib/eval.ml` | yes | ±425 |
+| the kernel | `lib/kernel.ml` | yes | ±445 |
 | lexer, parser, desugaring | `lib/lexer.ml`, `lib/parser.ml`, `lib/desugar.ml` | no: the kernel reads the core terms, not the text | ±500 |
-| loader, host of effects, showing values, `axm check` | `lib/run.ml`, `lib/check.ml`, `bin/main.ml` | no | ±220 |
+| loader, host of effects, showing values, `axm check` | `lib/run.ml`, `lib/check.ml`, `bin/main.ml` | no, but `lib/check.ml` decides the order in which Theorems use each other (no circles), and that is trusted | ±260 |
 | the prelude, the derived definitions | `lib/prelude.axm`, `lib/derived/` | no: axm, opened by the kernel | - |
 
 Besides these, AXIOMS.md, zarith and the OCaml compiler are trusted. The kernel cannot check itself; what can be done is to keep this list short and easy to read. When axm is built in axm, the parser and the desugaring can move into axm, and the laws of the fast forms can be proved; the kernel will still be run by something that is trusted.

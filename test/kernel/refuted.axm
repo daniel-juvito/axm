@@ -17,4 +17,17 @@ let(
   itself: proof(n: Natural, n = n, itself(n)),
   uses_bad: proof((m: Natural, m ≠ 0), v2(2 * m) = v2(m), bad_double(m)),
   no_type: proof(x: Number, (x + 0) = (x + 1)),
+  -- rule 6: none of these may be accepted
+  w: fn(n, if(n = 0, 0, w(div(n, 2) + 1))),
+  w_stops: proof(n: Natural, Natural(w(n))),  -- w(1) does not stop
+  h: fn(x, if(x < 1, 0, h(x / 2))),
+  h_stops: proof((x: Number, x > 0), Number(h(x))),  -- a measure that is not whole
+  h_stops2: proof((x: Number, x > 0), Number(h(x)), (), 2 * x),
+  up: fn(n, if(n < 10, up(n + 1), n)),
+  up_default: proof(n: Natural, Natural(up(n))),  -- n goes up, not down
+  later: fn(n, defer(later(n))),
+  lazy_stops: proof(n: Natural, fn(y, true)(later(n))),  -- R does not look at its value
+  liar: proof(n: Natural, n = 7, liar(n)),  -- itself, at the same n
+  liar2: proof(n: Natural, n = 7, if(n ≠ 0, liar2(n + 1), true)),
+  v2_even_stops: proof((n: Natural, mod(n, 2) = 0), Natural(v2(n))),  -- v2(q) with q odd is not covered
   claim((1 + 1) = 3, 0))

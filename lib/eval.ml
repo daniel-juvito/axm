@@ -31,6 +31,7 @@ and proof = {
   hyps : term list;  (* types of the variables, then the conditions *)
   claim : term;
   steps : term list;
+  measure : term option;  (* for induction (CORE.md, rule 6); the variables when None *)
   assumed : bool;
 }
 
@@ -62,7 +63,9 @@ exception Fail of string
 exception Undecided of cond
 exception Split of lin  (* floor of this form, by cases of the remainder *)
 exception Stuck of string
-exception Excluded  (* an unknown result of a call has the wrong kind *)
+exception Excluded of atom  (* an unknown result of a call has the wrong kind *)
+exception Impossible  (* the facts of this case contradict a Theorem: no value is in it *)
+exception Ask of exn  (* a question of the kernel that no call may turn into an unknown *)
 
 let last = ref ""  (* the place of the term evaluated last *)
 let fail fmt = Printf.ksprintf (fun s -> raise (Fail (if !last = "" then s else !last ^ ": " ^ s))) fmt
@@ -104,6 +107,9 @@ type hooks = {
   mutable norm : lin -> lin;
   mutable floor : lin -> value;
   mutable resolve : atom -> value;
+  mutable call : int -> value -> unit;  (* a function is called with this argument *)
+  mutable unopened : int -> value -> atom -> unit;  (* a call stays unknown *)
+  mutable stops : atom -> bool;  (* an unknown call is known to stop *)
   mutable on_proof : proof -> env -> clo -> unit;
   mutable on_claim : term -> env -> unit;
   mutable loader : string -> value;
@@ -115,15 +121,24 @@ let hooks = {
   norm = (fun l -> l);
   floor = (fun _ -> raise (Stuck "floor"));
   resolve = (fun a -> Sym (Neu a));
+  call = (fun _ _ -> ());
+  unopened = (fun _ _ _ -> ());
+  stops = (fun _ -> false);
   on_proof = (fun _ _ _ -> ());
   on_claim = (fun _ _ -> ());
   loader = (fun p -> raise (Fail ("cannot import " ^ p)));
 }
 
 let fuel = ref 0
-let stack : int list ref = ref []
+let stack : int list ref = ref []  (* the functions that are called, the last first *)
+let depth = ref 0  (* how deep calls and forcing are nested in the kernel *)
+let max_depth = 10_000
 let ids = ref 0
 let fresh () = incr ids; !ids
+
+(* A call that stays unknown has the wrong kind here. If it is known to stop,
+   this is an error; if not, the case says nothing (a partial proof). *)
+let excluded a msg = if hooks.stops a then fail "%s" msg else raise (Excluded a)
 
 (* ---- forcing ---- *)
 
@@ -134,10 +149,12 @@ let rec force v =
     | Forced v -> force v
     | Forcing -> fail "a value needs itself: it is circular"
     | Delayed (env, t) as d ->
+      if hooks.active && !depth >= max_depth then fail "the values are nested too deep: an evaluation that may not stop";
       r := Forcing;
+      incr depth;
       (match force (eval env t) with
-       | v -> r := Forced v; v
-       | exception e -> r := d; raise e))
+       | v -> decr depth; r := Forced v; v
+       | exception e -> decr depth; r := d; raise e))
   | v -> v
 
 (* ---- the kinds of values ---- *)
@@ -157,7 +174,7 @@ and to_lin v =
   | Num q -> const q
   | Sym (Lin l) -> l
   | Sym (Neu (ACall _ as a)) -> (
-    match hooks.decide (Kind ("Number", a)) with Some false -> raise Excluded | _ -> of_atom a)
+    match hooks.decide (Kind ("Number", a)) with Some false -> excluded a "expected a number" | _ -> of_atom a)
   | Sym (Neu a) -> if kind "Number" (Sym (Neu a)) then of_atom a else fail "expected a number"
   | _ -> fail "expected a number"
 
@@ -167,7 +184,7 @@ and truth v =
   match force v with
   | Bool b -> b
   | Sym (Neu a) as s ->
-    if not (kind "Bool" s) then (match a with ACall _ -> raise Excluded | _ -> fail "if needs a Bool");
+    if not (kind "Bool" s) then (match a with ACall _ -> excluded a "if needs a Bool" | _ -> fail "if needs a Bool");
     (match hooks.decide (Truth a) with Some b -> b | None -> raise (Undecided (Truth a)))
   | _ -> fail "if needs a Bool"
 
@@ -366,16 +383,24 @@ and apply f a =
   | Clo c when hooks.active ->
     decr fuel;
     if !fuel < 0 then raise (Stuck "too many steps");
+    hooks.call c.id a;
     let env = bind c.pat a c.env in
+    if !depth >= max_depth then fail "the calls are nested too deep: an evaluation that may not stop";
     let again = List.mem c.id !stack in
     stack := c.id :: !stack;
-    let pop () = stack := List.tl !stack in
+    incr depth;
+    let pop () = stack := List.tl !stack; decr depth in
     (match eval env c.body with
      | v -> pop (); v
      | exception ((Undecided _ | Split _ | Stuck _) as e) when again ->
        pop ();
        (* a call inside itself whose way is not decided: its value stays unknown *)
-       (match key a with k -> hooks.resolve (ACall (c.id, a, Printf.sprintf "fn#%d%s" c.id k)) | exception _ -> raise e)
+       (match key a with
+        | k ->
+          let atom = ACall (c.id, a, Printf.sprintf "fn#%d%s" c.id k) in
+          hooks.unopened c.id a atom;
+          hooks.resolve atom
+        | exception _ -> raise e)
      | exception e -> pop (); raise e)
   | Clo c -> eval (bind c.pat a c.env) c.body
   | Prim (_, p) -> p a

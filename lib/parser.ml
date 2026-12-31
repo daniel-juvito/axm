@@ -37,10 +37,11 @@ let form pos name args =
     let r = List.rev args in
     Some (mk (Claim (List.rev (List.tl r), List.hd r)))
   | "claim", _ -> wrong pos "claim" "claims and then a body, as in claim(x = 1, x)"
-  | "proof", [ g; c ] -> Some (mk (Proof (g, c, [], false)))
-  | "proof", [ g; c; steps ] -> Some (mk (Proof (g, c, several steps, false)))
-  | "proof", _ -> wrong pos "proof" "an assumption, a claim and steps, as in proof(x: Natural, x + 0 = x)"
-  | "assumption", [ g; c ] -> Some (mk (Proof (g, c, [], true)))
+  | "proof", [ g; c ] -> Some (mk (Proof (g, c, [], None, false)))
+  | "proof", [ g; c; steps ] -> Some (mk (Proof (g, c, several steps, None, false)))
+  | "proof", [ g; c; steps; m ] -> Some (mk (Proof (g, c, several steps, Some m, false)))
+  | "proof", _ -> wrong pos "proof" "an assumption, a claim, steps and a measure, as in proof(x: Natural, x + 0 = x)"
+  | "assumption", [ g; c ] -> Some (mk (Proof (g, c, [], None, true)))
   | "assumption", _ -> wrong pos "assumption" "an assumption and a claim, and no steps"
   | "map", _ ->
     let entry (pairs, default) e =

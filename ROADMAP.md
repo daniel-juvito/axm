@@ -2,13 +2,14 @@
 
 ## Core v1 (December 2026)
 
-Main is now the small core of [CORE.md](CORE.md): `fn`, tuples and `defer`, the atoms of [AXIOMS.md](AXIOMS.md), and a kernel of about 300 lines that checks proofs by evaluating them on unknowns. The trusted OCaml is about 700 lines; before, all 19,500 lines were. The old implementation, with everything below, is on the branch `v0`.
+Main is now the small core of [CORE.md](CORE.md): `fn`, tuples and `defer`, the atoms of [AXIOMS.md](AXIOMS.md), and a kernel of about 450 lines that checks proofs by evaluating them on unknowns. The trusted OCaml is about 870 lines; before, all 19,500 lines were. The old implementation, with everything below, is on the branch `v0`.
 
 - [x] Evaluator, trusted operations, and the prelude in axm
 - [x] Derived Number, Char, Bool and maps (`lib/derived/`), compared with the fast forms in CI
-- [x] Kernel rules 1 to 5 and 7 (CORE.md section 4)
+- [x] Kernel rules 1 to 7 (CORE.md section 4)
 - [x] Laws about the 2-adic valuation, checked by the kernel (`examples/valuation.axm`)
-- [ ] Kernel rule 6: induction, and with it proofs that calls stop
+- [x] Kernel rule 6: induction on a whole measure ≥ 0 or a lexicographic tuple, and stop Theorems `R(f(x))`, so that proofs are total
+- [ ] Rule 6 for lists and other data: induction on the `given` (a list can be infinite, since it is lazy)
 - [ ] Port the libraries of `v0` (structures, quotients, real numbers, sin, π) onto the core
 - [ ] The REPL
 - [ ] axm built in axm: the parser and the desugaring in axm, and proofs of the laws of the fast forms
