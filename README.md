@@ -75,11 +75,15 @@ CI runs the build, the tests and the examples on every pull request and on every
 
 | File | Contents |
 |---|---|
-| `SPEC.md` | The language, in 18 sections |
+| `CORE.md` | The rules of the language, on one page |
+| `SPEC.md` | The language in full, sections 1 to 8 and 11 to 14 |
+| `CHECKER.md` | What `axm check` answers, what needs a proof, and proofs (sections 9 and 10, and parts of 6, 8 and 12) |
+| `LIBRARY.md` | Structures, laws, categories, and functions written in axm (sections 15 and 16, and parts of 12 and 13) |
+| `RATIONALE.md` | Why axm is the way it is (section 17 and the origin) |
 | `SPEC-v0.md` | The original spec, unchanged |
 | `GRAMMAR.md` | The grammar the parser accepts, with decisions marked |
 | `SPEC-ISSUES.md` | Contradictions in the spec, the decisions made, and what is still open |
-| `ROADMAP.md` | The five stages and their status |
+| `ROADMAP.md` | The five stages and their status, with section 18 of the spec |
 
 ## Code
 

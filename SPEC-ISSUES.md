@@ -1,6 +1,6 @@
 # Contradictions in SPEC.md
 
-Places where the spec disagrees with itself. `SPEC-v0.md` is the original text; `SPEC.md` contains the decisions made since. Numbers never change, so they can be cited.
+Places where the spec disagrees with itself. `SPEC-v0.md` is the original text; `SPEC.md` contains the decisions made since, with the files that its sections moved to (`CORE.md`, `CHECKER.md`, `LIBRARY.md`, `RATIONALE.md` and the end of `ROADMAP.md`). Numbers never change, so they can be cited.
 
 "Now" is what the interpreter does until a decision is made; it is not a claim that this is the right reading.
 
