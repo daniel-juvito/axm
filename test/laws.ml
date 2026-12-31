@@ -100,6 +100,23 @@ let law : 'f. 'f Subtype.world -> 'f -> 'f -> unit =
    );
   time := !time +. (Sys.time () -. start)
 
+(* ---- refuted laws ---- *)
+
+(* Every law for which the prover finds a counterexample is false, so the kernel
+   must not accept it. Each of them is a test that the kernel says no. *)
+let refuted_laws = ref 0 and accepted = ref 0 and refuted_time = ref 0.
+
+let refuted : 'f. 'f Subtype.world -> 'f -> 'f -> Value.t -> unit =
+  fun w a b v ->
+  let start = Sys.time () in
+  incr refuted_laws;
+  (match Proven.check w a b with
+   | Ok () ->
+     incr accepted;
+     wrong := Printf.sprintf "the kernel accepts a law that the prover refuted with %s, in:\n%s" (Structure.describe v) !Trial.source :: !wrong
+   | Error _ | exception Stack_overflow -> ());
+  refuted_time := !refuted_time +. (Sys.time () -. start)
+
 (* One test asks about a million small types in the same program. *)
 let per_program = 1_000
 let program = ref "" and asked = ref 0
@@ -124,12 +141,12 @@ let start () =
       t.law w a b;
       if not !Trial.again && is_early () then law w a b
     in
-    Subtype.trial := Some { t with theorem; about_types; law }
+    Subtype.trial := Some { t with theorem; about_types; law; refuted }
 
 let report suite =
   let missing = Hashtbl.fold (fun k n l -> (n, k) :: l) not_shown [] |> List.sort (Fun.flip compare) in
   let count = List.fold_left (fun a (n, _) -> a + n) 0 missing in
-  if !shown + count > 0 then
-    Printf.printf "%s: %d laws checked by the kernel in %.1f s, %d not yet%s; %d changed laws, %d of them still true\n" suite !shown !time count
+  if !shown + count + !refuted_laws > 0 then
+    Printf.printf "%s: %d laws checked by the kernel in %.1f s, %d not yet%s; %d changed laws, %d of them still true; %d refuted laws in %.1f s, %d accepted\n" suite !shown !time count
       (if missing = [] then "" else ": " ^ String.concat ", " (List.map (fun (n, k) -> Printf.sprintf "%d %s" n k) missing))
-      !changed !still_true
+      !changed !still_true !refuted_laws !refuted_time !accepted
