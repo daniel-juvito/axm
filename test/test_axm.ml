@@ -75,19 +75,23 @@ let () =
    | s -> fail "differential" "these cases differ: %s" s
    | exception Eval.Fail m -> fail "differential" "%s" m);
   (* the kernel *)
+  (* [want]: `Proved (total), `Partial, or `Refuted (not proved) *)
   let kernel file want =
     List.iter
       (fun (name, _, s) ->
         incr count;
+        let want = if want = `Partial && String.length name > 6 && String.sub name 0 6 = "total_" then `Proved else want in
         match s, want with
-        | Check.Not_proved m, true -> fail file "%s is not proved: %s" name m
-        | (Check.Proved | Check.Assumed | Check.Uses_assumption), false -> fail file "%s is proved, but it must not be" name
-        | _ -> ())
+        | (Check.Proved | Check.Assumed | Check.Uses_assumption), `Proved | Check.Partial _, `Partial | Check.Not_proved _, `Refuted -> ()
+        | Check.Not_proved m, _ -> fail file "%s is not proved: %s" name m
+        | Check.Partial m, _ -> fail file "%s is partial: %s" name m
+        | _, _ -> fail file "%s is proved, but it must not be" name)
       (Check.results file)
   in
-  kernel "kernel/proved.axm" true;
-  kernel "kernel/refuted.axm" false;
-  (* every example runs, and its proofs pass *)
+  kernel "kernel/proved.axm" `Proved;
+  kernel "kernel/partial.axm" `Partial;
+  kernel "kernel/refuted.axm" `Refuted;
+  (* every example runs, and its proofs pass, and are total *)
   let dir = "../examples" in
   Array.iter
     (fun f ->
@@ -95,7 +99,7 @@ let () =
         incr count;
         let path = Filename.concat dir f in
         match Check.results path with
-        | rs -> List.iter (fun (n, _, s) -> match s with Check.Not_proved m -> fail path "%s: %s" n m | _ -> ()) rs
+        | rs -> List.iter (fun (n, _, s) -> match s with Check.Not_proved m | Check.Partial m -> fail path "%s: %s" n m | _ -> ()) rs
         | exception Eval.Fail m -> fail path "%s" m
         | exception Syntax.Error (pos, m) -> fail path "%s" (Syntax.error_message pos m)
       end)

@@ -109,7 +109,7 @@ set      = "set" "(" [ args ] ")" ;           (* same as { ... } *)
 - `fn(...)` is always a function and `map(...)` is always data. **[D11]**
 - In `let((p, v), (q, w), body)` all names see each other, in any order. If no value uses its own name or a later one, it is read as `fn(p, fn(q, body)(w))(v)`. **[D13]**
 - `claim(c, d, body)` rejects the program unless `c` and `d` are true, and is `body` otherwise. **[D13]**
-- `proof(given, claim, steps)` has in `given` variables `x: T` or `(x, y): T` and conditions, in brackets if there is more than one thing, and in `steps` none, one, or several in brackets. The variables are bound in the conditions, the claim and the steps, and not in a type. The condition `p` before a claim `q` means `if(p, q, true)`. **[D18]**
+- `proof(given, claim, steps)` has in `given` variables `x: T` or `(x, y): T` and conditions, in brackets if there is more than one thing, and in `steps` none, one, or several in brackets. The variables are bound in the conditions, the claim and the steps, and not in a type. The condition `p` before a claim `q` means `if(p, q, true)`. A fourth part, `proof(given, claim, steps, measure)`, is the measure for induction (CORE.md, rule 6). **[D18]**
 - `{a, b}` and `set(a, b)` are the same form.
 - `and` and `or` are not forms. They are ordinary values whose evaluation stops early (section 2 of `SPEC.md`), so the parser does not know about them.
 - `export(x, y)` gives a Theory, with the names `x` and `y` as texts. It takes only names, each once. **[D17]**

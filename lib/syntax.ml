@@ -31,7 +31,7 @@ and node =
   | Fn of e * e  (* the pattern is checked by Desugar *)
   | Let of e list * e
   | Claim of e list * e
-  | Proof of e * e * e list * bool  (* given, claim, steps, assumed *)
+  | Proof of e * e * e list * e option * bool  (* given, claim, steps, measure, assumed *)
   | If of e * e * e
   | Get of e * e
   | Defer of e
