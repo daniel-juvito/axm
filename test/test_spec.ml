@@ -1,4 +1,4 @@
-(* The examples of SPEC.md.
+(* The examples of the spec: SPEC.md and the files split from it.
 
    [holds] and [rejects] take text copied from the spec; a check makes sure
    the text really occurs there, ignoring spacing and comments. An example
@@ -18,10 +18,16 @@ let squeeze s =
   let s = String.concat "" (List.map line (String.split_on_char '\n' s)) in
   String.concat "" (String.split_on_char ' ' s)
 
-let spec = squeeze (Result.get_ok (Axm.Interp.read_file "../SPEC.md"))
+(* The spec is SPEC.md and the files that its sections moved to. *)
+let spec_files = [ "../CORE.md"; "../SPEC.md"; "../CHECKER.md"; "../LIBRARY.md"; "../RATIONALE.md"; "../ROADMAP.md" ]
+
+let spec_text =
+  String.concat "\n" (List.map (fun f -> Result.get_ok (Axm.Interp.read_file f)) spec_files)
+
+let spec = squeeze spec_text
 
 let quoted src =
-  check ("quoted from SPEC.md: " ^ src) (contains spec (squeeze src)) (fun () ->
+  check ("quoted from the spec: " ^ src) (contains spec (squeeze src)) (fun () ->
       "this text is not in the spec")
 
 (* In the spec, a = b on a line of its own says that both are equal. A program
@@ -86,11 +92,11 @@ let split_on sep s =
 
 (* The code block of the spec that starts with this line, and the path in it. *)
 let block first =
-  let text = Result.get_ok (Axm.Interp.read_file "../SPEC.md") in
+  let text = spec_text in
   let blocks = List.filteri (fun i _ -> i mod 2 = 1) (split_on "```" text) in
   match List.find_opt (fun b -> String.starts_with ~prefix:("\n" ^ first) b) blocks with
   | Some b -> b
-  | None -> check ("a block in SPEC.md: " ^ first) false (fun () -> "it is not there"); ""
+  | None -> check ("a block in the spec: " ^ first) false (fun () -> "it is not there"); ""
 
 (* The files of section 14, as they are written there. *)
 let files () =

@@ -2,5 +2,10 @@
  (names test_spec test_interp test_check)
  (libraries axm unix)
  (deps
+  ../CORE.md
   ../SPEC.md
+  ../CHECKER.md
+  ../LIBRARY.md
+  ../RATIONALE.md
+  ../ROADMAP.md
   (source_tree ../examples)))

@@ -1,6 +1,6 @@
 # Roadmap
 
-The five stages come from section 18 of `SPEC.md`. Time estimates and deliverables are there; this file tracks progress.
+The five stages come from section 18 of the spec, which is at the end of this file with its time estimates and deliverables. The parts above it track progress.
 
 ## Stage 1 — Core Interpreter (done)
 
@@ -144,3 +144,125 @@ The programs live in `examples/`, and CI runs them, so that they keep working.
 
 - [x] CI that runs `dune test` and every program in `examples/`
 - [ ] Once the pieces above exist, `examples/` becomes material for the documentation: small programs, one for each feature, still run by CI
+
+---
+
+## 18. Implementation Roadmap
+
+### Stage 1 — Core Interpreter
+*~3-6 months, one developer. Delivers a working, usable language.*
+
+**Scope:**
+- Calling convention `x(op, args...)` as foldl
+- Infix `a op b`, and `a op b op c` for associative operators, relations, right actions, folds from the right and `×`
+- Variadic monoid operators with built-in identity
+- Immutable bindings, topological evaluation order
+- Maps as the one data structure
+- Pattern matching via `get` with `_` wildcard
+- Composition `.` and `..`
+- Recursion via `fix` and `defer`
+- Effect monoid — `ok`, `err`, `deferred`
+- Basic I/O via named deferred effects
+- Module system — `export`, Theory, `import`, `open`
+- REPL and file execution
+
+**Not included:** type checking, proof verification
+
+**Deliverable:** an interpreter in Haskell, OCaml, or Rust. Prototype axm programs run correctly.
+
+---
+
+### Stage 2 — Type Checker
+*~6-12 months. Delivers compile-time safety.*
+
+**Scope:**
+- Basic type inference — resolve types of expressions
+- The content of a deferred `Effect(a)`
+- Monoid operator domain checking
+- Arity checking for calls, composed or not
+- Overloading dispatch by domain type
+- `String < List(Any)`, `Integer < Number` subtyping
+- `get` domain proof — simple cases (literal keys)
+- Module interface checking
+- Tagged union dispatch — `ok`, `err`, `deferred`
+- Type error messages
+
+**Not included:** dependent types, proof verification, algebraic structure checking
+
+**Deliverable:** type-safe axm programs. Common errors caught at compile time.
+
+---
+
+### Stage 3 — Dependent Types
+*~1-2 years. Delivers a serious type system.*
+
+**Scope:**
+- Types that depend on values — `Vec(n)`, `Matrix(n,m)`
+- `get` requires compile-time domain proof
+- `/`, `div`, `mod`, `head`, `tail` — proof that the divisor is not zero, that the list is not empty
+- Type-level computation
+- Termination checking for `fix` — structural recursion
+- Refinement types — `inter(Number, Positive)`
+
+**Not included:** full proof verification, algebraic structure checking
+
+**Deliverable:** dependent types catch entire classes of runtime errors. Programs carry compile-time correctness guarantees.
+
+---
+
+### Stage 4 — Proof Checker
+*~2-5 years. Delivers a proof assistant.*
+
+**Scope:**
+- `proof(x: T, law(x))` — finite types, polynomials, and linear arithmetic
+- `op(x, y, z)` for ordinary functions that are claimed to be a semigroup
+- Algebraic structures as tuples — Semigroup, Group, Semiring, Ring, Field, Module, VectorSpace
+- `op()` and `sum` for ordinary functions that are claimed to be a monoid
+- Generic algorithms over algebraic structures
+- Category, Functor, NatTrans
+- `injective`, `surjective` and `iso`, for functions between two sets
+
+**Deliverable:** axm becomes a full proof assistant. Programs are provably correct by construction. Equivalent to a cleaner, more unified Lean.
+
+---
+
+### Stage 5 — Production Runtime
+*~ongoing. Delivers a production-ready language.*
+
+**Scope:**
+- Compiler to native code or WASM
+- Concurrent scheduler, with a separate operation for running effects in parallel
+- Performance optimization — lazy thunks, map internals
+- Standard library — Math, List, String, Effect, IO
+- Package manager — modules, versioning, dependencies
+- Tooling — formatter, LSP, debugger
+
+---
+
+### Pragmatic Path
+
+A useful axm ships after Stage 2 — without dependent types or proof verification, but with:
+
+```
+✓  calling convention and chaining
+✓  variadic monoid operators
+✓  immutable bindings
+✓  maps, sets, pattern matching
+✓  composition
+✓  effects, async, errors
+✓  modules and import
+✓  basic types and overloading
+```
+
+This is already a genuinely novel, expressive, safe language — unlike anything currently mainstream.
+
+### Closest Existing Languages for Bootstrapping
+
+| Language | Relevance |
+|----------|-----------|
+| Haskell | Closest in spirit — lazy, pure, typeclasses ≈ monoids |
+| Lean | Closest to the full vision — proof assistant + programming |
+| Agda | Dependent types, proof assistant |
+| Idris | Dependent types + effects |
+
+An axm Stage 1 interpreter could be prototyped as a Haskell DSL in weeks.
