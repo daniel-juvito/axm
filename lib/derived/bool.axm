@@ -1,0 +1,9 @@
+-- Bool, derived: a Church choice. true picks the first of two, false the
+-- second, and neither is computed before it is picked.
+let(
+  yes: fn((defer(a), defer(b)), a),
+  no: fn((defer(a), defer(b)), b),
+  iso: fn(b, if(b, yes, no)),
+  back: fn(f, f(true, false)),
+  choose: fn((f, defer(a), defer(b)), f(a, b)),
+  export(yes, no, iso, back, choose))

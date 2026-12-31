@@ -1,0 +1,14 @@
+-- A map, derived: a tuple of (key, value) pairs and a default, and a lookup
+-- that compares keys with =. A map whose values are all true is a set, and
+-- a key that is not in it gives false. entries(m) gives that pair for a fast map.
+let(
+  all_true: fn(pairs, let(
+    go: fn(i, if(atom_eq(i, size(pairs)), not(atom_eq(size(pairs), 0)), and(at(at(pairs, i), 1) = true, go(i + 1)))),
+    go(0))),
+  lookup: fn((e, k), let(
+    pairs: at(e, 0),
+    go: fn(i, if(atom_eq(i, size(pairs)),
+      if(at(at(e, 1), 0), at(at(e, 1), 1), if(all_true(pairs), false, error("not a key"))),
+      if(at(at(pairs, i), 0) = k, at(at(pairs, i), 1), go(i + 1)))),
+    go(0))),
+  export(lookup, all_true))

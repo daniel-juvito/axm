@@ -12,17 +12,6 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  # The slow groups of test_check, which the second job runs. The first job runs
-  # all other tests, so a new group runs there unless it is named here.
-  SLOW_GROUPS: random random_library recursive_types induction lemmas infix random_loops all_structures
-  # The same for most libraries about real numbers, in the third job
-  REAL_GROUPS: real_laws real_inverse real_sqrt real_complete real_exp exp_sum exp_add
-  # The same for sin and cos, in the fourth job
-  WAVE_GROUPS: wave_series real_sin wave_sum sin_add sin_square
-  # The same for the steps to pi, in the fifth job
-  PI_GROUPS: cos_signs trig_bounds slope bisect
-
 jobs:
   test:
     runs-on: ubuntu-24.04
@@ -32,86 +21,20 @@ jobs:
         with:
           persist-credentials: false
       - name: Install OCaml, dune and zarith
-        run: &install |
+        run: |
           sudo apt-get update
           sudo apt-get install -y ocaml-nox ocaml-dune libzarith-ocaml-dev
       - name: Build
         run: dune build
+      # The rules of the core, the differential tests of the fast forms
+      # against lib/derived, the kernel, and every example
       - name: Test
-        run: AXM_SKIP="$SLOW_GROUPS $REAL_GROUPS $WAVE_GROUPS $PI_GROUPS" dune test
-
-  # The programs in examples/ and the checker on every library, apart from the
-  # tests, since checking the libraries takes most of 20 minutes by itself
-  examples:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Install OCaml, dune and zarith
-        run: *install
-      - name: Build
-        run: dune build
-      - name: Run the examples
-        run: sh test/examples.sh
-
-  slow-groups:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Install OCaml, dune and zarith
-        run: *install
-      - name: Build
-        run: dune build
-      - name: Test
-        working-directory: test
-        run: ../_build/default/test/test_check.exe $SLOW_GROUPS
-
-  real-groups:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Install OCaml, dune and zarith
-        run: *install
-      - name: Build
-        run: dune build
-      - name: Test
-        working-directory: test
-        run: ../_build/default/test/test_check.exe $REAL_GROUPS
-
-  wave-groups:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Install OCaml, dune and zarith
-        run: *install
-      - name: Build
-        run: dune build
-      - name: Test
-        working-directory: test
-        run: ../_build/default/test/test_check.exe $WAVE_GROUPS
-
-  pi-groups:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Install OCaml, dune and zarith
-        run: *install
-      - name: Build
-        run: dune build
-      - name: Test
-        working-directory: test
-        run: ../_build/default/test/test_check.exe $PI_GROUPS
+        run: dune test
+      - name: Check the examples with the kernel
+        run: |
+          for f in examples/*.axm; do
+            echo "== $f"
+            ./_build/default/bin/main.exe check "$f"
+          done
+      - name: Trusted lines
+        run: wc -l lib/eval.ml lib/kernel.ml

@@ -2,6 +2,8 @@
 
 > *One axiom. Everything follows.*
 
+> **On main.** This spec describes the whole language as it was designed. Since December 2026, main implements the small core of [CORE.md](CORE.md) and [AXIOMS.md](AXIOMS.md); where they differ, those two files are right. The parts of this spec that are not on the core yet (structures, the checker of section 8, real numbers and the libraries) are implemented on the branch `v0`.
+
 axm is a programming language, a type system, and a proof assistant — all unified under a single primitive: **the map**. It was not designed. It was derived from one question:
 
 > *What if `1` and `+` are both functions?*
@@ -1275,17 +1277,18 @@ get(map(
 
 ### Boolean Match — `if`
 
-`if` is not a primitive. It is a named convenience over `get`:
+`if` is the eliminator of Bool, one of the axioms ([AXIOMS.md](AXIOMS.md)). It is a special form: only the branch that is taken is computed.
 
 ```
-if(cond, x, y)  =  get(map((true, x), (false, y)), cond)
+if(true, x, y)   =  x
+if(false, x, y)  =  y
 ```
 
-So a condition that is not a Boolean is a key that is not there. That is an error, unless both branches are `true`: then the map is the set `{true, false}`, and it answers `false` (section 8). The type checker gives a warning when it cannot prove that the condition is a Boolean, and still rejects what is certain to fail:
+It is not `get(map((true, x), (false, y)), cond)`: looking a key up in a map needs `if` itself, so that definition would go round in a circle. A condition that is not a Boolean is an error, whatever the branches are:
 
 ```
-if(5, 1, 2)          -- ERROR: key 5 is not in the domain
-if(5, true, true)    =  false    -- with a warning: 5 is not a Boolean
+if(5, 1, 2)          -- ERROR: if needs a Bool
+if(5, true, true)    -- ERROR: if needs a Bool (before December 2026 this was false)
 ```
 
 Both forms are valid:

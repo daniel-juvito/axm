@@ -1,0 +1,59 @@
+-- The fast forms of AXIOMS.md against their derived definitions (lib/derived).
+-- The value is the list of the cases that differ, so it must be [].
+-- This is a test and not a proof: it says that no difference was found.
+import("../lib/derived/number": D, "../lib/derived/char": C, "../lib/derived/bool": B, "../lib/derived/map": M, let(
+  iso: at(D, 0)("iso"),
+  radd: at(D, 0)("radd"), rmul: at(D, 0)("rmul"), rneg: at(D, 0)("rneg"), rinv: at(D, 0)("rinv"),
+  rlt: at(D, 0)("rlt"), req: at(D, 0)("req"), rfloor: at(D, 0)("rfloor"),
+
+  -- numbers as (numerator, denominator): 0, ±1, more than 2^64, fractions, negative ones
+  nums: [(0, 1), (1, 1), (-1, 1), (2, 1), (1180591620717411303427, 1), (-36893488147419103232, 1),
+         (3, 4), (-7, 2), (22, 7), (-5, 3), (1, 1180591620717411303424)],
+  fast: fn(p, at(p, 0) / at(p, 1)),
+  der: fn(p, iso(fast(p), at(p, 1))),
+
+  -- every pair of a list
+  pairs: fn(xs, let(
+    each: fn((ys, f), if(atom_eq(size(ys), 0), [], cat(f(head(ys)), each(tail(ys), f)))),
+    each(xs, fn(x, each(xs, fn(y, [(x, y)])))))),
+  keep: fn((xs, bad), if(atom_eq(size(xs), 0), [], let(
+    rest: keep(tail(xs), bad),
+    if(bad(head(xs)), (head(xs), defer(rest)), rest)))),
+
+  two: pairs(nums),
+  add_bad: keep(two, fn((x, y), not(req(iso(fast(x) + fast(y), at(x, 1) * at(y, 1)), radd(der(x), der(y)))))),
+  mul_bad: keep(two, fn((x, y), not(req(iso(fast(x) * fast(y), at(x, 1) * at(y, 1)), rmul(der(x), der(y)))))),
+  lt_bad: keep(two, fn((x, y), not((fast(x) < fast(y)) = rlt(der(x), der(y))))),
+  eq_bad: keep(two, fn((x, y), not((fast(x) = fast(y)) = req(der(x), der(y))))),
+  neg_bad: keep(nums, fn(x, not(req(iso(neg(fast(x)), at(x, 1)), rneg(der(x)))))),
+  inv_bad: keep(keep(nums, fn(x, at(x, 0) ≠ 0)), fn(x, not(req(iso(inv(fast(x)), abs(at(x, 0))), rinv(der(x)))))),
+  floor_bad: keep(nums, fn(x, not(req(iso(floor(fast(x)), 1), (rfloor(der(x)), [true]))))),
+
+  -- characters: the iso and its laws, at the ends of the ranges
+  codes: [0, 65, 233, 55295, 57344, 1114111],
+  char_bad: keep(codes, fn(n, not(and(at(C, 0)("Scalar")(n), code(char(n)) = n, at(C, 0)("back")(at(C, 0)("iso")(char(n))) = char(n))))),
+
+  -- Bool: the iso both ways, and a choice computes only what it picks
+  bool_bad: keep([true, false], fn(b, not(and(
+    at(B, 0)("back")(at(B, 0)("iso")(b)) = b,
+    at(B, 0)("choose")(at(B, 0)("iso")(b), 1, 2) = if(b, 1, 2),
+    at(B, 0)("choose")(at(B, 0)("iso")(b), if(b, 7, error("computed")), if(b, error("computed"), 7)) = 7)))),
+
+  -- maps: the fast lookup against the derived one
+  maps: [map(1: 10, 2: 20, _: 0), map("a": 'x', (1, 2): "pair", _: false), {1, 2, 3}],
+  keys: [1, 2, 3, 4, "a", (1, 2)],
+  has: fn((m, k), let(
+    ps: at(entries(m), 0),
+    go: fn(i, if(atom_eq(i, size(ps)), false, or(at(at(ps, i), 0) = k, go(i + 1)))),
+    go(0))),
+  defined: fn((m, k), or(has(m, k), at(at(entries(m), 1), 0), at(M, 0)("all_true")(at(entries(m), 0)))),
+  map_keys: let(
+    go: fn(ms, if(atom_eq(size(ms), 0), [], cat(
+      let(each: fn(ks, if(atom_eq(size(ks), 0), [], ((head(ms), head(ks)), defer(each(tail(ks)))))), each(keys)),
+      go(tail(ms))))),
+    go(maps)),
+  map_bad: keep(map_keys, fn((m, k), and(defined(m, k), not(m(k) = at(M, 0)("lookup")(entries(m), k))))),
+
+  results: [("+", add_bad), ("*", mul_bad), ("<", lt_bad), ("=", eq_bad), ("neg", neg_bad), ("inv", inv_bad),
+            ("floor", floor_bad), ("char", char_bad), ("bool", bool_bad), ("map", map_bad)],
+  keep(results, fn(r, at(r, 1) ≠ []))))

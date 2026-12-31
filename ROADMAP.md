@@ -1,10 +1,25 @@
 # Roadmap
 
+## Core v1 (December 2026)
+
+Main is now the small core of [CORE.md](CORE.md): `fn`, tuples and `defer`, the atoms of [AXIOMS.md](AXIOMS.md), and a kernel of about 300 lines that checks proofs by evaluating them on unknowns. The trusted OCaml is about 700 lines; before, all 19,500 lines were. The old implementation, with everything below, is on the branch `v0`.
+
+- [x] Evaluator, trusted operations, and the prelude in axm
+- [x] Derived Number, Char, Bool and maps (`lib/derived/`), compared with the fast forms in CI
+- [x] Kernel rules 1 to 5 and 7 (CORE.md section 4)
+- [x] Laws about the 2-adic valuation, checked by the kernel (`examples/valuation.axm`)
+- [ ] Kernel rule 6: induction, and with it proofs that calls stop
+- [ ] Port the libraries of `v0` (structures, quotients, real numbers, sin, π) onto the core
+- [ ] The REPL
+- [ ] axm built in axm: the parser and the desugaring in axm, and proofs of the laws of the fast forms
+
+The stages below describe the `v0` implementation.
+
 The five stages come from section 18 of the spec, which is at the end of this file with its time estimates and deliverables. The parts above it track progress.
 
 ## Stage 1 — Core Interpreter (done)
 
-- [x] Calling convention `x(op, args...)` as foldl
+- [x] Calling convention: a seed, `x(op, a, b)` = `op(x, a, b)` with the rule of D16, and `x(op)` = `op(x)` (D21)
 - [x] Variadic monoid operators with built-in identity
 - [x] Immutable bindings, topological evaluation order
 - [x] Maps as the one data structure
@@ -153,7 +168,7 @@ The programs live in `examples/`, and CI runs them, so that they keep working.
 *~3-6 months, one developer. Delivers a working, usable language.*
 
 **Scope:**
-- Calling convention `x(op, args...)` as foldl
+- Calling convention: a seed, `x(op, a, b)` = `op(x, a, b)` with the rule of D16, and `x(op)` = `op(x)` (D21)
 - Infix `a op b`, and `a op b op c` for associative operators, relations, right actions, folds from the right and `×`
 - Variadic monoid operators with built-in identity
 - Immutable bindings, topological evaluation order
