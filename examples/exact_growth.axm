@@ -1,4 +1,4 @@
--- The Exact Growth lemma of Collatz Θ-Dynamics, in the small core.
+-- The Exact Growth lemma of Collatz Θ-Dynamics and its first corollaries, in the small core.
 -- axm check --strict examples/exact_growth.axm
 --
 -- With step(x) = (3x+1)/2 for odd x and x/2 for even x, and x_i the values
@@ -138,6 +138,79 @@ let(
   iter_next: proof((n: Natural, L: Natural, L > 0), iter(n, L) = step(iter(n, L - 1))),
   run_step: proof((x: Natural, c: Natural, (x + 1) = (2 * c)), (step(x) + 1) = (3 * c)),
 
+
+  -- ---- Corollary 1: n·3^O ≤ iter(n, L)·2^L, with O the number of odd steps ----
+  -- iterI and O go forward from n, as in the Lean file, so that an induction on L
+  -- does not open iter inside another definition
+  iterI: fn((n, L), if(L = 0, n, iterI(step(n), L - 1))),
+  par: fn(y, if(mod(y, 2) = 1, 1, 0)),
+  O: fn((n, L), if(L = 0, 0, par(n) + O(step(n), L - 1))),
+  pow3: fn(k, if(k = 0, 1, 3 * pow3(k - 1))),
+  iterI_stops: proof((n: Natural, L: Natural), Natural(iterI(n, L)), (), L),
+  O_stops: proof((n: Natural, L: Natural), Natural(O(n, L)), (), L),
+  pow3_stops: proof(k: Natural, Natural(pow3(k))),
+  pow3_pos: proof(k: Natural, pow3(k) > 0, if(k ≠ 0, pow3_pos(k - 1), true)),
+  iter_comm: proof((n: Natural, k: Natural), iter(step(n), k) = step(iter(n, k)),
+    if(k ≠ 0, iter_comm(n, k - 1), true)),
+  iter_forward: proof((n: Natural, L: Natural), iterI(n, L) = iter(n, L),
+    (if(L ≠ 0, iter_forward(step(n), L - 1), true), if(L ≠ 0, iter_comm(n, L - 1), true)), L),
+  mul_three_l: proof((a: Natural, b: Natural), mul(3 * a, b) = (3 * mul(a, b)), (mul_add_l(2 * a, a, b), mul_two_l(a, b))),
+  mul_three_r: proof((a: Natural, b: Natural), mul(a, 3 * b) = (3 * mul(a, b)), (mul_add_r(a, 2 * b, b), mul_two_r(a, b))),
+  -- one step, with d = i·p - s·x ≥ 0 from the induction, s = step(n)
+  odd_twice: proof((n: Natural, x: Natural, mod(n, 2) = 1), (2 * mul(step(n), x)) = ((3 * mul(n, x)) + x),
+    (mul_two_l(step(n), x), mul_succ_l(3 * n, x), mul_three_l(n, x))),
+  lin_odd: proof((m: Natural, s: Natural, c: Natural, x: Natural, d: Natural, x > 0,
+                  (2 * s) = ((3 * m) + x), s = (c - d)),
+    (3 * m) < (2 * c)),
+  c1_odd: proof((n: Natural, x: Natural, i: Natural, p: Natural, d: Natural, mod(n, 2) = 1, x > 0,
+                 mul(step(n), x) = (mul(i, p) - d)),
+    (3 * mul(n, x)) < (2 * mul(i, p)),
+    (odd_twice(n, x), lin_odd(mul(n, x), mul(step(n), x), mul(i, p), x, d))),
+  c1_even: proof((n: Natural, x: Natural, i: Natural, p: Natural, d: Natural, mod(n, 2) = 0,
+                 mul(step(n), x) = (mul(i, p) - d)),
+    not((2 * mul(i, p)) < mul(n, x)),
+    mul_two_l(step(n), x)),
+  c1_step: proof((n: Natural, o: Natural, i: Natural, p: Natural, not(mul(i, p) < mul(step(n), pow3(o)))),
+    not(mul(i, 2 * p) < mul(n, pow3(par(n) + o))),
+    (pow3_stops(o), pow3_pos(o), mul_three_r(n, pow3(o)), mul_two_r(i, p),
+     if(mod(n, 2) = 1, c1_odd(n, pow3(o), i, p, mul(i, p) - mul(step(n), pow3(o))), true),
+     if(mod(n, 2) = 0, c1_even(n, pow3(o), i, p, mul(i, p) - mul(step(n), pow3(o))), true))),
+  cor1_fwd: proof((n: Natural, L: Natural), not(mul(iterI(n, L), pow2(L)) < mul(n, pow3(O(n, L)))),
+    (if(L ≠ 0, cor1_fwd(step(n), L - 1), true),
+     if(L ≠ 0, c1_step(n, O(step(n), L - 1), iterI(step(n), L - 1), pow2(L - 1)), true)), L),
+  c1_step_odd: proof((n: Natural, o: Natural, i: Natural, p: Natural, mod(n, 2) = 1, not(mul(i, p) < mul(step(n), pow3(o)))),
+    mul(n, pow3(par(n) + o)) < mul(i, 2 * p),
+    (pow3_stops(o), pow3_pos(o), mul_three_r(n, pow3(o)), mul_two_r(i, p),
+     c1_odd(n, pow3(o), i, p, mul(i, p) - mul(step(n), pow3(o))))),
+  c1_even_lt: proof((n: Natural, x: Natural, i: Natural, p: Natural, d: Natural, mod(n, 2) = 0, d > 0,
+                 mul(step(n), x) = (mul(i, p) - d)),
+    mul(n, x) < (2 * mul(i, p)),
+    mul_two_l(step(n), x)),
+  c1_step_lt: proof((n: Natural, o: Natural, i: Natural, p: Natural, mul(step(n), pow3(o)) < mul(i, p)),
+    mul(n, pow3(par(n) + o)) < mul(i, 2 * p),
+    (pow3_stops(o), pow3_pos(o), mul_three_r(n, pow3(o)), mul_two_r(i, p),
+     if(mod(n, 2) = 1, c1_odd(n, pow3(o), i, p, mul(i, p) - mul(step(n), pow3(o))), true),
+     if(mod(n, 2) = 0, c1_even_lt(n, pow3(o), i, p, mul(i, p) - mul(step(n), pow3(o))), true))),
+  cor1_lt_fwd: proof((n: Natural, L: Natural, O(n, L) > 0), mul(n, pow3(O(n, L))) < mul(iterI(n, L), pow2(L)),
+    (if(L ≠ 0, cor1_fwd(step(n), L - 1), true),
+     if(L ≠ 0, c1_step(n, O(step(n), L - 1), iterI(step(n), L - 1), pow2(L - 1)), true),
+     if(and(L ≠ 0, O(step(n), L - 1) > 0), cor1_lt_fwd(step(n), L - 1), true),
+     if(and(L ≠ 0, O(step(n), L - 1) > 0), c1_step_lt(n, O(step(n), L - 1), iterI(step(n), L - 1), pow2(L - 1)), true),
+     if(L ≠ 0, c1_step_odd(n, O(step(n), L - 1), iterI(step(n), L - 1), pow2(L - 1)), true)), L),
+  -- ---- Corollary 1 for iter ----
+  cor1_le: proof((n: Natural, L: Natural), not(mul(iter(n, L), pow2(L)) < mul(n, pow3(O(n, L)))),
+    (iter_forward(n, L), cor1_fwd(n, L))),
+  cor1_lt: proof((n: Natural, L: Natural, O(n, L) > 0), mul(n, pow3(O(n, L))) < mul(iter(n, L), pow2(L)),
+    (iter_forward(n, L), cor1_lt_fwd(n, L))),
+  -- ---- Corollary 2, lower side: n·3^O = iter(n, L)·2^L exactly when no step is odd ----
+  zero_fwd: proof((n: Natural, L: Natural, O(n, L) = 0), mul(iterI(n, L), pow2(L)) = n,
+    (if(L ≠ 0, zero_fwd(step(n), L - 1), true), if(L ≠ 0, mul_two_r(iterI(step(n), L - 1), pow2(L - 1)), true)), L),
+  cor2_lower_eq_iff: proof((n: Natural, L: Natural),
+    (mul(n, pow3(O(n, L))) = mul(iter(n, L), pow2(L))) = (O(n, L) = 0),
+    (iter_forward(n, L), O_stops(n, L), iter_stops(n, L),
+     if(O(n, L) > 0, cor1_lt(n, L), true), if(O(n, L) = 0, zero_fwd(n, L), true))),
+
   export(mul, mul_comm, mul_assoc, mul_add_l, mul_add_r, step, iter, W, U, PX, pow2,
          one_step, exact_growth, W_page, exact_growth_page,
-         even_3x1, step_odd, step_even, iter_next, run_step))
+         even_3x1, step_odd, step_even, iter_next, run_step,
+         iterI, O, pow3, iter_forward, cor1_le, cor1_lt, cor2_lower_eq_iff))
