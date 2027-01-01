@@ -49,5 +49,10 @@ let(
   -- floor(x) lies between floor of the least and of the most of x
   floor_low: proof(x: Natural, not(floor((3 * x) / 2) < 0)),
   floor_high: proof((x: Number, x < 1, x > 0), floor(x / 2) < 1),
+  -- an inequality fact and a rest whose bounds are known: a < b and b <= c give a < c
+  below_rest: proof((a: Natural, b: Natural, d: Natural, a < b), a < (b + d)),
+  chain_eq: proof((m: Natural, s: Natural, c: Natural, x: Natural, d: Natural, x > 0,
+                   (2 * s) = ((3 * m) + x), s = (c - d)), (3 * m) < (2 * c)),
+  above_rest: proof((a: Natural, b: Natural, d: Natural, not(b < a)), not((b + d) < a)),
 
   claim((1 + 1) = 2, v2(12) = 2, v2_double, 0))

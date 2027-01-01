@@ -80,7 +80,7 @@ The trusted operations of [AXIOMS.md](AXIOMS.md) come with it: arithmetic on num
 
 1. **Open definitions**: names, `fn` applied to an argument, `at` and patterns, `defer`. This is the evaluator itself.
 2. **Split cases** on a Bool that is not decided; in each case the answer is a fact.
-3. **Arithmetic** of the ordered field of numbers, with `floor(k + y) = k + floor(y)` for a whole number `k`, `floor(y)` between the floors of the least and the most that `y` can be, and a whole number `x` is `c q + r` with `0 ≤ r < c` (so `mod(n, 8) = 5` becomes `n = 8 q + 5`). A number is the same value however it was computed, so `f(b)` and `f((b - 1) + 1)` are one call.
+3. **Arithmetic** of the ordered field of numbers, with `floor(k + y) = k + floor(y)` for a whole number `k`, `floor(y)` between the floors of the least and the most that `y` can be, and a whole number `x` is `c q + r` with `0 ≤ r < c` (so `mod(n, 8) = 5` becomes `n = 8 q + 5`). A number is the same value however it was computed, so `f(b)` and `f((b - 1) + 1)` are one call. An inequality that is a fact is used with a rest whose bounds are known: from `a < b` and `d ≥ 0`, `a < b + d`.
 4. **Rewrite** with an equation that is a fact.
 5. **Use a Theorem** in the steps as a fact, when the kernel has accepted it.
 6. **Induction, and calls that stop.** A proof may use itself in its steps, as `T(e)` or `if(c, T(e), true)`, where its **measure** at `e` is below its measure at its variables. A call that is not opened (below) stops when a **stop Theorem** says so, and then nothing else is needed.

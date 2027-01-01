@@ -90,14 +90,14 @@ let neg l = scale Q.minus_one l
 let gt0 = function Some x -> Q.sign x > 0 | None -> false
 let lt0 = function Some x -> Q.sign x < 0 | None -> false
 
-(* l - m, when it is a number *)
-let offset m l = let d = lin_sub l m in if d.ts = [] then Some d.c else None
+(* l - m, and the least and the most that it can be *)
+let offset f m l = range f (lin_sub l m)
 
-(* An inequality fact m <= 0 (m < 0 when strict) with the same unknowns as l:
-   then l = m + d, or l = d - m. *)
-let below_by f l = List.exists (fun (m, s) -> match offset (norm f m) l with Some d -> Q.sign d < 0 || (s && Q.sign d = 0) | None -> false) f.ineqs
-let above_by f l = List.exists (fun (m, s) -> match offset (neg (norm f m)) l with Some d -> Q.sign d > 0 || (s && Q.sign d = 0) | None -> false) f.ineqs
-let not_below f l = List.exists (fun (m, _) -> match offset (neg (norm f m)) l with Some d -> Q.sign d >= 0 | None -> false) f.ineqs
+(* An inequality fact m <= 0 (m < 0 when strict), with l = m + d for a d
+   whose bounds are known: then l <= 0, or l = d - m >= 0. *)
+let below_by f l = List.exists (fun (m, s) -> match snd (offset f (norm f m) l) with Some d -> Q.sign d < 0 || (s && Q.sign d = 0) | None -> false) f.ineqs
+let above_by f l = List.exists (fun (m, s) -> match fst (offset f (neg (norm f m)) l) with Some d -> Q.sign d > 0 || (s && Q.sign d = 0) | None -> false) f.ineqs
+let not_below f l = List.exists (fun (m, _) -> match fst (offset f (neg (norm f m)) l) with Some d -> Q.sign d >= 0 | None -> false) f.ineqs
 
 let decide f c =
   match c with
