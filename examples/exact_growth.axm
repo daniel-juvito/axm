@@ -1,0 +1,143 @@
+-- The Exact Growth lemma of Collatz Θ-Dynamics, in the small core.
+-- axm check --strict examples/exact_growth.axm
+--
+-- With step(x) = (3x+1)/2 for odd x and x/2 for even x, and x_i the values
+-- along the trajectory of n (i < L), the lemma in integer form is
+--   iter(n, L) · 2^L · ∏ x_i = n · ∏ (3 x_i + 1),   the product over odd x_i.
+-- The kernel has the arithmetic of linear forms only (CORE.md, rule 3): it
+-- cannot multiply two unknowns. So multiplication is mul, a function of axm,
+-- and its laws are proved here by induction (rule 6).
+let(
+  -- ---- multiplication of naturals, by recursion on the second factor ----
+  mul: fn((a, b), if(b = 0, 0, a + mul(a, b - 1))),
+  -- a first step that splits c into 0, 1 and at least 2, so that c - 2 is known to be natural
+  cases3: proof(c: Natural, or(c = 0, c = 1, c > 1)),
+  mul_stops: proof((a: Natural, b: Natural), Natural(mul(a, b)), (), b),
+  mul_zero_l: proof(b: Natural, mul(0, b) = 0, if(b ≠ 0, mul_zero_l(b - 1), true)),
+  mul_succ_l: proof((a: Natural, b: Natural), mul(a + 1, b) = (mul(a, b) + b),
+                if(b ≠ 0, mul_succ_l(a, b - 1), true), b),
+  mul_comm: proof((a: Natural, b: Natural), mul(a, b) = mul(b, a),
+                (mul_zero_l(a), if(b ≠ 0, mul_comm(a, b - 1), true), if(b ≠ 0, mul_succ_l(b - 1, a), true)), b),
+  mul_add_r: proof((a: Natural, b: Natural, c: Natural), mul(a, b + c) = (mul(a, b) + mul(a, c)),
+                (cases3(c), if(c ≠ 0, mul_add_r(a, b, c - 1), true)), c),
+  mul_add_l: proof((a: Natural, b: Natural, c: Natural), mul(a + b, c) = (mul(a, c) + mul(b, c)),
+                (cases3(c), if(c ≠ 0, mul_add_l(a, b, c - 1), true)), c),
+  mul_assoc: proof((a: Natural, b: Natural, c: Natural), mul(mul(a, b), c) = mul(a, mul(b, c)),
+                (cases3(c), if(c ≠ 0, mul_assoc(a, b, c - 1), true), if(c ≠ 0, mul_add_r(a, b, mul(b, c - 1)), true)), c),
+  mul_two_r: proof((a: Natural, b: Natural), mul(a, 2 * b) = (2 * mul(a, b)), mul_add_r(a, b, b)),
+  mul_two_l: proof((a: Natural, b: Natural), mul(2 * a, b) = (2 * mul(a, b)), mul_add_l(a, a, b)),
+  mul_one_r: proof(a: Natural, mul(a, 1) = a),
+  mul_one_l: proof(a: Natural, mul(1, a) = a, (mul_comm(1, a))),
+  -- a·(b·c) = b·(a·c)
+  mul_lcomm: proof((a: Natural, b: Natural, c: Natural), mul(a, mul(b, c)) = mul(b, mul(a, c)),
+                (mul_assoc(a, b, c), mul_comm(a, b), mul_assoc(b, a, c))),
+
+  -- ---- the trajectory ----
+  step: fn(x, if(mod(x, 2) = 1, div((3 * x) + 1, 2), div(x, 2))),
+  iter: fn((n, L), if(L = 0, n, step(iter(n, L - 1)))),
+  fx: fn(y, if(mod(y, 2) = 1, y, 1)),
+  fu: fn(y, if(mod(y, 2) = 1, (3 * y) + 1, 1)),
+  -- W(n, L) = 2^L · ∏ x_i and U(n, L) = ∏ (3 x_i + 1), with 1 for an even x_i
+  W: fn((n, L), if(L = 0, 1, mul(2 * fx(iter(n, L - 1)), W(n, L - 1)))),
+  pow2: fn(k, if(k = 0, 1, 2 * pow2(k - 1))),
+  PX: fn((n, L), if(L = 0, 1, mul(fx(iter(n, L - 1)), PX(n, L - 1)))),
+  U: fn((n, L), if(L = 0, 1, mul(fu(iter(n, L - 1)), U(n, L - 1)))),
+
+  step_nat: proof(x: Natural, Natural(step(x))),
+  iter_stops: proof((n: Natural, L: Natural), Natural(iter(n, L))),
+  W_stops: proof((n: Natural, L: Natural), Natural(W(n, L))),
+  U_stops: proof((n: Natural, L: Natural), Natural(U(n, L))),
+
+  -- one step: 2·x·step(x) = x·(3x+1) for odd x, and 2·step(x) = x for even x
+  one_odd: proof((y: Natural, mod(y, 2) = 1), mul(2 * fx(y), step(y)) = mul(y, fu(y)),
+              (mul_two_l(y, step(y)), mul_two_r(y, step(y)))),
+  one_even: proof((y: Natural, mod(y, 2) = 0), mul(2 * fx(y), step(y)) = mul(y, fu(y)), mul_comm(2, step(y))),
+  one_step: proof(y: Natural, mul(2 * fx(y), step(y)) = mul(y, fu(y)),
+              (if(mod(y, 2) = 1, one_odd(y), true), if(mod(y, 2) = 0, one_even(y), true))),
+
+  -- ---- everything along the way is positive, so that mul never splits on 0 ----
+  mul_pos: proof((a: Natural, b: Natural, a > 0, b > 0), mul(a, b) > 0),
+  step_pos: proof((x: Natural, x > 0), step(x) > 0),
+  iter_pos: proof((n: Natural, L: Natural, n > 0), iter(n, L) > 0,
+              (if(L ≠ 0, iter_pos(n, L - 1), true), if(L ≠ 0, step_pos(iter(n, L - 1)), true))),
+  fx_pos: proof(y: Natural, fx(y) > 0),
+  fu_pos: proof(y: Natural, fu(y) > 0),
+  fx2_pos: proof(y: Natural, (2 * fx(y)) > 0),
+  W_pos: proof((n: Natural, L: Natural), W(n, L) > 0,
+              (if(L ≠ 0, iter_stops(n, L - 1), true), if(L ≠ 0, W_pos(n, L - 1), true), if(L ≠ 0, fx2_pos(iter(n, L - 1)), true), if(L ≠ 0, mul_pos(2 * fx(iter(n, L - 1)), W(n, L - 1)), true))),
+  U_pos: proof((n: Natural, L: Natural), U(n, L) > 0,
+              (if(L ≠ 0, iter_stops(n, L - 1), true), if(L ≠ 0, U_pos(n, L - 1), true), if(L ≠ 0, fu_pos(iter(n, L - 1)), true), if(L ≠ 0, mul_pos(fu(iter(n, L - 1)), U(n, L - 1)), true))),
+  -- ---- equal factors give equal products, in small steps (a long chain of facts gives too many cases) ----
+  cong: proof((c: Natural, x: Natural, y: Natural, x = y), mul(c, x) = mul(c, y)),
+  cong3: proof((i: Natural, c: Natural, w: Natural, s: Natural, u: Natural, i > 0, c > 0, w > 0, s > 0, u > 0,
+                 mul(i, w) = mul(s, u)),
+            mul(c, mul(i, w)) = mul(c, mul(s, u)), cong(c, mul(i, w), mul(s, u))),
+  cong_l: proof((u: Natural, x: Natural, y: Natural, x = y), mul(x, u) = mul(y, u)),
+  cong4: proof((c: Natural, s: Natural, n: Natural, d: Natural, u: Natural, c > 0, s > 0, n > 0, d > 0, u > 0,
+                 mul(c, s) = mul(n, d)),
+            mul(mul(c, s), u) = mul(mul(n, d), u), cong_l(u, mul(c, s), mul(n, d))),
+  assoc_cong: proof((c: Natural, s: Natural, n: Natural, d: Natural, u: Natural, c > 0, s > 0, n > 0, d > 0, u > 0,
+                 mul(c, s) = mul(n, d)),
+            mul(c, mul(s, u)) = mul(n, mul(d, u)),
+            (mul_assoc(c, s, u), mul_assoc(n, d, u), cong4(c, s, n, d, u))),
+  pa: proof((t: Natural, c: Natural, w: Natural, t > 0, c > 0, w > 0),
+        mul(t, mul(c, w)) = mul(mul(c, t), w), (mul_lcomm(t, c, w), mul_assoc(c, t, w))),
+  pb: proof((c: Natural, t: Natural, j: Natural, d: Natural, w: Natural, c > 0, t > 0, j > 0, d > 0, w > 0,
+          mul(c, t) = mul(j, d)),
+        mul(mul(c, t), w) = mul(d, mul(j, w)), (cong4(c, t, j, d, w), mul_assoc(j, d, w), mul_lcomm(j, d, w))),
+  pc: proof((d: Natural, j: Natural, w: Natural, n: Natural, u: Natural, d > 0, j > 0, w > 0, n > 0, u > 0,
+          mul(j, w) = mul(n, u)),
+        mul(d, mul(j, w)) = mul(n, mul(d, u)), (cong3(j, d, w, n, u), mul_lcomm(d, n, u))),
+  pab: proof((t: Natural, c: Natural, w: Natural, j: Natural, d: Natural, t > 0, c > 0, w > 0, j > 0, d > 0,
+          mul(c, t) = mul(j, d)),
+        mul(t, mul(c, w)) = mul(d, mul(j, w)), (pa(t, c, w), pb(c, t, j, d, w))),
+  chain2: proof((t: Natural, c: Natural, w: Natural, j: Natural, d: Natural, n: Natural, u: Natural,
+                 t > 0, c > 0, w > 0, j > 0, d > 0, n > 0, u > 0,
+                 mul(j, w) = mul(n, u), mul(c, t) = mul(j, d)),
+            mul(t, mul(c, w)) = mul(n, mul(d, u)),
+            (pab(t, c, w, j, d), pc(d, j, w, n, u))),
+  -- ---- the lemma: induction on L ----
+  one_pos: proof((y: Natural, w: Natural, u: Natural, n: Natural, y > 0, w > 0, u > 0, n > 0, mul(y, w) = mul(n, u)),
+             mul(step(y), mul(2 * fx(y), w)) = mul(n, mul(fu(y), u)),
+             (step_pos(y), fx_pos(y), fu_pos(y), one_step(y),
+              chain2(step(y), 2 * fx(y), w, y, fu(y), n, u))),
+  exact_growth_pos: proof((n: Natural, L: Natural, n > 0), mul(iter(n, L), W(n, L)) = mul(n, U(n, L)),
+    (if(L ≠ 0, iter_stops(n, L - 1), true), if(L ≠ 0, exact_growth_pos(n, L - 1), true),
+     if(L ≠ 0, iter_pos(n, L - 1), true), if(L ≠ 0, W_pos(n, L - 1), true), if(L ≠ 0, U_pos(n, L - 1), true),
+     if(L ≠ 0, one_pos(iter(n, L - 1), W(n, L - 1), U(n, L - 1), n), true))),
+  iter_zero: proof(L: Natural, iter(0, L) = 0, if(L ≠ 0, iter_zero(L - 1), true)),
+  eg_zero: proof(L: Natural, mul(iter(0, L), W(0, L)) = mul(0, U(0, L)),
+    (iter_zero(L), mul_zero_l(W(0, L)), mul_zero_l(U(0, L)))),
+  exact_growth: proof((n: Natural, L: Natural), mul(iter(n, L), W(n, L)) = mul(n, U(n, L)),
+    (if(n > 0, exact_growth_pos(n, L), true), if(n = 0, eg_zero(L), true))),
+  -- ---- the page form: W(n, L) = 2^L · PX(n, L), PX = ∏ x_i ----
+  PX_stops: proof((n: Natural, L: Natural), Natural(PX(n, L))),
+  pow2_stops: proof(k: Natural, Natural(pow2(k))),
+  pow2_pos: proof(k: Natural, pow2(k) > 0, if(k ≠ 0, pow2_pos(k - 1), true)),
+  fxmul_pos: proof((y: Natural, x: Natural, x > 0), mul(fx(y), x) > 0,
+              (fx_pos(y), mul_pos(fx(y), x))),
+  PX_pos: proof((n: Natural, L: Natural), PX(n, L) > 0,
+              (if(L ≠ 0, iter_stops(n, L - 1), true), if(L ≠ 0, PX_pos(n, L - 1), true),
+               if(L ≠ 0, fxmul_pos(iter(n, L - 1), PX(n, L - 1)), true))),
+  -- 2a·w = 2^k·(a·x) when w = 2^(k-1)·x
+  page_step: proof((a: Natural, w: Natural, p: Natural, x: Natural, a > 0, w > 0, p > 0, x > 0, w = mul(p, x)),
+    mul(2 * a, w) = mul(2 * p, mul(a, x)),
+    (mul_two_l(a, w), cong(a, w, mul(p, x)), mul_lcomm(a, p, x), mul_two_l(p, mul(a, x)))),
+  W_page: proof((n: Natural, L: Natural), W(n, L) = mul(pow2(L), PX(n, L)),
+    (if(L ≠ 0, iter_stops(n, L - 1), true), if(L ≠ 0, W_page(n, L - 1), true),
+     if(L ≠ 0, fx_pos(iter(n, L - 1)), true), if(L ≠ 0, W_pos(n, L - 1), true), if(L ≠ 0, pow2_pos(L - 1), true),
+     if(L ≠ 0, PX_pos(n, L - 1), true),
+     if(L ≠ 0, page_step(fx(iter(n, L - 1)), W(n, L - 1), pow2(L - 1), PX(n, L - 1)), true))),
+  exact_growth_page: proof((n: Natural, L: Natural), mul(iter(n, L), mul(pow2(L), PX(n, L))) = mul(n, U(n, L)),
+    (exact_growth(n, L), W_page(n, L), iter_stops(n, L), W_stops(n, L),
+     cong(iter(n, L), W(n, L), mul(pow2(L), PX(n, L))))),
+  -- from the old file: facts about one step
+  even_3x1: proof((x: Natural, mod(x, 2) = 1), mod((3 * x) + 1, 2) = 0),
+  step_odd: proof((x: Natural, mod(x, 2) = 1), (2 * step(x)) = ((3 * x) + 1)),
+  step_even: proof((x: Natural, mod(x, 2) = 0), (2 * step(x)) = x),
+  iter_next: proof((n: Natural, L: Natural, L > 0), iter(n, L) = step(iter(n, L - 1))),
+  run_step: proof((x: Natural, c: Natural, (x + 1) = (2 * c)), (step(x) + 1) = (3 * c)),
+
+  export(mul, mul_comm, mul_assoc, mul_add_l, mul_add_r, step, iter, W, U, PX, pow2,
+         one_step, exact_growth, W_page, exact_growth_page,
+         even_3x1, step_odd, step_even, iter_next, run_step))
