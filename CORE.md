@@ -80,7 +80,7 @@ The trusted operations of [AXIOMS.md](AXIOMS.md) come with it: arithmetic on num
 
 1. **Open definitions**: names, `fn` applied to an argument, `at` and patterns, `defer`. This is the evaluator itself.
 2. **Split cases** on a Bool that is not decided; in each case the answer is a fact.
-3. **Arithmetic** of the ordered field of numbers, with `floor(k + y) = k + floor(y)` for a whole number `k`, and a whole number `x` is `c q + r` with `0 ≤ r < c` (so `mod(n, 8) = 5` becomes `n = 8 q + 5`).
+3. **Arithmetic** of the ordered field of numbers, with `floor(k + y) = k + floor(y)` for a whole number `k`, `floor(y)` between the floors of the least and the most that `y` can be, and a whole number `x` is `c q + r` with `0 ≤ r < c` (so `mod(n, 8) = 5` becomes `n = 8 q + 5`). A number is the same value however it was computed, so `f(b)` and `f((b - 1) + 1)` are one call.
 4. **Rewrite** with an equation that is a fact.
 5. **Use a Theorem** in the steps as a fact, when the kernel has accepted it.
 6. **Induction, and calls that stop.** A proof may use itself in its steps, as `T(e)` or `if(c, T(e), true)`, where its **measure** at `e` is below its measure at its variables. A call that is not opened (below) stops when a **stop Theorem** says so, and then nothing else is needed.
@@ -101,7 +101,7 @@ A step that is not a Theorem is proved first, under the same conditions, and is 
 | Part | File | Trusted | Lines |
 |---|---|---|---|
 | the evaluator and the trusted operations | `lib/eval.ml` | yes | ±425 |
-| the kernel | `lib/kernel.ml` | yes | ±445 |
+| the kernel | `lib/kernel.ml` | yes | ±450 |
 | lexer, parser, desugaring | `lib/lexer.ml`, `lib/parser.ml`, `lib/desugar.ml` | no: the kernel reads the core terms, not the text | ±500 |
 | loader, host of effects, showing values, `axm check` | `lib/run.ml`, `lib/check.ml`, `bin/main.ml` | no, but `lib/check.ml` decides the order in which Theorems use each other (no circles), and that is trusted | ±260 |
 | the prelude, the derived definitions | `lib/prelude.axm`, `lib/derived/` | no: axm, opened by the kernel | - |

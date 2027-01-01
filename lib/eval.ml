@@ -311,6 +311,8 @@ and key v =
   | Clo c -> Printf.sprintf "fn#%d" c.id
   | Prim (n, _) -> n
   | MapV m -> "map(" ^ String.concat ", " (List.map (fun (k, _) -> key k) m.pairs) ^ ")"
+  (* 1·x is x itself, so that f(b) and f((b - 1) + 1) are one call *)
+  | Sym (Lin { c; ts = [ (k, _, q) ] }) when Q.equal c Q.zero && Q.equal q Q.one -> "[" ^ k ^ "]"
   | Sym (Lin l) -> "[" ^ lin_key l ^ "]"
   | Sym (Neu a) -> "[" ^ atom_key a ^ "]"
   | Susp _ -> assert false

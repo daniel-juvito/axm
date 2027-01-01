@@ -63,10 +63,19 @@ and floor_of f l =
   if rest = [] then lin_add w (const (Q.of_bigint (Z.fdiv (Q.num l.c) (Q.den l.c))))
   else lin_add w (of_atom (AFloor { c = l.c; ts = rest }))
 
-let bound f a = match a with AVar _ | ACall _ -> List.assoc_opt (atom_key a) f.bounds |> Option.value ~default:(None, None) | AFloor _ -> (None, None)
+(* The least and the most that an unknown can be, where it is known:
+   floor(l) lies between floor of the least and floor of the most of l. *)
+let rec bound f a =
+  match a with
+  | AVar _ | ACall _ -> List.assoc_opt (atom_key a) f.bounds |> Option.value ~default:(None, None)
+  | AFloor l ->
+    let fl q = Q.of_bigint (Z.fdiv (Q.num q) (Q.den q)) in
+    let lo, hi = range f l in
+    (Option.map fl lo, Option.map fl hi)
 
 (* The least and the most that l can be, where it is known. *)
-let range f l =
+
+and range f l =
   List.fold_left
     (fun (lo, hi) (_, a, q) ->
       let blo, bhi = bound f a in

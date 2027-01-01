@@ -40,5 +40,14 @@ let(
   small: proof(n: Natural, pow2(3) = 8),
   given: assumption((n: Natural, n > 1), v2(n) < n),
   from_given: proof((n: Natural, n > 1), not(n < v2(n)), given(n)),
+  -- a call at b and at (b - 1) + 1 is the same call
+  twice: fn((a, b), if(b = 0, 0, a + twice(a, b - 1))),
+  twice_stops: proof((a: Natural, b: Natural), Natural(twice(a, b)), (), b),
+  twice_succ: proof((a: Natural, b: Natural), twice(a + 1, b) = (twice(a, b) + b),
+                if(b ≠ 0, twice_succ(a, b - 1), true), b),
+  twice_back: proof((a: Natural, b: Natural, b ≠ 0), twice(b, a) = (twice(b - 1, a) + a), twice_succ(b - 1, a)),
+  -- floor(x) lies between floor of the least and of the most of x
+  floor_low: proof(x: Natural, not(floor((3 * x) / 2) < 0)),
+  floor_high: proof((x: Number, x < 1, x > 0), floor(x / 2) < 1),
 
   claim((1 + 1) = 2, v2(12) = 2, v2_double, 0))
