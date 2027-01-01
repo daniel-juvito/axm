@@ -33,4 +33,15 @@ let(
   floor_low_bad: proof(x: Natural, floor((3 * x) / 2) > 0),  -- 0 at x = 0
   floor_high_bad: proof((x: Number, x < 4, x > 0), floor(x / 2) < 1),  -- 1 at x = 3
   below_rest_bad: proof((a: Natural, b: Natural, d: Natural, a < b), a < (b - d)),  -- d may be large
+  -- lists (rules 2 and 6)
+  len: fn(xs, if(xs = (), 0, 1 + len(tail(xs)))),
+  Pairish: fn(x, Tuple(x)),
+  ones: (1, defer(ones)),
+  len_tuple: proof(xs: Pairish, Natural(len(xs)), (), Pairish(xs)),  -- ones is a tuple, and has no length
+  len_not_cond: proof(xs: Tuple, Natural(len(xs)), (), List(xs)),  -- the measure must be a condition
+  len_same: proof(xs: List, len(xs) = 0, if(xs ≠ (), len_same(xs), true), List(xs)),  -- at the same list
+  len_zero: proof(xs: List, len(xs) = 0, if(xs ≠ (), len_zero(tail(xs)), true), List(xs)),
+  len_small: proof(xs: List, len(xs) < 3, if(xs ≠ (), len_small(tail(xs)), true), List(xs)),
+  len_other: proof((xs: List, ys: List), len(xs) = len(ys), if(xs ≠ (), len_other(tail(xs), ys), true), List(xs)),
+  len_ones: proof((), Natural(len(ones))),
   claim((1 + 1) = 3, 0))

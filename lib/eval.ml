@@ -56,8 +56,9 @@ and sym = Lin of lin | Neu of atom
 and atom = AVar of string | AFloor of lin | ACall of int * value * string
 and lin = { c : Q.t; ts : (string * atom * Q.t) list }  (* sorted by key, no zero *)
 
-(* What the kernel is asked: l < 0, l = 0, the kind of an unknown, a Bool. *)
-and cond = Lt of lin | Eq of lin | Kind of string * atom | Truth of atom
+(* What the kernel is asked: l < 0, l = 0, the kind of an unknown, a Bool, and
+   whether an unknown tuple has n parts. *)
+and cond = Lt of lin | Eq of lin | Kind of string * atom | Truth of atom | Shape of atom * int
 
 exception Fail of string
 exception Undecided of cond
@@ -110,6 +111,8 @@ type hooks = {
   mutable call : int -> value -> unit;  (* a function is called with this argument *)
   mutable unopened : int -> value -> atom -> unit;  (* a call stays unknown *)
   mutable stops : atom -> bool;  (* an unknown call is known to stop *)
+  mutable size : atom -> value;  (* the size of an unknown tuple: () or a pair, by cases *)
+  mutable known : int -> value -> value option;  (* a call whose value is an unknown already *)
   mutable on_proof : proof -> env -> clo -> unit;
   mutable on_claim : term -> env -> unit;
   mutable loader : string -> value;
@@ -124,6 +127,8 @@ let hooks = {
   call = (fun _ _ -> ());
   unopened = (fun _ _ _ -> ());
   stops = (fun _ -> false);
+  size = (fun _ -> raise (Stuck "size"));
+  known = (fun _ _ -> None);
   on_proof = (fun _ _ _ -> ());
   on_claim = (fun _ _ -> ());
   loader = (fun p -> raise (Fail ("cannot import " ^ p)));
@@ -256,13 +261,18 @@ and prims : (string * (value -> value)) list Lazy.t =
        ("Bool", fun v -> Bool (kind "Bool" v));
        ("Tuple", fun v -> Bool (kind "Tuple" v));
        ("Map", fun v -> Bool (kind "Map" v));
-       ( "size", fun v -> match force v with Tuple a -> Num (Q.of_int (Array.length a)) | Sym _ -> raise (Stuck "size") | _ -> fail "`size` takes a tuple" );
+       ( "size", fun v -> match force v with
+           | Tuple a -> Num (Q.of_int (Array.length a))
+           | Sym (Neu a) as s when kind "Tuple" s -> hooks.size a
+           | Sym (Neu (ACall _ as a)) -> excluded a "`size` takes a tuple"
+           | _ -> fail "`size` takes a tuple" );
        ( "at",
          fun v ->
            match arg2 "at" v with
            | Tuple a, Num i when Z.equal i.den Z.one && Z.fits_int i.num && Z.to_int i.num >= 0 && Z.to_int i.num < Array.length a ->
              force a.(Z.to_int i.num)
            | Tuple _, Num _ -> fail "`at`: no such component"
+           | (Sym (Neu a) as s), _ when kind "Tuple" s -> ignore (hooks.size a); raise (Stuck "at")
            | (Sym _, _ | _, Sym _) -> raise (Stuck "at")
            | _ -> fail "`at` takes a tuple and a whole number" );
        ( "entries",
@@ -327,6 +337,7 @@ and bind p v acc =
     match force v with
     | Tuple a when Array.length a = List.length ps -> List.fold_left2 (fun acc p v -> bind p v acc) acc ps (Array.to_list a)
     | Tuple a -> fail "expected %d values, got %d" (List.length ps) (Array.length a)
+    | Sym (Neu a) as s when kind "Tuple" s -> ignore (hooks.size a); raise (Stuck "a tuple that is unknown")
     | Sym (Neu (ACall _)) -> raise (Stuck "a tuple that is unknown")
     | _ -> if ps = [] then fail "expected ()" else fail "expected a tuple of %d values" (List.length ps))
 
@@ -382,6 +393,7 @@ and bind_names = function PVar x | PDefer x -> [ x ] | PWild -> [] | PTuple ps -
 
 and apply f a =
   match f with
+  | Clo c when hooks.active && hooks.known c.id a <> None -> Option.get (hooks.known c.id a)
   | Clo c when hooks.active ->
     decr fuel;
     if !fuel < 0 then raise (Stuck "too many steps");

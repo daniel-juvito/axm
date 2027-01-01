@@ -55,4 +55,22 @@ let(
                    (2 * s) = ((3 * m) + x), s = (c - d)), (3 * m) < (2 * c)),
   above_rest: proof((a: Natural, b: Natural, d: Natural, not(b < a)), not((b + d) < a)),
 
-  claim((1 + 1) = 2, v2(12) = 2, v2_double, 0))
+  -- lists: an unknown tuple is (), a pair, or of another size (rule 2), and a
+  -- proof may use itself at a list whose condition is computed inside its own (rule 6)
+  len: fn(xs, if(xs = (), 0, 1 + len(tail(xs)))),
+  nat: fn(x, if(Natural(x), x, 0)),
+  sum: fn(xs, if(xs = (), 0, nat(head(xs)) + sum(tail(xs)))),
+  app: fn((xs, ys), if(xs = (), ys, (head(xs), app(tail(xs), ys)))),
+  NatList: fn(xs, if(List(xs), if(xs = (), true, if(Natural(head(xs)), NatList(tail(xs)), false)), false)),
+  list_shape: proof(xs: List, or(xs = (), size(xs) = 2)),
+  len_stops: proof(xs: List, Natural(len(xs)), (), List(xs)),
+  sum_stops: proof(xs: List, Natural(sum(xs)), (), List(xs)),
+  sum_nat: proof(xs: NatList, Natural(sum(xs)), (), NatList(xs)),
+  app_stops: proof((xs: List, ys: List), List(app(xs, ys)), (), List(xs)),
+  len_app: proof((xs: List, ys: List), len(app(xs, ys)) = (len(xs) + len(ys)),
+             if(xs ≠ (), len_app(tail(xs), ys), true), List(xs)),
+  sum_app: proof((xs: List, ys: List), sum(app(xs, ys)) = (sum(xs) + sum(ys)),
+             if(xs ≠ (), sum_app(tail(xs), ys), true), List(xs)),
+  len_sum: proof(xs: NatList, not(sum(xs) < 0)),
+
+  claim((1 + 1) = 2, v2(12) = 2, v2_double, len((1, (2, ()))) = 2, 0))

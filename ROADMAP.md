@@ -2,7 +2,7 @@
 
 ## Core v1 (December 2026)
 
-Main is now the small core of [CORE.md](CORE.md): `fn`, tuples and `defer`, the atoms of [AXIOMS.md](AXIOMS.md), and a kernel of about 450 lines that checks proofs by evaluating them on unknowns. The trusted OCaml is about 870 lines; before, all 19,500 lines were. The old implementation, with everything below, is on the branch `v0`.
+Main is now the small core of [CORE.md](CORE.md): `fn`, tuples and `defer`, the atoms of [AXIOMS.md](AXIOMS.md), and a kernel of about 540 lines that checks proofs by evaluating them on unknowns. The trusted OCaml is about 980 lines; before, all 19,500 lines were. The old implementation, with everything below, is on the branch `v0`.
 
 - [x] Evaluator, trusted operations, and the prelude in axm
 - [x] Derived Number, Char, Bool and maps (`lib/derived/`), compared with the fast forms in CI
