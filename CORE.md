@@ -79,12 +79,14 @@ The trusted operations of [AXIOMS.md](AXIOMS.md) come with it: arithmetic on num
 `axm check [--strict] FILE` evaluates the file and gives every `proof` and `claim` in it to the kernel ([`lib/kernel.ml`](lib/kernel.ml)). The kernel evaluates the claim with the variables as unknowns, with the evaluator of section 2 and nothing else. A number is then a linear form over unknowns. When a question is not decided by what is known, the kernel splits the case in two, adds the answer to each as a fact, and evaluates again. The proof is accepted when every case gives `true`. These are its seven rules:
 
 1. **Open definitions**: names, `fn` applied to an argument, `at` and patterns, `defer`. This is the evaluator itself.
-2. **Split cases** on a Bool that is not decided; in each case the answer is a fact.
+2. **Split cases** on a Bool that is not decided; in each case the answer is a fact. A tuple that is not known, when its size or a part is asked, is split the same way into three cases: `()`, a pair `(h, t)` of two new unknowns, or a tuple of another size, whose size is then a new whole number that is not 0 or 2.
 3. **Arithmetic** of the ordered field of numbers, with `floor(k + y) = k + floor(y)` for a whole number `k`, `floor(y)` between the floors of the least and the most that `y` can be, and a whole number `x` is `c q + r` with `0 ≤ r < c` (so `mod(n, 8) = 5` becomes `n = 8 q + 5`). A number is the same value however it was computed, so `f(b)` and `f((b - 1) + 1)` are one call. An inequality that is a fact is used with a rest whose bounds are known: from `a < b` and `d ≥ 0`, `a < b + d`.
 4. **Rewrite** with an equation that is a fact.
 5. **Use a Theorem** in the steps as a fact, when the kernel has accepted it.
 6. **Induction, and calls that stop.** A proof may use itself in its steps, as `T(e)` or `if(c, T(e), true)`, where its **measure** at `e` is below its measure at its variables. A call that is not opened (below) stops when a **stop Theorem** says so, and then nothing else is needed.
    - The measure is a whole number ≥ 0, or a tuple of them compared lexicographically: `(a, b) < (c, d)` when `a < c`, or `a = c` and `b < d`. It is the variables, in the order of `given`, or the fourth part of `proof`, as in `proof(n: Natural, Natural(up(n)), (), if(n < 10, 10 - n, 0))`. Where the proof uses itself, the kernel proves that the measure is whole and ≥ 0 and that it goes down.
+   - **Induction on a condition.** The fourth part may also be one of the conditions of the proof, a call `P(a)`, as in `proof(xs: List, Natural(len(xs)), (), List(xs))`. The proof may then use itself at `e` when `P(a)` at `e` is a call that was made inside the call `P(a)` at the variables. That condition is true, so its computation ends; a call made inside it ends in fewer steps, and the number of steps is the measure. `ones: (1, defer(ones))` is a tuple, but `List(ones)` never ends, so no proof is about it. The call must be made inside `P`: a call in a deferred argument, as in `and(a, P(t))`, is made only after `P` has returned its value, so `List` in the prelude is written with `if`.
+   - Calls made while a condition of the proof is computed at the variables stop, because the condition ends; so do the calls made while `R(f(e))` is computed for a stop Theorem. Where such a call is not opened, it is not opened again later in the case: it is the same unknown.
    - A stop Theorem is a proof whose claim is `R(f(x))`, with `x` its variables: `v2_stops: proof(n: Natural, Natural(v2(n)))`. It says that for every `x` of its `given`, `f(x)` stops and `R` holds of its value. The kernel computes `f(x)` itself and then `R`, so an `R` that does not look at its argument proves nothing.
    - The kernel uses the stop Theorems of the file for every call `f(e)` that it does not open, when the facts decide that the `given` holds at `e`; then `R(f(e))` is a fact. While a stop Theorem is proved, it is used in the same way where its measure goes down: this is how `v2_stops` proves itself.
    - Theorems never use each other in a circle: a stop Theorem is used only once it is proved without the ones that use it, and `axm check` finds that order.
@@ -100,8 +102,8 @@ A step that is not a Theorem is proved first, under the same conditions, and is 
 
 | Part | File | Trusted | Lines |
 |---|---|---|---|
-| the evaluator and the trusted operations | `lib/eval.ml` | yes | ±425 |
-| the kernel | `lib/kernel.ml` | yes | ±450 |
+| the evaluator and the trusted operations | `lib/eval.ml` | yes | ±440 |
+| the kernel | `lib/kernel.ml` | yes | ±540 |
 | lexer, parser, desugaring | `lib/lexer.ml`, `lib/parser.ml`, `lib/desugar.ml` | no: the kernel reads the core terms, not the text | ±500 |
 | loader, host of effects, showing values, `axm check` | `lib/run.ml`, `lib/check.ml`, `bin/main.ml` | no, but `lib/check.ml` decides the order in which Theorems use each other (no circles), and that is trusted | ±260 |
 | the prelude, the derived definitions | `lib/prelude.axm`, `lib/derived/` | no: axm, opened by the kernel | - |

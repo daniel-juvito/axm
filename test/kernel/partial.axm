@@ -6,4 +6,10 @@ let(
   v2_quad: proof((m: Natural, m ≠ 0), v2(4 * m) = (v2(m) + 2), (v2_double(2 * m), v2_double(m))),
   -- a Theorem for odd n only, which is total, does not count for the others
   total_v2_odd_stops: proof((n: Natural, mod(n, 2) = 1), Natural(v2(n))),
+  -- app(tail(xs), ys) is not known to stop: no Theorem says so
+  len: fn(xs, if(xs = (), 0, 1 + len(tail(xs)))),
+  app: fn((xs, ys), if(xs = (), ys, (head(xs), app(tail(xs), ys)))),
+  total_len_stops: proof(xs: List, Natural(len(xs)), (), List(xs)),
+  len_app: proof((xs: List, ys: List), len(app(xs, ys)) = (len(xs) + len(ys)),
+             if(xs ≠ (), len_app(tail(xs), ys), true), List(xs)),
   0)

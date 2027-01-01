@@ -8,13 +8,16 @@
    gives true. The rules it uses are those of CORE.md, section "The kernel":
 
    1. open definitions: the evaluator itself (fn, let, at, defer);
-   2. split cases on a Bool that is not decided, with the answer as a fact;
+   2. split cases on a Bool that is not decided, with the answer as a fact, and
+      on an unknown tuple: (), a pair of new unknowns, or of another size;
    3. arithmetic of the ordered field of numbers, with floor(k + y) = k + floor(y)
       for a whole number k, and a whole x is c*q + r with 0 <= r < c;
    4. rewrite with equations that are facts;
    5. use a Theorem that is already accepted as a fact;
-   6. induction: a proof may use itself where its measure is smaller, and a
-      call that is not opened stops when a Theorem R(f(x)) says so;
+   6. induction: a proof may use itself where its measure is smaller, or where
+      its measure, one of its conditions P(a), is a call made inside P(a) at
+      the variables; a call that is not opened stops when a Theorem R(f(x))
+      says so, or when it is made inside a condition or inside R(f(x));
    7. axioms: only AXIOMS.md; an assumption is marked, never proved.
 
    A call that is inside a call of the same function, and whose way the facts do
@@ -33,13 +36,16 @@ type facts = {
   diseqs : lin list;  (* l <> 0 *)
   kinds : (string * string * bool) list;
   truths : (string * bool) list;
+  tuples : (string * string list) list;  (* an unknown is a tuple of new unknowns *)
+  notshape : (string * int) list;  (* an unknown tuple does not have n parts *)
+  sizes : (string * string) list;  (* the size of a tuple that is not () or a pair *)
   nvars : int;
   said : string list;  (* the facts in words, newest first *)
 }
 
 let names : (int * string) list ref = ref []  (* of functions, for messages *)
 
-let empty = { subst = []; ints = []; bounds = []; ineqs = []; diseqs = []; kinds = []; truths = []; nvars = 0; said = [] }
+let empty = { subst = []; ints = []; bounds = []; ineqs = []; diseqs = []; kinds = []; truths = []; tuples = []; notshape = []; sizes = []; nvars = 0; said = [] }
 let now = ref empty
 
 let is_int q = Z.equal (Q.den q) Z.one
@@ -99,7 +105,7 @@ let below_by f l = List.exists (fun (m, s) -> match snd (offset f (norm f m) l) 
 let above_by f l = List.exists (fun (m, s) -> match fst (offset f (neg (norm f m)) l) with Some d -> Q.sign d > 0 || (s && Q.sign d = 0) | None -> false) f.ineqs
 let not_below f l = List.exists (fun (m, _) -> match fst (offset f (neg (norm f m)) l) with Some d -> Q.sign d >= 0 | None -> false) f.ineqs
 
-let decide f c =
+let rec decide f c =
   match c with
   | Lt l ->
     let l = norm f l in
@@ -137,6 +143,12 @@ let decide f c =
       else if List.exists (fun (x, k', b) -> x = key && ((k' = k && not b) || (k' <> k && b))) f.kinds then Some false
       else None)
   | Truth a -> List.assoc_opt (atom_key a) f.truths
+  | Shape (a, n) -> (
+    let key = atom_key a in
+    if List.mem (key, n) f.notshape then Some false
+    else match List.assoc_opt key f.sizes with
+      | Some s -> decide f (Eq (lin_sub (of_atom (AVar s)) (const (Q.of_int n))))
+      | None -> None)
 
 (* ---- adding a fact; None when it contradicts the others ---- *)
 
@@ -206,8 +218,9 @@ let show_cond c b =
   | Eq l, true -> show_lin l ^ " = 0" | Eq l, false -> show_lin l ^ " ≠ 0"
   | Kind (k, a), b -> (if b then "" else "not ") ^ k ^ "(" ^ show_lin (of_atom a) ^ ")"
   | Truth a, b -> show_lin (of_atom a) ^ " is " ^ string_of_bool b
+  | Shape (a, n), b -> show_lin (of_atom a) ^ (if b then " has " else " has not ") ^ string_of_int n ^ " parts"
 
-let assume f c b =
+let rec assume f c b =
   let f = { f with said = show_cond c b :: f.said } in
   match c, b with
   | Lt l, true -> add_ineq f l true
@@ -242,6 +255,19 @@ let assume f c b =
     if List.exists (fun (x, k', b') -> x = key && ((k' = k && b' <> b) || (k' <> k && b && b'))) f.kinds then None
     else Some { f with kinds = (key, k, b) :: f.kinds }
   | Truth a, b -> Some { f with truths = (atom_key a, b) :: f.truths }
+  (* rule 2: an unknown tuple is (), a pair of new unknowns, or of another size *)
+  | Shape (a, n), b ->
+    let key = atom_key a and is s m = Eq (lin_sub (of_atom (AVar s)) (const (Q.of_int m))) in
+    let f = if b then { f with nvars = f.nvars + n; tuples = (key, List.init n (fun i -> Printf.sprintf "%%t%d" (f.nvars + i + 1))) :: f.tuples }
+      else { f with notshape = (key, n) :: f.notshape } in
+    (match List.assoc_opt key f.sizes with
+     | Some s -> assume f (is s n) b
+     | None when List.mem (key, 0) f.notshape && List.mem (key, 2) f.notshape ->
+       (* neither () nor a pair: its size is a new whole number, not 0 or 2 *)
+       let s = Printf.sprintf "%%s%d" (f.nvars + 1) in
+       let f = { f with nvars = f.nvars + 1; ints = s :: f.ints; sizes = (key, s) :: f.sizes } in
+       Option.bind (set_bound f s (Some Q.one) None) (fun f -> List.fold_left (fun f (k, m) -> if k = key then Option.bind f (fun f -> assume f (is s m) false) else f) (Some f) f.notshape)
+     | None -> Some f)
 
 (* floor(l) by the remainder: when l is (k1 x1 + ... + kn xn) / c + d with whole
    unknowns and some ki = +-1, the cases are k1 x1 + ... = c q + r, r < c. *)
@@ -276,11 +302,25 @@ type stopper = { tid : int; fid : int; vars : pat; env : env; hyps : term list; 
 let stoppers : stopper list ref = ref []
 let self_id = ref (-1)  (* the proof that is checked, which may use itself *)
 let induction : (pat * term * env) option ref = ref None  (* its variables, measure, env *)
+let given : (term * term) option ref = ref None  (* a measure that is a condition f(a) of the proof *)
+let recording = ref false  (* while a condition of the proof is computed at the variables *)
+let measuring = ref false  (* while that condition is the measure *)
+let top : string option ref = ref None  (* its call there *)
+let inside : string list ref = ref []  (* the calls made inside it: they stop, and take fewer steps *)
+let left : string list ref = ref []  (* the calls that stayed unknown in a condition: they stop *)
 let stopping : string list ref = ref []  (* calls of this case that are known to stop *)
 let here : string list ref = ref []  (* what is partial in this case *)
 let partial : string list ref = ref []  (* in the cases that are done *)
 
 let rec strip t = match t with Loc (_, t) -> strip t | t -> t
+let rec same_term a b = match strip a, strip b with
+  | Var x, Var y -> x = y
+  | App (f, x), App (g, y) -> same_term f g && same_term x y
+  | Tup xs, Tup ys -> List.length xs = List.length ys && List.for_all2 same_term xs ys
+  | _ -> false
+(* the key of a call, when its argument has no suspension that key would force *)
+let rec forced v = match v with Susp { contents = Forced v } -> forced v | Susp _ -> false | Tuple a -> Array.for_all forced a | _ -> true
+let call_key id a = if forced a then Printf.sprintf "fn#%d%s" id (key a) else raise Exit
 
 let rec of_pat = function
   | PVar x | PDefer x -> hooks.resolve (AVar x)
@@ -317,9 +357,16 @@ let rec below xs ys =
 (* The measure at [arg] is below the measure at the variables, and that one is a
    whole number >= 0, or a tuple of them (lexicographic). *)
 let descends arg =
-  match !induction with
-  | None -> fail "no measure"
-  | Some (vars, m, env) ->
+  match !induction, !given with
+  | None, _ -> fail "no measure"
+  (* the measure is the condition f(a): f(a) at arg is a call made while f(a)
+     was computed at the variables, so it takes fewer steps (rule 6) *)
+  | Some (vars, _, env), Some (ft, at) ->
+    let env = bind vars arg env in
+    (match force (eval env ft) with
+     | Clo c when List.mem (call_key c.id (eval env at)) !inside -> ()
+     | _ -> fail "the measure does not go down: it is not computed inside the condition at the variables")
+  | Some (vars, m, env), None ->
     let mu v = components (eval (bind vars v env) m) in
     let top = mu (of_pat vars) and low = mu arg in
     if not (List.for_all natural top) then fail "the measure %s is not a whole number >= 0" (show_arg (Tuple (Array.of_list top)));
@@ -333,7 +380,9 @@ let note m = if not (List.mem m !here) then here := m :: !here
 let unopened id arg atom =
   let k = atom_key atom in
   let says = show_lin (of_atom atom) ^ " is not known to stop" in
-  if not (List.mem k !stopping) then
+  let note m = if not !recording then note m in
+  if !recording then left := k :: !left;
+  if not (List.mem k !stopping || List.mem k !left && not !recording) then
     match List.find_opt (fun s -> s.fid = id) !stoppers with
     | None -> note says
     | Some s -> (
@@ -346,7 +395,12 @@ let unopened id arg atom =
         ask (fun () ->
             if s.self then descends arg;
             stopping := k :: !stopping;
-            if not (truth (apply (force (eval env s.r)) (hooks.resolve atom))) then raise Impossible))
+            (* R(f(arg)) is computed and true: the calls inside it stop too *)
+            let old = !recording in
+            recording := true;
+            let r = Fun.protect ~finally:(fun () -> recording := old) (fun () ->
+              try truth (apply (force (eval env s.r)) (hooks.resolve atom)) with Excluded _ -> false) in
+            if not r then raise Impossible))
 
 let install () =
   hooks.active <- true;
@@ -358,17 +412,33 @@ let install () =
     match List.find_opt (fun (_, a, _) -> match a with AFloor _ -> true | _ -> false) r.ts with
     | Some (_, AFloor inner, _) when floor_split !now inner <> None -> raise (Split inner)
     | _ -> number r);
-  hooks.resolve <- (fun a ->
-    match List.assoc_opt (atom_key a) !now.subst with
-    | Some l -> number l
-    | None -> Sym (Neu a));
-  hooks.call <- (fun id a -> if id = !self_id then ask (fun () -> descends a));
+  hooks.resolve <- (let rec r a =
+    match List.assoc_opt (atom_key a) !now.tuples, List.assoc_opt (atom_key a) !now.subst with
+    | Some ps, _ -> Tuple (Array.of_list (List.map (fun p -> r (AVar p)) ps))
+    | None, Some l -> number l
+    | None, None -> Sym (Neu a) in r);
+  hooks.size <- (fun a ->
+    let shape n = match decide !now (Shape (a, n)) with Some b -> b | None -> raise (Undecided (Shape (a, n))) in
+    if shape 0 then Num Q.zero else if shape 2 then Num (Q.of_int 2)
+    else match List.assoc_opt (atom_key a) !now.sizes with Some s -> hooks.resolve (AVar s) | None -> raise (Stuck "size"));
+  hooks.call <- (fun id a ->
+    if !measuring then (match call_key id a with
+      | k -> if !top = None then top := Some k else if Some k <> !top then inside := k :: !inside
+      | exception _ -> ());
+    if id = !self_id then ask (fun () -> descends a));
+  hooks.known <- (fun id a ->
+    if !recording || !left = [] then None
+    else match call_key id a with
+      | k when List.mem k !left -> Some (hooks.resolve (ACall (id, a, k)))
+      | _ | (exception _) -> None);
   hooks.unopened <- unopened;
-  hooks.stops <- (fun a -> List.mem (atom_key a) !stopping)
+  hooks.stops <- (fun a -> List.mem (atom_key a) !stopping || (not !recording && List.mem (atom_key a) !left))
 
 let uninstall () =
   hooks.active <- false; now := empty; stack := []; Eval.depth := 0;
-  hooks.call <- (fun _ _ -> ()); hooks.unopened <- (fun _ _ _ -> ()); hooks.stops <- (fun _ -> false);
+  hooks.call <- (fun _ _ -> ()); hooks.known <- (fun _ _ -> None); hooks.size <- (fun _ -> raise (Stuck "size"));
+  given := None; recording := false; measuring := false; top := None; inside := []; left := [];
+  hooks.unopened <- (fun _ _ _ -> ()); hooks.stops <- (fun _ -> false);
   stoppers := []; self_id := -1; induction := None; stopping := []; here := []
 
 (* ---- proving ---- *)
@@ -386,6 +456,7 @@ let rec all_cases f depth goal =
     stack := []; Eval.depth := 0;
     stopping := [];
     here := [];
+    recording := false; measuring := false; top := None; inside := []; left := [];
     let branch fs = List.fold_left (fun r f' -> match r, f' with Error _, _ -> r | Ok (), None -> r | Ok (), Some f' -> all_cases f' (depth + 1) goal) (Ok ()) fs in
     let leaf () = partial := List.filter (fun m -> not (List.mem m !partial)) !here @ !partial; Ok () in
     let rec answer = function
@@ -399,7 +470,7 @@ let rec all_cases f depth goal =
       | Stack_overflow -> Error ("the evaluation does not stop", f)
       | e -> raise e
     in
-    match force (goal ()) with
+    match (match force (goal ()) with Sym (Neu _) as v -> Bool (truth v) | v -> v) with
     | Bool true -> leaf ()
     | v -> Error ("it is " ^ key v, f)
     | exception e -> answer e
@@ -435,12 +506,32 @@ let prove (p : proof) penv (self : clo) ~theorem ~stops =
   let setup () =
     stoppers := Option.to_list own @ List.filter (fun s -> s.tid <> self.id) stops;
     self_id := self.id;
-    induction := Some (p.vars, Option.value p.measure ~default:(pat_term p.vars), penv)
+    induction := Some (p.vars, Option.value p.measure ~default:(pat_term p.vars), penv);
+    given := (match Option.map strip p.measure with
+      | Some (App (ft, at) as m) when List.exists (same_term m) p.hyps -> Some (ft, at)
+      | _ -> None)
   in
+  (* the condition that is the measure: its calls are recorded; if one of them
+     has the wrong kind, the condition fails there and the case is empty *)
+  let holds e h =
+    let cond () = match !given with
+      | Some (ft, at) when same_term h (App (ft, at)) && !top = None ->
+        let fv = force (eval e ft) and av = eval e at in
+        measuring := true;
+        Fun.protect ~finally:(fun () -> measuring := false) (fun () -> truth (apply fv av))
+      | _ -> truth (eval e h) in
+    if not (List.memq h p.hyps) then truth (eval e h)
+    else begin
+      recording := true;
+      match cond () with
+      | b -> recording := false; b
+      | exception Excluded _ -> recording := false; false
+      | exception ex -> recording := false; raise ex
+    end in
   let claim e = match own, strip p.claim with
     | Some s, App (_, call) -> apply (force (eval e s.r)) (force (eval e call))
     | _ -> eval e p.claim in
-  let under conds k () = setup (); let e = env () in if List.for_all (fun h -> truth (eval e h)) conds then k e else Bool true in
+  let under conds k () = setup (); let e = env () in if List.for_all (holds e) conds then k e else Bool true in
   let used = List.filter (fun s -> match step_theorem s with Some f -> theorem f && not (List.mem f vars) | None -> false) p.steps in
   let others = List.filter (fun s -> not (List.memq s used)) p.steps in
   let rec go done_ notes = function
