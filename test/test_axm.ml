@@ -75,7 +75,7 @@ let () =
    | s -> fail "differential" "these cases differ: %s" s
    | exception Eval.Fail m -> fail "differential" "%s" m);
   (* the kernel *)
-  (* [want]: `Proved (total), `Partial, or `Refuted (not proved) *)
+  (* [want]: `Proved (total), `Partial, or `Refuted (not proved), for what is written in the file itself *)
   let kernel file want =
     List.iter
       (fun (name, _, s) ->
@@ -86,11 +86,16 @@ let () =
         | Check.Not_proved m, _ -> fail file "%s is not proved: %s" name m
         | Check.Partial m, _ -> fail file "%s is partial: %s" name m
         | _, _ -> fail file "%s is proved, but it must not be" name)
-      (Check.results file)
+      (List.filter (fun (_, where, _) -> want <> `Refuted || contains where (Filename.basename file)) (Check.results file))
   in
   kernel "kernel/proved.axm" `Proved;
   kernel "kernel/partial.axm" `Partial;
   kernel "kernel/refuted.axm" `Refuted;
+  kernel "kernel/structures_refuted.axm" `Refuted;
+  incr count;
+  (match Check.results "kernel/instances.axm" with
+   | [ (_, _, Check.Proved); (_, _, Check.Not_proved _) ] -> ()
+   | _ -> fail "kernel/instances.axm" "the first is proved and the second is not");
   (* every example runs, and its proofs pass, and are total *)
   let dir = "../examples" in
   Array.iter

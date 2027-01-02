@@ -1,0 +1,7 @@
+-- A proof in a function is another one each time that the function is called:
+-- the first of these is true, and the second is false.
+let(
+  Comm: fn((S, op), proof((a: S, b: S), op(a, b) = op(b, a))),
+  plus: Comm(Number, +),
+  minus: Comm(Number, -),
+  0)

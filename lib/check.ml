@@ -12,7 +12,8 @@ let status : (int, status) Hashtbl.t = Hashtbl.create 16
 let available : Kernel.stopper list ref = ref []  (* Theorems R(f(x)) that are proved, and total *)
 
 let () =
-  hooks.on_proof <- (fun p env c -> if not (List.exists (fun (p', _, _) -> p' == p) !proofs) then proofs := !proofs @ [ (p, env, c) ]);
+  (* a proof in a function is another one each time that the function is called *)
+  hooks.on_proof <- (fun p env c -> proofs := !proofs @ [ (p, env, c) ]);
   hooks.on_claim <- (fun c env -> claims := !claims @ [ (c, env) ])
 
 let theorem_of env f =
@@ -77,6 +78,7 @@ let results path =
   claims := [];
   Hashtbl.reset status;
   available := [];
+  Hashtbl.reset Run.files;  (* a file that another check loaded is read again, for its proofs *)
   ignore (Run.load path);
   find_stoppers ();
   let ps = List.map (fun ((p, _, _) as e) -> (p.name, p.where, check e)) !proofs in
