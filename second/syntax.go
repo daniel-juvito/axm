@@ -45,6 +45,7 @@ type Pat struct {
 type Given struct {
 	pat *Pat // nil for a condition
 	e   *Node
+	law bool // e is a proof without steps, and pat is its name
 }
 
 type ThmNode struct {
@@ -357,6 +358,7 @@ func (p *parser) form(t token, a []*Node) *Node {
 		need(t, n == 2)
 		f := mk(OFn, t.pos, a[1])
 		f.pat, f.lib = pattern(a[0]), p.lib
+		need(t, f.pat.tuple || !f.pat.ps[0].defer_)
 		return f
 	case "let":
 		need(t, n >= 2)
@@ -390,10 +392,16 @@ func (p *parser) form(t token, a []*Node) *Node {
 		for _, g := range gs {
 			if g.op == OPair {
 				pt := pattern(g.kids[0])
-				th.givens = append(th.givens, Given{pt, g.kids[1]})
+				law := g.kids[1].op == OProof
+				if law {
+					l := g.kids[1].thm
+					need(t, !pt.tuple && !l.assumed && l.measure == nil && l.steps.op == OTuple && len(l.steps.kids) == 0)
+					g.kids[1].name = pt.ps[0].name
+				}
+				th.givens = append(th.givens, Given{pt, g.kids[1], law})
 				th.vars = append(th.vars, pt.names()...)
 			} else {
-				th.givens = append(th.givens, Given{nil, g})
+				th.givens = append(th.givens, Given{e: g})
 			}
 		}
 		return &Node{op: OProof, pos: t.pos, thm: th}
@@ -562,11 +570,15 @@ func (n *Node) resolve(s *scope) {
 	case OProof:
 		t := n.thm
 		in := s.add(n.pos, t.vars)
+		at := 0
 		for _, g := range t.givens {
-			if g.pat != nil {
-				g.e.resolve(s)
+			if g.pat != nil && !g.law { // a type knows the variables before it
+				g.e.resolve(&scope{s, t.vars[:at]})
 			} else {
 				g.e.resolve(in)
+			}
+			if g.pat != nil {
+				at += len(g.pat.names())
 			}
 		}
 		t.claim.resolve(in)

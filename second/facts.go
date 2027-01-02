@@ -271,7 +271,7 @@ func (s *State) equal(f Form) { s.eqs = append(s.eqs, f) }
 
 // Solve f = 0 for one of its atoms.
 func (s *State) solve(f Form) {
-	f = s.reduce(f)
+	f = s.unfold(f)
 	c, ok := f.isConst()
 	if ok {
 		s.dead = s.dead || c.sign() != 0
@@ -364,7 +364,61 @@ func larger(a, b []int) bool {
 	return false
 }
 
+// unfold writes f without solved atoms, also as factors. What an atom is solved
+// for then never leads back to the atom.
+func (s *State) unfold(f Form) Form {
+	f = s.reduce(f)
+	for _, t := range f.ts {
+		if s.stale(t.x) {
+			g := constForm(f.c)
+			for _, t := range f.ts {
+				h := atomForm(t.x)
+				if s.stale(t.x) {
+					h = s.product(s.factors(t.x), -1)
+				}
+				g = g.plus(h.scale(t.c))
+			}
+			return s.unfold(g)
+		}
+	}
+	return f
+}
+
+// Is x a product with a solved factor?
+func (s *State) stale(x int) bool {
+	for _, y := range s.k.atoms[x].fs {
+		if _, ok := s.sub[y]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+// uses tells if x is in f, by itself or as a factor.
+func (s *State) uses(f Form, x int) bool {
+	for _, t := range f.ts {
+		if t.x == x {
+			return true
+		}
+		for _, y := range s.k.atoms[t.x].fs {
+			if y == x {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (s *State) replace(x int, g Form) {
+	if s.k.atoms[x].op != 'm' {
+		// A product that is solved with x may now be the smaller side: solve it again.
+		for _, m := range s.live {
+			if h, ok := s.sub[m]; ok && s.k.atoms[m].op == 'm' && s.uses(h, x) {
+				delete(s.sub, m)
+				s.equal(atomForm(m).minus(h))
+			}
+		}
+	}
 	for y, h := range s.sub {
 		if h.coef(x).sign() != 0 {
 			s.sub[y] = h.put(x, g)
@@ -621,6 +675,19 @@ func (s *State) settle() {
 					continue
 				}
 			case 'm':
+				if s.stale(x) { // it is not that product any more, so it is always written out
+					g := s.unfold(s.product(append([]int(nil), a.fs...), x))
+					h, ok := s.sub[x]
+					if ok && h.key() == g.key() {
+						continue
+					}
+					if ok {
+						s.equal(h.minus(g))
+					}
+					s.replace(x, g)
+					s.dirty = true
+					continue
+				}
 				s.equal(atomForm(x).minus(s.product(append([]int(nil), a.fs...), x)))
 				continue
 			case 'i':
@@ -643,6 +710,8 @@ func (s *State) settle() {
 				key = "code " + strconv.Itoa(s.find(int(a.u)))
 			case 'a':
 				key = s.callKey(a.fn, a.arg)
+			case 'u':
+				key = s.unknownKey(a.u, a.arg)
 			}
 			if y, ok := s.table[key]; ok {
 				s.merge(x, y)
@@ -659,6 +728,24 @@ func (s *State) callKey(f *Clo, arg Value) string {
 	k := "call " + strconv.Itoa(f.id) + " " + s.ev.key(arg)
 	s.ev.st = old
 	return k
+}
+
+// A call of an unknown function.
+func (s *State) unknownKey(f Unk, arg Value) string {
+	old := s.ev.st
+	s.ev.st = s
+	k := "apply " + strconv.Itoa(s.find(int(f))) + " " + s.ev.key(arg)
+	s.ev.st = old
+	return k
+}
+
+// What these calls are in has been computed, so they stop.
+func (s *State) stopped(calls []int) {
+	for _, a := range calls {
+		if a = s.find(a); !s.stops[a] {
+			s.stops[a], s.dirty = true, true
+		}
+	}
 }
 
 // The answer to q is a fact.

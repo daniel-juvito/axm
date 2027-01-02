@@ -21,6 +21,7 @@ const (
 	Assumed
 	FromAssumption
 	Rejected
+	Law   // a law in the given of the proof that is checked
 	Local // made while another claim is checked, so it is no Theorem of the file
 )
 
@@ -119,15 +120,17 @@ func (ev *Eval) decided(f func() bool) bool {
 	ev.quiet++
 	v, stopped := ev.try(func() Value { return Bool(f()) })
 	ev.quiet--
+	waits := len(ev.marks) > len(marks) // for a call that may not stop
 	ev.marks = marks
 	if _, ok := stopped.(Dead); ok {
 		panic(stopped)
 	}
-	return stopped == nil && bool(v.(Bool))
+	return stopped == nil && !waits && bool(v.(Bool))
 }
 
 // learn makes it a fact that f is true. An answer that would make f false or an
-// error is not possible, so the other one is a fact. When both answers are
+// error is not possible, so the other one is a fact. To be true it was computed,
+// so the calls in it stop. When both answers are
 // possible, learn gives the question.
 func (ev *Eval) learn(f func() bool) *Question {
 	marks := ev.marks
@@ -152,8 +155,13 @@ func (ev *Eval) learn(f func() bool) *Question {
 				ev.st.dead = true
 				panic(Dead{})
 			}
+			if stopped == nil {
+				ev.st.stopped(ev.marks[len(marks):])
+				ev.settled()
+			}
 			return nil
 		}
+		ev.marks = marks
 		st, scope := ev.st, ev.scope
 		found := false
 		for _, yes := range []bool{false, true} {
@@ -216,6 +224,50 @@ func (ev *Eval) nested(c *Clo, x Value) Value {
 		ev.useStops(c, x, a)
 	}
 	if !ev.st.stops[a] {
+		ev.marks = append(ev.marks, a)
+	}
+	return ev.force(Unk(a))
+}
+
+// unknownCall is a call of an unknown value: one value for each argument, and
+// nothing else is known of it. A part of the argument that waits is computed if
+// that is possible, so that the same call is found again.
+func (ev *Eval) unknownCall(f Unk, x Value) Value {
+	look := func(v Value) Value {
+		s, ok := v.(*Susp)
+		if !ok {
+			return v
+		}
+		marks := ev.marks
+		ev.quiet++
+		w, stopped := ev.try(func() Value { return ev.forceSusp(s) })
+		ev.quiet--
+		m := append([]int(nil), ev.marks[len(marks):]...)
+		ev.marks = marks
+		switch stopped.(type) {
+		case nil:
+			return &Susp{id: s.id, val: w, marks: m}
+		case Undecided, Dead:
+			panic(stopped)
+		}
+		return v
+	}
+	x = look(x)
+	if t, ok := x.(Tup); ok {
+		args := make(Tup, len(t))
+		for i, v := range t {
+			args[i] = look(v)
+		}
+		x = args
+	}
+	st := ev.st
+	key := st.unknownKey(f, x)
+	a, ok := st.table[key]
+	if !ok {
+		a = st.atom(Atom{op: 'u', u: f, arg: x, name: ev.k.atoms[f].name + "(...)"})
+		st.table[key] = a
+	}
+	if a = st.find(a); !st.stops[a] {
 		ev.marks = append(ev.marks, a)
 	}
 	return ev.force(Unk(a))
@@ -374,6 +426,11 @@ func (ev *Eval) goesDown(i *Inst) bool {
 // If the claim of t is R(f(x)) with x its variables, f.
 func (ev *Eval) stopOf(t *Thm) *Clo {
 	c := t.n.thm.claim
+	for _, g := range t.n.thm.givens {
+		if g.law {
+			return nil
+		}
+	}
 	if c.op != OCall || c.kids[1].op != OCall {
 		return nil
 	}
@@ -407,7 +464,7 @@ func (ev *Eval) stopOf(t *Thm) *Clo {
 
 // A task is a part of the proof that is done in every case, and then the next one.
 type task struct {
-	kind byte // 'g' given of self, 'l' learn, 'i' given of an instance, 's' step, 'p' prove
+	kind byte // 'g' given of self, 'l' learn, 'i' given of an instance, 's' step, 'p' prove, 'c' the claim
 	f    func() Value
 	next *task
 	skip *task // for 'i', where to go when the given is false
@@ -479,7 +536,7 @@ func (k *Kernel) run(st *State, t *task, splits int) string {
 		case Dead:
 			return ""
 		case Fail:
-			if s.unk != nil && !st.stops[st.find(*s.unk)] && k.atoms[*s.unk].op == 'a' {
+			if t.kind == 'c' && s.unk != nil && !st.stops[st.find(*s.unk)] && (k.atoms[*s.unk].op == 'a' || k.atoms[*s.unk].op == 'u') {
 				// the call may not stop, and then there is no value that is wrong
 				k.partial = "a call of the function at " + k.atoms[*s.unk].name
 				return ""
@@ -502,7 +559,7 @@ func (k *Kernel) run(st *State, t *task, splits int) string {
 				continue
 			case *Inst:
 				why := ""
-				if t, why = k.instance(x, t.next); why != "" {
+				if t, why = k.instance(st, x, t.next); why != "" {
 					return why
 				}
 				continue
@@ -540,8 +597,12 @@ func (k *Kernel) use(t *Thm) string {
 }
 
 // Rule 5: where the given of a Theorem is true, its claim is a fact.
-func (k *Kernel) instance(i *Inst, next *task) (*task, string) {
+func (k *Kernel) instance(st *State, i *Inst, next *task) (*task, string) {
 	ev := k.ev
+	i, why := k.laws(st, i)
+	if why != "" {
+		return nil, why
+	}
 	t := &task{kind: 'l', f: func() Value { return ev.eval(i.t.n.thm.claim, i.env) }, next: next}
 	if i.t == k.self {
 		t = &task{kind: 'p', next: t, f: func() Value {
@@ -556,9 +617,88 @@ func (k *Kernel) instance(i *Inst, next *task) (*task, string) {
 	gs := i.t.n.thm.givens
 	for j := len(gs) - 1; j >= 0; j-- {
 		g := gs[j]
+		if g.law {
+			continue
+		}
 		t = &task{kind: 'i', f: func() Value { return Bool(ev.given(g, i)) }, next: t, skip: next}
 	}
 	return t, ""
+}
+
+// with gives a Theorem its values, with each law in its given as a Theorem that
+// says only what the law says.
+func (t *Thm) with(vals []Value) *Inst {
+	env := &Env{up: t.env, vals: append([]Value(nil), vals...)}
+	at := 0
+	for _, g := range t.n.thm.givens {
+		if g.law {
+			env.vals[at] = &Thm{n: g.e, env: env, kern: thmState{Law, ""}}
+		}
+		if g.pat != nil {
+			at += len(g.pat.names())
+		}
+	}
+	return &Inst{t, env}
+}
+
+// unknowns gives t at new unknown values of its variables.
+func (t *Thm) unknowns(st *State) *Inst {
+	var vals []Value
+	for _, x := range t.n.thm.vars {
+		vals = append(vals, Unk(st.atom(Atom{op: 'v', name: x})))
+	}
+	return t.with(vals)
+}
+
+// laws proves every law that the Theorem of i is given, from what stands in its
+// place, in the case st and with nothing else, and gives i with the laws.
+func (k *Kernel) laws(st *State, i *Inst) (*Inst, string) {
+	ev := k.ev
+	out := i.t.with(i.env.vals)
+	for at, v := range out.env.vals {
+		law, ok := v.(*Thm)
+		if !ok || law.env != out.env { // not a law of this Theorem
+			continue
+		}
+		from := i.env.vals[at]
+		sub := st.copy()
+		l := law.unknowns(sub)
+		claim := &task{kind: 'c', f: func() Value { return ev.eval(law.n.thm.claim, l.env) }}
+		first := &task{kind: 's', next: claim, f: func() Value {
+			f := ev.force(from)
+			switch f.(type) {
+			case *Clo, *Thm:
+			default:
+				panic(Cannot{"the place of a law needs a Theorem, or a function that gives a step"})
+			}
+			if len(l.env.vals) == 1 && !law.n.thm.givens[0].tuple() {
+				return ev.apply(f, l.env.vals[0])
+			}
+			return ev.apply(f, Tup(l.env.vals))
+		}}
+		partial := k.partial
+		k.partial = ""
+		why := k.run(sub, k.givenTasks(l, first), 0)
+		if why == "" {
+			why = k.partial // a law is true only where it stops
+		}
+		k.partial = partial
+		if why != "" {
+			return nil, "the law " + law.n.name + ": " + why
+		}
+	}
+	return out, ""
+}
+
+// givenTasks makes the given of i facts, before next.
+func (k *Kernel) givenTasks(i *Inst, next *task) *task {
+	gs := i.t.n.thm.givens
+	for j := len(gs) - 1; j >= 0; j-- {
+		if g := gs[j]; !g.law {
+			next = &task{kind: 'g', f: func() Value { return Bool(k.ev.given(g, i)) }, next: next}
+		}
+	}
+	return next
 }
 
 // check proves t, or says why not, unless that is known.
@@ -582,13 +722,10 @@ func (k *Kernel) check(t *Thm) {
 	}
 	ev.stack = nil
 	st := k.start()
-	env := &Env{up: t.env}
-	for _, x := range th.vars {
-		env.vals = append(env.vals, Unk(st.atom(Atom{op: 'v', name: x})))
-	}
-	k.vars = &Inst{t, env}
+	k.vars = t.unknowns(st)
+	env := k.vars.env
 	k.trying = ev.stopOf(t)
-	claim := &task{kind: 'p', f: func() Value { return ev.eval(th.claim, env) }}
+	claim := &task{kind: 'c', f: func() Value { return ev.eval(th.claim, env) }}
 	if k.trying != nil {
 		// a stop Theorem is about f(x) itself: R may not look at it
 		claim = &task{kind: 'p', next: claim, f: func() Value {
@@ -604,10 +741,7 @@ func (k *Kernel) check(t *Thm) {
 			first = &task{kind: 's', f: func() Value { return ev.eval(e, env) }, next: first}
 		}
 	}
-	for i := len(th.givens) - 1; i >= 0; i-- {
-		g := th.givens[i]
-		first = &task{kind: 'g', f: func() Value { return Bool(ev.given(g, k.vars)) }, next: first}
-	}
+	first = k.givenTasks(k.vars, first)
 	why := k.orGiveUp(func() string { return k.run(st, first, 0) })
 	t.kern = thmState{Proved, ""}
 	switch {
