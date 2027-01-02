@@ -1,5 +1,6 @@
 (test
  (name test_axm)
+ (modules test_axm)
  (libraries axm)
  (deps
   (glob_files *.axm)
@@ -7,3 +8,9 @@
   (glob_files ../lib/*.axm)
   (glob_files ../lib/derived/*.axm)
   (glob_files ../examples/*.axm)))
+
+; A search for false things that the kernel accepts, with a fixed seed
+(test
+ (name fuzz_kernel)
+ (modules fuzz_kernel)
+ (libraries axm))

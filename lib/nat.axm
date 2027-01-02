@@ -1,9 +1,9 @@
 -- Natural numbers: multiplication, powers and inequalities, with their laws proved by the kernel.
 -- axm check --strict lib/nat.axm
 --
--- The kernel has the arithmetic of linear forms only (CORE.md, rule 3): it
--- cannot multiply two unknowns. So multiplication is mul, a function of axm,
--- and its laws are proved here by induction (rule 6).
+-- Multiplication is mul here, a function of axm, and its laws are proved by
+-- induction (rule 6), without the laws of * that the kernel has (CORE.md,
+-- rule 3). mul_times says that the two are the same.
 --
 -- NatQ is Natural for numbers, written so that the kernel learns it with two
 -- questions instead of three: x >= 0 first, and then that x is whole. It is
@@ -48,13 +48,11 @@ let(
   cong: proof((c: Natural, x: Natural, y: Natural, x = y), mul(c, x) = mul(c, y)),
   cong_l: proof((u: Natural, x: Natural, y: Natural, x = y), mul(x, u) = mul(y, u)),
 
+  mul_times: proof((a: Natural, b: Natural), mul(a, b) = (a * b), if(b ≠ 0, mul_times(a, b - 1), true), b),
+
   -- ---- inequalities ----
-  -- The kernel compares a form with one inequality fact at a time, so a chain
-  -- a ≤ b ≤ c is not decided by itself: le_trans does it with the gaps as numbers.
-  gaps: proof((d: Number, e: Number, not(d < 0), not(e < 0)), not((d + e) < 0)),
-  le_trans: proof((a: Number, b: Number, c: Number, not(b < a), not(c < b)), not(c < a), gaps(b - a, c - b)),
-  gaps_lt: proof((d: Number, e: Number, d > 0, not(e < 0)), (d + e) > 0),
-  lt_trans: proof((a: Number, b: Number, c: Number, a < b, not(c < b)), a < c, gaps_lt(b - a, c - b)),
+  le_trans: proof((a: Number, b: Number, c: Number, not(b < a), not(c < b)), not(c < a)),
+  lt_trans: proof((a: Number, b: Number, c: Number, a < b, not(c < b)), a < c),
   -- monotone in both factors: p ≤ q and v ≤ z give p·v ≤ q·z
   mono2: proof((p: Natural, r: Natural, d: Natural, e: Natural),
     not(mul(p + d, r + e) < mul(p, r)),
@@ -96,7 +94,7 @@ let(
     (if(k ≠ 0, powk_mono(b, c, k - 1), true), if(k ≠ 0, powk_pos(b, k - 1), true), if(k ≠ 0, powk_pos(c, k - 1), true),
      if(k ≠ 0, mono_le(b, c, powk(b, k - 1), powk(c, k - 1)), true)), k),
 
-  export(NatQ, mul, cases3, mul_stops, mul_zero_l, mul_succ_l, mul_comm, mul_add_r, mul_add_l, mul_assoc,
+  export(NatQ, mul, mul_times, cases3, mul_stops, mul_zero_l, mul_succ_l, mul_comm, mul_add_r, mul_add_l, mul_assoc,
          mul_two_r, mul_two_l, mul_three_l, mul_three_r, mul_one_r, mul_one_l, mul_lcomm, rearr, mul_pos,
-         cong, cong_l, gaps, gaps_lt, le_trans, lt_trans, mono2, mono_le, mul_lt, cancel, cancel_eq, mono2_lt, mono_eq,
+         cong, cong_l, le_trans, lt_trans, mono2, mono_le, mul_lt, cancel, cancel_eq, mono2_lt, mono_eq,
          powk, powk_stops, powk_pos, powk_one, pa_step, powk_add, powk_mono))

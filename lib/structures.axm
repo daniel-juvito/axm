@@ -13,7 +13,7 @@
 --
 -- An inverse is part of the structure, as a function: the core has no "there is
 -- a y", so the one who says that there is one gives it.
-import("nat": N(mul, cases3, mul_zero_l, mul_one_l, mul_one_r, mul_comm, mul_assoc, mul_add_l, mul_add_r, powk, powk_add, powk_pos, powk_stops),
+import("nat": N(cases3, mul, mul_times, powk, powk_add),
 let(
   -- ---- laws of one operation, for a, b and c in S ----
   -- r says which members count as the same: it is = for S itself, and another
@@ -79,29 +79,36 @@ let(
   integer_add: proof((a: Integer, b: Integer, c: Integer), Abelian(integers)(a, b, c)),
   natural_add: proof((a: Natural, b: Natural, c: Natural), and(commutative(=, +)(a, b, c), Monoid(Natural, +, 0)(a, b, c))),
 
-  -- the sum of two gaps, for chains such as a < b < c
-  lt_sum: proof((d: Number, e: Number, d > 0, e > 0), (d + e) > 0),
-  le_sum: proof((d: Number, e: Number, not(d < 0), not(e < 0)), not((d + e) < 0)),
-  -- a ≤ b ≤ a gives a = b: when the kernel has a ≤ b, b ≤ a and a ≠ b it
-  -- answers both a < b and b < a with true, and this says that it cannot be
-  apart: proof((a: Number, b: Number), not(and(a < b, b < a))),
-  number_max: proof((a: Number, b: Number, c: Number), and(commutative(=, max)(a, b, c), Semigroup(Number, max)(a, b, c)),
-    (if(and(a < b, b < c), lt_sum(b - a, c - b), true), if(and(not(a < b), not(b < c)), le_sum(a - b, b - c), true), apart(a, b))),
-  number_min: proof((a: Number, b: Number, c: Number), and(commutative(=, min)(a, b, c), Semigroup(Number, min)(a, b, c)),
-    (if(and(a < b, b < c), lt_sum(b - a, c - b), true), if(and(not(a < b), not(b < c)), le_sum(a - b, b - c), true), apart(a, b))),
+  number_max: proof((a: Number, b: Number, c: Number), and(commutative(=, max)(a, b, c), Semigroup(Number, max)(a, b, c))),
+  number_min: proof((a: Number, b: Number, c: Number), and(commutative(=, min)(a, b, c), Semigroup(Number, min)(a, b, c))),
   le: fn((a, b), not(b < a)),
-  number_order: proof((a: Number, b: Number, c: Number), Order(le)(a, b, c),
-    (if(and(le(a, b), le(b, c)), le_sum(b - a, c - b), true), apart(a, b))),
+  number_order: proof((a: Number, b: Number, c: Number), Order(le)(a, b, c)),
 
-  -- ---- natural numbers, with mul of lib/nat.axm ----
-  naturals: (Natural, +, 0, mul, 1),
-  natural_semiring: proof((a: Natural, b: Natural, c: Natural), and(commutative(=, mul)(a, b, c), Semiring(naturals)(a, b, c)),
-    (mul_zero_l(a), mul_zero_l(b), mul_zero_l(c), mul_one_l(a), mul_one_r(a), mul_comm(a, b), mul_assoc(a, b, c),
-     mul_add_r(a, b, c), mul_add_l(a, b, c))),
+  rationals: (Number, +, 0, neg, *, 1, inv),
+  number_field: proof((a: Number, b: Number, c: Number), Field(rationals)(a, b, c)),
+  integer_ring: proof((a: Integer, b: Integer, c: Integer), and(commutative(=, *)(a, b, c), Ring(Integer, +, 0, neg, *, 1)(a, b, c))),
+  natural_semiring: proof((a: Natural, b: Natural, c: Natural), and(commutative(=, *)(a, b, c), Semiring(Natural, +, 0, *, 1)(a, b, c))),
+
+  -- ---- products, and 1/a, which is inv(a) ----
+  times_zero: proof((a: Number, b: Number, (a * b) = 0), or(a = 0, b = 0)),
+  times_cancel: proof((c: Number, a: Number, b: Number, c ≠ 0, (c * a) = (c * b)), a = b, times_zero(c, a - b)),
+  times_pos: proof((a: Number, b: Number, a > 0, b > 0), (a * b) > 0),
+  times_mono: proof((a: Number, b: Number, c: Number, a < b, c > 0), (a * c) < (b * c), times_pos(b - a, c)),
+  -- the kernel knows a · inv(a) = 1, and with this also (a · b) · (inv(a) · inv(b)) = 1
+  times_swap: proof((a: Number, b: Number, c: Number, d: Number), ((a * b) * (c * d)) = ((a * c) * (b * d))),
+  square: proof((a: Number), not((a * a) < 0)),
+  inv_nonzero: proof((a: Number, a ≠ 0), inv(a) ≠ 0),
+  inv_pos: proof((a: Number, a > 0), inv(a) > 0, (inv_nonzero(a), if(inv(a) < 0, times_pos(a, neg(inv(a))), true))),
+  inv_inv: proof((a: Number, a ≠ 0), inv(inv(a)) = a, (inv_nonzero(a), times_cancel(inv(a), inv(inv(a)), a))),
+  inv_times: proof((a: Number, b: Number, a ≠ 0, b ≠ 0), inv(a * b) = (inv(a) * inv(b)),
+    (if((a * b) = 0, times_zero(a, b), true), times_swap(a, b, inv(a), inv(b)), times_cancel(a * b, inv(a * b), inv(a) * inv(b)))),
+  fractions: proof((a: Number, b: Number, c: Number, d: Number, b ≠ 0, d ≠ 0), ((a / b) + (c / d)) = (((a * d) + (b * c)) / (b * d)),
+    (inv_times(b, d), times_swap(a, d, inv(b), inv(d)), times_swap(b, c, inv(b), inv(d)))),
+
   -- k ↦ b^k makes products of sums
   Positive: fn(n, and(Natural(n), n > 0)),
-  power_hom: proof((b: Positive, j: Natural, k: Natural), Hom((Natural, +), (Natural, mul), fn(n, powk(b, n)))(j, k),
-    (cases3(j), cases3(k), powk_add(b, j, k))),
+  power_hom: proof((b: Positive, j: Natural, k: Natural), Hom((Natural, +), (Natural, *), fn(n, powk(b, n)))(j, k),
+    (cases3(j), cases3(k), powk_add(b, j, k), mul_times(powk(b, j), powk(b, k)))),
 
   -- ---- Bool: two elements, and a field ----
   xor: fn((a, b), if(a, not(b), b)),
@@ -123,15 +130,15 @@ let(
   plus_mod: fn(n, fn((a, b), if((a + b) < n, a + b, (a + b) - n))),
   minus_mod: fn(n, fn(a, if(a = 0, 0, n - a))),
   modulo: fn(n, (Below(n), plus_mod(n), 0, minus_mod(n))),
-  modulo_add: proof((n: Positive, a: Natural, b: Natural, c: Natural, a < n, b < n, c < n), Abelian(modulo(n))(a, b, c),
-    (lt_sum(n - a, n - b), lt_sum(n - b, n - c),
-     if((a + b) < n, lt_sum(n - (a + b), n - c), true), if((b + c) < n, lt_sum(n - a, n - (b + c)), true))),
+  modulo_add: proof((n: Positive, a: Natural, b: Natural, c: Natural, a < n, b < n, c < n), Abelian(modulo(n))(a, b, c)),
 
   -- ---- pairs: two groups side by side ----
   Plane: fn(p, and(Tuple(p), size(p) = 2, Number(at(p, 0)), Number(at(p, 1)))),
   plane: (Plane, fn(((a, b), (c, d)), (a + c, b + d)), (0, 0), fn((a, b), (0 - a, 0 - b))),
   -- a point is written (x, y), because the kernel does not take an unknown tuple apart
   plane_add: proof((a: Number, b: Number, c: Number, d: Number, e: Number, f: Number), Abelian(plane)((a, b), (c, d), (e, f))),
+  plane_space: proof((r: Number, s: Number, a: Number, b: Number, c: Number, d: Number),
+    Module((Number, +, 0, neg, *, 1), plane, fn((k, (x, y)), (k * x, k * y)))(r, s, (a, b), (c, d))),
   number_acts: proof((g: Number, h: Number, x: Number), Action((Number, +, 0), Number, +)(g, h, x)),
 
   claim(Number(0), Integer(0), Natural(0), Natural(1), Bool(false), Bool(true), Below(1)(0), Plane((0, 0)),
@@ -139,6 +146,7 @@ let(
   export(closed, associative, commutative, neutral, inverse, distributive, absorbing,
          SemigroupBy, MonoidBy, GroupBy, AbelianBy, SemiringBy, RingBy, FieldBy,
          Magma, Semigroup, Monoid, Group, Abelian, Semiring, Ring, Field, Hom, Iso, Action, Module, Equivalence, Order,
-         lt_sum, le_sum, le, number_add, integer_add, natural_add, number_max, number_min, number_order,
-         natural_semiring, power_hom, xor, bool_field, bool_or, not_iso,
-         Positive, Below, modulo, modulo_add, plane, plane_add, number_acts))))
+         le, number_add, integer_add, natural_add, number_max, number_min, number_order,
+         rationals, number_field, integer_ring, natural_semiring, times_zero, times_cancel, times_pos, times_mono, times_swap, square,
+         inv_nonzero, inv_pos, inv_inv, inv_times, fractions, power_hom, xor, bool_field, bool_or, not_iso,
+         Positive, Below, modulo, modulo_add, plane, plane_add, plane_space, number_acts))))

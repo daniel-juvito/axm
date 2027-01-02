@@ -4,9 +4,8 @@
 -- With step(x) = (3x+1)/2 for odd x and x/2 for even x, and x_i the values
 -- along the trajectory of n (i < L), the lemma in integer form is
 --   iter(n, L) · 2^L · ∏ x_i = n · ∏ (3 x_i + 1),   the product over odd x_i.
--- The kernel has the arithmetic of linear forms only (CORE.md, rule 3): it
--- cannot multiply two unknowns. So multiplication is mul, a function of axm,
--- and its laws, with those of powers and inequalities, are in lib/nat.axm.
+-- Multiplication is mul, a function of axm: its laws, with those of powers and
+-- inequalities, are in lib/nat.axm, which also proves that mul(a, b) = a * b.
 import("../lib/nat": N(NatQ, mul, cases3, mul_stops, mul_zero_l, mul_succ_l, mul_comm, mul_add_r, mul_add_l,
     mul_assoc, mul_two_r, mul_two_l, mul_three_l, mul_three_r, mul_one_r, mul_one_l, mul_lcomm, rearr,
     mul_pos, cong, cong_l, mono_le, mul_lt, cancel, powk, powk_stops, powk_pos, powk_one),

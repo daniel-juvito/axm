@@ -53,7 +53,7 @@ and env = value Env.t
 
 (* A symbolic number: a linear form, or a value about which nothing is known. *)
 and sym = Lin of lin | Neu of atom
-and atom = AVar of string | AFloor of lin | ACall of int * value * string
+and atom = AVar of string | AFloor of lin | ACall of int * value * string | AMul of atom list  (* a product, sorted by key *)
 and lin = { c : Q.t; ts : (string * atom * Q.t) list }  (* sorted by key, no zero *)
 
 (* What the kernel is asked: l < 0, l = 0, the kind of an unknown, a Bool. *)
@@ -61,6 +61,7 @@ and cond = Lt of lin | Eq of lin | Kind of string * atom | Truth of atom
 
 exception Fail of string
 exception Undecided of cond
+exception Holds of cond  (* this is true, by a law of AXIOMS.md *)
 exception Split of lin  (* floor of this form, by cases of the remainder *)
 exception Stuck of string
 exception Excluded of atom  (* an unknown result of a call has the wrong kind *)
@@ -76,6 +77,7 @@ let rec atom_key = function
   | AVar x -> x
   | AFloor l -> "floor(" ^ lin_key l ^ ")"
   | ACall (_, _, k) -> k
+  | AMul fs -> "(" ^ String.concat "·" (List.map atom_key fs) ^ ")"
 
 and lin_key l =
   String.concat " + " (Q.to_string l.c :: List.map (fun (k, _, q) -> Q.to_string q ^ "*" ^ k) l.ts)
@@ -99,6 +101,13 @@ let lin_add a b =
   { c = Q.add a.c b.c; ts = go a.ts b.ts }
 
 let lin_sub a b = lin_add a (scale Q.minus_one b)
+
+(* The product as a sum of monomials: the laws of a commutative ring. *)
+let lin_mul a b =
+  let factors = function AMul fs -> fs | x -> [ x ] in
+  let times x y = of_atom (AMul (List.sort (fun x y -> compare (atom_key x) (atom_key y)) (factors x @ factors y))) in
+  let by_b acc (_, x, p) = List.fold_left (fun acc (_, y, q) -> lin_add acc (scale (Q.mul p q) (times x y))) acc b.ts in
+  List.fold_left by_b (lin_add (scale a.c b) (scale b.c { a with c = Q.zero })) a.ts
 
 (* What the kernel knows; while no proof is checked, nothing symbolic exists. *)
 type hooks = {
@@ -228,8 +237,19 @@ and prims : (string * (value -> value)) list Lazy.t =
            match arg2 "num_mul" v with
            | Num x, Num y -> Num (Q.mul x y)
            | Num k, b | b, Num k -> number (scale k (to_lin b))
-           | _ -> raise (Stuck "a product of two unknowns") );
-       num1 "num_inv" (fun q -> if Q.equal q Q.zero then fail "division by zero" else Num (Q.inv q));
+           | a, b -> number (lin_mul (to_lin a) (to_lin b)) );
+       ( "num_inv",
+         fun v ->
+           match number (to_lin v) with
+           | Num q -> if Q.equal q Q.zero then fail "division by zero" else Num (Q.inv q)
+           | x ->
+             (* 1/x is the unknown y with x y = 1, where x is not 0 *)
+             let l = to_lin x in
+             let ask c = match hooks.decide c with Some b -> b | None -> raise (Undecided c) in
+             if ask (Eq l) then fail "division by zero";
+             let y = ACall (0, x, "1/" ^ key x) in
+             let e = Eq (lin_sub (lin_mul l (of_atom y)) (const Q.one)) in
+             if hooks.decide e = Some true then number (of_atom y) else raise (Holds e) );
        cmp "num_less" (fun x y -> Q.lt x y);
        ( "num_floor",
          fun v ->

@@ -72,5 +72,20 @@ let(
   Any: fn(y, true),
   mixed_stops: proof(n: Natural, Any(mixed(n))),
   mixed_use: proof(n: Natural, if(Number(mixed(n + 2)), (mixed(n + 2) + 0) = mixed(n), true)),
+  -- products, 1/x, and sums of inequalities
+  binomial: proof((a: Number, b: Number), ((a + b) * (a - b)) = ((a * a) - (b * b))),
+  cubes: proof((a: Number, b: Number), ((a + b) * (a + b) * (a + b)) = ((a * a * a) + (3 * a * a * b) + (3 * a * b * b) + (b * b * b))),
+  signs: proof((a: Number, b: Number), ((a * b) < 0) = or(and(a < 0, b > 0), and(a > 0, b < 0))),
+  no_zero_product: proof((a: Number, b: Number), ((a * b) = 0) = or(a = 0, b = 0)),
+  whole_times: proof((a: Integer, b: Integer, c: Number), and(Integer(a * b), floor((a * b) + c) = ((a * b) + floor(c)))),
+  known_product: proof((a: Number, b: Number, c: Number, (a * b) = c, b = (c + 1)), (a * (c + 1)) = c),
+  deep: proof((a: Number, b: Number, a = (floor(a / 2) * b), b = 2), a = (2 * floor(a / 2))),
+  own_inverse: proof((a: Number, b: Number, a ≠ 0), ((a / a) * b) = (((b * (1 / (2 * a))) * 0) + b)),
+  five: proof((a: Number, b: Number, c: Number, d: Number, e: Number, not(b < a), not(c < b), d > c, not(e < d)), a < e),
+  average: proof((a: Number, b: Number, a < b), and(a < ((a + b) / 2), ((a + b) / 2) < b)),
+  triangle: proof((a: Number, b: Number), not((abs(a) + abs(b)) < abs(a + b))),
+  squeeze: proof((a: Number, b: Number, c: Number, not(b < a), not(c < b), not(a < c)), a = b),
+  whole_cut: proof((a: Integer, b: Integer, (2 * a) < ((2 * b) + 1), (2 * a) > ((2 * b) - 1)), a = b),
+  no_half: proof((a: Integer, b: Integer), ((2 * a) + (4 * b)) ≠ 7),
 
   claim((1 + 1) = 2, v2(12) = 2, v2_double, 0))
