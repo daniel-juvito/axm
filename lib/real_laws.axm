@@ -2,7 +2,8 @@
 -- axm check --strict lib/real_laws.axm
 --
 -- With the sums of real.axm they say that the real numbers, up to Same, are an
--- ordered commutative ring. That every number but 0 has an inverse is not here yet.
+-- ordered commutative ring. That every number but 0 has an inverse is in
+-- real_inverse.axm.
 --
 -- Two real numbers are one when they come nearer and nearer: when there is a K with
 -- x(d) and y(d) at most K · d apart for every small d (same_small). So each law is

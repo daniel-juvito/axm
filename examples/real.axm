@@ -3,6 +3,7 @@
 import("../lib/real": R(Accuracy, Regular, Same, rational_regular, sqrt_regular, add_regular, multiply_regular, multiply_comm, rational, add, subtract, multiply, away, inverse, sqrt, limit,
     equal_within, less_within, bound, exact, shrink, enough, root_square),
        "../lib/real_laws": L(distributive),
+       "../lib/real_inverse": V(inverse_of, has_inverse),
 let(
   root2: sqrt(rational(2)),
   root3: sqrt(rational(3)),
@@ -28,6 +29,10 @@ let(
   regular3: proof((d: Accuracy, e: Accuracy), Regular(root3)(d, e), sqrt_regular(3, d, e)),
   spread: proof(e: Accuracy, Same(multiply(root2, add(root3, rational(5))), add(multiply(root2, root3), multiply(root2, rational(5))))(e),
     distributive(root2, root3, rational(5), regular2, regular3, fn((d, e), rational_regular(5, d, e)), e)),
+
+  -- 1/√2: at the accuracy 1/10 it shows that √2 is not 0
+  not_zero: proof(e: Accuracy, not(Same(root2, rational(0))(1 / 10))),
+  half_root2: proof(e: Accuracy, Same(multiply(root2, inverse_of(root2, 1 / 10)), rational(1))(e), has_inverse(root2, 1 / 10, regular2, e)),
 
   -- 1 + 1/1! + 1/2! + ..., until the rest is less than e
   terms: fn((term, n, e), if(term < (e / 2), 0, term + terms(term / (n + 1), n + 1, e))),

@@ -72,8 +72,10 @@ let find_stoppers () =
   round ();
   Hashtbl.reset status
 
-(* What the kernel says about every proof and claim of a file. *)
-let results path =
+(* What the kernel says about every proof and claim of a file, and of the files
+   that it imports; with [only], about the proofs at these places, and the ones
+   that they use. *)
+let results ?(only = fun _ -> true) path =
   proofs := [];
   claims := [];
   Hashtbl.reset status;
@@ -81,7 +83,7 @@ let results path =
   Hashtbl.reset Run.files;  (* a file that another check loaded is read again, for its proofs *)
   ignore (Run.load path);
   find_stoppers ();
-  let ps = List.map (fun ((p, _, _) as e) -> (p.name, p.where, check e)) !proofs in
+  let ps = List.filter_map (fun ((p, _, _) as e) -> if only p.where then Some (p.name, p.where, check e) else None) !proofs in
   let cs =
     List.map
       (fun (c, env) ->

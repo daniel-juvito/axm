@@ -89,7 +89,8 @@ let () =
         | Check.Not_proved m, _ -> fail file "%s is not proved: %s" name m
         | Check.Partial m, _ -> fail file "%s is partial: %s" name m
         | _, _ -> fail file "%s is proved, but it must not be" name)
-      (List.filter (fun (_, where, _) -> want <> `Refuted || contains where (Filename.basename file)) (Check.results file))
+      (let here where = want <> `Refuted || contains where (Filename.basename file) in
+       List.filter (fun (_, where, _) -> here where) (Check.results ~only:here file))
   in
   kernel "kernel/proved.axm" `Proved;
   kernel "kernel/partial.axm" `Partial;
@@ -101,6 +102,7 @@ let () =
   kernel "kernel/real_refuted.axm" `Refuted;
   kernel "kernel/refuted_laws.axm" `Refuted;
   kernel "kernel/real_laws_refuted.axm" `Refuted;
+  kernel "kernel/real_inverse_refuted.axm" `Refuted;
   incr count;
   (match Check.results "kernel/instances.axm" with
    | [ (_, _, Check.Proved); (_, _, Check.Not_proved _) ] -> ()

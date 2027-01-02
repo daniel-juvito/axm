@@ -1,0 +1,30 @@
+-- 1/x where x may be 0, or is not known to be a real number: no proof here may
+-- be accepted.
+import("../../lib/real": R(Accuracy, Regular, Same, rational, multiply, inverse, away, only, rational_regular),
+       "../../lib/real_laws": L(Le),
+       "../../lib/real_inverse": V(Away, away_all, inverse_regular, inverse_times, inverse_of, has_inverse, one_inverse, inverse_sign),
+let(
+  Any: fn(x, true),
+  -- x is not said to be away from 0
+  no_away: proof((x: Any, b: Accuracy, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), e: Accuracy),
+    Same(multiply(x, inverse(b)(x)), rational(1))(e), inverse_times(x, b, rx, fn(k, rx(k, k)), e)),
+  no_away_regular: proof((x: Any, b: Accuracy, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), d: Accuracy, e: Accuracy),
+    Regular(inverse(b)(x))(d, e), inverse_regular(x, b, rx, fn(k, rx(k, k)), d, e)),
+  -- away at one accuracy only, which says nothing when it is more than b
+  away_once: proof((x: Any, b: Accuracy, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), Away(b)(x)(b), e: Accuracy),
+    Same(multiply(x, inverse(b)(x)), rational(1))(e), inverse_times(x, b, rx, fn(k, rx(k, k)), e)),
+  -- x is not known to be 0 or not
+  any_inverse: proof((x: Any, e: Accuracy, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), k: Accuracy),
+    Same(multiply(x, inverse_of(x, e)), rational(1))(k), has_inverse(x, e, rx, k)),
+  of_zero: proof((b: Accuracy, e: Accuracy), Same(multiply(rational(0), inverse(b)(rational(0))), rational(1))(e),
+    inverse_times(rational(0), b, fn((d, e), rational_regular(0, d, e)), fn(k, rational_regular(0, k, k)), e)),
+  two_inverses: proof((x: Any, r: Any, s: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), rr: proof((d: Accuracy, e: Accuracy), Regular(r)(d, e)),
+      rs: proof((d: Accuracy, e: Accuracy), Regular(s)(d, e)), xr: proof(e: Accuracy, Same(multiply(x, r), rational(1))(e)), e: Accuracy),
+    Same(r, s)(e), one_inverse(x, x, r, s, rx, rx, rr, rs, fn(e, rx(e, e)), xr, fn(e, rs(e, e)), e)),
+  any_sign: proof((x: Any, b: Accuracy, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), ax: proof(k: Accuracy, Away(b)(x)(k)), e: Accuracy),
+    Le(rational(0), inverse(b)(x))(e), inverse_sign(x, b, rx, ax, fn(e, rx(e, e)), e)),
+  -- a function that jumps over 0 is away from it, and no real number
+  jump: fn(e, if(e < 1, 1, -1)),
+  jump_inverse: proof((d: Accuracy, e: Accuracy), Regular(inverse(1)(jump))(d, e),
+    inverse_regular(jump, 1, fn((d, e), rational_regular(1, d, e)), fn(k, rational_regular(1, k, k)), d, e)),
+  0))

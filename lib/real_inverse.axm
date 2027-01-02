@@ -1,0 +1,100 @@
+-- 1/x for every real number x but 0. axm check --strict lib/real_inverse.axm
+import("real": R(Accuracy, Nonneg, near, Regular, Same, rational, size, bound, exact, multiply, shrink, away, inverse,
+    rational_regular, multiply_regular, positive, small, inv_gap, times_assoc),
+       "real_laws": L(Small, same_small, size_small, product_point, Le),
+       "structures": S(inv_pos, times_pos),
+let(
+  Any: fn(x, true),
+  -- x is at least b away from 0, as far as x(k) can tell
+  Away: fn(b, fn(x, fn(k, not(abs(x(k)) < (b - k))))),
+
+  -- ---- a real number that is not 0 is away from 0 ----
+  -- an accuracy e that shows that x is not 0 gives the b = away(e)(x)
+  away_found: proof((x: Any, e: Accuracy, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), not(Same(x, rational(0))(e))),
+    away(e)(x) > e, rx(e, e)),
+  away_all: proof((x: Any, e: Accuracy, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), k: Accuracy), Away(away(e)(x))(x)(k), rx(e, k)),
+
+  -- ---- 1/x is a real number ----
+  -- 1/p and 1/q, where p and q are both on the same side of 0
+  inv_points: proof((p: Number, q: Number, b: Accuracy, d: Accuracy, not(p < (b / 2)), not(q < (b / 2)), near((d * b * b) / 4)(p, q)),
+    near(d)(inv(p), inv(q)),
+    (positive(p - (b / 2), q - (b / 2)), positive(p - (b / 2), b), positive(q - (b / 2), b), times_pos(b, b),
+     positive(d, (p * q) - ((b * b) / 4)), inv_gap(p, q, d), inv_gap(q, p, d))),
+  inv_negate: proof((p: Number, p ≠ 0), inv(neg(p)) = neg(inv(p)), (times_assoc(p, inv(p), inv(neg(p))), times_assoc(neg(p), inv(neg(p)), inv(p)))),
+  inv_points_below: proof((p: Number, q: Number, b: Accuracy, d: Accuracy, not(p > neg(b / 2)), not(q > neg(b / 2)), near((d * b * b) / 4)(p, q)),
+    near(d)(inv(p), inv(q)), (inv_points(neg(p), neg(q), b, d), inv_negate(p), inv_negate(q))),
+  near_zero: fn((b, e), min(b / 2, (e * b * b) / 4)),
+  near_zero_pos: proof((b: Accuracy, e: Accuracy), Accuracy(near_zero(b, e)), (times_pos(b, b), times_pos(e, b * b))),
+  -- the side of 0 is the one where x(b / 4) is
+  side: proof((x: Any, b: Accuracy, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), ax: proof(k: Accuracy, Away(b)(x)(k)), k: Accuracy, not(k > (b / 2))),
+    if(x(b / 4) > 0, not(x(k) < (b / 2)), not(x(k) > neg(b / 2))), (rx(k, b / 4), ax(k), ax(b / 4))),
+  inverse_regular: proof((x: Any, b: Accuracy, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), ax: proof(k: Accuracy, Away(b)(x)(k)),
+      d: Accuracy, e: Accuracy),
+    Regular(inverse(b)(x))(d, e),
+    (near_zero_pos(b, d), near_zero_pos(b, e), rx(b / 4, b / 4), rx(near_zero(b, d), near_zero(b, e)),
+     side(x, b, rx, ax, near_zero(b, d)), side(x, b, rx, ax, near_zero(b, e)),
+     if(x(b / 4) > 0, inv_points(x(near_zero(b, d)), x(near_zero(b, e)), b, d + e), true),
+     if(not(x(b / 4) > 0), inv_points_below(x(near_zero(b, d)), x(near_zero(b, e)), b, d + e), true))),
+  -- ---- x · 1/x is 1 ----
+  inv_size: proof((p: Number, b: Accuracy, not(abs(p) < (b / 2))), near(2 * inv(b))(inv(p), 0),
+    (inv_pos(b), if(p > 0, inv_pos(p), true), if(p < 0, inv_pos(neg(p)), true), if(p < 0, inv_negate(p), true),
+     if(p > 0, positive(inv(p) * inv(b), p - (b / 2)), true), if(p < 0, positive(inv(neg(p)) * inv(b), neg(p) - (b / 2)), true),
+     if(p > 0, times_pos(inv(p), inv(b)), true), if(p < 0, times_pos(inv(neg(p)), inv(b)), true),
+     times_assoc(p, inv(p), inv(b)), times_assoc(b, inv(b), inv(p)))),
+  one_points: proof((x: Any, b: Accuracy, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), ax: proof(k: Accuracy, Away(b)(x)(k)), d: Small),
+    near(((2 * inv(b)) + (b / 2)) * d)(x(d) * inverse(b)(x)(d), 1),
+    (near_zero_pos(b, d), rx(b / 4, b / 4), rx(d, near_zero(b, d)), side(x, b, rx, ax, near_zero(b, d)),
+     inv_pos(b), inv_size(x(near_zero(b, d)), b), times_pos(b, b), times_pos(d, b * b),
+     small(inv(x(near_zero(b, d))), x(d) - x(near_zero(b, d)), 2 * inv(b), d + ((d * b * b) / 4)),
+     times_assoc(b, inv(b), d * b))),
+  product_points: proof((x: Any, b: Accuracy, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), ax: proof(k: Accuracy, Away(b)(x)(k)), d: Small),
+    near(((2 * bound(x, inverse(b)(x))) + (2 * inv(b)) + (b / 2)) * d)(multiply(x, inverse(b)(x))(d), 1),
+    (rx(1, 1), rx(d, d), rx(1, near_zero(b, 1)), one_points(x, b, rx, ax, d), product_point(x, inverse(b)(x), rx, fn((d, e), inverse_regular(x, b, rx, ax, d, e)), d))),
+  inverse_times: proof((x: Any, b: Accuracy, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), ax: proof(k: Accuracy, Away(b)(x)(k)), e: Accuracy),
+    Same(multiply(x, inverse(b)(x)), rational(1))(e),
+    (rx(1, 1), inv_pos(b), near_zero_pos(b, 1), rx(1, near_zero(b, 1)),
+     shrink(e, bound(x, inverse(b)(x))), near_zero_pos(b, exact(x, inverse(b)(x), e)), rx(1, near_zero(b, exact(x, inverse(b)(x), e))),
+     same_small(multiply(x, inverse(b)(x)), rational(1), (2 * bound(x, inverse(b)(x))) + (2 * inv(b)) + (b / 2),
+       fn((d, e), multiply_regular(x, inverse(b)(x), rx, fn((d, e), inverse_regular(x, b, rx, ax, d, e)), d, e)),
+       fn((d, e), rational_regular(1, d, e)), fn(d, product_points(x, b, rx, ax, d)), e))),
+  -- so every real number that is not 0 has an inverse: an accuracy e that shows
+  -- that x is not 0 gives it
+  inverse_of: fn((x, e), inverse(away(e)(x))(x)),
+  inverse_of_regular: proof((x: Any, e: Accuracy, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), not(Same(x, rational(0))(e)), d: Accuracy, k: Accuracy),
+    Regular(inverse_of(x, e))(d, k),
+    (rx(e, e), away_found(x, e, rx), inverse_regular(x, away(e)(x), rx, fn(k, away_all(x, e, rx, k)), d, k))),
+  has_inverse: proof((x: Any, e: Accuracy, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), not(Same(x, rational(0))(e)), k: Accuracy),
+    Same(multiply(x, inverse_of(x, e)), rational(1))(k),
+    (rx(e, e), away_found(x, e, rx), inverse_times(x, away(e)(x), rx, fn(k, away_all(x, e, rx, k)), k))),
+
+  -- ---- there is one inverse, and it has the sign of x ----
+  -- if x is y, x · r is 1 and y · s is 1, then r is s
+  one_inverse: proof((x: Any, y: Any, r: Any, s: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)),
+      rr: proof((d: Accuracy, e: Accuracy), Regular(r)(d, e)), rs: proof((d: Accuracy, e: Accuracy), Regular(s)(d, e)),
+      xy: proof(e: Accuracy, Same(x, y)(e)), xr: proof(e: Accuracy, Same(multiply(x, r), rational(1))(e)), ys: proof(e: Accuracy, Same(multiply(y, s), rational(1))(e)),
+      e: Accuracy),
+    Same(r, s)(e),
+    (rx(1, 1), ry(1, 1), rr(1, 1), rs(1, 1), rr(1, 1),
+     positive((2 * bound(x, r)) + 2, size(s) + (1 / 2)), positive((2 * bound(y, s)) + 2, size(r) + (1 / 2)), positive(size(r) + (1 / 2), size(s) + (1 / 2)),
+     same_small(r, s, inverse_gap(x, y, r, s), rr, rs, fn(d, inverse_points(x, y, r, s, rx, ry, rr, rs, xy, xr, ys, d)), e))),
+  inverse_gap: fn((x, y, r, s), (((2 * bound(x, r)) + 2) * (size(s) + (1 / 2))) + (((2 * bound(y, s)) + 2) * (size(r) + (1 / 2)))
+    + (2 * ((size(r) + (1 / 2)) * (size(s) + (1 / 2))))),
+  inverse_points: proof((x: Any, y: Any, r: Any, s: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)),
+      rr: proof((d: Accuracy, e: Accuracy), Regular(r)(d, e)), rs: proof((d: Accuracy, e: Accuracy), Regular(s)(d, e)),
+      xy: proof(e: Accuracy, Same(x, y)(e)), xr: proof(e: Accuracy, Same(multiply(x, r), rational(1))(e)), ys: proof(e: Accuracy, Same(multiply(y, s), rational(1))(e)),
+      d: Small),
+    near(inverse_gap(x, y, r, s) * d)(r(d), s(d)),
+    (rx(1, 1), ry(1, 1), rr(1, 1), rs(1, 1), rx(d, d), ry(d, d), rr(d, d), rs(d, d), xy(d), xr(d), ys(d),
+     product_point(x, r, rx, rr, d), product_point(y, s, ry, rs, d), size_small(r, rr, d), size_small(s, rs, d),
+     inverse_numbers(x(d), y(d), r(d), s(d), size(r) + (1 / 2), size(s) + (1 / 2), (2 * bound(x, r)) + 2, (2 * bound(y, s)) + 2, d))),
+  inverse_numbers: proof((x: Number, y: Number, r: Number, s: Number, R: Nonneg, S: Nonneg, M: Nonneg, N: Nonneg, d: Accuracy,
+      near(2 * d)(x, y), near(M * d)(x * r, 1), near(N * d)(y * s, 1), near(R)(r, 0), near(S)(s, 0)),
+    near(((M * S) + (N * R) + (2 * (R * S))) * d)(r, s),
+    (positive(M, d), positive(N, d), small(s, (x * r) - 1, S, M * d), small(r, (y * s) - 1, R, N * d), positive(R, S),
+     small(r, s, R, S), small(r * s, x - y, R * S, 2 * d))),
+  -- 1/x is not negative when x is not
+  inverse_sign: proof((x: Any, b: Accuracy, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), ax: proof(k: Accuracy, Away(b)(x)(k)),
+      px: proof(e: Accuracy, Le(rational(0), x)(e)), e: Accuracy), Le(rational(0), inverse(b)(x))(e),
+    (near_zero_pos(b, e), rx(b / 4, b / 4), rx(1, near_zero(b, e)), ax(b / 4), px(b / 4), side(x, b, rx, ax, near_zero(b, e)), inv_pos(x(near_zero(b, e))))),
+
+  export(Away, away_found, away_all, inverse_regular, inverse_times, inverse_of, inverse_of_regular, has_inverse, one_inverse, inverse_sign)))
