@@ -68,10 +68,11 @@ let(
   -- width w is halved until it is at most e, or k times.
   narrow: fn((q, lo, w, e, k), if(or(k = 0, not(e < w)), lo,
     if(q < ((lo + (w / 2)) * (lo + (w / 2))), narrow(q, lo, w / 2, e, k - 1), narrow(q, lo + (w / 2), w / 2, e, k - 1)))),
-  -- r with r · r ≤ q < (r + e) · (r + e)
-  root: fn((q, e), narrow(q, 0, q + 1, e, floor((q + 1) / e))),
+  -- r with r · r ≤ q < (r + e) · (r + e), for an e > 0
+  root: fn((q, e), narrow(q, 0, q + 1, e, floor((q + 1) * over(e)))),
   -- the square root of a real number that is not negative; for other numbers it is 0
-  floor0: fn(a, if(a < 0, 0, a)),
+  -- (neg(a) > 0 is a < 0, but it also says that a is a number, and not a character)
+  floor0: fn(a, if(neg(a) > 0, 0, a)),
   sqrt: fn(x, fn(e, root(floor0(x((e * e) / 4)), e / 2))),
 
   -- ---- comparing, as far as e ----

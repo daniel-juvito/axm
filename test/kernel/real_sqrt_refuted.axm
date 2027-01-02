@@ -1,0 +1,34 @@
+-- Square roots of what may be below 0, or is not known to be a real number: no
+-- proof here may be accepted.
+import("../../lib/real": R(Accuracy, Regular, Same, rational, multiply, negate, add, sqrt, rational_regular),
+       "../../lib/real_laws": L(Le),
+       "../../lib/real_sqrt": Q(sqrt_regular, sqrt_same, sqrt_nonneg, sqrt_square, one_root, sqrt_only),
+let(
+  Any: fn(x, true),
+  square: fn(x, multiply(x, x)),
+  -- x is not said to be at least 0
+  any_sign: proof((x: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), e: Accuracy),
+    Same(square(sqrt(x)), x)(e), sqrt_square(x, rx, fn(e, rx(e, e)), e)),
+  -- at least 0 as far as one accuracy tells
+  sign_once: proof((x: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), Le(rational(0), x)(1), e: Accuracy),
+    Same(square(sqrt(x)), x)(e), sqrt_square(x, rx, fn(e, rx(1, e)), e)),
+  of_minus: proof(e: Accuracy, Same(square(sqrt(rational(-1))), rational(-1))(e),
+    sqrt_square(rational(-1), fn((d, e), rational_regular(-1, d, e)), fn(e, rational_regular(-1, e, e)), e)),
+  -- -√x has the same square
+  any_root: proof((x: Any, s: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), rs: proof((d: Accuracy, e: Accuracy), Regular(s)(d, e)),
+      px: proof(e: Accuracy, Le(rational(0), x)(e)), sx: proof(e: Accuracy, Same(square(s), x)(e)), e: Accuracy),
+    Same(s, sqrt(x))(e), sqrt_only(x, s, rx, rs, px, fn(e, rs(e, e)), sx, e)),
+  two_roots: proof((y: Any, z: Any, ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)), rz: proof((d: Accuracy, e: Accuracy), Regular(z)(d, e)),
+      py: proof(e: Accuracy, Le(rational(0), y)(e)), yz: proof(e: Accuracy, Same(square(y), square(z))(e)), e: Accuracy),
+    Same(y, z)(e), one_root(y, z, ry, rz, py, fn(e, rz(e, e)), yz, e)),
+  -- a function that jumps is no real number, and neither is its root
+  jump: fn(e, if(e < 1, 100, 0)),
+  jump_root: proof((d: Accuracy, e: Accuracy), Regular(sqrt(jump))(d, e), sqrt_regular(jump, fn((d, e), rational_regular(1, d, e)), d, e)),
+  -- the same for one accuracy is not the same
+  same_once: proof((x: Any, y: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)),
+      Same(x, y)(1), e: Accuracy),
+    Same(sqrt(x), sqrt(y))(e), sqrt_same(x, y, rx, ry, fn(e, rx(1, e)), e)),
+  -- the root of 0 is not above 0
+  above_zero: proof((x: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), e: Accuracy),
+    not(Le(sqrt(x), rational(0))(e)), sqrt_nonneg(x, rx, e)),
+  0))
