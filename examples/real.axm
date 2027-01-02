@@ -2,8 +2,9 @@
 -- axm check --strict examples/real.axm
 import("../lib/real": R(Accuracy, Regular, Same, rational_regular, sqrt_regular, add_regular, multiply_regular, multiply_comm, rational, add, subtract, multiply, away, inverse, sqrt, limit,
     equal_within, less_within, bound, exact, shrink, enough, root_square),
-       "../lib/real_laws": L(distributive),
+       "../lib/real_laws": L(distributive, Le),
        "../lib/real_inverse": V(inverse_of, has_inverse),
+       "../lib/real_sqrt": Q(sqrt_nonneg, sqrt_square),
 let(
   root2: sqrt(rational(2)),
   root3: sqrt(rational(3)),
@@ -33,6 +34,10 @@ let(
   -- 1/√2: at the accuracy 1/10 it shows that √2 is not 0
   not_zero: proof(e: Accuracy, not(Same(root2, rational(0))(1 / 10))),
   half_root2: proof(e: Accuracy, Same(multiply(root2, inverse_of(root2, 1 / 10)), rational(1))(e), has_inverse(root2, 1 / 10, regular2, e)),
+
+  -- √√2 · √√2 is √2, where √2 itself is only known as far as is asked for
+  positive2: proof(e: Accuracy, Le(rational(0), root2)(e), sqrt_nonneg(rational(2), fn((d, e), rational_regular(2, d, e)), e)),
+  fourth_root: proof(e: Accuracy, Same(multiply(sqrt(root2), sqrt(root2)), root2)(e), sqrt_square(root2, regular2, positive2, e)),
 
   -- 1 + 1/1! + 1/2! + ..., until the rest is less than e
   terms: fn((term, n, e), if(term < (e / 2), 0, term + terms(term / (n + 1), n + 1, e))),

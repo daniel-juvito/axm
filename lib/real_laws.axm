@@ -172,5 +172,5 @@ let(
   le_rational: proof((p: Number, q: Number, e: Accuracy, not(q < p)), Le(rational(p), rational(q))(e)),
   less_rational: proof((p: Number, q: Number, q < p), not(Le(rational(p), rational(q))((p - q) / 3))),
 
-  export(Small, tiny_small, same_small, size_small, product_point, multiply_same, multiply_assoc, distributive, add_zero, multiply_one,
+  export(Small, tiny, tiny_small, same_small, size_small, product_point, multiply_same, multiply_assoc, distributive, add_zero, multiply_one,
          Le, le_small, le_same, le_both, le_trans, le_total, le_add, le_multiply, le_rational, less_rational)))

@@ -1,0 +1,106 @@
+-- The square root of every real number x that is not negative: it is the one real
+-- number that is not negative and has x as its square.
+-- axm check --strict lib/real_sqrt.axm
+import("real": R(Accuracy, Nonneg, near, Regular, Same, size, bound, multiply, rational, floor0, root, sqrt,
+    multiply_regular, positive, small, enough, root_near, same_trans),
+       "real_laws": L(Small, tiny, tiny_small, same_small, size_small, product_point, Le),
+       "structures": S(times_pos),
+let(
+  Any: fn(x, true),
+  square: fn(x, multiply(x, x)),
+
+  -- ---- roots of numbers that are near each other ----
+  -- r is the root of q from below, and at most e / 2 from it
+  Root_at: fn((q, e), fn(r, and(Nonneg(r), not(q < (r * r)), q < ((r + (e / 2)) * (r + (e / 2)))))),
+  sqrt_at: proof((x: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), e: Accuracy),
+    Root_at(floor0(x((e * e) / 4)), e)(sqrt(x)(e)),
+    (times_pos(e, e), rx((e * e) / 4, 1), enough(floor0(x((e * e) / 4)) + 1, e / 2), root_near(floor0(x((e * e) / 4)), e / 2))),
+  root_up: proof((a: Number, b: Number, r: Nonneg, s: Nonneg, d: Accuracy, e: Accuracy,
+      Root_at(a, d)(r), Root_at(b, e)(s), not((a - b) > (((d * d) / 4) + ((e * e) / 4)))), not(r > (s + d + e)),
+    (positive((2 * s) + ((3 / 4) * d) + (2 * e), d), positive(s + (e / 2), e), if(r > (s + d + e), positive(r - (s + d + e), r + (s + d + e)), true))),
+  roots_near: proof((a: Number, b: Number, r: Nonneg, s: Nonneg, d: Accuracy, e: Accuracy,
+      Root_at(a, d)(r), Root_at(b, e)(s), near(((d * d) / 4) + ((e * e) / 4))(a, b)), near(d + e)(r, s),
+    (root_up(a, b, r, s, d, e), root_up(b, a, s, r, e, d))),
+
+  -- ---- the root is a real number, the same one for every function for x ----
+  sqrt_regular: proof((x: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), d: Accuracy, e: Accuracy), Regular(sqrt(x))(d, e),
+    (times_pos(d, d), times_pos(e, e), rx((d * d) / 4, (e * e) / 4), sqrt_at(x, rx, d), sqrt_at(x, rx, e),
+     roots_near(floor0(x((d * d) / 4)), floor0(x((e * e) / 4)), sqrt(x)(d), sqrt(x)(e), d, e))),
+  sqrt_same: proof((x: Any, y: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)),
+      xy: proof(e: Accuracy, Same(x, y)(e)), e: Accuracy),
+    Same(sqrt(x), sqrt(y))(e),
+    (times_pos(e, e), xy((e * e) / 4), sqrt_at(x, rx, e), sqrt_at(y, ry, e),
+     roots_near(floor0(x((e * e) / 4)), floor0(y((e * e) / 4)), sqrt(x)(e), sqrt(y)(e), e, e))),
+  sqrt_nonneg: proof((x: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), e: Accuracy), Le(rational(0), sqrt(x))(e),
+    (times_pos(e, e), rx((e * e) / 4, 1), sqrt_at(x, rx, e))),
+
+  -- ---- its square is x ----
+  -- a is x((d · d) / 4), which is at most (d · d) / 2 below 0
+  square_gap: proof((a: Number, r: Nonneg, m: Nonneg, d: Small, Root_at(floor0(a), d)(r), not(r > m), not(a < neg((d * d) / 2))),
+    near((m + 1) * d)(r * r, a), (times_pos(d, d), positive(d, (1 / 2) - d), positive(d, m - r))),
+  -- s is a function that gives such roots, as sqrt(x) does
+  root_points: proof((s: Any, x: Any, rs: proof((d: Accuracy, e: Accuracy), Regular(s)(d, e)), rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)),
+      at: proof(e: Accuracy, Root_at(floor0(x((e * e) / 4)), e)(s(e))), px: proof(e: Accuracy, Le(rational(0), x)(e)), d: Small),
+    near(((2 * bound(s, s)) + size(s) + 4) * d)(square(s)(d), x(d)),
+    (times_pos(d, d), positive(d, (1 / 2) - d), rx((d * d) / 4, d), px((d * d) / 4), rs(d, d), rs(1, 1), at(d),
+     size_small(s, rs, d), product_point(s, s, rs, rs, d), square_gap(x((d * d) / 4), s(d), size(s) + (1 / 2), d))),
+  root_square: proof((s: Any, x: Any, rs: proof((d: Accuracy, e: Accuracy), Regular(s)(d, e)), rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)),
+      at: proof(e: Accuracy, Root_at(floor0(x((e * e) / 4)), e)(s(e))), px: proof(e: Accuracy, Le(rational(0), x)(e)), e: Accuracy),
+    Same(square(s), x)(e),
+    (rs(1, 1), same_small(square(s), x, (2 * bound(s, s)) + size(s) + 4,
+       fn((d, e), multiply_regular(s, s, rs, rs, d, e)), rx, fn(d, root_points(s, x, rs, rx, at, px, d)), e))),
+  sqrt_square: proof((x: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), px: proof(e: Accuracy, Le(rational(0), x)(e)), e: Accuracy),
+    Same(square(sqrt(x)), x)(e),
+    root_square(sqrt(x), x, fn((d, e), sqrt_regular(x, rx, d, e)), rx, fn(e, sqrt_at(x, rx, e)), px, e)),
+
+  -- ---- there is no other ----
+  -- x and y are one when the square of x(d) - y(d) is at most K · d
+  beyond: fn((x, y, e), abs(x(e) - y(e)) - (2 * e)),
+  goal: fn(g, min(g / 4, (g * g) / 4)),
+  same_square: proof((x: Any, y: Any, K: Nonneg, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)),
+      xy: proof(d: Small, not(((x(d) - y(d)) * (x(d) - y(d))) > (K * d))), e: Accuracy),
+    Same(x, y)(e),
+    (rx(e, e), ry(e, e), if(beyond(x, y, e) > 0, same_square_not(x, y, K, rx, ry, xy, e), true))),
+  same_square_not: proof((x: Any, y: Any, K: Nonneg, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)),
+      xy: proof(d: Small, not(((x(d) - y(d)) * (x(d) - y(d))) > (K * d))), e: Accuracy),
+    not(beyond(x, y, e) > 0),
+    (rx(e, e), ry(e, e), if(beyond(x, y, e) > 0, too_far(x, y, K, rx, ry, xy, e, beyond(x, y, e)), true))),
+  too_far: proof((x: Any, y: Any, K: Nonneg, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)),
+      xy: proof(d: Small, not(((x(d) - y(d)) * (x(d) - y(d))) > (K * d))), e: Accuracy, g: Accuracy),
+    not(g = beyond(x, y, e)),
+    (times_pos(g, g), tiny_small(goal(g), K), rx(e, tiny(goal(g), K)), ry(e, tiny(goal(g), K)), xy(tiny(goal(g), K)),
+     positive(K, tiny(goal(g), K)),
+     gap_square(x(tiny(goal(g), K)) - y(tiny(goal(g), K)), g, K, tiny(goal(g), K)))),
+  gap_square: proof((u: Number, g: Accuracy, K: Nonneg, d: Small, ((K + 2) * d) < goal(g), not((u * u) > (K * d))), abs(u) < (g / 2),
+    (times_pos(g, g), if(not(abs(u) < (g / 2)), positive(abs(u) - (g / 2), abs(u) + (g / 2)), true))),
+  -- two real numbers that are not negative and have the same square are one
+  root_numbers: proof((y: Number, z: Number, M: Nonneg, m: Nonneg, d: Accuracy, near(M * d)(y * y, z * z), not(y < neg(2 * d)), not(z < neg(2 * d)), near(m)(y, z)),
+    not(((y - z) * (y - z)) > ((M + (4 * m)) * d)),
+    (if(y > z, positive(y - z, z + (2 * d)), true), if(not(y > z), positive(z - y, y + (2 * d)), true), positive(d, m - (y - z)), positive(d, m - (z - y)))),
+  root_size: fn((y, z), (2 * bound(y, y)) + (2 * bound(z, z)) + 2 + (4 * (size(y) + size(z) + 1))),
+  one_points: proof((y: Any, z: Any, ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)), rz: proof((d: Accuracy, e: Accuracy), Regular(z)(d, e)),
+      py: proof(e: Accuracy, Le(rational(0), y)(e)), pz: proof(e: Accuracy, Le(rational(0), z)(e)),
+      yz: proof(e: Accuracy, Same(square(y), square(z))(e)), d: Small),
+    not(((y(d) - z(d)) * (y(d) - z(d))) > (root_size(y, z) * d)),
+    (ry(d, d), rz(d, d), ry(1, 1), rz(1, 1), py(d), pz(d), yz(d), size_small(y, ry, d), size_small(z, rz, d),
+     product_point(y, y, ry, ry, d), product_point(z, z, rz, rz, d),
+     root_numbers(y(d), z(d), (2 * bound(y, y)) + (2 * bound(z, z)) + 2, size(y) + size(z) + 1, d))),
+  one_root: proof((y: Any, z: Any, ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)), rz: proof((d: Accuracy, e: Accuracy), Regular(z)(d, e)),
+      py: proof(e: Accuracy, Le(rational(0), y)(e)), pz: proof(e: Accuracy, Le(rational(0), z)(e)),
+      yz: proof(e: Accuracy, Same(square(y), square(z))(e)), e: Accuracy),
+    Same(y, z)(e),
+    (ry(1, 1), rz(1, 1), same_square(y, z, root_size(y, z), ry, rz, fn(d, one_points(y, z, ry, rz, py, pz, yz, d)), e))),
+  turned: proof((x: Any, y: Any, xy: proof(e: Accuracy, Same(x, y)(e)), e: Accuracy), Same(y, x)(e), xy(e)),
+  one_root_of: proof((x: Any, y: Any, z: Any, ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)), rz: proof((d: Accuracy, e: Accuracy), Regular(z)(d, e)),
+      py: proof(e: Accuracy, Le(rational(0), y)(e)), pz: proof(e: Accuracy, Le(rational(0), z)(e)),
+      yx: proof(e: Accuracy, Same(square(y), x)(e)), zx: proof(e: Accuracy, Same(square(z), x)(e)), e: Accuracy),
+    Same(y, z)(e),
+    one_root(y, z, ry, rz, py, pz, fn(e, same_trans(square(y), x, square(z), fn((d, e), multiply_regular(y, y, ry, ry, d, e)),
+      fn((d, e), multiply_regular(z, z, rz, rz, d, e)), yx, fn(e, turned(square(z), x, zx, e)), e)), e)),
+  -- so a real number s that is not negative and has the square x is the root of x
+  sqrt_only: proof((x: Any, s: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), rs: proof((d: Accuracy, e: Accuracy), Regular(s)(d, e)),
+      px: proof(e: Accuracy, Le(rational(0), x)(e)), ps: proof(e: Accuracy, Le(rational(0), s)(e)), sx: proof(e: Accuracy, Same(square(s), x)(e)), e: Accuracy),
+    Same(s, sqrt(x))(e),
+    one_root_of(x, s, sqrt(x), rs, fn((d, e), sqrt_regular(x, rx, d, e)), ps, fn(e, sqrt_nonneg(x, rx, e)), sx, fn(e, sqrt_square(x, rx, px, e)), e)),
+
+  export(sqrt_regular, sqrt_same, sqrt_nonneg, sqrt_square, same_square, one_root, sqrt_only)))
