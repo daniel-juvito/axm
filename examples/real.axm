@@ -1,6 +1,6 @@
 -- Real numbers that are no fractions, as exact as is asked for.
 -- axm check --strict examples/real.axm
-import("../lib/real": R(Accuracy, Same, rational, add, subtract, multiply, away, inverse, sqrt, limit,
+import("../lib/real": R(Accuracy, Regular, Same, rational_regular, sqrt_regular, add_regular, multiply_regular, multiply_comm, rational, add, subtract, multiply, away, inverse, sqrt, limit,
     equal_within, less_within, bound, exact, shrink, enough, root_square),
 let(
   root2: sqrt(rational(2)),
@@ -14,6 +14,13 @@ let(
 
   -- (1 + √5) / 2
   golden: multiply(rational(1 / 2), add(rational(1), sqrt(rational(5)))),
+  -- it is a real number, because sums and products of real numbers are
+  one_and_root5: proof((d: Accuracy, e: Accuracy), Regular(add(rational(1), sqrt(rational(5))))(d, e),
+    add_regular(rational(1), sqrt(rational(5)), fn((d, e), rational_regular(1, d, e)), fn((d, e), sqrt_regular(5, d, e)), d, e)),
+  golden_regular: proof((d: Accuracy, e: Accuracy), Regular(golden)(d, e),
+    multiply_regular(rational(1 / 2), add(rational(1), sqrt(rational(5))), fn((d, e), rational_regular(1 / 2, d, e)), one_and_root5, d, e)),
+  swapped: proof(e: Accuracy, Same(multiply(root2, root3), multiply(root3, root2))(e),
+    multiply_comm(root2, root3, fn((d, e), sqrt_regular(2, d, e)), fn((d, e), sqrt_regular(3, d, e)), e)),
 
   -- 1 + 1/1! + 1/2! + ..., until the rest is less than e
   terms: fn((term, n, e), if(term < (e / 2), 0, term + terms(term / (n + 1), n + 1, e))),

@@ -29,6 +29,7 @@ and proof = {
   where : string;
   vars : pat;
   hyps : term list;  (* types of the variables, then the conditions *)
+  laws : (string * proof) list;  (* the variables that stand for a Theorem, law: proof(...) *)
   claim : term;
   steps : term list;
   measure : term option;  (* for induction (CORE.md, rule 6); the variables when None *)
@@ -147,6 +148,13 @@ let max_depth = 10_000
 let ids = ref 0
 let fresh () = incr ids; !ids
 
+(* What is evaluated now: the keys of the calls whose Theorem R(f(x)) is read, or
+   [a_fact], which is true, or [an_argument] of an unknown function: it may wait
+   there (D19), so that its evaluation does not show that anything stops. *)
+let reading : string list ref = ref []
+let a_fact = "a fact" and an_argument = "an argument"
+let while_reading ks k = let before = !reading in reading := ks; Fun.protect ~finally:(fun () -> reading := before) k
+
 (* A call that stays unknown has the wrong kind here. If it is known to stop,
    this is an error; if not, the case says nothing (a partial proof). *)
 let excluded a msg = if hooks.holds a then raise Impossible else if hooks.stops a then fail "%s" msg else raise (Excluded a)
@@ -164,7 +172,7 @@ let rec force v =
       r := Forcing;
       incr depth;
       (match force (eval env t) with
-       | v -> decr depth; r := Forced v; v
+       | v -> decr depth; r := (if List.mem an_argument !reading then d else Forced v); v
        | exception e -> decr depth; r := d; raise e))
   | v -> v
 
@@ -374,6 +382,7 @@ and eval env t =
     | Clo { pat = PTuple ps; _ }, Tup ts when List.length ps = List.length ts && List.exists (function PDefer _ -> true | _ -> false) ps ->
       let vs = List.map2 (fun p t -> match p with PDefer _ -> Susp (ref (Delayed (env, t))) | _ -> eval env t) ps ts in
       apply f (Tuple (Array.of_list vs))
+    | Sym _, Tup _ -> apply f (while_reading [ an_argument ] (fun () -> eval env a))
     | _ -> apply f (eval env a))
   | If (c, a, b) -> if truth (eval env c) then eval env a else eval env b
   | Let (bs, body) ->
@@ -442,15 +451,21 @@ and apply f a =
     | Some (_, v) -> force v
     | None -> (match m.default with Some d -> force d | None -> if m.set then Bool false else fail "%s is not a key of this map" (key a)))
   | Susp _ -> apply (force f) a
-  | Sym (Neu _) -> raise (Stuck "calling an unknown value")
+  | Sym (Neu g) ->
+    (* an unknown function, -1: one unknown value for each argument *)
+    let atom = ACall (-1, a, atom_key g ^ " " ^ while_reading [ an_argument ] (fun () -> key a)) in
+    hooks.unopened (-1) a atom;
+    hooks.resolve atom
   | Num _ | Chr _ | Bool _ | Tuple _ | Sym (Lin _) -> (
     (* D21: a seed. x(op, a, b) is op(x, a, b) and x(op) is op(x) *)
-    match force a with
-    | Tuple a when Array.length a >= 1 ->
-      let rest = Array.sub a 1 (Array.length a - 1) in
-      apply (force a.(0)) (if Array.length rest = 0 then f else Tuple (Array.append [| f |] rest))
-    | (Num _ | Chr _ | Bool _ | Tuple _ | Sym (Lin _)) -> fail "a value is called with a value; a seed takes an operation, as in 1(+, 2)"
-    | op -> apply op f)
+    let op, a = match force a with
+      | Tuple [| op |] -> (force op, f)
+      | Tuple a when Array.length a > 0 -> (force a.(0), Tuple (Array.append [| f |] (Array.sub a 1 (Array.length a - 1))))
+      | op -> (op, f) in
+    match op with
+    | Num _ | Chr _ | Bool _ | Tuple _ | Sym (Lin _) -> fail "a value is called with a value; a seed takes an operation, as in 1(+, 2)"
+    | Sym (Neu _) when kind "Tuple" op -> raise (Stuck "a tuple that is unknown")
+    | _ -> apply op a)
 
 let base () = List.map (fun (n, p) -> (n, Prim (n, p))) (Lazy.force prims)
 let env_of l = List.fold_left (fun e (k, v) -> Env.add k v e) Env.empty l

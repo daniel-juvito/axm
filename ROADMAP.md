@@ -2,7 +2,7 @@
 
 ## Core v1 (December 2026)
 
-Main is now the small core of [CORE.md](CORE.md): `fn`, tuples and `defer`, the atoms of [AXIOMS.md](AXIOMS.md), and a kernel of about 455 lines that checks proofs by evaluating them on unknowns. The trusted OCaml is about 905 lines; before, all 19,500 lines were. The old implementation, with everything below, is on the branch `v0`.
+Main is now the small core of [CORE.md](CORE.md): `fn`, tuples and `defer`, the atoms of [AXIOMS.md](AXIOMS.md), and a kernel of about 510 lines that checks proofs by evaluating them on unknowns. The trusted OCaml is about 980 lines; before, all 19,500 lines were. The old implementation, with everything below, is on the branch `v0`.
 
 - [x] Evaluator, trusted operations, and the prelude in axm
 - [x] Derived Number, Char, Bool and maps (`lib/derived/`), compared with the fast forms in CI
@@ -14,12 +14,13 @@ Main is now the small core of [CORE.md](CORE.md): `fn`, tuples and `defer`, the 
 - [x] Kernel rule 3: products of unknowns, `1/x`, and every contradiction between linear inequalities, found by a search that is not trusted (`lib/farkas.ml`). A search for false claims runs in CI (`test/fuzz_kernel.ml`)
 - [ ] Rule 6 for lists and other data: induction on the `given` (a list can be infinite, since it is lazy)
 - [x] Structures (`lib/structures.axm`): `Semigroup`, `Monoid`, `Group`, `Abelian`, `Semiring`, `Ring`, `Field`, `Module`, `Action`, `Hom`, `Iso`, `Equivalence` and `Order` as laws of a tuple. Proved: numbers with `+` and `*` as a field, whole numbers as a ring, natural numbers as a semiring, `max` and `min`, the plane as a space over the numbers, Bool as a field and pairs of it as a space over that field, and whole numbers modulo `n` with `+` for every `n > 0`
-- [ ] What structures still need from the kernel: calls of an unknown function with laws as given (theorems about every group at once)
+- [x] Unknown functions, and laws as Theorems that are given (rule 5): theorems about every group at once, such as `cancel` of `lib/group.axm`, used for whole numbers, for a quotient, and for the numbers modulo `n` for every `n`
 - [x] Groups and quotients (`lib/group.axm`, `lib/quotient.axm`, `lib/finite.axm`), for one structure at a time: subgroups, cosets, normal subgroups, actions, orbits, counting, and quotients as a set with a relation. Proved: whole numbers modulo 12 as a group and a ring up to that relation, and its isomorphism to the remainders 0 .. 11; by looking at every member, the symmetries of a triangle and their quotient by the turns
-- [ ] What groups and quotients still need: theorems about every group, and a quotient of a group that is not known (calls of an unknown function, with laws as given); Lagrange and orbit-stabilizer for every finite group (that, and induction on lists); and, now that the kernel has products, fractions as pairs of whole numbers, and `*` on whole numbers modulo `n`
+- [ ] What groups and quotients still need: a quotient of a group that is not known; Lagrange and orbit-stabilizer for every finite group (induction on lists); and, now that the kernel has products, fractions as pairs of whole numbers, and `*` on whole numbers modulo `n`
 - [ ] `lib/nat.axm` and `examples/exact_growth.axm` with `*` instead of `mul`, which needs fewer lemmas
-- [x] Real numbers (`lib/real.axm`, `examples/real.axm`): functions from an accuracy to a fraction, with sums, products, `1/x`, limits, square roots and comparisons. Proved for all fractions: each result is as exact as is asked for, `√q · √q` and `q` are the same real number, and `√q` is a real number. No axioms, and no change to the kernel
-- [ ] The laws of real numbers (`real_laws` of `v0`: sums and products respect `Same`, and are commutative, associative and distributive): theorems about every real number need calls of an unknown function, with laws as given. Measured on a prototype: about 50 more lines in the kernel
+- [x] Real numbers (`lib/real.axm`, `examples/real.axm`): functions from an accuracy to a fraction, with sums, products, `1/x`, limits, square roots and comparisons. Proved for all fractions: each result is as exact as is asked for, `√q · √q` and `q` are the same real number, and `√q` is a real number. No axioms
+- [x] Laws of every real number: sums and products of real numbers are real numbers, and commutative up to `Same`; sums are associative, and `Same` is an equivalence that sums respect
+- [ ] The rest of `real_laws` of `v0`: products respect `Same` and are associative and distributive
 - [ ] Port the other libraries of `v0`, in this order: `real_laws`, `real_inverse`, `real_sqrt`, `real_complete`, series and `exp`, `sin` and `cos`, π
 - [ ] The REPL
 - [ ] axm built in axm: the parser and the desugaring in axm, and proofs of the laws of the fast forms

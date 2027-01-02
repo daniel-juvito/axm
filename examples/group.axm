@@ -1,8 +1,8 @@
 -- Subgroups, cosets, actions and quotient groups, with lib/group.axm and
 -- lib/quotient.axm. axm check --strict examples/group.axm
-import("../lib/structures": T(Group, GroupBy, Hom, Action, Equivalence, modulo),
+import("../lib/structures": T(Group, GroupBy, Hom, Action, Equivalence, integer_add, Positive, Below, plus_mod, minus_mod, modulo, modulo_add),
        "../lib/finite": F(every, every2, every3, member),
-       "../lib/group": G(Subgroup, Normal, coset, right_coset, same_coset, stabilizer, Transitive, orbit, index, lagrange, orbit_stabilizer),
+       "../lib/group": G(cancel, one_inverse, Subgroup, Normal, coset, right_coset, same_coset, stabilizer, Transitive, orbit, index, lagrange, orbit_stabilizer),
        "../lib/quotient": Q(congruent, kernel, Respects, Respects2),
 let(
   -- ---- whole numbers: even and odd ----
@@ -29,6 +29,20 @@ let(
   fives_equivalence: proof((a: Integer, b: Integer, c: Integer), Equivalence(fives)(a, b, c)),
   fives_add: proof((a: Integer, b: Integer, c: Integer, d: Integer), Respects2(fives, +)(a, b, c, d)),
   fives_group: proof((a: Integer, b: Integer, c: Integer), GroupBy(Integer, fives, +, 0, neg)(a, b, c)),
+
+  -- ---- what holds in every group holds in these ----
+  equal: proof((a: Integer, b: Integer, c: Integer), Equivalence(=)(a, b, c)),
+  equal_add: proof((a: Integer, b: Integer, c: Integer, d: Integer), Respects2(=, +)(a, b, c, d)),
+  cancel_integers: proof((a: Integer, b: Integer, c: Integer, (a + b) = (a + c)), b = c,
+    cancel(Integer, =, +, 0, neg, integer_add, equal, equal_add, a, b, c)),
+  cancel_fives: proof((a: Integer, b: Integer, c: Integer, fives(a + b, a + c)), fives(b, c),
+    cancel(Integer, fives, +, 0, neg, fives_group, fives_equivalence, fives_add, a, b, c)),
+  -- and the numbers modulo n, for every n: here the laws are given by steps, as
+  -- modulo_add has n as a variable too
+  cancel_modulo: proof((n: Positive, a: Below(n), b: Below(n), c: Below(n), plus_mod(n)(a, b) = plus_mod(n)(a, c)), b = c,
+    cancel(Below(n), =, plus_mod(n), 0, minus_mod(n), fn((x, y, z), modulo_add(n, x, y, z)),
+      fn((x, y, z), equal(x, y, z)), fn((x, y, z, w), equal_plus(n, x, y, z, w)), a, b, c)),
+  equal_plus: proof((n: Positive, a: Below(n), b: Below(n), c: Below(n), d: Below(n)), Respects2(=, plus_mod(n))(a, b, c, d)),
 
   -- ---- a clock: 4 divides 12, so an hour has a remainder by 4 ----
   watch: proof((a: Integer, b: Integer), Respects(congruent(12), =, fn(h, mod(h, 4)))(a, b)),

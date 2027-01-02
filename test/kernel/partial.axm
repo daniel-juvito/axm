@@ -1,9 +1,20 @@
 -- Each proof here but those named total_... is partial: proved only where its calls stop, because no
 -- Theorem says that they do (CORE.md, rule 6).
 let(
+  Any: fn(y, true),
   v2: fn(n, if(and(n ≠ 0, mod(n, 2) = 0), v2(div(n, 2)) + 1, 0)),
   v2_double: proof((m: Natural, m ≠ 0), v2(2 * m) = (v2(m) + 1)),
   v2_quad: proof((m: Natural, m ≠ 0), v2(4 * m) = (v2(m) + 2), (v2_double(2 * m), v2_double(m))),
   -- a Theorem for odd n only, which is total, does not count for the others
   total_v2_odd_stops: proof((n: Natural, mod(n, 2) = 1), Natural(v2(n))),
+  -- an unknown function need not stop
+  a_call: proof((f: Any, a: Any), Any(f(a))),
+  total_that_stops: proof((f: Any, a: Any, Number(f(a))), Any(f(a))),
+  -- f(x, y) need not ask for x: f may be fn((defer(x), y), y) (D19)
+  argument: proof((f: Any, g: Any, Any(f(g(1), 2))), Any(g(1))),
+  argument_that_waits: proof((f: Any, g: Any, Any(f((defer(g(1)), 2)))), Any(g(1))),
+  argument_of_a_name: proof((f: Any, g: Any, fn(x, Any(f(x)))((defer(g(1)), 2))), Any(g(1))),
+  argument_again: proof((f: Any, g: Any, Any(f(g(1), 2))), fn((x, defer(y)), and(Any(f(y, 2)), if(Number(y), true, true)))(0, g(1))),
+  -- but f(x) asks for x
+  total_argument: proof((f: Any, g: Any, Any(f(g(1)))), Any(g(1))),
   0)

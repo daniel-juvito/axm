@@ -1,6 +1,7 @@
 -- Real numbers as functions of an accuracy: no proof here may be accepted.
 import("../../lib/real": R(Accuracy, Nonneg, near, Regular, Same, only, with_size, exact, rational, limit, add, multiply, size, inverse, away, Apart,
-    sqrt, root, equal_within, less_within, enough, root_near, root_square, narrow_stops),
+    sqrt, root, equal_within, less_within, enough, root_near, root_square, narrow_stops,
+    rational_regular, add_regular, add_same),
 let(
   Any: fn(y, true),
   -- an operation that asks its parts only for the accuracy that it is asked for
@@ -36,5 +37,18 @@ let(
     if(equal_within(e)(only(a), only(b)), x = y, true)),
   less_bad: proof((a: Number, b: Number, x: Number, y: Number, e: Accuracy, near(e / 4)(a, x), near(e / 4)(b, y)),
     if(less_within(e)(only(a), only(b)), true, not(x < y))),
+  -- every real number: without the law, with another one, or more than there is
+  no_law: proof((x: Any, d: Accuracy, e: Accuracy), Regular(add(x, x))(d, e)),
+  lazy_regular: proof((x: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), d: Accuracy, e: Accuracy),
+    Regular(lazy_add(x, x))(d, e), rx(d, e)),
+  tighter: proof((x: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), d: Accuracy, e: Accuracy), near(d)(x(d), x(e)), rx(d, e)),
+  all_same: proof((x: Any, y: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)),
+    ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)), e: Accuracy), Same(x, y)(e), (rx(e, e), ry(e, e))),
+  jump_sum: proof((d: Accuracy, e: Accuracy), Regular(add(jump, rational(0)))(d, e),
+    add_regular(jump, rational(0), jump_regular, fn((d, e), rational_regular(0, d, e)), d, e)),
+  jump_sum_too: proof((d: Accuracy, e: Accuracy), Regular(add(jump, rational(0)))(d, e),
+    add_regular(jump, rational(0), fn((d, e), rational_regular(0, d, e)), fn((d, e), rational_regular(0, d, e)), d, e)),
+  some_same: proof((x: Any, e: Accuracy, Same(x, rational(0))(e)), Same(add(x, x), rational(0))(e),
+    add_same(x, x, rational(0), rational(0), fn(d, Same(x, rational(0))(d)), fn(d, Same(x, rational(0))(d)), e)),
   not_a_number: proof((a: Any, e: Accuracy), Same(only(a), only(a))(e)),
   0))
