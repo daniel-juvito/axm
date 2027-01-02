@@ -96,5 +96,5 @@ let(
      if(1 < x, half_more(T(n), T(n + halvings(x / 2)), T(n + halvings(x)), x), true)), halvings(x)),
   enough: proof((t: Nonneg, u: Nonneg, e: Accuracy, not((u * (1 + (t / e))) > t)), not(e < u),
     (inv_pos(e), times_back(t, e), if(e < u, times_pos(u - e, 1 + (t / e)), true), positive(t, inv(e)))),
-  export(term, Unit, coef, wave, sum, Steps, halvings, times_back, less_div, term_number, term_step, term_back, term_nonneg, coef_unit, wave_number, wave_step,
-         below, halves, one_more, tail_any, steps, tail, scaled, gap, sum_number, apart, wave_apart, halvings_stop, halved, enough)))
+  export(term, Unit, coef, wave, sum, Steps, Apart, halvings, times_back, less_div, term_number, term_step, term_back, term_nonneg, coef_unit, wave_number, wave_step,
+         below, halves, one_more, tail_any, steps, tail, scaled, gap, sum_number, apart_any, apart, wave_apart, halvings_stop, halved, enough)))

@@ -1,0 +1,135 @@
+-- exp of every real number.
+-- axm check --strict lib/real_exp.axm
+--
+-- At the accuracy e, exp(x) is the sum of the first terms(x)(e) terms of series.axm,
+--   1 + q + q² / 2! + q³ / 3! + ...
+-- for a fraction q near x. With r = cap(x), a whole number that x and every fraction used
+-- for it is not further from 0 than:
+--   scale(r)    is more than a sum for r, so an error in q grows at most scale(r) times
+--   count       is so many terms that the next one is at most e / 4, and then all the
+--               others together are at most e / 2
+--   step(r, e)  is how near q is to x: step(r, e) · scale(r) is at most e / 2
+-- exp_regular says that this is a real number, and exp_same that it is the same one for
+-- two functions that stand for one real number. exp_at says what number it is: the sums
+-- for fractions nearer and nearer to x come nearer and nearer to it.
+import("structures": S(inv_pos, times_pos), "real": R(Accuracy, Nonneg, near, Regular, Same, rational, over, positive),
+       "series": W(term, sum, Steps, Apart, halvings, times_back, term_number, term_nonneg, below, halves, tail_any, gap, apart_any, sum_number, halvings_stop, halved, enough),
+let(
+  Any: fn(x, true),
+  Small: fn(d, and(Number(d), d > 0, d < (1 / 2))),
+
+  -- ---- the sums for fractions q that are at most r from 0 ----
+  sum_steps: proof((r: Nonneg, q: Number, near(r)(q, 0), k: Natural), Steps(fn(k, sum(q, k)), fn(k, term(r, k)), (2 * r) - 1)(k),
+    (sum_number(q, k), sum_number(q, k + 1), term_number(q, k), term_nonneg(r, k), term_nonneg(r, k + 1), below(r, q, k), if(not((k + 1) < (2 * r)), halves(r, k), true))),
+  -- after n terms, what comes is at most 2 · term(r, n)
+  sum_tail: proof((r: Nonneg, q: Number, near(r)(q, 0), n: Natural, m: Natural, not((n + 1) < (2 * r)), not(m < n)),
+    near(2 * (term(r, n) - term(r, m)))(sum(q, m), sum(q, n)),
+     tail_any(fn(k, sum(q, k)), fn(k, term(r, k)), (2 * r) - 1, fn(k, sum_steps(r, q, k)), n, m)),
+  rest: proof((r: Nonneg, q: Number, near(r)(q, 0), n: Natural, m: Natural, not((n + 1) < (2 * r)), not(m < n)),
+    near(2 * term(r, n))(sum(q, m), sum(q, n)), (sum_tail(r, q, n, m), term_nonneg(r, m), term_nonneg(r, n))),
+  sum_moves: proof((r: Nonneg, d: Nonneg, q: Number, p: Number, near(r)(q, 0), near(r)(p, 0), near(d)(q, p), k: Natural),
+    Apart(fn(k, sum(q, k + 1) - sum(p, k + 1)), fn(k, term(r, k)), fn(k, sum(r, k)), d)(k),
+    (sum_number(q, k + 1), sum_number(p, k + 1), sum_number(q, k + 2), sum_number(p, k + 2), term_nonneg(r, k), sum_number(r, k), sum_number(r, k + 1),
+     term_number(q, k + 1), term_number(p, k + 1), gap(r, d, q, p, k))),
+  sum_apart: proof((r: Nonneg, d: Nonneg, q: Number, p: Number, near(r)(q, 0), near(r)(p, 0), near(d)(q, p), k: Natural),
+    near(d * sum(r, k))(sum(q, k + 1) - sum(p, k + 1), 0),
+    apart_any(fn(k, sum(q, k + 1) - sum(p, k + 1)), fn(k, term(r, k)), fn(k, sum(r, k)), d, fn(k, sum_moves(r, d, q, p, k)), k)),
+  sum_nonneg: proof((r: Nonneg, k: Natural), Nonneg(sum(r, k)), (if(k > 0, sum_nonneg(r, k - 1), true), if(k > 0, term_nonneg(r, k - 1), true)), k),
+  -- The kernel opens a call at the top, and not one inside a call of the same function.
+  -- most(r, k), held(r, k) and count(r, e, k) below do not depend on k: with a k that the
+  -- kernel does not know, each stays one unknown number, with what the theorems say of it.
+  -- most is more than any sum for r of 2 r terms or more.
+  most: fn((r, k), if(k = 0, sum(r, 2 * r) + (2 * term(r, 2 * r)) + 1, most(r, k - 1))),
+  most_is: proof((r: Natural, k: Natural), and(Number(most(r, k)), not(most(r, k) < 1)),
+    (if(k = 0, sum_nonneg(r, 2 * r), true), if(k = 0, term_nonneg(r, 2 * r), true), if(k > 0, most_is(r, k - 1), true)), k),
+  most_top: proof((r: Natural, k: Natural, m: Natural, not(m < (2 * r))), not(most(r, k) < sum(r, m)),
+    (most_is(r, k), sum_nonneg(r, m), if(k = 0, sum_nonneg(r, 2 * r), true), if(k = 0, term_nonneg(r, 2 * r), true), if(k = 0, term_nonneg(r, m), true),
+     if(k = 0, sum_tail(r, r, 2 * r, m), true), if(k > 0, most_top(r, k - 1, m), true)), k),
+  scale: fn(r, most(r, r + 1)),
+  scale_is: proof(r: Natural, and(Number(scale(r)), not(scale(r) < 1)), most_is(r, r + 1)),
+  scale_top: proof((r: Natural, m: Natural, not(m < (2 * r))), not(scale(r) < sum(r, m)), (most_is(r, r + 1), most_top(r, r + 1, m))),
+  -- what is near for numbers: s is a sum for q of n terms, u one of more terms, and v that
+  -- for p; t is the size of the next term, b the sum of the sizes, g + h is how near q and p are
+  near_sums: proof((s: Number, u: Number, v: Number, t: Nonneg, w: Number, b: Nonneg, g: Nonneg, h: Nonneg, e: Accuracy, near(2 * t)(u, s), not((e / 4) < t),
+      near((g + h) * b)(u - v, 0), not(w < b), not((e / 2) < (g * w))), near(e + (h * w))(s, v),
+    (positive(g, w - b), positive(h, w - b))),
+  sums_at: proof((r: Natural, q: Number, p: Number, near(r)(q, 0), near(r)(p, 0), g: Nonneg, h: Nonneg, near(g + h)(q, p), e: Accuracy, not((e / 2) < (g * scale(r))),
+      n: Natural, not(n < (2 * r)), not((e / 4) < term(r, n)), m: Natural, m > n), near(e + (h * scale(r)))(sum(q, n), sum(p, m)),
+    (sum_number(q, n), sum_number(q, m), sum_number(p, m), term_nonneg(r, n), scale_is(r), scale_top(r, m - 1), sum_nonneg(r, m - 1),
+     rest(r, q, n, m), sum_apart(r, g + h, q, p, m - 1),
+     near_sums(sum(q, n), sum(q, m), sum(p, m), term(r, n), scale(r), sum(r, m - 1), g, h, e))),
+
+  -- ---- how many terms, and how near to x ----
+    divided: proof((t: Nonneg, e: Accuracy), Nonneg(t / e), (inv_pos(e), positive(t, inv(e)))),
+  over_more: proof((t: Nonneg, e: Accuracy), (1 / 2) < (1 + (t / e)), divided(t, e)),
+  count_any: proof((S: Any, T: Any, s: Number, st: proof(k: Natural, Steps(S, T, s)(k)), n: Natural, not(n < s), t: Nonneg, not(t < T(n)), e: Accuracy),
+    let(m: n + halvings(1 + (t / e)), and(Natural(m), not(m < n), Number(T(m)), not(e < T(m)))),
+    (st(n), divided(t, e), halvings_stop(1 + (t / e)), st(n + halvings(1 + (t / e))), halved(S, T, s, st, n, 1 + (t / e)),
+     enough(t, T(n + halvings(1 + (t / e))), e))),
+  -- held is term(r, 2 * r), and count the number of terms
+  held: fn((r, k), if(k = 0, term(r, 2 * r), held(r, k - 1))),
+  held_is: proof((r: Natural, k: Natural), and(Nonneg(held(r, k)), not(held(r, k) < term(r, 2 * r))), (term_nonneg(r, 2 * r), if(k > 0, held_is(r, k - 1), true)), k),
+  low_by: proof((r: Natural, n: Natural, not((n + 1) < (2 * r)), t: Nonneg, not(t < term(r, n)), e: Accuracy),
+    let(m: n + halvings(1 + (t / e)), and(Natural(m), not(m < n), Number(term(r, m)), not(e < term(r, m)))),
+    (term_nonneg(r, n), count_any(fn(k, sum(r, k)), fn(k, term(r, k)), (2 * r) - 1, fn(k, sum_steps(r, r, k)), n, t, e))),
+  count: fn((r, e, k), if(k = 0, (2 * r) + halvings(1 + (held(r, r + 1) / (e / 4))), count(r, e, k - 1))),
+  count_stops: proof((r: Natural, e: Accuracy, k: Natural), Natural(count(r, e, k)),
+    (held_is(r, r + 1), over_more(held(r, r + 1), e / 4), halvings_stop(1 + (held(r, r + 1) / (e / 4)))), k),
+  count_is: proof((r: Natural, e: Accuracy, k: Natural), let(n: count(r, e, k), and(Natural(n), not(n < (2 * r)), not((e / 4) < term(r, n)))),
+    (held_is(r, r + 1), over_more(held(r, r + 1), e / 4), halvings_stop(1 + (held(r, r + 1) / (e / 4))), count_stops(r, e, k),
+     if(k = 0, low_by(r, 2 * r, held(r, r + 1), e / 4), true), if(k > 0, count_is(r, e, k - 1), true)), k),
+  step: fn((r, e), min(1 / 4, e * over(2 * scale(r)))),
+  step_small: proof((w: Accuracy, e: Accuracy), let(g: min(1 / 4, e / (2 * w)), and(Small(g), not((e / 2) < (g * w)))),
+    (inv_pos(2 * w), times_pos(e, inv(2 * w)), times_back(e, 2 * w), positive((e / (2 * w)) - min(1 / 4, e / (2 * w)), w))),
+  step_is: proof((r: Natural, e: Accuracy), let(g: step(r, e), and(Small(g), not((e / 2) < (g * scale(r))))), (scale_is(r), step_small(scale(r), e))),
+
+  -- ---- with any accuracies g(e) and numbers of terms n(e), which the kernel does not open ----
+  Ready: fn((r, g, n), fn(e, and(Small(g(e)), not((e / 2) < (g(e) * scale(r))), Natural(n(e)), not(n(e) < (2 * r)), Number(term(r, n(e))), not((e / 4) < term(r, n(e)))))),
+  exp_by: fn((x, g, n), fn(e, sum(x(g(e)), n(e)))),
+  -- exp_by at the accuracy e, and a sum of more terms for a fraction nearer to x
+  value_at: proof((x: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), r: Natural, cx: proof(d: Small, and(Number(x(d)), near(r)(x(d), 0))),
+      g: Any, n: Any, ok: proof(e: Accuracy, Ready(r, g, n)(e)), e: Accuracy, t: Small, m: Natural, (m - n(e)) > 0),
+    near(e + (t * scale(r)))(exp_by(x, g, n)(e), sum(x(t), m)),
+    (ok(e), cx(g(e)), cx(t), rx(g(e), t), sums_at(r, x(g(e)), x(t), g(e), t, e, n(e), m))),
+  settle: proof((a: Number, b: Number, s: Number, K: Nonneg, all: proof(t: Small, near(s + (K * t))(a, b))), near(s)(a, b),
+    (if((abs(a - b) - s) > 0, step_small(K + 1, abs(a - b) - s), true), if((abs(a - b) - s) > 0, all(min(1 / 4, (abs(a - b) - s) / (2 * (K + 1)))), true))),
+  two_points: proof((x: Any, y: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)), xy: proof(e: Accuracy, Same(x, y)(e)),
+      r: Natural, l: Natural, cx: proof(d: Small, and(Number(x(d)), near(r)(x(d), 0))), cy: proof(d: Small, and(Number(y(d)), near(r)(y(d), 0))), cl: proof(d: Small, and(Number(y(d)), near(l)(y(d), 0))),
+      g: Any, n: Any, h: Any, k: Any, ok: proof(e: Accuracy, Ready(r, g, n)(e)), on: proof(e: Accuracy, Ready(l, h, k)(e)), d: Accuracy, e: Accuracy, t: Small),
+    near((d + e) + (((3 * scale(r)) + scale(l)) * t))(exp_by(x, g, n)(d), exp_by(y, h, k)(e)),
+    (ok(d), on(e), cx(t), cy(t), xy(t), scale_is(r), scale_is(l),
+     value_at(x, rx, r, cx, g, n, ok, d, t, (n(d) + k(e)) + 1), value_at(y, ry, l, cl, h, k, on, e, t, (n(d) + k(e)) + 1),
+     sum_nonneg(r, n(d) + k(e)), scale_top(r, n(d) + k(e)), sum_apart(r, 2 * t, x(t), y(t), n(d) + k(e)), positive(t, scale(r) - sum(r, n(d) + k(e))))),
+  two_near: proof((x: Any, y: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)), xy: proof(e: Accuracy, Same(x, y)(e)),
+      r: Natural, l: Natural, cx: proof(d: Small, and(Number(x(d)), near(r)(x(d), 0))), cy: proof(d: Small, and(Number(y(d)), near(r)(y(d), 0))), cl: proof(d: Small, and(Number(y(d)), near(l)(y(d), 0))),
+      g: Any, n: Any, h: Any, k: Any, ok: proof(e: Accuracy, Ready(r, g, n)(e)), on: proof(e: Accuracy, Ready(l, h, k)(e)), d: Accuracy, e: Accuracy),
+    near(d + e)(exp_by(x, g, n)(d), exp_by(y, h, k)(e)),
+    (ok(d), on(e), cx(g(d)), cl(h(e)), sum_number(x(g(d)), n(d)), sum_number(y(h(e)), k(e)), scale_is(r), scale_is(l),
+     settle(exp_by(x, g, n)(d), exp_by(y, h, k)(e), d + e, (3 * scale(r)) + scale(l),
+       fn(t, two_points(x, y, rx, ry, xy, r, l, cx, cy, cl, g, n, h, k, ok, on, d, e, t))))),
+
+  -- ---- exp of a real number ----
+  -- a whole number that no x(d) is further from 0 than, for a small d, also where another
+  -- function stands for the same number
+  cap: fn(x, floor(abs(x(1))) + 5),
+  turns: fn((r, e), (r + 1) + floor(e)),
+  terms: fn(x, fn(e, count(cap(x), e, turns(cap(x), e)))),
+  exp: fn(x, exp_by(x, fn(e, step(cap(x), e)), terms(x))),
+  cap_is: proof((x: Any, y: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), xy: proof(e: Accuracy, Same(x, y)(e)), d: Small),
+    and(Natural(cap(x)), Number(y(d)), near(cap(x))(y(d), 0)), (rx(1, 1), rx(1, d), xy(d))),
+  ready: proof((r: Natural, e: Accuracy), Ready(r, fn(e, step(r, e)), fn(e, count(r, e, turns(r, e))))(e), (scale_is(r), step_is(r, e), count_is(r, e, turns(r, e)))),
+  exp_near: proof((x: Any, y: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)), xy: proof(e: Accuracy, Same(x, y)(e)), d: Accuracy, e: Accuracy),
+    near(d + e)(exp(x)(d), exp(y)(e)),
+    (rx(1, 1), ry(1, 1), scale_is(cap(x)), scale_is(cap(y)), two_near(x, y, rx, ry, xy, cap(x), cap(y), fn(d, cap_is(x, x, rx, fn(e, rx(e, e)), d)), fn(d, cap_is(x, y, rx, xy, d)), fn(d, cap_is(y, y, ry, fn(e, ry(e, e)), d)),
+      fn(e, step(cap(x), e)), terms(x), fn(e, step(cap(y), e)), terms(y), fn(e, ready(cap(x), e)), fn(e, ready(cap(y), e)), d, e))),
+  exp_regular: proof((x: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), d: Accuracy, e: Accuracy), Regular(exp(x))(d, e), exp_near(x, x, rx, rx, fn(e, rx(e, e)), d, e)),
+  exp_same: proof((x: Any, y: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)), xy: proof(e: Accuracy, Same(x, y)(e)), e: Accuracy),
+    Same(exp(x), exp(y))(e), exp_near(x, y, rx, ry, xy, e, e)),
+  -- what exp(x) is: at the accuracy e it is at most e from the sums for fractions x(t) near x
+  exp_at: proof((x: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), e: Accuracy, t: Small, m: Natural, (m - terms(x)(e)) > 0),
+    near(e + (t * scale(cap(x))))(exp(x)(e), sum(x(t), m)),
+    (rx(1, 1), scale_is(cap(x)), value_at(x, rx, cap(x), fn(d, cap_is(x, x, rx, fn(e, rx(e, e)), d)), fn(e, step(cap(x), e)), terms(x), fn(e, ready(cap(x), e)), e, t, m))),
+  sum_zero: proof((m: Natural, m > 0), sum(0, m) = 1, if(m > 1, sum_zero(m - 1), true), m),
+  exp_zero: proof(e: Accuracy, Same(exp(rational(0)), rational(1))(e), (count_is(5, e, turns(5, e)), sum_zero(count(5, e, turns(5, e))))),
+
+  export(exp, cap, scale, terms, sum_tail, rest, sum_apart, sum_nonneg, scale_is, scale_top, cap_is, exp_near, exp_regular, exp_same, exp_at, exp_zero)))

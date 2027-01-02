@@ -73,6 +73,7 @@ A file is one expression. If its value is an effect, such as `log("hi")`, the ho
 | `lib/pi.axm` | π, as twice the place between 1 and 2 where the sums of cos are 0, proved to be a real number | no |
 | `lib/real_sin.axm` | `sin(x)` and `cos(x)` for every real number x, proved to be real numbers, and the same ones for every function that stands for x | no |
 | `lib/cos_pi.axm` | `cos(π / 2) = 0`, as real numbers | no |
+| `lib/real_exp.axm` | `exp(x)` for every real number x, proved to be a real number, the same one for every function for x | no |
 | `lib/derived/` | Number, Char, Bool and maps derived from the core, for the differential tests | no |
 | `bin/main.ml` | The command `axm` | no |
 | `second/` | A second kernel in Go, written from CORE.md and not from the OCaml code, to compare answers ([second/README.md](second/README.md)) | no |

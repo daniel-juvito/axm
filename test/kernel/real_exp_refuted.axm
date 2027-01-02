@@ -1,0 +1,23 @@
+-- False claims about the series of exp, and about exp: no proof here may be accepted.
+import("../../lib/real": R(Accuracy, Nonneg, near, Regular, Same, rational, rational_regular),
+       "../../lib/series": W(term, sum, term_nonneg, sum_number),
+       "../../lib/real_exp": E(exp, rest, exp_regular, exp_same, exp_zero),
+let(
+  Any: fn(x, true),
+  -- the next term alone is less than the rest
+  one_term: proof((r: Nonneg, q: Number, near(r)(q, 0), n: Natural, m: Natural, not((n + 1) < (2 * r)), not(m < n)),
+    near(term(r, n))(sum(q, m), sum(q, n)), (rest(r, q, n, m), term_nonneg(r, n), sum_number(q, n), sum_number(q, m))),
+  -- before 2 r terms they still grow
+  too_early: proof((r: Nonneg, q: Number, near(r)(q, 0), n: Natural, m: Natural, not(m < n)),
+    near(2 * term(r, n))(sum(q, m), sum(q, n)), (rest(r, q, n, m), term_nonneg(r, n), sum_number(q, n), sum_number(q, m))),
+  -- a function that jumps is no real number
+  jump: fn(e, if(e < 1, 100, 0)),
+  of_jump: proof((d: Accuracy, e: Accuracy), Regular(exp(jump))(d, e), exp_regular(jump, fn((d, e), rational_regular(1, d, e)), d, e)),
+  -- x and y are near for one accuracy only
+  same_once: proof((x: Any, y: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)), Same(x, y)(1), e: Accuracy),
+    Same(exp(x), exp(y))(e), exp_same(x, y, rx, ry, fn(e, rx(1, e)), e)),
+  any_two: proof((x: Any, y: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)), e: Accuracy),
+    Same(exp(x), exp(y))(e), (exp_regular(x, rx, e, e), exp_regular(y, ry, e, e))),
+  -- exp(0) is not 0
+  zero: proof(e: Accuracy, Same(exp(rational(0)), rational(0))(e), exp_zero(e)),
+  0))

@@ -104,6 +104,7 @@ let () =
   kernel "kernel/real_laws_refuted.axm" `Refuted;
   kernel "kernel/real_inverse_refuted.axm" `Refuted;
   kernel "kernel/real_sqrt_refuted.axm" `Refuted;
+  kernel "kernel/real_exp_refuted.axm" `Refuted;
   kernel "kernel/real_complete_refuted.axm" `Refuted;
   kernel "kernel/pi_refuted.axm" `Refuted;
   kernel "kernel/real_sin_refuted.axm" `Refuted;
