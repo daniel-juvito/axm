@@ -311,7 +311,7 @@ and prims : (string * (value -> value)) list Lazy.t =
              Tuple [| Tuple (Array.of_list (List.map (fun (k, x) -> Tuple [| k; x |]) m.pairs)); d |]
            | Sym _ -> raise (Stuck "entries")
            | _ -> fail "`entries` takes a map" );
-       ("error", fun v -> fail "%s" (text v)) ])
+       ("error", fun v -> if List.mem a_fact !reading then raise Impossible else fail "%s" (text v)) ])  (* what is true gives no error *)
 
 (* An error message: a text, or anything else as it is. *)
 and text v =

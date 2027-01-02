@@ -9,6 +9,9 @@ let(
   total_at_numbers: proof((f: Any, l: proof(a: Number, f(a)), b: Number), f(b), l(b)),
   total_at_some: proof((f: Any, c: Any, l: proof((a: Any, f(a)), f(c)), b: Any, f(b)), f(c), l(b)),
   total_from: proof((f: Any, c: Any, l: proof(a: Any, f(c))), f(c), l(0)),
+  -- a fact gives no error: f(b) is no function, as `=` cannot compare those
+  total_one: proof((f: Any, l: proof(a: Number, f(a) = 1), b: Number), f(b) = 1, l(b)),
+  total_one_used: proof(b: Number, fn(x, x)(1) = 1, total_one(fn(x, 1), fn(a, total_trivial(a)), b)),
   -- two laws that cannot both be true: no f has them, so this says nothing
   total_clash: proof((f: Any, l: proof(a: Any, f(a)), m: proof(a: Any, not(f(a)))), 0 = 1, (l(0), m(0))),
 
@@ -21,6 +24,10 @@ let(
   outside: proof((f: Any, l: proof(a: Number, f(a)), b: Any), f(b), l(b)),
   outside_too: proof((f: Any, l: proof((a: Any, f(a)), f(a + 1)), b: Number), f(b), l(b - 1)),
   backwards: proof((f: Any, l: proof((a: Number, b: Number, f(a)), f(b)), b: Number, f(b)), f(b + 1), l(b + 1, b)),
+
+  -- the claim may be an error where no fact says otherwise, also in what may never be asked for
+  error_in_claim: proof((f: Any, Any(f(0))), f(0) = f(0)),
+  error_that_waits: proof((f: Any, Any(f(error("no"), 1))), 0 = 1),
 
   -- a law that the step gives no Theorem for
   no_law: proof((f: Any, b: Any), f(b), total_at(f, 0, b)),

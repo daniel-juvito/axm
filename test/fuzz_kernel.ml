@@ -293,14 +293,14 @@ let rec term depth =
     | 7 -> Printf.sprintf "f(%s)(%s)" (x ()) (x ())
     | 8 -> Printf.sprintf "num_add(%s, %s)" (x ()) (x ())
     | 9 -> Printf.sprintf "%s(%s)" (one_of [ "1"; "(1, 2)" ]) (one_of [ "f"; "g" ])
-    | 10 -> Printf.sprintf "if(%s, %s, %s)" (said 0) (x ()) (x ())
+    | 10 -> Printf.sprintf "if(%s, %s, %s)" (said 0) (x ()) (one_of [ x (); "error(\"no\")" ])
     | 11 -> Printf.sprintf "f((defer(%s), %s))" (x ()) (x ())
     | _ -> term 0
 
 and said depth =
   let x () = term (below 3) and t () = said (depth - 1) in
   match if depth = 0 then below 8 else below 12 with
-  | 0 | 1 -> Printf.sprintf "atom_eq(%s, %s)" (x ()) (x ())
+  | 0 | 1 -> Printf.sprintf (one_of [ format_of_string "atom_eq(%s, %s)"; "(%s = %s)" ]) (x ()) (x ())
   | 2 -> Printf.sprintf "num_less(%s, %s)" (x ()) (x ())
   | 3 | 4 -> Printf.sprintf "%s(%s)" (one_of [ "Number"; "Bool"; "Three"; "Any"; "Any"; "Tuple" ]) (x ())
   | 5 | 6 | 7 -> Printf.sprintf "%s(%s)" (one_of [ "f"; "g" ]) (x ())
