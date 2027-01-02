@@ -65,6 +65,7 @@ A file is one expression. If its value is an effect, such as `log("hi")`, the ho
 | `lib/quotient.axm` | Quotients as a set with a relation: functions that respect it, structures up to it, and the ring of whole numbers modulo 12 | no |
 | `lib/derived/` | Number, Char, Bool and maps derived from the core, for the differential tests | no |
 | `bin/main.ml` | The command `axm` | no |
+| `second/` | A second kernel in Go, written from CORE.md and not from the OCaml code, to compare answers ([second/README.md](second/README.md)) | no |
 | `test/` | The tests | |
 | `examples/` | Programs | |
 

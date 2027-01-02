@@ -1,0 +1,14 @@
+-- Every proof here must be accepted.
+let(
+  Any: fn(y, true),
+  mul: fn((a, b), if(b = 0, 0, a + mul(a, b - 1))),
+  mul_stops: proof((a: Natural, b: Natural), Natural(mul(a, b)), (), b),
+  third: proof((n: Natural, div(n, 2) = mod(n, 2)), or(n = 0, n = 3)),
+  quarter: proof((n: Natural, m: Natural), Natural(mul(4 + n, div(n, 4)))),
+  parity: proof((n: Integer, m: Integer), not(((2 * n) + (4 * m)) = 7)),
+  floors: proof((n: Number, m: Number), not(floor(n + m) < (floor(n) + floor(m)))),
+  between: proof((n: Number, 0 < n, n < 1), not(Integer(n))),
+  key: proof(n: Natural, {1, 2}(n) = or(n = 1, n = 2)),
+  letter: proof(c: Char, code(c) < 1114112),
+  kinds: proof((n: Any, Number(n)), Bool(atom_eq(n, 1))),
+  0)

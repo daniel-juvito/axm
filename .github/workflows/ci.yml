@@ -36,5 +36,8 @@ jobs:
             echo "== $f"
             ./_build/default/bin/main.exe check --strict "$f"
           done
+      # A second kernel, written in Go from CORE.md, must give the same answers
+      - name: Compare with the second kernel
+        run: second/compare.sh
       - name: Trusted lines
         run: wc -l lib/eval.ml lib/kernel.ml
