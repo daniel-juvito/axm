@@ -1,0 +1,121 @@
+-- Least upper bounds and limits of real numbers, both as numbers that can be computed.
+-- axm check --strict lib/real_complete.axm
+--
+-- A set of real numbers is given by its members: the m(i), where i is in I. It has a
+-- least upper bound sup(c, lo, hi) when there is a function c that says of each
+-- fraction q if it is an upper bound, and that is right:
+--   c(q) is true    no m(i) is greater than q
+--   c(q) is false   w(q) is an i, and k(q) an accuracy, that show that m(i) is greater
+-- with a fraction lo for which c says no (so there is a member) and a fraction hi for
+-- which it says yes. This is not said of every bounded set: for that, c would have to
+-- be an answer that no function may be able to compute.
+--
+-- For limits there is no such condition. When X(n) and X(m) are at most n + m apart
+-- for all n and m, there is exactly one real number that is at most n away from
+-- every X(n).
+import("real": R(Accuracy, near, Regular, Same, rational, over, limit, positive, enough),
+       "real_laws": L(Small, Le, le_small, same_small),
+let(
+  Any: fn(x, true),
+
+  -- ---- the search ----
+  -- r with not(c(r)) and c(r + e), if that is so for lo and lo + w. The width w is
+  -- halved until it is at most e, or k times.
+  search: fn((c, lo, w, e, k), if(or(k = 0, not(e < w)), lo,
+    if(c(lo + (w / 2)), search(c, lo, w / 2, e, k - 1), search(c, lo + (w / 2), w / 2, e, k - 1)))),
+  sup: fn((c, lo, hi), fn(e, search(c, lo, hi - lo, e, floor((hi - lo) * over(e))))),
+
+  Just_below: fn((c, e), fn(r, and(Number(r), not(c(r)), c(r + e)))),
+  search_at: proof((c: Any, cb: proof(q: Number, Bool(c(q))), up: proof((p: Number, q: Number, c(p), not(q < p)), c(q)),
+      lo: Number, w: Accuracy, e: Accuracy, k: Natural, not((e * (k + 1)) < w), not(c(lo)), c(lo + w)),
+    Just_below(c, e)(search(c, lo, w, e, k)),
+    (cb(lo + (w / 2)), if(not(e < w), up(lo + w, lo + e), true), if(k > 0, positive(e, k - 1), true),
+     if(and(k > 0, e < w, c(lo + (w / 2))), search_at(c, cb, up, lo, w / 2, e, k - 1), true),
+     if(and(k > 0, e < w, not(c(lo + (w / 2)))), search_at(c, cb, up, lo + (w / 2), w / 2, e, k - 1), true)), k),
+
+  -- ---- a cut: the fractions where c changes from false to true ----
+  sup_at: proof((c: Any, cb: proof(q: Number, Bool(c(q))), up: proof((p: Number, q: Number, c(p), not(q < p)), c(q)),
+      lo: Number, hi: Number, not(c(lo)), c(hi), e: Accuracy),
+    Just_below(c, e)(sup(c, lo, hi)(e)),
+    (cb(lo), cb(hi), if(not(lo < hi), up(hi, lo), true), enough(hi - lo, e), search_at(c, cb, up, lo, hi - lo, e, floor((hi - lo) / e)))),
+  cut_regular: proof((c: Any, s: Any, cb: proof(q: Number, Bool(c(q))), up: proof((p: Number, q: Number, c(p), not(q < p)), c(q)),
+      at: proof(e: Accuracy, Just_below(c, e)(s(e))), d: Accuracy, e: Accuracy),
+    Regular(s)(d, e),
+    (at(d), at(e), if((s(d) - s(e)) > e, up(s(e) + e, s(d)), true), if((s(e) - s(d)) > d, up(s(d) + d, s(e)), true))),
+
+  -- ---- the least upper bound of the real numbers m(i), where i is in I ----
+  -- the accuracy e shows that m(i) is greater than the fraction q
+  Greater: fn((I, m), fn((i, e), fn(q, and(I(i), Accuracy(e), not(Le(m(i), rational(q))(e)))))),
+  bound_up: proof((I: Any, m: Any, c: Any, w: Any, k: Any, cb: proof(q: Number, Bool(c(q))), yes: proof((q: Number, c(q), i: I, e: Accuracy), Le(m(i), rational(q))(e)),
+      no: proof((q: Number, not(c(q))), Greater(I, m)(w(q), k(q))(q)),
+      p: Number, q: Number, c(p), not(q < p)),
+    c(q), (cb(p), cb(q), if(not(c(q)), no(q), true), if(not(c(q)), yes(p, w(q), k(q)), true))),
+  -- s is a function with c(q) false at s(e) and true at s(e) + e, as sup(c, lo, hi) is
+  above_points: proof((I: Any, m: Any, c: Any, s: Any, yes: proof((q: Number, c(q), i: I, e: Accuracy), Le(m(i), rational(q))(e)),
+      at: proof(e: Accuracy, Just_below(c, e)(s(e))), i: I, d: Small), not((m(i)(d) - s(d)) > (3 * d)), (at(d), yes(s(d) + d, i, d))),
+  is_above: proof((I: Any, m: Any, c: Any, s: Any, rm: proof((i: I, d: Accuracy, e: Accuracy), Regular(m(i))(d, e)), rs: proof((d: Accuracy, e: Accuracy), Regular(s)(d, e)),
+      yes: proof((q: Number, c(q), i: I, e: Accuracy), Le(m(i), rational(q))(e)),
+      at: proof(e: Accuracy, Just_below(c, e)(s(e))), i: I, e: Accuracy),
+    Le(m(i), s)(e), (rm(i, 1, 1), le_small(m(i), s, 3, fn((d, e), rm(i, d, e)), rs, fn(d, above_points(I, m, c, s, yes, at, i, d)), e))),
+  greater_than: proof((I: Any, m: Any, z: Any, rm: proof((i: I, d: Accuracy, e: Accuracy), Regular(m(i))(d, e)), rz: proof((d: Accuracy, e: Accuracy), Regular(z)(d, e)), zm: proof((i: I, e: Accuracy), Le(m(i), z)(e)),
+      i: I, e: Accuracy, q: Number, Greater(I, m)(i, e)(q), d: Accuracy),
+    not((q - z(d)) > d), (rm(i, e, e / 4), zm(i, e / 4), rz(e / 4, d))),
+  least_points: proof((I: Any, m: Any, c: Any, w: Any, k: Any, s: Any, z: Any, rm: proof((i: I, d: Accuracy, e: Accuracy), Regular(m(i))(d, e)), rz: proof((d: Accuracy, e: Accuracy), Regular(z)(d, e)),
+      no: proof((q: Number, not(c(q))), Greater(I, m)(w(q), k(q))(q)),
+      at: proof(e: Accuracy, Just_below(c, e)(s(e))), zm: proof((i: I, e: Accuracy), Le(m(i), z)(e)), d: Small),
+    not((s(d) - z(d)) > (1 * d)), (at(d), no(s(d)), greater_than(I, m, z, rm, rz, zm, w(s(d)), k(s(d)), s(d), d))),
+  is_least: proof((I: Any, m: Any, c: Any, w: Any, k: Any, s: Any, z: Any, rm: proof((i: I, d: Accuracy, e: Accuracy), Regular(m(i))(d, e)), rs: proof((d: Accuracy, e: Accuracy), Regular(s)(d, e)), rz: proof((d: Accuracy, e: Accuracy), Regular(z)(d, e)),
+      no: proof((q: Number, not(c(q))), Greater(I, m)(w(q), k(q))(q)),
+      at: proof(e: Accuracy, Just_below(c, e)(s(e))), zm: proof((i: I, e: Accuracy), Le(m(i), z)(e)), e: Accuracy),
+    Le(s, z)(e), le_small(s, z, 1, rs, rz, fn(d, least_points(I, m, c, w, k, s, z, rm, rz, no, at, zm, d)), e)),
+
+  sup_regular: proof((I: Any, m: Any, c: Any, w: Any, k: Any, cb: proof(q: Number, Bool(c(q))), yes: proof((q: Number, c(q), i: I, e: Accuracy), Le(m(i), rational(q))(e)),
+      no: proof((q: Number, not(c(q))), Greater(I, m)(w(q), k(q))(q)),
+      lo: Number, hi: Number, not(c(lo)), c(hi), d: Accuracy, e: Accuracy),
+    Regular(sup(c, lo, hi))(d, e),
+    (cb(lo), cb(hi), cut_regular(c, sup(c, lo, hi), cb, fn((p, q), bound_up(I, m, c, w, k, cb, yes, no, p, q)), fn(e, sup_at(c, cb, fn((p, q), bound_up(I, m, c, w, k, cb, yes, no, p, q)), lo, hi, e)), d, e))),
+  sup_above: proof((I: Any, m: Any, c: Any, w: Any, k: Any, rm: proof((i: I, d: Accuracy, e: Accuracy), Regular(m(i))(d, e)), cb: proof(q: Number, Bool(c(q))), yes: proof((q: Number, c(q), i: I, e: Accuracy), Le(m(i), rational(q))(e)),
+      no: proof((q: Number, not(c(q))), Greater(I, m)(w(q), k(q))(q)),
+      lo: Number, hi: Number, not(c(lo)), c(hi), i: I, e: Accuracy),
+    Le(m(i), sup(c, lo, hi))(e),
+    (cb(lo), cb(hi), is_above(I, m, c, sup(c, lo, hi), rm, fn((d, e), sup_regular(I, m, c, w, k, cb, yes, no, lo, hi, d, e)), yes,
+      fn(e, sup_at(c, cb, fn((p, q), bound_up(I, m, c, w, k, cb, yes, no, p, q)), lo, hi, e)), i, e))),
+  sup_least: proof((I: Any, m: Any, c: Any, w: Any, k: Any, rm: proof((i: I, d: Accuracy, e: Accuracy), Regular(m(i))(d, e)), cb: proof(q: Number, Bool(c(q))), yes: proof((q: Number, c(q), i: I, e: Accuracy), Le(m(i), rational(q))(e)),
+      no: proof((q: Number, not(c(q))), Greater(I, m)(w(q), k(q))(q)),
+      lo: Number, hi: Number, not(c(lo)), c(hi), z: Any, rz: proof((d: Accuracy, e: Accuracy), Regular(z)(d, e)), zm: proof((i: I, e: Accuracy), Le(m(i), z)(e)), e: Accuracy),
+    Le(sup(c, lo, hi), z)(e),
+    (cb(lo), cb(hi), is_least(I, m, c, w, k, sup(c, lo, hi), z, rm, fn((d, e), sup_regular(I, m, c, w, k, cb, yes, no, lo, hi, d, e)), rz, no,
+      fn(e, sup_at(c, cb, fn((p, q), bound_up(I, m, c, w, k, cb, yes, no, p, q)), lo, hi, e)), zm, e))),
+
+  -- ---- limits ----
+  -- X(n) is a real number for every n > 0, and X(n) and X(m) are at most n + m apart.
+  -- Then there is one real number that is at most n away from every X(n).
+  Within: fn(n, fn((x, y), fn(e, near(n + (2 * e))(x(e), y(e))))),
+  settle: proof((a: Number, b: Number, r: Number, all: proof(t: Accuracy, near(r + (4 * t))(a, b))), near(r)(a, b),
+    if((abs(a - b) - r) > 0, all((abs(a - b) - r) / 5), true)),
+  limit_points: proof((X: Any, rX: proof((n: Accuracy, d: Accuracy, e: Accuracy), Regular(X(n))(d, e)),
+      cX: proof((n: Accuracy, m: Accuracy, e: Accuracy), Within(n + m)(X(n), X(m))(e)), d: Accuracy, e: Accuracy, t: Accuracy),
+    near((d + e) + (4 * t))(limit(X)(d), limit(X)(e)),
+    (rX(d / 2, d / 2, t), rX(e / 2, t, e / 2), cX(d / 2, e / 2, t))),
+  limit_regular: proof((X: Any, rX: proof((n: Accuracy, d: Accuracy, e: Accuracy), Regular(X(n))(d, e)),
+      cX: proof((n: Accuracy, m: Accuracy, e: Accuracy), Within(n + m)(X(n), X(m))(e)), d: Accuracy, e: Accuracy),
+    Regular(limit(X))(d, e),
+    (rX(d / 2, d / 2, 1), rX(e / 2, e / 2, 1), settle(limit(X)(d), limit(X)(e), d + e, fn(t, limit_points(X, rX, cX, d, e, t))))),
+  limit_near_points: proof((X: Any, rX: proof((n: Accuracy, d: Accuracy, e: Accuracy), Regular(X(n))(d, e)),
+      cX: proof((n: Accuracy, m: Accuracy, e: Accuracy), Within(n + m)(X(n), X(m))(e)), n: Accuracy, e: Accuracy, t: Accuracy),
+    near((n + (2 * e)) + (4 * t))(limit(X)(e), X(n)(e)),
+    (rX(e / 2, e / 2, t), rX(n, t, e), cX(e / 2, n, t))),
+  limit_within: proof((X: Any, rX: proof((n: Accuracy, d: Accuracy, e: Accuracy), Regular(X(n))(d, e)),
+      cX: proof((n: Accuracy, m: Accuracy, e: Accuracy), Within(n + m)(X(n), X(m))(e)), n: Accuracy, e: Accuracy),
+    Within(n)(limit(X), X(n))(e),
+    (rX(e / 2, e / 2, 1), rX(n, e, 1), settle(limit(X)(e), X(n)(e), n + (2 * e), fn(t, limit_near_points(X, rX, cX, n, e, t))))),
+  limit_only: proof((X: Any, rX: proof((n: Accuracy, d: Accuracy, e: Accuracy), Regular(X(n))(d, e)),
+      cX: proof((n: Accuracy, m: Accuracy, e: Accuracy), Within(n + m)(X(n), X(m))(e)), y: Any, ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)),
+      yX: proof((n: Accuracy, e: Accuracy), Within(n)(y, X(n))(e)), e: Accuracy),
+    Same(y, limit(X))(e),
+    same_small(y, limit(X), 6, ry, fn((d, e), limit_regular(X, rX, cX, d, e)), fn(d, limit_only_points(X, rX, cX, y, yX, d)), e)),
+  limit_only_points: proof((X: Any, rX: proof((n: Accuracy, d: Accuracy, e: Accuracy), Regular(X(n))(d, e)),
+      cX: proof((n: Accuracy, m: Accuracy, e: Accuracy), Within(n + m)(X(n), X(m))(e)), y: Any, yX: proof((n: Accuracy, e: Accuracy), Within(n)(y, X(n))(e)), d: Small),
+    near(6 * d)(y(d), limit(X)(d)), (yX(d, d), limit_within(X, rX, cX, d, d))),
+
+  export(sup, Greater, cut_regular, sup_regular, sup_above, sup_least, Within, limit_regular, limit_within, limit_only)))
