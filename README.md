@@ -68,6 +68,7 @@ A file is one expression. If its value is an effect, such as `log("hi")`, the ho
 | `lib/real_laws.axm` | The laws of all real numbers: with their products and order they are an ordered commutative ring | no |
 | `lib/real_inverse.axm` | `1/x` for every real number that is not 0, so that they are an ordered field | no |
 | `lib/real_sqrt.axm` | The square root of every real number that is not negative, and that there is only one | no |
+| `lib/real_complete.axm` | The least upper bound of real numbers, when a function says which fractions are upper bounds, and the limit of real numbers that come near to each other | no |
 | `lib/series.axm` | The series of cos, sin and the like, for fractions: how large the rest is after n terms, and how near the sums for two near numbers are | no |
 | `lib/pi.axm` | π, as twice the place between 1 and 2 where the sums of cos are 0, proved to be a real number | no |
 | `lib/derived/` | Number, Char, Bool and maps derived from the core, for the differential tests | no |

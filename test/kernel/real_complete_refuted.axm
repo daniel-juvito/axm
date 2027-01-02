@@ -1,0 +1,37 @@
+-- Least upper bounds and limits that are not there: no proof here may be accepted.
+import("../../lib/real": R(Accuracy, near, Regular, Same, rational, limit, rational_regular),
+       "../../lib/real_laws": L(Le),
+       "../../lib/real_complete": C(sup, Greater, cut_regular, sup_regular, sup_above, sup_least, Within, limit_regular, limit_within, limit_only),
+let(
+  Any: fn(x, true),
+  -- lo is not said to be below the bound
+  no_start: proof((I: Any, m: Any, c: Any, w: Any, k: Any, cb: proof(q: Number, Bool(c(q))), yes: proof((q: Number, c(q), i: I, e: Accuracy), Le(m(i), rational(q))(e)), no: proof((q: Number, not(c(q))), Greater(I, m)(w(q), k(q))(q)),
+      lo: Number, hi: Number, c(hi), e: Accuracy), not(c(sup(c, lo, hi)(e))), sup_regular(I, m, c, w, k, cb, yes, no, lo, hi, e, e)),
+  -- c may say yes where there is a greater one
+  no_yes: proof((I: Any, m: Any, c: Any, w: Any, k: Any, rm: proof((i: I, d: Accuracy, e: Accuracy), Regular(m(i))(d, e)), cb: proof(q: Number, Bool(c(q))), no: proof((q: Number, not(c(q))), Greater(I, m)(w(q), k(q))(q)),
+      lo: Number, hi: Number, not(c(lo)), c(hi), i: I, e: Accuracy),
+    Le(m(i), sup(c, lo, hi))(e), sup_above(I, m, c, w, k, rm, cb, fn((q, i, e), rm(i, e, e)), no, lo, hi, i, e)),
+  -- c may say no where there is no greater one
+  no_no: proof((I: Any, m: Any, c: Any, w: Any, k: Any, rm: proof((i: I, d: Accuracy, e: Accuracy), Regular(m(i))(d, e)), cb: proof(q: Number, Bool(c(q))), yes: proof((q: Number, c(q), i: I, e: Accuracy), Le(m(i), rational(q))(e)),
+      lo: Number, hi: Number, not(c(lo)), c(hi), z: Any, rz: proof((d: Accuracy, e: Accuracy), Regular(z)(d, e)), zm: proof((i: I, e: Accuracy), Le(m(i), z)(e)), e: Accuracy),
+    Le(sup(c, lo, hi), z)(e), sup_least(I, m, c, w, k, rm, cb, yes, fn(q, cb(q)), lo, hi, z, rz, zm, e)),
+  -- the bound is one of the numbers
+  is_member: proof((I: Any, m: Any, c: Any, w: Any, k: Any, rm: proof((i: I, d: Accuracy, e: Accuracy), Regular(m(i))(d, e)), cb: proof(q: Number, Bool(c(q))), yes: proof((q: Number, c(q), i: I, e: Accuracy), Le(m(i), rational(q))(e)), no: proof((q: Number, not(c(q))), Greater(I, m)(w(q), k(q))(q)),
+      lo: Number, hi: Number, not(c(lo)), c(hi), i: I, e: Accuracy),
+    Le(sup(c, lo, hi), m(i))(e), sup_least(I, m, c, w, k, rm, cb, yes, no, lo, hi, m(i), fn((d, e), rm(i, d, e)), fn((j, e), rm(j, e, e)), e)),
+  -- c goes up and down again
+  Hill: fn(q, and(q > 0, q < 1)),
+  hill: proof((s: Any, at: proof(e: Accuracy, and(Number(s(e)), not(Hill(s(e))), Hill(s(e) + e))), d: Accuracy, e: Accuracy),
+    Regular(s)(d, e), cut_regular(Hill, s, fn(q, rational_regular(q, 1, 1)), fn((p, q), rational_regular(p, 1, 1)), at, d, e)),
+  -- X(n) is 1/n, which has no limit
+  grows: proof((d: Accuracy, e: Accuracy), Regular(limit(fn(n, rational(inv(n)))))(d, e),
+    limit_regular(fn(n, rational(inv(n))), fn((n, d, e), rational_regular(inv(n), d, e)), fn((n, m, e), rational_regular(inv(n), e, e)), d, e)),
+  -- each X(n) is a real number, and nothing more
+  any_limit: proof((X: Any, rX: proof((n: Accuracy, d: Accuracy, e: Accuracy), Regular(X(n))(d, e)), d: Accuracy, e: Accuracy),
+    Regular(limit(X))(d, e), limit_regular(X, rX, fn((n, m, e), rX(n, e, e)), d, e)),
+  -- a number near X(1) is not the limit
+  near_one: proof((X: Any, rX: proof((n: Accuracy, d: Accuracy, e: Accuracy), Regular(X(n))(d, e)),
+      cX: proof((n: Accuracy, m: Accuracy, e: Accuracy), Within(n + m)(X(n), X(m))(e)), y: Any, ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)),
+      yX: proof(e: Accuracy, Within(1)(y, X(1))(e)), e: Accuracy),
+    Same(y, limit(X))(e), limit_only(X, rX, cX, y, ry, fn((n, e), yX(e)), e)),
+  0))
