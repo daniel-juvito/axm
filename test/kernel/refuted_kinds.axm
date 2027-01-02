@@ -1,0 +1,28 @@
+-- No proof here but those named total_... may be accepted. The functions stop,
+-- but what they give is not a number (or not always), so each claim is an error
+-- when it runs. The Theorems total_... say only that they stop.
+let(
+  Any: fn(y, true),
+  yes: fn(n, if(n = 0, true, yes(n - 1))),
+  total_yes: proof(n: Natural, Any(yes(n))),
+  sum: proof(n: Natural, (yes(n + 1) + 1) = (yes(n + 1) + 1)),
+  times_zero: proof(n: Natural, (0 * yes(n + 1)) = 0),
+  negated: proof(n: Natural, Number(neg(yes(n + 1)))),
+  rounded: proof(n: Natural, Number(floor(yes(n + 1)))),
+  below: proof(n: Natural, not(num_less(yes(n + 1), yes(n + 1)))),
+  two: fn(n, if(n = 0, (1, 2), two(n - 1))),
+  total_two: proof(n: Natural, Any(two(n))),
+  of_tuple: proof(n: Natural, (two(n + 1) - two(n + 1)) = 0),
+  same: fn(n, if(n = 0, fn(x, x), same(n - 1))),
+  total_same: proof(n: Natural, Any(same(n))),
+  of_function: proof(n: Natural, (same(n + 1) * 0) = 0),
+  -- a number for even n only
+  mixed: fn(n, if(n = 0, 0, if(n = 1, true, mixed(n - 2)))),
+  total_mixed: proof(n: Natural, Any(mixed(n))),
+  of_mixed: proof(n: Natural, (mixed(n + 2) + 1) = (mixed(n + 2) + 1)),
+  -- induction: the call of the proof itself does not say that it is a number
+  by_induction: proof(n: Natural, (yes(n + 1) + 0) = (yes(n + 1) + 0), if(n ≠ 0, by_induction(n - 1), true)),
+  -- a stop Theorem that is false: own(1) is an error, since own(0) is a Bool
+  own: fn(n, if(n = 0, true, if((own(n - 1) + 0) = (own(n - 1) + 0), true, false))),
+  own_stops: proof(n: Natural, Any(own(n))),
+  0)

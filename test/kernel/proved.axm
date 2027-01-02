@@ -54,5 +54,23 @@ let(
   chain_eq: proof((m: Natural, s: Natural, c: Natural, x: Natural, d: Natural, x > 0,
                    (2 * s) = ((3 * m) + x), s = (c - d)), (3 * m) < (2 * c)),
   above_rest: proof((a: Natural, b: Natural, d: Natural, not(b < a)), not((b + d) < a)),
+  -- R may use the value as a number or a Bool without asking first, or call f again
+  cnt: fn(n, if(n = 0, 0, cnt(n - 1) + 1)),
+  cnt_stops: proof(n: Natural, fn(y, (y - y) = 0)(cnt(n))),
+  cnt_up: proof(n: Natural, (cnt(n + 1) + 1) = (cnt(n) + 2)),
+  flip: fn(n, if(n = 0, true, not(flip(n - 1)))),
+  flip_stops: proof(n: Natural, fn(y, if(y, true, true))(flip(n))),
+  flip_up: proof(n: Natural, if(flip(n + 1), not(flip(n)), flip(n))),
+  again: fn(n, if(n = 0, 0, again(n - 1) + 1)),
+  again_stops: proof(n: Natural, fn(y, if(num_less(y, 0), false, y = again(n)))(again(n))),
+  again_up: proof(n: Natural, (again(n + 1) - again(n)) = 1),
+  above: fn((a, n), if(n = 0, a, above(a, n - 1) + 1)),
+  above_stops: proof((a: Number, n: Natural), fn(y, if(num_less(y, a), false, true))(above(a, n)), (), n),
+  above_up: proof((a: Number, n: Natural), above(a, n + 1) = (above(a, n) + 1)),
+  -- a number for even n and a Bool for odd n, used as a number only where it is one
+  mixed: fn(n, if(n = 0, 0, if(n = 1, true, mixed(n - 2)))),
+  Any: fn(y, true),
+  mixed_stops: proof(n: Natural, Any(mixed(n))),
+  mixed_use: proof(n: Natural, if(Number(mixed(n + 2)), (mixed(n + 2) + 0) = mixed(n), true)),
 
   claim((1 + 1) = 2, v2(12) = 2, v2_double, 0))

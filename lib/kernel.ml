@@ -277,6 +277,7 @@ let stoppers : stopper list ref = ref []
 let self_id = ref (-1)  (* the proof that is checked, which may use itself *)
 let induction : (pat * term * env) option ref = ref None  (* its variables, measure, env *)
 let stopping : string list ref = ref []  (* calls of this case that are known to stop *)
+let reading : string list ref = ref []  (* calls whose Theorem R(f(x)) is read now *)
 let here : string list ref = ref []  (* what is partial in this case *)
 let partial : string list ref = ref []  (* in the cases that are done *)
 
@@ -303,6 +304,9 @@ let stopper_of (p : proof) env (c : clo) ~self =
     | _ -> None)
   | _ -> None
 
+(* While k runs, R of these calls is read. Conditions and measures are the
+   kernel's own questions, not a part of R, so they are asked with none. *)
+let while_reading ks k = let before = !reading in reading := ks; Fun.protect ~finally:(fun () -> reading := before) k
 let ask k = try k () with (Undecided _ | Split _) as e -> raise (Ask e)
 let prim n v = (List.assoc n (Lazy.force prims)) v
 let yes v = match force v with Bool b -> b | _ -> fail "a measure is compared as numbers"
@@ -319,7 +323,7 @@ let rec below xs ys =
 let descends arg =
   match !induction with
   | None -> fail "no measure"
-  | Some (vars, m, env) ->
+  | Some (vars, m, env) -> while_reading [] @@ fun () ->
     let mu v = components (eval (bind vars v env) m) in
     let top = mu (of_pat vars) and low = mu arg in
     if not (List.for_all natural top) then fail "the measure %s is not a whole number >= 0" (show_arg (Tuple (Array.of_list top)));
@@ -340,13 +344,13 @@ let unopened id arg atom =
       (* its conditions must be decided by the facts: a split here would let
          the kernel open the call further, and look for a stopper again *)
       let env = bind s.vars arg s.env in
-      match List.for_all (fun h -> truth (eval env h)) s.hyps with
+      match while_reading [] (fun () -> List.for_all (fun h -> truth (eval env h)) s.hyps) with
       | false | (exception (Undecided _ | Split _ | Stuck _)) -> note says
       | true ->
         ask (fun () ->
             if s.self then descends arg;
             stopping := k :: !stopping;
-            if not (truth (apply (force (eval env s.r)) (hooks.resolve atom))) then raise Impossible))
+            if not (while_reading (k :: !reading) (fun () -> truth (apply (force (eval env s.r)) (hooks.resolve atom)))) then raise Impossible))
 
 let install () =
   hooks.active <- true;
@@ -364,12 +368,13 @@ let install () =
     | None -> Sym (Neu a));
   hooks.call <- (fun id a -> if id = !self_id then ask (fun () -> descends a));
   hooks.unopened <- unopened;
-  hooks.stops <- (fun a -> List.mem (atom_key a) !stopping)
+  hooks.stops <- (fun a -> List.mem (atom_key a) !stopping);
+  hooks.holds <- (fun a -> List.mem (atom_key a) !reading)
 
 let uninstall () =
   hooks.active <- false; now := empty; stack := []; Eval.depth := 0;
-  hooks.call <- (fun _ _ -> ()); hooks.unopened <- (fun _ _ _ -> ()); hooks.stops <- (fun _ -> false);
-  stoppers := []; self_id := -1; induction := None; stopping := []; here := []
+  hooks.call <- (fun _ _ -> ()); hooks.unopened <- (fun _ _ _ -> ()); hooks.stops <- (fun _ -> false); hooks.holds <- (fun _ -> false);
+  stoppers := []; self_id := -1; induction := None; stopping := []; reading := []; here := []
 
 (* ---- proving ---- *)
 
@@ -384,7 +389,7 @@ let rec all_cases f depth goal =
     now := f;
     fuel := 1_000_000;
     stack := []; Eval.depth := 0;
-    stopping := [];
+    stopping := []; reading := [];
     here := [];
     let branch fs = List.fold_left (fun r f' -> match r, f' with Error _, _ -> r | Ok (), None -> r | Ok (), Some f' -> all_cases f' (depth + 1) goal) (Ok ()) fs in
     let leaf () = partial := List.filter (fun m -> not (List.mem m !partial)) !here @ !partial; Ok () in
