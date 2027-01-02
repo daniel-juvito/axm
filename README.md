@@ -59,7 +59,10 @@ A file is one expression. If its value is an effect, such as `log("hi")`, the ho
 | `lib/check.ml` | `axm check`: finds the proofs of a file and asks the kernel | no |
 | `lib/prelude.axm` | The names every program sees, in axm | no |
 | `lib/nat.axm` | Multiplication, powers and inequalities of natural numbers, with their laws proved by the kernel | no |
-| `lib/structures.axm` | Algebraic structures as tuples (`Monoid`, `Group`, `Ring`, `Field`, `Hom`, `Iso`, ...), their laws, and numbers, Bool and remainders proved to follow them | no |
+| `lib/structures.axm` | Algebraic structures as tuples (`Monoid`, `Group`, `Ring`, `Field`, `Hom`, `Iso`, ...), their laws up to a relation or up to `=`, and numbers, Bool and remainders proved to follow them | no |
+| `lib/finite.axm` | Finite sets as lists of their members, where "for all" and "there is" are computed | no |
+| `lib/group.axm` | Subgroups, cosets, actions, orbits and counting, for one group at a time | no |
+| `lib/quotient.axm` | Quotients as a set with a relation: functions that respect it, structures up to it, and the ring of whole numbers modulo 12 | no |
 | `lib/derived/` | Number, Char, Bool and maps derived from the core, for the differential tests | no |
 | `bin/main.ml` | The command `axm` | no |
 | `test/` | The tests | |

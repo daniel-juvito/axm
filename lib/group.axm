@@ -1,0 +1,37 @@
+-- Subgroups, cosets, actions, orbits and quotient groups, for a group
+-- G = (S, op, e, inv). axm check --strict lib/group.axm
+--
+-- As in structures.axm, a law is a predicate on elements, and a Theorem says it
+-- for all of them. What is said of one group is proved for that group: a Theorem
+-- about every group needs calls of an unknown function, which the kernel does
+-- not have.
+import("finite": F(filter, each, classes),
+let(
+  -- ---- subgroups ----
+  -- K, a part of S, has e and keeps op and inv: for a and b in S
+  Subgroup: fn(((S, op, e, inv), K), fn((a, b), and(
+    K(e), if(K(a), and(S(a), K(inv(a))), true), if(and(K(a), K(b)), K(op(a, b)), true)))),
+  conjugate: fn((S, op, e, inv), fn((g, x), op(op(g, x), inv(g)))),
+  -- ... and g x inv(g) stays in K: for g and x in S
+  Normal: fn((G, K), fn((g, x), if(K(x), K(conjugate(G)(g, x)), true))),
+
+  -- ---- cosets: g K, and K g, as types ----
+  coset: fn(((S, op, e, inv), K), fn(g, fn(y, and(S(y), K(op(inv(g), y)))))),
+  right_coset: fn(((S, op, e, inv), K), fn(g, fn(y, and(S(y), K(op(y, inv(g))))))),
+  -- a and b are in one left coset of K
+  same_coset: fn(((S, op, e, inv), K), fn((a, b), K(op(inv(a), b)))),
+
+  -- ---- actions: act(g, x) moves x by g ----
+  stabilizer: fn((S, act), fn(x, fn(g, and(S(g), act(g, x) = x)))),
+  -- Every x can be moved to every y. The core has no "there is a g", so to(x, y) gives it.
+  Transitive: fn((S, act, to), fn((x, y), and(S(to(x, y)), act(to(x, y), x) = y))),
+
+  -- ---- finite groups: xs has every member of S once ----
+  orbit: fn((xs, act), fn(x, classes(each(xs, fn(g, act(g, x))), =))),
+  index: fn((xs, G, K), len(classes(xs, same_coset(G, K)))),
+  -- Both are counted for one group. That they hold for every finite group is not proved.
+  lagrange: fn((xs, G, K), len(xs) = (len(filter(xs, K)) * index(xs, G, K))),
+  orbit_stabilizer: fn((xs, S, act), fn(x, len(xs) = (len(orbit(xs, act)(x)) * len(filter(xs, stabilizer(S, act)(x)))))),
+
+  export(Subgroup, conjugate, Normal, coset, right_coset, same_coset, stabilizer, Transitive,
+         orbit, index, lagrange, orbit_stabilizer)))

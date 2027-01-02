@@ -1,6 +1,6 @@
 # axm: library
 
-> **On main.** This file describes the libraries of the branch `v0`. On main the library is the prelude, [`lib/prelude.axm`](lib/prelude.axm), natural numbers, [`lib/nat.axm`](lib/nat.axm), and structures, [`lib/structures.axm`](lib/structures.axm); the rest is to be ported. On main a structure carries its inverses, as in `Group(S, op, e, inv)`, and its laws are a predicate on elements.
+> **On main.** This file describes the libraries of the branch `v0`. On main the library is the prelude, [`lib/prelude.axm`](lib/prelude.axm), natural numbers, [`lib/nat.axm`](lib/nat.axm), and structures, [`lib/structures.axm`](lib/structures.axm); the rest is to be ported. On main a structure carries its inverses, as in `Group(S, op, e, inv)`, and its laws are a predicate on elements. Groups and quotients are in [`lib/group.axm`](lib/group.axm) and [`lib/quotient.axm`](lib/quotient.axm): on main a quotient is a pair `(S, r)`, and laws on it hold up to `r`, so there is no `class` or `lift`.
 
 
 Laws and structures (`Semigroup`, `Monoid`, `Group`, quotients, categories, functors), and the functions and tagged types that are written in axm itself. The language itself is in [CORE.md](CORE.md) and [SPEC.md](SPEC.md); how laws are proven is in [CHECKER.md](CHECKER.md).

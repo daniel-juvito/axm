@@ -14,7 +14,9 @@ Main is now the small core of [CORE.md](CORE.md): `fn`, tuples and `defer`, the 
 - [ ] Rule 6 for lists and other data: induction on the `given` (a list can be infinite, since it is lazy)
 - [x] Structures (`lib/structures.axm`): `Semigroup`, `Monoid`, `Group`, `Abelian`, `Semiring`, `Ring`, `Field`, `Module`, `Action`, `Hom`, `Iso`, `Equivalence` and `Order` as laws of a tuple. Proved: numbers with `+`, `max` and `min`, the semiring of natural numbers, Bool as a field and pairs of it as a space over that field, and whole numbers modulo `n` with `+` for every `n > 0`
 - [ ] What structures still need from the kernel: a product of two unknown numbers (so that `Number` with `+` and `*` is a `Ring` and a `Field`), and calls of an unknown function with laws as given (theorems about every group at once)
-- [ ] Port the other libraries of `v0`, in this order: quotients, real numbers (`real`, `real_laws`, `real_inverse`, `real_sqrt`, `real_complete`), series and `exp`, `sin` and `cos`, π
+- [x] Groups and quotients (`lib/group.axm`, `lib/quotient.axm`, `lib/finite.axm`), for one structure at a time: subgroups, cosets, normal subgroups, actions, orbits, counting, and quotients as a set with a relation. Proved: whole numbers modulo 12 as a group and a ring up to that relation, and its isomorphism to the remainders 0 .. 11; by looking at every member, the symmetries of a triangle and their quotient by the turns
+- [ ] What groups and quotients still need: theorems about every group, and a quotient of a group that is not known (calls of an unknown function, with laws as given); Lagrange and orbit-stabilizer for every finite group (that, and induction on lists); fractions as pairs of whole numbers, and `*` on whole numbers modulo `n` (a product of two unknowns)
+- [ ] Port the other libraries of `v0`, in this order: real numbers (`real`, `real_laws`, `real_inverse`, `real_sqrt`, `real_complete`), series and `exp`, `sin` and `cos`, π
 - [ ] The REPL
 - [ ] axm built in axm: the parser and the desugaring in axm, and proofs of the laws of the fast forms
 
