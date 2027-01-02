@@ -1,0 +1,100 @@
+-- The series of cos, sin and the like, for fractions.
+-- axm check --strict lib/series.axm
+--
+-- term(q, k) is q^k / k!, and wave(a, b, q, k) adds the first k terms of
+--   a + b · q - a · q² / 2! - b · q³ / 3! + a · q⁴ / 4! + ...
+-- which is a · cos(q) + b · sin(q), for a and b at most 1 away from 0 (Unit). So
+-- wave(1, 0, q, k) is for cos and wave(0, 1, q, k) for sin. For a q at most r from 0:
+--   tail         what comes after n terms is at most 2 · term(r, n), when n + 1 ≥ 2 r
+--   wave_apart   two numbers that are near each other have sums that are near each other
+--   halved       halvings(x) terms more make the rest x times smaller
+import("structures": S(inv_pos, times_pos), "real": R(Accuracy, Nonneg, near, positive, small, times_assoc),
+let(
+  Any: fn(x, true),
+  term: fn((q, k), if(k = 0, 1, (term(q, k - 1) * q) / k)),
+  Unit: fn(c, and(Number(c), near(1)(c, 0))),
+  coef: fn((a, b, k), if(k = 0, a, coef(b, neg(a), k - 1))),
+  wave: fn((a, b, q, k), if(k = 0, 0, wave(a, b, q, k - 1) + (coef(a, b, k - 1) * term(q, k - 1)))),
+
+  -- ---- one term more ----
+  times_back: proof((x: Number, k: Number, k > 0), ((x / k) * k) = x, (inv_pos(k), times_assoc(k, inv(k), x))),
+  less_div: proof((u: Number, v: Number, k: Number, k > 0, not((v * k) < (u * k))), not(v < u), if(v < u, times_pos(u - v, k), true)),
+  term_number: proof((q: Number, k: Natural), Number(term(q, k)), (), k),
+  term_step: proof((q: Number, k: Natural), (term(q, k + 1) * (k + 1)) = (term(q, k) * q), (term_number(q, k), times_back(term(q, k) * q, k + 1))),
+  term_back: proof((q: Number, k: Natural, k > 0), (term(q, k) * k) = (term(q, k - 1) * q), (term_number(q, k - 1), times_back(term(q, k - 1) * q, k))),
+  term_nonneg: proof((r: Nonneg, k: Natural), Nonneg(term(r, k)),
+    (if(k > 0, term_nonneg(r, k - 1), true), if(k > 0, term_back(r, k), true), term_number(r, k), if(k > 0, positive(term(r, k - 1), r), true),
+     if(k > 0, less_div(0, term(r, k), k), true)), k),
+  coef_unit: proof((a: Unit, b: Unit, k: Natural), Unit(coef(a, b, k)), (), k),
+  wave_number: proof((a: Unit, b: Unit, q: Number, k: Natural), Number(wave(a, b, q, k)), (), k),
+  wave_step: proof((a: Unit, b: Unit, q: Number, k: Natural), wave(a, b, q, k + 1) = (wave(a, b, q, k) + (coef(a, b, k) * term(q, k))),
+    (coef_unit(a, b, k), term_number(q, k), wave_number(a, b, q, k))),
+
+  -- ---- the terms of r are the largest ----
+  below: proof((r: Nonneg, q: Number, near(r)(q, 0), k: Natural), near(term(r, k))(term(q, k), 0),
+    (term_number(q, k), term_nonneg(r, k), if(k > 0, below(r, q, k - 1), true), if(k > 0, term_number(q, k - 1), true), if(k > 0, term_nonneg(r, k - 1), true),
+     if(k > 0, term_back(q, k), true), if(k > 0, term_back(r, k), true), if(k > 0, small(term(q, k - 1), q, term(r, k - 1), r), true),
+     if(k > 0, less_div(term(q, k), term(r, k), k), true), if(k > 0, less_div(neg(term(r, k)), term(q, k), k), true)), k),
+  -- and from some term on, each is at most half of the one before
+  half: proof((t: Nonneg, u: Nonneg, r: Nonneg, k: Number, k > 0, not(k < (2 * r)), (u * k) = (t * r)), not((t / 2) < u),
+    (if((t / 2) < u, times_pos(u - (t / 2), k), true), positive(t, k - (2 * r)))),
+  halves: proof((r: Nonneg, k: Natural, not((k + 1) < (2 * r))), not((term(r, k) / 2) < term(r, k + 1)),
+    (term_nonneg(r, k), term_nonneg(r, k + 1), term_step(r, k), half(term(r, k), term(r, k + 1), r, k + 1))),
+  shrunk: proof((c: Unit, t: Nonneg, y: Number, near(t)(y, 0)), near(t)(c * y, 0), small(c, y, 1, t)),
+  one_more: proof((a: Unit, b: Unit, r: Nonneg, q: Number, near(r)(q, 0), k: Natural),
+    and(Number(wave(a, b, q, k)), Number(wave(a, b, q, k + 1)), Nonneg(term(r, k)), near(term(r, k))(wave(a, b, q, k + 1), wave(a, b, q, k))),
+    (coef_unit(a, b, k), wave_number(a, b, q, k), term_number(q, k), term_nonneg(r, k), below(r, q, k), wave_step(a, b, q, k), shrunk(coef(a, b, k), term(r, k), term(q, k)))),
+
+  -- ---- what comes after n terms ----
+  -- for any W whose steps are at most T, when T halves from s on. (About the functions
+  -- above, the kernel would open their definitions.)
+  Steps: fn((W, T, s), fn(k, and(Number(W(k)), Number(W(k + 1)), Nonneg(T(k)), Nonneg(T(k + 1)), if(k < s, true, and(near(T(k))(W(k + 1), W(k)), not((T(k) / 2) < T(k + 1))))))),
+  tail_any: proof((W: Any, T: Any, s: Number, st: proof(k: Natural, Steps(W, T, s)(k)), n: Natural, m: Natural, not(n < s), not(m < n)), near(2 * (T(n) - T(m)))(W(m), W(n)),
+    (st(n), st(m), if(m = n, true, true), if(m > n, st(m - 1), true), if(m > n, tail_any(W, T, s, st, n, m - 1), true)), m),
+  steps: proof((a: Unit, b: Unit, r: Nonneg, q: Number, near(r)(q, 0), k: Natural),
+    Steps(fn(k, wave(a, b, q, k)), fn(k, term(r, k)), (2 * r) - 1)(k),
+    (one_more(a, b, r, q, k), term_nonneg(r, k + 1), if(not((k + 1) < (2 * r)), halves(r, k), true))),
+  tail: proof((a: Unit, b: Unit, r: Nonneg, q: Number, near(r)(q, 0), n: Natural, m: Natural, not((n + 1) < (2 * r)), not(m < n)),
+    near(2 * (term(r, n) - term(r, m)))(wave(a, b, q, m), wave(a, b, q, n)),
+    tail_any(fn(k, wave(a, b, q, k)), fn(k, term(r, k)), (2 * r) - 1, fn(k, steps(a, b, r, q, k)), n, m)),
+
+  -- ---- two numbers that are at most d apart ----
+  scaled: proof((d: Number, x: Number, y: Number, x = y), (d * x) = (d * y)),
+  gap_step: proof((x: Number, y: Number, u: Number, v: Number, s: Nonneg, t: Nonneg, q: Number, p: Number, r: Nonneg, d: Nonneg, k: Number, k > 0,
+      near(d * s)(x, y), near(t)(y, 0), near(r)(q, 0), near(d)(q, p), (u * k) = (x * q), (v * k) = (y * p), (t * (k - 1)) = (s * r)), near(d * t)(u, v),
+    (positive(d, s), small(x - y, q, d * s, r), small(y, q - p, t, d), times_assoc(d, t, k),
+     less_div(u - v, d * t, k), less_div(neg(d * t), u - v, k))),
+  gap: proof((r: Nonneg, d: Nonneg, q: Number, p: Number, near(r)(q, 0), near(r)(p, 0), near(d)(q, p), k: Natural), near(d * term(r, k))(term(q, k + 1), term(p, k + 1)),
+    (if(k = 0, true, true), if(k > 0, gap(r, d, q, p, k - 1), true), term_number(q, k), term_number(p, k), term_number(q, k + 1), term_number(p, k + 1), term_nonneg(r, k),
+     if(k > 0, term_nonneg(r, k - 1), true), if(k > 0, term_back(r, k), true), term_step(q, k), term_step(p, k), below(r, p, k),
+     if(k > 0, gap_step(term(q, k), term(p, k), term(q, k + 1), term(p, k + 1), term(r, k - 1), term(r, k), q, p, r, d, k + 1), true)), k),
+
+  -- the sum of the first k terms of r
+  sum: fn((r, k), if(k = 0, 0, sum(r, k - 1) + term(r, k - 1))),
+  sum_number: proof((r: Number, k: Natural), Number(sum(r, k)), (), k),
+  Apart: fn((W, T, S, d), fn(k, and(Number(W(k)), Number(W(k + 1)), Nonneg(T(k)), Number(S(k)), Number(S(k + 1)), S(k + 1) = (S(k) + T(k)), near(d * T(k))(W(k + 1), W(k))))),
+  apart_any: proof((W: Any, T: Any, S: Any, d: Nonneg, st: proof(k: Natural, Apart(W, T, S, d)(k)), Number(W(0)), Number(S(0)), W(0) = 0, S(0) = 0, k: Natural), near(d * S(k))(W(k), 0),
+    (st(k), st(0), if(k = 0, true, true), if(k > 0, st(k - 1), true), if(k > 0, apart_any(W, T, S, d, st, k - 1), true), if(k > 0, scaled(d, S(k), S(k - 1) + T(k - 1)), true)), k),
+  moved: proof((c: Unit, t: Number, x: Number, y: Number, A: Number, B: Number, D: Number, E: Number, near(t)(x, y), D = (A + (c * x)), E = (B + (c * y))), near(t)(D - E, A - B),
+    small(c, x - y, 1, t)),
+  apart: proof((a: Unit, b: Unit, r: Nonneg, d: Nonneg, q: Number, p: Number, near(r)(q, 0), near(r)(p, 0), near(d)(q, p), k: Natural),
+    Apart(fn(k, wave(a, b, q, k + 1) - wave(a, b, p, k + 1)), fn(k, term(r, k)), fn(k, sum(r, k)), d)(k),
+    (wave_number(a, b, q, k + 1), wave_number(a, b, p, k + 1), wave_number(a, b, q, k + 2), wave_number(a, b, p, k + 2), term_nonneg(r, k), sum_number(r, k), coef_unit(a, b, k + 1),
+     term_number(q, k + 1), term_number(p, k + 1), wave_step(a, b, q, k + 1), wave_step(a, b, p, k + 1), gap(r, d, q, p, k), positive(d, term(r, k)),
+     moved(coef(a, b, k + 1), d * term(r, k), term(q, k + 1), term(p, k + 1), wave(a, b, q, k + 1), wave(a, b, p, k + 1), wave(a, b, q, k + 2), wave(a, b, p, k + 2)))),
+  wave_apart: proof((a: Unit, b: Unit, r: Nonneg, d: Nonneg, q: Number, p: Number, near(r)(q, 0), near(r)(p, 0), near(d)(q, p), k: Natural),
+    near(d * sum(r, k))(wave(a, b, q, k + 1) - wave(a, b, p, k + 1), 0),
+    apart_any(fn(k, wave(a, b, q, k + 1) - wave(a, b, p, k + 1)), fn(k, term(r, k)), fn(k, sum(r, k)), d, fn(k, apart(a, b, r, d, q, p, k)), k)),
+
+  -- ---- how many terms are enough ----
+  halvings: fn(x, if(1 < x, halvings(x / 2) + 1, 0)),
+  halvings_stop: proof(x: Nonneg, Natural(halvings(x)), (), floor(x)),
+  half_more: proof((t: Number, u: Number, v: Number, x: Nonneg, not((u * (x / 2)) > t), not((u / 2) < v)), not((v * x) > t), positive((u / 2) - v, x)),
+  halved: proof((W: Any, T: Any, s: Number, st: proof(k: Natural, Steps(W, T, s)(k)), n: Natural, not(n < s), x: Nonneg), not((T(n + halvings(x)) * x) > T(n)),
+    (st(n), halvings_stop(x), halvings_stop(x / 2), st(n + halvings(x)), if(not(1 < x), positive(T(n), 1 - x), true),
+     if(1 < x, st(n + halvings(x / 2)), true), if(1 < x, halved(W, T, s, st, n, x / 2), true),
+     if(1 < x, half_more(T(n), T(n + halvings(x / 2)), T(n + halvings(x)), x), true)), halvings(x)),
+  enough: proof((t: Nonneg, u: Nonneg, e: Accuracy, not((u * (1 + (t / e))) > t)), not(e < u),
+    (inv_pos(e), times_back(t, e), if(e < u, times_pos(u - e, 1 + (t / e)), true), positive(t, inv(e)))),
+  export(term, Unit, coef, wave, sum, Steps, halvings, times_back, less_div, term_number, term_step, term_back, term_nonneg, coef_unit, wave_number, wave_step,
+         below, halves, one_more, tail_any, steps, tail, scaled, gap, sum_number, apart, wave_apart, halvings_stop, halved, enough)))

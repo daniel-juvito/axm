@@ -25,7 +25,9 @@ Main is now the small core of [CORE.md](CORE.md): `fn`, tuples and `defer`, the 
 - [x] Every real number that is not negative is the square of exactly one real number that is not negative, `sqrt` of it (`lib/real_sqrt.axm`), and `sqrt` respects `Same`
 - [x] Least upper bounds and limits (`lib/real_complete.axm`). Real numbers X(n) that are at most n + m from X(m), for all n and m, have exactly one limit. Real numbers have a least upper bound when a function says of each fraction if it is an upper bound, and gives a greater member where it is not
 - [ ] The least upper bound of every bounded set, which `v0` has as `complete`. There the question if q is an upper bound, which is about all members, is itself a function to Bool, and the core has no such function. Also not there: a function that only says yes or no, without a greater member. A proof can be given that law, but the kernel cannot use a Theorem in its place yet, because the law is given a law itself
-- [ ] Port the other libraries of `v0`, in this order: series and `exp`, `sin` and `cos`, π
+- [x] π is a real number (`lib/series.axm`, `lib/pi.axm`): twice the place between 1 and 2 where the sums of cos change sign. That they fall there is proved from the series, so the formulas for `sin(x + y)` and `cos(x + y)` of `v0` are not needed. No change to the kernel
+- [ ] `sin` and `cos` as functions on every real number, and `cos(π / 2) = 0`
+- [ ] Port the other libraries of `v0`: `exp`, and the formulas for sums
 - [ ] The REPL
 - [ ] axm built in axm: the parser and the desugaring in axm, and proofs of the laws of the fast forms
 
