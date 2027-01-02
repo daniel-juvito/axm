@@ -1,0 +1,40 @@
+-- Real numbers as functions of an accuracy: no proof here may be accepted.
+import("../../lib/real": R(Accuracy, Nonneg, near, Regular, Same, only, with_size, exact, rational, limit, add, multiply, size, inverse, away, Apart,
+    sqrt, root, equal_within, less_within, enough, root_near, root_square, narrow_stops),
+let(
+  Any: fn(y, true),
+  -- an operation that asks its parts only for the accuracy that it is asked for
+  lazy_add: fn((x, y), fn(e, x(e) + y(e))),
+  bad_add: proof((a: Number, b: Number, x: Number, y: Number, e: Accuracy, near(e)(a, x), near(e)(b, y)),
+    near(e)(lazy_add(only(a), only(b))(e), x + y)),
+  half_add: proof((a: Number, b: Number, x: Number, y: Number, e: Accuracy, near(e / 2)(a, x), near(e / 2)(b, y)),
+    near(e / 2)(add(only(a), only(b))(e), x + y)),
+  -- a product without the sizes
+  bad_times: proof((a: Number, b: Number, x: Number, y: Number, e: Accuracy, near(e / 3)(a, x), near(e / 3)(b, y)), near(e)(a * b, x * y)),
+  -- the size asked at the accuracy 1 may not be left out
+  no_size: proof((s: Number, a: Number, x: Number, e: Accuracy, near(exact(only(s), only(s), e))(a, x)),
+    near(e)(multiply(with_size(s, a), with_size(s, a))(e), x * x)),
+  bad_size: proof((a: Number, x: Number, near(1)(a, x)), near(size(only(a)) - 1)(x, 0)),
+  -- 1/x of a number that may be 0
+  inv_any: proof((a: Number, x: Number, b: Accuracy, e: Accuracy, near(b / 2)(a, x)), near(e)(inverse(b)(only(a))(e), inv(x))),
+  apart_any: proof((x: Number, b: Accuracy), Apart(b)(x)),
+  away_bad: proof((a: Number, x: Number, e: Accuracy, near(e)(a, x)), Apart(abs(a))(x)),
+  -- roots
+  root_all: proof((q: Number, e: Accuracy), near(e)(multiply(sqrt(rational(q)), sqrt(rational(q)))(e), q)),  -- q < 0
+  root_exact: proof((q: Nonneg, e: Accuracy), let(r: root(q, e), (r * r) = q), (enough(q + 1, e), root_near(q, e))),
+  root_same: proof((q: Nonneg, e: Accuracy), Same(sqrt(rational(q)), rational(q))(e), (enough(q + 1, e / 2), root_near(q, e / 2))),
+  -- two numbers that are not one
+  close: proof(e: Accuracy, Same(sqrt(rational(2)), rational(1414 / 1000))(e), (enough(3, e / 2), root_near(2, e / 2))),
+  tenth: proof(e: Accuracy, Same(rational(1 / 3), rational(333333 / 1000000))(e)),
+  same_trans: proof((a: Number, b: Number, c: Number, e: Accuracy, near(2 * e)(a, b), near(2 * e)(b, c)), near(2 * e)(a, c)),  -- at one e
+  -- a function that is no real number
+  jump: fn(e, if(e < 1, 0, 9)),
+  jump_regular: proof((d: Accuracy, e: Accuracy), Regular(jump)(d, e)),
+  inverse_e: proof((d: Accuracy, e: Accuracy), Regular(fn(e, 1 / e))(d, e)),
+  -- what the comparisons do not say
+  equal_bad: proof((a: Number, b: Number, x: Number, y: Number, e: Accuracy, near(e / 4)(a, x), near(e / 4)(b, y)),
+    if(equal_within(e)(only(a), only(b)), x = y, true)),
+  less_bad: proof((a: Number, b: Number, x: Number, y: Number, e: Accuracy, near(e / 4)(a, x), near(e / 4)(b, y)),
+    if(less_within(e)(only(a), only(b)), true, not(x < y))),
+  not_a_number: proof((a: Any, e: Accuracy), Same(only(a), only(a))(e)),
+  0))

@@ -7,7 +7,11 @@
    claims: random claims are given to the kernel. One that it proves must be
            true, without an error, for every value that is tried.
 
-   Both are done once more with a search for weights that gives wrong answers:
+   kinds:  the same for claims about unknowns of any kind, such as a tuple or a
+           map, and calls that the kernel does not open. Where a proof is only
+           partial, the claim may not be false, but may be an error.
+
+   All are done once more with a search for weights that gives wrong answers:
    Farkas is not trusted, so that may lose proofs, and never give a false one. *)
 open Axm
 open Eval
@@ -163,6 +167,86 @@ let claims_round () =
     | _ -> ())
   | _ -> assert false
 
+(* ---- unknowns of any kind ---- *)
+
+let anything = values @ List.map (fun t -> force (Run.eval_text t)) [ "false"; "'a'"; "'1'"; "(1, 'a')"; "map(1: 2)"; "map(1: 3, _: 1)"; "{1}"; "fn(x, x)"; "\"ab\"" ]
+
+let helpers = "Any: fn(y, true),
+  last: fn((v, n), if(n = 0, v, last(v, n - 1))), last_stops: proof((v: Any, n: Natural), Any(last(v, n)), (), n),
+  look: fn((v, n), if(n = 0, v(1), look(v, n - 1))),
+  odd: fn(n, if(n = 0, false, not(odd(n - 1)))), odd_stops: proof(n: Natural, Any(odd(n))),
+  mix: fn(n, if(n = 0, 0, if(n = 1, true, mix(n - 2)))), mix_stops: proof(n: Natural, Any(mix(n))),
+  count: fn(n, if(n = 0, 0, num_add(count(n - 1), 1))), count_stops: proof(n: Natural, Natural(count(n)))"
+
+let call v =
+  let n = let x = one_of names in one_of [ x; "num_add(" ^ x ^ ", 1)"; "num_add(" ^ x ^ ", 2)" ] in
+  one_of [ Printf.sprintf "last(%s, %s)" v n; Printf.sprintf "look(%s, %s)" v n; "odd(" ^ n ^ ")"; "mix(" ^ n ^ ")"; "count(" ^ n ^ ")" ]
+
+let rec value depth =
+  let x () = value (depth - 1) in
+  if depth = 0 then one_of (names @ names @ [ "0"; "1"; "2"; "true"; "false"; "'a'"; "()"; "(1, 2)"; "map(1: 2)"; "map(1: 3)"; "map(1: a)"; "map(1: 2, _: 3)"; "{1}" ])
+  else
+    match below 14 with
+    | 0 -> Printf.sprintf "num_add(%s, %s)" (x ()) (x ())
+    | 1 -> Printf.sprintf "num_mul(%s, %s)" (x ()) (x ())
+    | 2 -> one_of [ "num_neg("; "num_floor("; "num_inv("; "char_code("; "code_char("; "size("; "entries(" ] ^ x () ^ ")"
+    | 3 -> Printf.sprintf "at((%s, %s), %s)" (x ()) (x ()) (one_of [ "0"; "1" ])
+    | 4 -> Printf.sprintf "map(1: %s, _: %s)(%s)" (x ()) (x ()) (x ())
+    | 5 -> Printf.sprintf "if(%s, %s, %s)" (test 0) (x ()) (x ())
+    | 6 | 7 | 8 -> call (x ())
+    | _ -> value 0
+
+and test depth =
+  let x () = value (below 2) and t () = test (depth - 1) in
+  match if depth = 0 then below 7 else below 14 with
+  | 11 ->
+    (* an operation of a call, and the same one again *)
+    let c = Printf.sprintf (one_of [ format_of_string "num_add(%s, 1)"; "num_neg(%s)"; "num_mul(%s, 0)"; "char_code(%s)"; "if(%s, 1, 1)"; "size(%s)"; "at((%s, 1), 0)" ]) (call (value 0)) in
+    Printf.sprintf "atom_eq(%s, %s)" c c
+  | 12 | 13 ->
+    (* one call of two values that may differ a little *)
+    let n = one_of names and f = one_of [ "last"; "look"; "look" ] and more = one_of [ "0"; "1" ] in
+    let m () = one_of [ "map(1: 2)"; "map(1: 3)"; "map(1: 2, _: 3)"; "map(1: a)"; value 0 ] in
+    Printf.sprintf (one_of [ format_of_string "num_less(num_add(%s, %s), %s)"; "atom_eq(num_add(%s, %s), %s)" ])
+      (Printf.sprintf "%s(%s, num_add(%s, 1))" f (m ()) n) more (Printf.sprintf "%s(%s, num_add(%s, 1))" f (m ()) n)
+  | 0 | 1 -> Printf.sprintf "atom_eq(%s, %s)" (x ()) (x ())
+  | 2 -> Printf.sprintf "num_less(%s, %s)" (x ()) (x ())
+  | 3 -> Printf.sprintf "(%s = %s)" (x ()) (x ())
+  | 4 | 5 -> one_of [ "Number("; "Char("; "Bool("; "Tuple("; "Map(" ] ^ x () ^ ")"
+  | 6 -> value 0
+  | 7 -> Printf.sprintf "if(%s, true, true)" (t ())
+  | 8 -> Printf.sprintf "not(%s)" (t ())
+  | 9 -> Printf.sprintf "or(%s, %s)" (t ()) (t ())
+  | _ -> Printf.sprintf "if(%s, %s, true)" (t ()) (t ())
+
+let kinds_round () =
+  let kind () = one_of [ "Any"; "Any"; "Any"; "Number"; "Natural"; "Natural"; "Tuple"; "Map"; "Char"; "Bool"; "fn(y, not(Number(y)))"; "fn(y, or(Bool(y), Char(y)))" ] in
+  let src = Printf.sprintf "let(%s, it: proof((%s), %s), it)" helpers (String.concat ", " (List.map (fun x -> x ^ ": " ^ kind ()) names)) (test (1 + below 2)) in
+  incr tried;
+  Check.proofs := [];
+  Hashtbl.reset Check.status;
+  Kernel.max_cases := 300;
+  let f = force (Run.eval_text src) in
+  Check.find_stoppers ();
+  let src = String.sub src (String.length helpers + 6) (String.length src - String.length helpers - 6) in
+  match Check.check (List.nth !Check.proofs (List.length !Check.proofs - 1)) with
+    | (Check.Proved | Check.Partial _) as s ->
+      let total = s = Check.Proved in
+      incr proved;
+      (* as the kernel runs it, but with no unknowns, so that a call that does not stop is found *)
+      hooks.active <- true;
+      Fun.protect ~finally:(fun () -> hooks.active <- false) (fun () ->
+        for _ = 1 to 200 do
+          let chosen = List.map (fun _ -> one_of anything) names in
+          let at () = String.concat ", " (List.map key chosen) in
+          fuel := 1_000_000; stack := []; depth := max_depth - 1000;
+          match force (apply f (Tuple (Array.of_list chosen))) with
+          | Bool true -> ()
+          | _ -> bug "%s is proved, and false at %s" src (at ()); raise Done
+          | exception Fail m -> if total then begin bug "%s is proved, and an error at %s: %s" src (at ()) m; raise Done end
+        done)
+    | _ -> ()
+
 let liar cs =
   let any () = Q.of_ints (below 7 - 2) (1 + below 2) in
   match below 4, Farkas.find_weights cs with
@@ -175,6 +259,7 @@ let () =
   List.iter (fun (finder, rounds) ->
     Farkas.finder := finder;
     for _ = 1 to rounds do facts_round () done;
-    for _ = 1 to rounds do try claims_round () with Done -> () done) [ (Farkas.find_weights, rounds); (liar, rounds / 3) ];
+    for _ = 1 to rounds do try claims_round () with Done -> () done;
+    for _ = 1 to rounds do try kinds_round () with Done -> () done) [ (Farkas.find_weights, rounds); (liar, rounds / 3) ];
   Printf.printf "fuzz: %d answers checked at a point; %d of %d claims proved, and tried on values; %d false\n" !decided !proved !tried !bugs;
   if !bugs > 0 then exit 1
