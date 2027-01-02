@@ -2,6 +2,7 @@
 -- axm check --strict examples/real.axm
 import("../lib/real": R(Accuracy, Regular, Same, rational_regular, sqrt_regular, add_regular, multiply_regular, multiply_comm, rational, add, subtract, multiply, away, inverse, sqrt, limit,
     equal_within, less_within, bound, exact, shrink, enough, root_square),
+       "../lib/real_laws": L(distributive),
 let(
   root2: sqrt(rational(2)),
   root3: sqrt(rational(3)),
@@ -21,6 +22,12 @@ let(
     multiply_regular(rational(1 / 2), add(rational(1), sqrt(rational(5))), fn((d, e), rational_regular(1 / 2, d, e)), one_and_root5, d, e)),
   swapped: proof(e: Accuracy, Same(multiply(root2, root3), multiply(root3, root2))(e),
     multiply_comm(root2, root3, fn((d, e), sqrt_regular(2, d, e)), fn((d, e), sqrt_regular(3, d, e)), e)),
+
+  -- √2 · (√3 + 5) is √2 · √3 + √2 · 5
+  regular2: proof((d: Accuracy, e: Accuracy), Regular(root2)(d, e), sqrt_regular(2, d, e)),
+  regular3: proof((d: Accuracy, e: Accuracy), Regular(root3)(d, e), sqrt_regular(3, d, e)),
+  spread: proof(e: Accuracy, Same(multiply(root2, add(root3, rational(5))), add(multiply(root2, root3), multiply(root2, rational(5))))(e),
+    distributive(root2, root3, rational(5), regular2, regular3, fn((d, e), rational_regular(5, d, e)), e)),
 
   -- 1 + 1/1! + 1/2! + ..., until the rest is less than e
   terms: fn((term, n, e), if(term < (e / 2), 0, term + terms(term / (n + 1), n + 1, e))),

@@ -20,8 +20,8 @@ Main is now the small core of [CORE.md](CORE.md): `fn`, tuples and `defer`, the 
 - [ ] `lib/nat.axm` and `examples/exact_growth.axm` with `*` instead of `mul`, which needs fewer lemmas
 - [x] Real numbers (`lib/real.axm`, `examples/real.axm`): functions from an accuracy to a fraction, with sums, products, `1/x`, limits, square roots and comparisons. Proved for all fractions: each result is as exact as is asked for, `√q · √q` and `q` are the same real number, and `√q` is a real number. No axioms
 - [x] Laws of every real number: sums and products of real numbers are real numbers, and commutative up to `Same`; sums are associative, and `Same` is an equivalence that sums respect
-- [ ] The rest of `real_laws` of `v0`: products respect `Same` and are associative and distributive
-- [ ] Port the other libraries of `v0`, in this order: `real_laws`, `real_inverse`, `real_sqrt`, `real_complete`, series and `exp`, `sin` and `cos`, π
+- [x] The real numbers are an ordered commutative ring up to `Same` (`lib/real_laws.axm`, the `real_laws` of `v0`): products respect `Same`, are associative and distribute over sums, and `Le` is a total order that sums and products respect. No change to the kernel
+- [ ] Port the other libraries of `v0`, in this order: `real_inverse`, `real_sqrt`, `real_complete`, series and `exp`, `sin` and `cos`, π
 - [ ] The REPL
 - [ ] axm built in axm: the parser and the desugaring in axm, and proofs of the laws of the fast forms
 

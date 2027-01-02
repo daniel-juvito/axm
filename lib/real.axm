@@ -235,7 +235,7 @@ let(
   export(Accuracy, Nonneg, near, Regular, Same, only, with_size, rational, limit, add, negate, subtract, size, bound, exact, multiply,
          away, inverse, root, floor0, sqrt, equal_within, less_within, Apart,
          near_sym, near_trans, rational_regular, rational_same, add_near, negate_near, subtract_near, limit_near, size_near,
-         positive, small, product_near, shrink, multiply_near, away_near, inverse_near,
+         positive, small, product_near, products_near, third, times_assoc, shrink, multiply_near, away_near, inverse_near,
          enough, narrow_stops, root_near, root_less, sqrt_near, equal_near, less_near, root_square, sqrt_regular, sqrt_of_square,
          negate_regular, add_regular, multiply_regular, add_comm, add_assoc, add_negate, multiply_comm,
          same_refl, same_sym, same_trans, add_same)))
