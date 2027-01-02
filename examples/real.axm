@@ -1,10 +1,11 @@
 -- Real numbers that are no fractions, as exact as is asked for.
 -- axm check --strict examples/real.axm
-import("../lib/real": R(Accuracy, Regular, Same, rational_regular, sqrt_regular, add_regular, multiply_regular, multiply_comm, rational, add, subtract, multiply, away, inverse, sqrt, limit,
+import("../lib/real": R(Accuracy, Regular, Same, rational_regular, sqrt_regular, add_regular, multiply_regular, multiply_comm, rational, add, subtract, multiply, away, inverse, sqrt, limit, positive,
     equal_within, less_within, bound, exact, shrink, enough, root_square),
        "../lib/real_laws": L(distributive, Le),
        "../lib/real_inverse": V(inverse_of, has_inverse),
        "../lib/real_sqrt": Q(sqrt_nonneg, sqrt_square),
+       "../lib/real_complete": C(sup, Greater, sup_regular, sup_above, sup_least),
 let(
   root2: sqrt(rational(2)),
   root3: sqrt(rational(3)),
@@ -39,6 +40,25 @@ let(
   positive2: proof(e: Accuracy, Le(rational(0), root2)(e), sqrt_nonneg(rational(2), fn((d, e), rational_regular(2, d, e)), e)),
   fourth_root: proof(e: Accuracy, Same(multiply(sqrt(root2), sqrt(root2)), root2)(e), sqrt_square(root2, regular2, positive2, e)),
 
+  -- √2 once more: the least upper bound of the fractions i with i · i < 2. is_bound says
+  -- if q is an upper bound. If not, greater(q) is one of them that is greater than q.
+  Under: fn(i, and(Number(i), (i * i) < 2)),
+  is_bound: fn(q, if(Number(q), and(q > 0, not((q * q) < 2)), false)),
+  greater: fn(q, if(q < 1, 1, q + ((2 - (q * q)) / 4))),
+  by: fn(q, (greater(q) - q) / 3),
+  asked: proof(q: Number, Bool(is_bound(q))),
+  bound_yes: proof((q: Number, is_bound(q), i: Under, e: Accuracy), Le(rational(i), rational(q))(e), if(i > q, positive(i - q, i + q), true)),
+  bound_no: proof((q: Number, not(is_bound(q))), Greater(Under, rational)(greater(q), by(q))(q),
+    (if(not(q < (3 / 2)), positive(q - (3 / 2), q + (3 / 2)), true), if(not(q < 1), positive(q - 1, q + 1), true),
+     if(and(not(q < 1), q < (3 / 2)), positive(2 - (q * q), (7 / 8) - ((q / 2) + ((2 - (q * q)) / 16))), true))),
+  least: sup(is_bound, 1, 2),
+  least_regular: proof((d: Accuracy, e: Accuracy), Regular(least)(d, e), sup_regular(Under, rational, is_bound, greater, by, asked, bound_yes, bound_no, 1, 2, d, e)),
+  least_above: proof((i: Under, e: Accuracy), Le(rational(i), least)(e),
+    sup_above(Under, rational, is_bound, greater, by, fn((i, d, e), rational_regular(i, d, e)), asked, bound_yes, bound_no, 1, 2, i, e)),
+  least_low: proof(e: Accuracy, Le(least, rational(3 / 2))(e),
+    sup_least(Under, rational, is_bound, greater, by, fn((i, d, e), rational_regular(i, d, e)), asked, bound_yes, bound_no, 1, 2,
+      rational(3 / 2), fn((d, e), rational_regular(3 / 2, d, e)), fn((i, e), bound_yes(3 / 2, i, e)), e)),
+
   -- 1 + 1/1! + 1/2! + ..., until the rest is less than e
   terms: fn((term, n, e), if(term < (e / 2), 0, term + terms(term / (n + 1), n + 1, e))),
   euler: limit(fn(e, rational(terms(1, 0, e)))),
@@ -50,6 +70,7 @@ let(
     less_within(tiny)(root2, root3),
     equal_within(tiny)(multiply(golden, golden), add(golden, rational(1))),
     equal_within(tiny)(sqrt(sqrt(rational(16))), rational(2)),
+    equal_within(1 / 1000000)(least, root2),
     away(1 / 10)(root2),                                             -- √2 is at least this far from 0
     equal_within(tiny)(multiply(inverse(1)(root2), root2), rational(1)),
     away(tiny)(subtract(multiply(root2, root2), rational(2))) > 0,   -- it cannot see that this is not 0, because it is 0
