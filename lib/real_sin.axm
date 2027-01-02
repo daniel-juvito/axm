@@ -1,0 +1,179 @@
+-- sin and cos of every real number.
+-- axm check --strict lib/real_sin.axm
+--
+-- waves(a, b, x) is a · cos(x) + b · sin(x), for a and b at most 1 away from 0. At the
+-- accuracy e it takes a fraction near x, and as many terms of series.axm as are needed:
+--   cap(x)      a whole number that x, and each fraction used for it, is not further from 0 than
+--   width(r)    no sum of terms of a number up to r is larger, so an error in the fraction
+--               grows at most width(r) times
+--   count       so many terms that the next one is small next to e
+--   accuracy    the accuracy of the fraction, small next to e / width(r)
+-- waves_regular says that this is a real number, and waves_same that it is the same one
+-- for two functions that stand for one real number.
+import("structures": S(inv_pos, times_pos), "real": R(Accuracy, Nonneg, near, Regular, Same, rational, positive, times_assoc),
+       "series": W(term, Unit, wave, sum, Steps, halvings, times_back, term_nonneg, wave_number, below, halves, tail_any, tail, sum_number, wave_apart, halvings_stop, halved, enough),
+let(
+  Any: fn(x, true),
+
+  -- ---- how large the sums are ----
+  width: fn(r, sum(r, 2 * r) + (2 * term(r, 2 * r)) + 1),
+  sum_steps: proof((r: Nonneg, k: Natural), Steps(fn(k, sum(r, k)), fn(k, term(r, k)), (2 * r) - 1)(k),
+    (sum_number(r, k), sum_number(r, k + 1), term_nonneg(r, k), term_nonneg(r, k + 1), if(not((k + 1) < (2 * r)), halves(r, k), true))),
+  Grows: fn(S, fn(k, and(Number(S(k)), Number(S(k + 1)), not(S(k + 1) < S(k))))),
+  grows_any: proof((S: Any, g: proof(k: Natural, Grows(S)(k)), k: Natural, m: Natural, not(m < k)), not(S(m) < S(k)),
+    (g(k), g(m), if(m = k, true, true), if(m > k, g(m - 1), true), if(m > k, grows_any(S, g, k, m - 1), true)), m),
+  sum_grows: proof((r: Nonneg, k: Natural), Grows(fn(k, sum(r, k)))(k), (sum_number(r, k), sum_number(r, k + 1), term_nonneg(r, k))),
+  top_any: proof((S: Any, T: Any, s: Number, st: proof(k: Natural, Steps(S, T, s)(k)), g: proof(k: Natural, Grows(S)(k)), n: Natural, not(n < s), k: Natural),
+    not((S(n) + (2 * T(n))) < S(k)),
+    (st(n), st(k), if(k < n, grows_any(S, g, k, n), true), if(not(k < n), tail_any(S, T, s, st, n, k), true))),
+  top_at: proof((r: Nonneg, n: Natural, not((n + 1) < (2 * r)), k: Natural), not((sum(r, n) + (2 * term(r, n))) < sum(r, k)),
+    top_any(fn(k, sum(r, k)), fn(k, term(r, k)), (2 * r) - 1, fn(k, sum_steps(r, k)), fn(k, sum_grows(r, k)), n, k)),
+  sum_top: proof((r: Natural, k: Natural), not(width(r) < sum(r, k)), (sum_number(r, k), sum_number(r, 2 * r), term_nonneg(r, 2 * r), top_at(r, 2 * r, k))),
+  sum_less: proof((p: Nonneg, r: Nonneg, not(r < p), k: Natural), not(sum(r, k) < sum(p, k)),
+    (sum_number(r, k), sum_number(p, k), if(k > 0, sum_less(p, r, k - 1), true), if(k > 0, below(r, p, k - 1), true), if(k > 0, term_nonneg(r, k - 1), true),
+     if(k > 0, term_nonneg(p, k - 1), true)), k),
+  sum_nonneg: proof((r: Nonneg, k: Natural), Nonneg(sum(r, k)), (if(k > 0, sum_nonneg(r, k - 1), true), if(k > 0, term_nonneg(r, k - 1), true)), k),
+  width_is: proof(r: Natural, and(Number(width(r)), not(width(r) < 1)), (sum_nonneg(r, 2 * r), term_nonneg(r, 2 * r))),
+
+  -- ---- how many terms, and how near to x ----
+  over: proof((t: Nonneg, e: Accuracy), Nonneg(t / e), (inv_pos(e), positive(t, inv(e)))),
+  -- weaker than it could be: of p ≥ 0, for a product p, the kernel keeps the signs of the
+  -- factors and not p itself
+  over_more: proof((t: Nonneg, e: Accuracy), (1 / 2) < (1 + (t / e)), over(t, e)),
+  low_any: proof((S: Any, T: Any, s: Number, st: proof(k: Natural, Steps(S, T, s)(k)), n: Natural, not(n < s), t: Nonneg, not(t < T(n)), e: Accuracy),
+    let(m: n + halvings(1 + (t / e)), and(Natural(m), not(m < n), Number(T(m)), not(e < T(m)))),
+    (st(n), over(t, e), halvings_stop(1 + (t / e)), st(n + halvings(1 + (t / e))), halved(S, T, s, st, n, 1 + (t / e)),
+     enough(t, T(n + halvings(1 + (t / e))), e))),
+  low_by: proof((r: Nonneg, n: Natural, not((n + 1) < (2 * r)), t: Nonneg, not(t < term(r, n)), e: Accuracy),
+    let(m: n + halvings(1 + (t / e)), and(Natural(m), not(m < n), Number(term(r, m)), not(e < term(r, m)))),
+    (term_nonneg(r, n), low_any(fn(k, sum(r, k)), fn(k, term(r, k)), (2 * r) - 1, fn(k, sum_steps(r, k)), n, t, e))),
+  inner_low: proof((g: Accuracy, w: Accuracy, e: Accuracy, (g * ((6 * w) + (4 * e))) = e), and(not((1 / 4) < g), not((e / 2) < ((3 * g) * w))),
+    (times_pos(g, w), times_pos(g, e), if((1 / 4) < g, times_pos(g - (1 / 4), e), true))),
+  -- at most 1/4, and at most e / (6 w)
+  inner: fn((w, e), e / ((6 * w) + (4 * e))),
+  inner_is: proof((w: Accuracy, e: Accuracy), and(Accuracy(inner(w, e)), not((1 / 4) < inner(w, e)), not((e / 2) < ((3 * inner(w, e)) * w))),
+    (inv_pos((6 * w) + (4 * e)), times_pos(e, inv((6 * w) + (4 * e))), times_back(e, (6 * w) + (4 * e)), times_pos(w, e / ((6 * w) + (4 * e))), times_pos(e, e / ((6 * w) + (4 * e))),
+     inner_low(e / ((6 * w) + (4 * e)), w, e))),
+
+  -- ---- two sums for fractions that are near each other ----
+  -- what r, w, n and g have to be for the accuracy e: the numbers are at most r from 0, no
+  -- sum is above w, n terms are used, and g is the accuracy of the fraction
+  Enough: fn((r, w, n, g, e), and(Nonneg(r), Number(w), Natural(n), Nonneg(g), not((n + 1) < (2 * r)), Number(term(r, n)), not((e / 4) < term(r, n)), not((e / 2) < ((3 * g) * w)))),
+  apart_by: proof((g: Nonneg, h: Nonneg, u: Number, w: Number, v: Number, s: Nonneg, t: Nonneg, d: Number, e: Number, near((3 * (g + h)) * s)(u, 0), not(w < s), not(v < t), not(t < s),
+      not((d / 2) < ((3 * g) * w)), not((e / 2) < ((3 * h) * v))), near((d + e) / 2)(u, 0),
+    (positive(g, w - s), positive(h, v - s))),
+  -- after n terms the rest is small, also for a bound r of q below the l that n is for
+  rest: proof((a: Unit, b: Unit, r: Nonneg, l: Nonneg, q: Number, n: Natural, m: Natural, e: Accuracy, near(r)(q, 0), not(l < r), not(m < n), not((n + 1) < (2 * l)),
+      Number(term(l, n)), not((e / 4) < term(l, n))), near(e / 2)(wave(a, b, q, m), wave(a, b, q, n)),
+    (wave_number(a, b, q, n), wave_number(a, b, q, m), term_nonneg(r, n), term_nonneg(r, m), term_nonneg(l, n), below(l, r, n), tail(a, b, r, q, n, m))),
+  between: proof((a: Unit, b: Unit, r: Nonneg, w: Number, l: Nonneg, v: Number, g: Nonneg, h: Nonneg, d: Accuracy, e: Accuracy, q: Number, p: Number,
+      top: proof(k: Natural, not(w < sum(r, k))), tip: proof(k: Natural, not(v < sum(l, k))),
+      not(l < r), near(r)(q, 0), near(r)(p, 0), near(3 * (g + h))(q, p), not((d / 2) < ((3 * g) * w)), not((e / 2) < ((3 * h) * v)), k: Natural),
+    near((d + e) / 2)(wave(a, b, q, k + 1) - wave(a, b, p, k + 1), 0),
+    (sum_nonneg(r, k), sum_nonneg(l, k), sum_less(r, l, k), top(k), tip(k), wave_number(a, b, q, k + 1), wave_number(a, b, p, k + 1), wave_apart(a, b, r, 3 * (g + h), q, p, k),
+     apart_by(g, h, wave(a, b, q, k + 1) - wave(a, b, p, k + 1), w, v, sum(r, k), sum(l, k), d, e))),
+  joined: proof((x: Number, y: Number, z: Number, u: Number, d: Number, e: Number, near(d / 2)(y, x), near(e / 2)(z, u), near((d + e) / 2)(y - z, 0)), near(d + e)(x, u)),
+  within_first: proof((a: Unit, b: Unit, r: Nonneg, w: Number, n: Natural, g: Nonneg, d: Accuracy, l: Nonneg, v: Number, m: Natural, h: Nonneg, e: Accuracy, q: Number, p: Number,
+      top: proof(k: Natural, not(w < sum(r, k))), tip: proof(k: Natural, not(v < sum(l, k))),
+      Enough(r, w, n, g, d), Enough(l, v, m, h, e), not(l < r), near(r)(q, 0), near(r)(p, 0), near(3 * (g + h))(q, p)),
+    near(d + e)(wave(a, b, q, n), wave(a, b, p, m)),
+    (rest(a, b, r, r, q, n, (n + m) + 1, d), rest(a, b, r, l, p, m, (n + m) + 1, e), between(a, b, r, w, l, v, g, h, d, e, q, p, top, tip, n + m),
+     wave_number(a, b, q, n), wave_number(a, b, p, m), wave_number(a, b, q, (n + m) + 1), wave_number(a, b, p, (n + m) + 1),
+     joined(wave(a, b, q, n), wave(a, b, q, (n + m) + 1), wave(a, b, p, (n + m) + 1), wave(a, b, p, m), d, e))),
+  within: proof((a: Unit, b: Unit, r: Nonneg, w: Number, n: Natural, g: Nonneg, d: Accuracy, l: Nonneg, v: Number, m: Natural, h: Nonneg, e: Accuracy, q: Number, p: Number,
+      top: proof(k: Natural, not(w < sum(r, k))), tip: proof(k: Natural, not(v < sum(l, k))),
+      Enough(r, w, n, g, d), Enough(l, v, m, h, e), near(r)(q, 0), near(r)(p, 0), near(l)(q, 0), near(l)(p, 0), near(3 * (g + h))(q, p)),
+    near(d + e)(wave(a, b, q, n), wave(a, b, p, m)),
+    (wave_number(a, b, q, n), wave_number(a, b, p, m), if(not(l < r), within_first(a, b, r, w, n, g, d, l, v, m, h, e, q, p, top, tip), true),
+     if(l < r, within_first(a, b, l, v, m, h, e, r, w, n, g, d, p, q, tip, top), true))),
+
+  -- ---- sin and cos of a real number ----
+  cap: fn(x, floor(abs(x(1 / 8)) + (5 / 8)) + 1),
+  -- The accuracy of the fraction, and the number of terms. They go round k times, which
+  -- changes nothing: it is there because the kernel does not open a call inside a call of
+  -- the same function, and so takes them as unknown numbers, with what enough_for says.
+  -- (turns is more than any one number, so that this holds for cos of a known number too.)
+  wide: fn((r, k), if(k = 0, width(r), wide(r, k - 1))),
+  first: fn((r, k), if(k = 0, term(r, 2 * r), first(r, k - 1))),
+  accuracy: fn((r, e, k), if(k = 0, inner(wide(r, r + 1), e), accuracy(r, e, k - 1))),
+  count: fn((r, e, k), if(k = 0, (2 * r) + halvings(1 + (first(r, r + 1) / (e / 4))), count(r, e, k - 1))),
+  turns: fn((r, e), (r + 1) + floor(e)),
+  waves_from: fn((a, b, x, r), fn(e, wave(a, b, x(accuracy(r, e, turns(r, e))), count(r, e, turns(r, e))))),
+  waves: fn((a, b, x), waves_from(a, b, x, cap(x))),
+  sin: fn(x, waves(0, 1, x)),
+  cos: fn(x, waves(1, 0, x)),
+
+  wide_stops: proof((r: Natural, k: Natural), Accuracy(wide(r, k)), width_is(r), k),
+  wide_top: proof((r: Natural, k: Natural, m: Natural), not(wide(r, k) < sum(r, m)), (width_is(r), sum_number(r, m), wide_stops(r, k), if(k = 0, sum_top(r, m), true),
+      if(k > 0, wide_top(r, k - 1, m), true)), k),
+  Ready: fn((r, e, k), and(Number(accuracy(r, e, k)), Natural(count(r, e, k)), Number(term(r, count(r, e, k))), Enough(r, wide(r, r + 1), count(r, e, k), accuracy(r, e, k), e),
+      accuracy(r, e, k) > 0, not((1 / 4) < accuracy(r, e, k)))),
+  first_is: proof((r: Natural, k: Natural), and(Nonneg(first(r, k)), not(first(r, k) < term(r, 2 * r))), (term_nonneg(r, 2 * r), if(k > 0, first_is(r, k - 1), true)), k),
+  ready_now: proof((r: Natural, e: Accuracy), Ready(r, e, 0),
+    (wide_stops(r, r + 1), first_is(r, r + 1), over_more(first(r, r + 1), e / 4), halvings_stop(1 + (first(r, r + 1) / (e / 4))), inner_is(wide(r, r + 1), e),
+     low_by(r, 2 * r, first(r, r + 1), e / 4))),
+  accuracy_stops: proof((r: Natural, e: Accuracy, k: Natural), Accuracy(accuracy(r, e, k)), if(k = 0, ready_now(r, e), true), k),
+  count_stops: proof((r: Natural, e: Accuracy, k: Natural), Natural(count(r, e, k)), if(k = 0, ready_now(r, e), true), k),
+  close_for: proof((r: Natural, e: Accuracy, k: Natural), not((e / 2) < ((3 * accuracy(r, e, k)) * wide(r, r + 1))),
+    (wide_stops(r, r + 1), accuracy_stops(r, e, k), if(k = 0, inner_is(wide(r, r + 1), e), true), if(k > 0, close_for(r, e, k - 1), true)), k),
+  quarter_for: proof((r: Natural, e: Accuracy, k: Natural), not((1 / 4) < accuracy(r, e, k)),
+    (wide_stops(r, r + 1), accuracy_stops(r, e, k), if(k = 0, inner_is(wide(r, r + 1), e), true), if(k > 0, quarter_for(r, e, k - 1), true)), k),
+  Far: fn((r, n, e), and(Natural(n), not(n < (2 * r)), Number(term(r, n)), not((e / 4) < term(r, n)))),
+  far_for: proof((r: Natural, e: Accuracy, k: Natural), Far(r, count(r, e, k), e),
+    (first_is(r, r + 1), over_more(first(r, r + 1), e / 4), halvings_stop(1 + (first(r, r + 1) / (e / 4))), count_stops(r, e, k),
+     if(k = 0, low_by(r, 2 * r, first(r, r + 1), e / 4), true), if(k > 0, far_for(r, e, k - 1), true)), k),
+  enough_for: proof((r: Natural, e: Accuracy), Ready(r, e, turns(r, e)),
+    (wide_stops(r, r + 1), accuracy_stops(r, e, turns(r, e)), count_stops(r, e, turns(r, e)), close_for(r, e, turns(r, e)), quarter_for(r, e, turns(r, e)), far_for(r, e, turns(r, e)))),
+  -- every function for x gives fractions that are at most cap(x) from 0
+  cap_is: proof((x: Any, y: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)),
+      xy: proof(e: Accuracy, Same(x, y)(e)), d: Accuracy, not((1 / 4) < d)), and(Number(y(d)), Number(x(1 / 8)), near(cap(x))(y(d), 0)),
+    (rx(1 / 8, 1 / 8), ry(1 / 8, d), xy(1 / 8))),
+  near_at: proof((a: Unit, b: Unit, x: Any, y: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)),
+      xy: proof(e: Accuracy, Same(x, y)(e)), r: Nonneg, w: Number, n: Natural, g: Accuracy, d: Accuracy, l: Nonneg, v: Number, m: Natural, h: Accuracy, e: Accuracy,
+      top: proof(k: Natural, not(w < sum(r, k))), tip: proof(k: Natural, not(v < sum(l, k))), Enough(r, w, n, g, d), Enough(l, v, m, h, e),
+      Number(x(g)), Number(y(h)), near(r)(x(g), 0), near(r)(y(h), 0), near(l)(x(g), 0), near(l)(y(h), 0)),
+    near(d + e)(wave(a, b, x(g), n), wave(a, b, y(h), m)),
+    (xy(g), ry(g, h), within(a, b, r, w, n, g, d, l, v, m, h, e, x(g), y(h), top, tip))),
+  cap_natural: proof((x: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e))), and(Number(x(1 / 8)), Natural(cap(x))), rx(1 / 8, 1 / 8)),
+  Quarter: fn(d, and(Number(d), d > 0, not((1 / 4) < d))),
+  -- with unknown numbers n(e) of terms and accuracies g(e), which the kernel does not open
+  near_any: proof((a: Unit, b: Unit, x: Any, y: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)),
+      xy: proof(e: Accuracy, Same(x, y)(e)),
+      r: Nonneg, w: Number, n: Any, g: Any, l: Nonneg, v: Number, m: Any, h: Any, f1: proof(e: Accuracy, and(Number(g(e)), Natural(n(e)), Number(term(r, n(e))),
+          Enough(r, w, n(e), g(e), e), g(e) > 0, not((1 / 4) < g(e)))),
+      f2: proof(e: Accuracy, and(Number(h(e)), Natural(m(e)), Number(term(l, m(e))), Enough(l, v, m(e), h(e), e), h(e) > 0, not((1 / 4) < h(e)))),
+      top: proof(k: Natural, not(w < sum(r, k))), tip: proof(k: Natural, not(v < sum(l, k))),
+      xr: proof(d: Quarter, and(Number(x(d)), near(r)(x(d), 0))), yr: proof(d: Quarter, and(Number(y(d)), near(r)(y(d), 0))),
+      xl: proof(d: Quarter, and(Number(x(d)), near(l)(x(d), 0))), yl: proof(d: Quarter, and(Number(y(d)), near(l)(y(d), 0))), d: Accuracy, e: Accuracy),
+    near(d + e)(wave(a, b, x(g(d)), n(d)), wave(a, b, y(h(e)), m(e))),
+    (f1(d), f2(e), xr(g(d)), yr(h(e)), xl(g(d)), yl(h(e)), near_at(a, b, x, y, rx, ry, xy, r, w, n(d), g(d), d, l, v, m(e), h(e), e, top, tip))),
+  near_from: proof((a: Unit, b: Unit, x: Any, y: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)),
+      xy: proof(e: Accuracy, Same(x, y)(e)), r: Natural, l: Natural,
+      xr: proof(d: Quarter, and(Number(x(d)), near(r)(x(d), 0))), yr: proof(d: Quarter, and(Number(y(d)), near(r)(y(d), 0))),
+      xl: proof(d: Quarter, and(Number(x(d)), near(l)(x(d), 0))), yl: proof(d: Quarter, and(Number(y(d)), near(l)(y(d), 0))), d: Accuracy, e: Accuracy),
+    near(d + e)(waves_from(a, b, x, r)(d), waves_from(a, b, y, l)(e)),
+    (wide_stops(r, r + 1), wide_stops(l, l + 1),
+     near_any(a, b, x, y, rx, ry, xy, r, wide(r, r + 1), fn(e, count(r, e, turns(r, e))), fn(e, accuracy(r, e, turns(r, e))), l, wide(l, l + 1), fn(e, count(l, e, turns(l, e))),
+       fn(e, accuracy(l, e, turns(l, e))),
+       fn(e, enough_for(r, e)), fn(e, enough_for(l, e)), fn(k, wide_top(r, r + 1, k)), fn(k, wide_top(l, l + 1, k)), xr, yr, xl, yl, d, e))),
+
+  waves_near: proof((a: Unit, b: Unit, x: Any, y: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)),
+      xy: proof(e: Accuracy, Same(x, y)(e)), yx: proof(e: Accuracy, Same(y, x)(e)), d: Accuracy, e: Accuracy),
+    near(d + e)(waves(a, b, x)(d), waves(a, b, y)(e)),
+    (cap_natural(x, rx), cap_natural(y, ry),
+     near_from(a, b, x, y, rx, ry, xy, cap(x), cap(y), fn(d, cap_is(x, x, rx, rx, fn(e, rx(e, e)), d)), fn(d, cap_is(x, y, rx, ry, xy, d)),
+       fn(d, cap_is(y, x, ry, rx, yx, d)), fn(d, cap_is(y, y, ry, ry, fn(e, ry(e, e)), d)), d, e))),
+  -- it is a real number, and the same one for every function for x
+  waves_regular: proof((a: Unit, b: Unit, x: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), d: Accuracy, e: Accuracy), Regular(waves(a, b, x))(d, e),
+    waves_near(a, b, x, x, rx, rx, fn(e, rx(e, e)), fn(e, rx(e, e)), d, e)),
+  waves_same: proof((a: Unit, b: Unit, x: Any, y: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)),
+      xy: proof(e: Accuracy, Same(x, y)(e)), e: Accuracy), Same(waves(a, b, x), waves(a, b, y))(e),
+    waves_near(a, b, x, y, rx, ry, xy, fn(e, xy(e)), e, e)),
+  sin_regular: proof((x: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), d: Accuracy, e: Accuracy), Regular(sin(x))(d, e), waves_regular(0, 1, x, rx, d, e)),
+  cos_regular: proof((x: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), d: Accuracy, e: Accuracy), Regular(cos(x))(d, e), waves_regular(1, 0, x, rx, d, e)),
+  sin_same: proof((x: Any, y: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)), xy: proof(e: Accuracy,
+      Same(x, y)(e)), e: Accuracy), Same(sin(x), sin(y))(e), waves_same(0, 1, x, y, rx, ry, xy, e)),
+  cos_same: proof((x: Any, y: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)), xy: proof(e: Accuracy,
+      Same(x, y)(e)), e: Accuracy), Same(cos(x), cos(y))(e), waves_same(1, 0, x, y, rx, ry, xy, e)),
+
+  export(waves, sin, cos, waves_near, waves_regular, waves_same, sin_regular, cos_regular, sin_same, cos_same)))
