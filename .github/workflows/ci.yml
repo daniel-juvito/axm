@@ -32,10 +32,9 @@ jobs:
         run: dune test
       - name: Check the examples with the kernel
         run: |
-          for f in examples/*.axm; do
-            echo "== $f"
-            ./_build/default/bin/main.exe check --strict "$f"
-          done
+          ls examples/*.axm | xargs -P 4 -I{} sh -c '
+            out=$(./_build/default/bin/main.exe check --strict {} 2>&1); code=$?
+            printf "== %s\n%s\n" {} "$out"; exit $code'
       # A second kernel, written in Go from CORE.md. A difference is a warning
       # for now, because the first kernel still gets new rules; to make it
       # required, leave out what comes after ||

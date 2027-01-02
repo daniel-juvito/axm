@@ -50,7 +50,7 @@ type Kernel struct {
 const (
 	maxCases = 20000
 	maxSplit = 400
-	maxAtoms = 150
+	maxAtoms = 400
 	maxAge   = 2          // how often what came from a call that was opened later is opened
 	maxWork  = 20_000_000 // rows of inequalities
 )

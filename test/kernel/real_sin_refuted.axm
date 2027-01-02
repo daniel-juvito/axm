@@ -1,0 +1,22 @@
+-- False claims about sin and cos of a real number: no proof here may be accepted.
+import("../../lib/real": R(Accuracy, Regular, Same, rational, rational_regular),
+       "../../lib/real_sin": S(waves, sin, cos, waves_regular, waves_same, cos_regular, cos_same, sin_regular),
+let(
+  Any: fn(x, true),
+  one: rational(1),
+  -- x is not known to be a real number
+  no_real: proof((x: Any, d: Accuracy, e: Accuracy), Regular(cos(x))(d, e), cos_regular(x, fn((d, e), true), d, e)),
+  jump: fn(e, if(e < 1, 0, 9)),
+  of_jump: proof((d: Accuracy, e: Accuracy), Regular(cos(jump))(d, e), cos_regular(jump, fn((d, e), rational_regular(1, d, e)), d, e)),
+  -- a coefficient that is no Unit
+  too_large: proof((d: Accuracy, e: Accuracy), Regular(waves(3, 0, one))(d, e), waves_regular(3, 0, one, fn((d, e), rational_regular(1, d, e)), d, e)),
+  -- two numbers that are not known to be the same
+  not_same: proof((x: Any, y: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)), e: Accuracy),
+    Same(cos(x), cos(y))(e), cos_same(x, y, rx, ry, fn(e, rx(e, e)), e)),
+  -- nearer than is proved
+  nearer: proof((x: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), d: Accuracy, e: Accuracy), not(((d + e) / 2) < (cos(x)(d) - cos(x)(e))),
+    cos_regular(x, rx, d, e)),
+  sin_is_cos: proof((x: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), e: Accuracy), Same(sin(x), cos(x))(e), (sin_regular(x, rx, e, e), cos_regular(x, rx, e, e))),
+  cos_1_is_1: proof((), Same(cos(one), one)(1 / 100)),
+  cos_0_is_0: proof((), Same(cos(rational(0)), rational(0))(1 / 100)),
+  0))
