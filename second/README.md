@@ -13,6 +13,8 @@ second/fuzz/fuzz.py ./_build/default/bin/main.exe /tmp/second 0-20 40    # rando
 
 `assuming` is what the first kernel calls "proved, from assumptions".
 
+CI runs `compare.sh` too. A difference is a warning there and does not fail, while the first kernel still gets new rules.
+
 ## How it differs
 
 The rules are those of CORE.md, section 4. What is done in another way:
