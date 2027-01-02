@@ -5,20 +5,23 @@ package main
 // and two atoms with the same definition are the same value.
 
 import (
+	"sort"
 	"strconv"
 )
 
-// Atom is an unknown: a variable, floor(f), code(u), or a call that is not opened.
+// Atom is an unknown: a variable, floor(f), code(u), 1/f, a product of atoms, or
+// a call that is not opened.
 // Its definition never changes; what is known about it is in State.
 type Atom struct {
 	id   int
-	op   byte // 'v', 'f' floor, 'c' code, 'a' call
+	op   byte // 'v', 'f' floor, 'c' code, 'a' call, 'i' 1/f, 'm' product
 	f    Form
 	u    Unk
 	fn   *Clo
 	arg  Value
 	name string
-	age  int // how many calls that were opened later it came from
+	fs   []int // the factors of a product, sorted, none of them a product
+	age  int   // how many calls that were opened later it came from
 }
 
 type Question struct {
@@ -84,9 +87,20 @@ func (s *State) atom(a Atom) int {
 	s.k.atoms = append(s.k.atoms, &a)
 	s.live = append(s.live, a.id)
 	s.kinds[a.id] = kAll
-	if a.op == 'f' || a.op == 'c' {
+	switch a.op {
+	case 'f', 'c':
+		s.kinds[a.id], s.whole[a.id] = kN, true
+	case 'i':
 		s.kinds[a.id] = kN
-		s.whole[a.id] = true
+	case 'm':
+		s.kinds[a.id] = kN
+		whole := true
+		for _, x := range a.fs {
+			whole = whole && s.whole[x]
+		}
+		if whole {
+			s.whole[a.id] = true
+		}
 	}
 	return a.id
 }
@@ -265,16 +279,45 @@ func (s *State) solve(f Form) {
 	}
 	s.dirty = true
 	s.open = map[string]bool{}
+	solveFor := func(t Term) { s.replace(t.x, f.minus(atomForm(t.x).scale(t.c)).scale(t.c.inv().neg())) }
+	// An atom is not solved for when it is also a factor in f. Then f is solved
+	// for its largest product, so that solutions never make a product larger.
+	var top *Term
+	factor := map[int]bool{}
+	for i, t := range f.ts {
+		if a := s.k.atoms[t.x]; a.op == 'm' {
+			for _, x := range a.fs {
+				factor[x] = true
+			}
+			if top == nil || larger(a.fs, s.k.atoms[top.x].fs) {
+				top = &f.ts[i]
+			}
+		}
+	}
 	for i := len(f.ts) - 1; i >= 0; i-- {
-		if t := f.ts[i]; !s.whole[t.x] {
-			s.replace(t.x, f.minus(atomForm(t.x).scale(t.c)).scale(t.c.inv().neg()))
+		if t := f.ts[i]; !s.whole[t.x] && !factor[t.x] && s.k.atoms[t.x].op != 'm' {
+			solveFor(t)
 			return
 		}
+	}
+	if !s.allWhole(f) {
+		solveFor(*top)
+		return
 	}
 	// all whole: f is made primitive, and its constant must be whole as well
 	f = f.scale(f.primitive())
 	if !f.c.isInt() {
 		s.dead = true
+		return
+	}
+	if top != nil {
+		for i := len(f.ts) - 1; i >= 0; i-- {
+			if t := f.ts[i]; !factor[t.x] && s.k.atoms[t.x].op != 'm' && t.c.mul(t.c).cmp(ratInt(1)) == 0 {
+				solveFor(t)
+				return
+			}
+		}
+		solveFor(Term{top.x, f.coef(top.x)})
 		return
 	}
 	best := f.ts[0]
@@ -306,6 +349,19 @@ func (s *State) solve(f Form) {
 	s.kinds[t], s.whole[t] = kN, true
 	s.replace(best.x, atomForm(t).minus(h))
 	s.equal(f)
+}
+
+// larger orders products by their number of factors, and then by the factors.
+func larger(a, b []int) bool {
+	if len(a) != len(b) {
+		return len(a) > len(b)
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return a[i] > b[i]
+		}
+	}
+	return false
 }
 
 func (s *State) replace(x int, g Form) {
@@ -387,6 +443,110 @@ func (s *State) floor(f Form) Form {
 	return s.reduce(w.plus(atomForm(x)))
 }
 
+// ---- products and 1/f ----
+
+// times writes the product of two forms as a sum of products of atoms.
+func (s *State) times(f, g Form) Form {
+	f, g = s.reduce(f), s.reduce(g)
+	out := g.scale(f.c)
+	out = out.plus(Form{ratInt(0), f.ts}.scale(g.c))
+	for _, t := range f.ts {
+		for _, u := range g.ts {
+			out = out.plus(s.product(append(s.factors(t.x), s.factors(u.x)...), -1).scale(t.c.mul(u.c)))
+		}
+	}
+	return out
+}
+
+func (s *State) factors(x int) []int {
+	if a := s.k.atoms[x]; a.op == 'm' {
+		return append([]int(nil), a.fs...)
+	}
+	return []int{x}
+}
+
+func productKey(fs []int) string {
+	key := "product"
+	for _, x := range fs {
+		key += " " + strconv.Itoa(x)
+	}
+	return key
+}
+
+// without gives the factors of fs that are not in gs, if all of gs are in fs.
+func without(fs, gs []int) ([]int, bool) {
+	var rest []int
+	j := 0
+	for _, x := range fs {
+		if j < len(gs) && gs[j] == x {
+			j++
+		} else {
+			rest = append(rest, x)
+		}
+	}
+	return rest, j == len(gs)
+}
+
+// product of atoms. Where a part of it is a product that is solved, the
+// solution takes its place; self is the product that is asked about, or -1.
+func (s *State) product(fs []int, self int) Form {
+	sort.Ints(fs)
+	for _, x := range fs {
+		if _, ok := s.sub[x]; ok {
+			out := constForm(ratInt(1))
+			for _, x := range fs {
+				out = s.times(out, atomForm(x))
+			}
+			return out
+		}
+	}
+	if len(fs) == 1 {
+		return atomForm(fs[0])
+	}
+	for _, m := range s.live {
+		a := s.k.atoms[m]
+		if _, solved := s.sub[m]; a.op != 'm' || !solved || m == self {
+			continue
+		}
+		if rest, ok := without(fs, a.fs); ok {
+			out := s.reduce(atomForm(m))
+			for _, x := range rest {
+				out = s.times(out, atomForm(x))
+			}
+			return out
+		}
+	}
+	key := productKey(fs)
+	x, ok := s.table[key]
+	if !ok {
+		x = s.atom(Atom{op: 'm', fs: fs, name: "product"})
+		s.table[key] = x
+	}
+	return atomForm(x)
+}
+
+// 1/f, for an f that the facts say is not 0: y with f y = 1.
+func (s *State) inverse(f Form) Form {
+	f = s.reduce(f)
+	if c, ok := f.isConst(); ok {
+		if c.sign() == 0 {
+			s.dead = true
+			return f
+		}
+		return constForm(c.inv())
+	}
+	r := f.ts[len(f.ts)-1].c.inv() // f = g / r, so 1/f = r (1/g)
+	g := f.scale(r)
+	key := "1/" + g.key()
+	y, ok := s.table[key]
+	if !ok {
+		y = s.atom(Atom{op: 'i', f: g, name: "1/x"})
+		s.table[key] = y
+		s.equal(s.times(g, atomForm(y)).shift(ratInt(-1)))
+	}
+	return atomForm(y).scale(r)
+}
+
 // Until nothing changes: solve the equations, write every fact with the
 // solutions, and find the atoms that have become the same.
 func (s *State) settle() {
@@ -415,6 +575,18 @@ func (s *State) settle() {
 			}
 		}
 		s.table = make(map[string]int, len(s.live))
+		for _, x := range s.live {
+			if a := s.k.atoms[x]; a.op == 'm' {
+				key, old := productKey(a.fs), false
+				for _, y := range a.fs {
+					_, solved := s.sub[y]
+					old = old || solved
+				}
+				if _, ok := s.table[key]; !ok && !old {
+					s.table[key] = x
+				}
+			}
+		}
 		var later []int
 		second := map[int]bool{}
 		for i, todo := 0, append([]int(nil), s.live...); i < len(todo) || len(later) > 0; i++ {
@@ -446,6 +618,25 @@ func (s *State) settle() {
 					y := s.atom(Atom{op: 'f', f: rest, name: "floor"})
 					s.table[key] = y
 					s.equal(atomForm(x).minus(w).minus(atomForm(y)))
+					continue
+				}
+			case 'm':
+				s.equal(atomForm(x).minus(s.product(append([]int(nil), a.fs...), x)))
+				continue
+			case 'i':
+				f := s.reduce(a.f)
+				if c, ok := f.isConst(); !ok && f.ts[len(f.ts)-1].c.cmp(ratInt(1)) == 0 {
+					key = "1/" + f.key()
+				} else if ok && c.sign() == 0 {
+					s.dead = true
+					continue
+				} else {
+					if !ok && !second[x] {
+						second[x] = true
+						later = append(later, x)
+						continue
+					}
+					s.equal(atomForm(x).minus(s.inverse(f)))
 					continue
 				}
 			case 'c':

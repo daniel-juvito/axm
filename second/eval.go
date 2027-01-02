@@ -512,11 +512,41 @@ func (ev *Eval) code(v Value) Form {
 	return c.f
 }
 
+func (ev *Eval) settled() {
+	if ev.st.settle(); ev.st.dead {
+		panic(Dead{})
+	}
+}
+
+// A question about one product that the facts do not answer is asked about its
+// factors: it is 0 when one of them is, and its sign is that of all together.
+func (ev *Eval) asFactors(q Question) ([]int, Rat) {
+	if f := ev.st.reduce(q.f); f.c.sign() == 0 && len(f.ts) == 1 {
+		if a := ev.k.atoms[f.ts[0].x]; a.op == 'm' {
+			if _, known := ev.st.decide(Question{t: q.t, f: f}); !known {
+				return a.fs, f.ts[0].c
+			}
+		}
+	}
+	return nil, q.f.c
+}
+
 func (ev *Eval) zero(f Form) bool {
 	if c, ok := f.isConst(); ok {
 		return c.sign() == 0
 	}
-	return ev.ask(Question{t: 'z', f: f})
+	q := Question{t: 'z', f: f}
+	if ev.st != nil && !ev.st.dead {
+		if fs, _ := ev.asFactors(q); fs != nil {
+			for _, x := range fs {
+				if ev.zero(atomForm(x)) {
+					return true
+				}
+			}
+			return false
+		}
+	}
+	return ev.ask(q)
 }
 
 // f > 0
@@ -524,7 +554,20 @@ func (ev *Eval) positive(f Form) bool {
 	if c, ok := f.isConst(); ok {
 		return c.sign() > 0
 	}
-	return ev.ask(Question{t: 'p', f: f})
+	q := Question{t: 'p', f: f}
+	if ev.st != nil && !ev.st.dead {
+		if fs, c := ev.asFactors(q); fs != nil {
+			yes := c.sign() > 0
+			for _, x := range fs {
+				if ev.zero(atomForm(x)) {
+					return false
+				}
+				yes = yes == ev.positive(atomForm(x))
+			}
+			return yes
+		}
+	}
+	return ev.ask(q)
 }
 
 // Keys of maps are compared as data, and so are atoms.
@@ -644,7 +687,9 @@ func init() {
 		if c, ok := b.isConst(); ok {
 			return Num{a.scale(c)}
 		}
-		panic(Cannot{"a product of two unknown numbers"})
+		f := ev.st.times(a, b)
+		ev.settled()
+		return Num{f}
 	})
 	def("num_inv", func(ev *Eval, x Value) Value {
 		f := ev.num(x)
@@ -656,7 +701,9 @@ func init() {
 		}
 		c, ok := f.isConst()
 		if !ok {
-			panic(Cannot{"1 divided by an unknown number"})
+			f = ev.st.inverse(f)
+			ev.settled()
+			return Num{f}
 		}
 		return Num{constForm(c.inv())}
 	})

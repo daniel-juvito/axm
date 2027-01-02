@@ -24,11 +24,11 @@ The rules are those of CORE.md, section 4. What is done in another way:
 | A fact such as `Natural(v2(n))` | is evaluated, with two or three cases | an answer that would make it false is not possible, so there is no other case |
 | A call that is not opened | stays unknown | is looked at again when more facts are known |
 
-Like the first kernel, it does not multiply two unknown numbers, and it does not take an unknown tuple apart. It has fixed limits (`kernel.go`): more cases or more unknowns than that are "NOT proved".
+A number is a sum of products of unknowns, as in the first kernel, and `1/x` is an unknown `y` with `x y = 1`. Like the first kernel, it does not take an unknown tuple apart, and it does not know what follows from a product of two inequalities. It has fixed limits (`kernel.go`): more cases or more unknowns than that are "NOT proved".
 
 | File | Contents | Trusted |
 |---|---|---|
-| `number.go` | Fractions and linear forms | yes |
+| `number.go` | Fractions, and sums of atoms | yes |
 | `eval.go` | Values, the evaluator, the trusted operations | yes |
 | `facts.go` | The facts of a case, and what follows from them | yes |
 | `kernel.go` | Cases, Theorems, stop Theorems, the order of proofs | yes |

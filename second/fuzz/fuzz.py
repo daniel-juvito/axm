@@ -149,6 +149,10 @@ def ev(e, env):
     if op == ">": return a > b
     if op == "max": return b if a < b else a
     if op == "min": return a if a < b else b
+    if op == "/":
+        if b == 0:
+            raise Err("zero")
+        return a / b
     if op == "div": return div(a, b)
     if op == "mod": return a - b * div(a, b)
     raise AssertionError(op)
@@ -163,7 +167,7 @@ def show(e):
         return e
     op, *xs = e
     s = [show(x) for x in xs]
-    if op in ("+", "-", "*", "<", ">", "=", "≠"):
+    if op in ("+", "-", "*", "/", "<", ">", "=", "≠"):
         return f"({s[0]} {op} {s[1]})"
     if op == "tuple":
         return "(" + ", ".join(s) + ")"
@@ -189,6 +193,10 @@ class Gen:
             return (r.choice("+-"), f(), f())
         if k < 0.5:
             return ("*", self.const() if r.random() < 0.9 else Q(r.choice([1, 2, 3]), r.choice([2, 3, 4])), f())
+        if k < 0.57:
+            return ("*", f(), f())
+        if k < 0.6:
+            return ("/", f(), f())
         if k < 0.65:
             return (r.choice(["mod", "div"]), f(), Q(r.choice([2, 2, 3, 4, 5, -2, -3])))
         if k < 0.72:
@@ -238,6 +246,9 @@ class Gen:
         xs = [self.same(x) if op not in ("mod", "div", "*") or i != (op != "*") else x for i, x in enumerate(xs)]
         k = r.random()
         if op == "+" and k < 0.5: return ("+", xs[1], xs[0])
+        if op == "*" and k < 0.3: return ("*", xs[1], xs[0])
+        if op == "*" and k < 0.6: return ("-", ("*", xs[0], ("+", xs[1], r.choice([Q(1), "n"]))), ("*", xs[0], r.choice([Q(1), "n"])))
+        if op == "/" and k < 0.5: return ("*", xs[0], ("/", Q(1), xs[1]))
         if op == "-" and k < 0.4: return ("+", xs[0], ("neg", xs[1]))
         if op == "mod" and k < 0.4: return ("mod", ("+", xs[0], ("*", Q(r.choice([1, 2])), xs[1])), xs[1])
         if op == "div" and k < 0.4: return ("-", ("div", ("+", xs[0], xs[1]), xs[1]), Q(1))
@@ -262,7 +273,19 @@ class Gen:
         elif k < 0.6:
             e = self.number(vs, 2)
             claim = (r.choice(["Number", "Integer", "Natural"]), e)
-        elif k < 0.75:
+        elif k < 0.72:  # the sign of a product, right or wrong
+            x, y, z = (self.number(vs, r.choice([0, 0, 1])) for _ in range(3))
+            o, c = r.choice("<>"), Q(r.choice([0, 0, 0, 1, -1]))
+            claim = r.choice([
+                ("if", ("and", (o, x, Q(0)), (">", y, c)), (o, ("*", x, y), Q(0)), True),
+                ("if", ("and", (">", z, c), ("<", x, y)), ("<", ("*", x, z), ("*", y, z)), True),
+                ("not", ("<", ("+", ("*", x, x), y), y)),
+                ("if", ("=", ("*", x, y), Q(0)), ("or", ("=", x, Q(0)), ("=", y, c)), True),
+                ("if", ("≠", y, c), ("=", ("*", ("/", x, y), y), x), True),
+                ("if", (o, x, Q(0)), (o, ("/", Q(1), x), c), True),
+                ("not", ("=", ("*", x, x), Q(r.choice([2, 4, -1, 0])))),
+            ])
+        elif k < 0.8:
             claim = ("not", (r.choice("<>"), self.number(vs, 2), self.number(vs, 1)))
         else:
             claim = self.bool(vs, 2)
