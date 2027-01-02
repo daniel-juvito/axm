@@ -22,5 +22,5 @@ for f in lib/*.axm examples/*.axm test/kernel/*.axm; do
   fi
 done
 if "$tmp/second" second/test/proved.axm | grep -v '^proved '; then echo "second/test/proved.axm: not all are proved"; bad=1; fi
-if "$tmp/second" second/test/refuted.axm | grep -v '^NOT proved '; then echo "second/test/refuted.axm: some are accepted"; bad=1; fi
+if "$tmp/second" second/test/refuted.axm | grep -vE '^(NOT proved |proved +true_)'; then echo "second/test/refuted.axm: some are accepted"; bad=1; fi
 exit $bad

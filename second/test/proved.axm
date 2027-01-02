@@ -11,4 +11,10 @@ let(
   key: proof(n: Natural, {1, 2}(n) = or(n = 1, n = 2)),
   letter: proof(c: Char, code(c) < 1114112),
   kinds: proof((n: Any, Number(n)), Bool(atom_eq(n, 1))),
+  seed: proof((n: Number, Number(n(+, 2))), n(+, 2) = (n + 2)),
+  one_call: proof((g: Any, a: Number, b: Number, Number(g(a * b))), g(a * b) = g(b * a)),
+  positive: proof((g: Any, l: proof((a: Number, a > 0), g(a) > 0), b: Number, b > 1), g(b) > 0, l(b)),
+  positive_used: proof((b: Number, b > 1), b > 0, positive(fn(x, x), fn(x, kinds(x)), b)),
+  every_natural: proof((n: Natural, g: Any, g(0), l: proof((a: Natural, g(a)), g(a + 1))), g(n),
+    if(n > 0, (every_natural(n - 1, g, l), l(n - 1)), true), n),
   0)

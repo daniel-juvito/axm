@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -40,6 +41,7 @@ type (
 		e       *Node
 		env     *Env
 		val     Value // or nil
+		marks   []int // the calls in val that were not known to stop
 		running bool
 		scope   int // the case that it belongs to; 0 when it knows no unknowns
 	}
@@ -117,6 +119,7 @@ func (ev *Eval) force(v Value) Value {
 
 func (ev *Eval) forceSusp(s *Susp) Value {
 	if s.val != nil {
+		ev.marks = append(ev.marks, ev.pending(s.marks)...)
 		return s.val
 	}
 	if s.running {
@@ -125,16 +128,30 @@ func (ev *Eval) forceSusp(s *Susp) Value {
 	s.running = true
 	defer func() { s.running = false }()
 	ev.enter()
+	marks := len(ev.marks)
 	v := ev.eval(s.e, s.env)
 	if t, ok := v.(*Susp); ok {
 		v = ev.forceSusp(t)
 	}
 	ev.depth--
 	// a value found under the facts of one case is not one for another case
-	if s.scope == 0 || s.scope == ev.scope {
-		s.val = v
+	if m := ev.marks[marks:]; s.scope == ev.scope || s.scope == 0 && len(m) == 0 {
+		s.val, s.marks = v, append([]int(nil), m...)
 	}
 	return v
+}
+
+// pending gives those of the calls that are still not known to stop, each once.
+func (ev *Eval) pending(marks []int) []int {
+	var out []int
+	seen := map[int]bool{}
+	for _, a := range marks {
+		if a = ev.st.find(a); !ev.st.stops[a] && !seen[a] {
+			out, seen[a] = append(out, a), true
+		}
+	}
+	sort.Ints(out)
+	return out
 }
 
 func (ev *Eval) enter() {
@@ -166,7 +183,7 @@ func (ev *Eval) eval(n *Node, env *Env) Value {
 				fail("%s: the value of %s is circular", n.pos, n.name)
 			}
 			if s, ok := v.(*Susp); ok && s.val != nil {
-				return s.val
+				return ev.forceSusp(s)
 			}
 			if s, ok := v.(*letSusp); ok {
 				return ev.letValue(s)
@@ -266,8 +283,13 @@ func (ev *Eval) eval(n *Node, env *Env) Value {
 					}
 				}
 				x = t
-			} else if ok && !c.fn.pat.tuple && c.fn.pat.ps[0].defer_ {
-				x = ev.susp(arg, env)
+			} else if _, unk := f.(Unk); unk && arg.op == OTuple {
+				// it may be a function that does not ask for all of them
+				t := make(Tup, len(arg.kids))
+				for i, k := range arg.kids {
+					t[i] = ev.susp(k, env)
+				}
+				x = t
 			} else {
 				x = ev.eval(arg, env)
 			}
@@ -355,9 +377,12 @@ func (ev *Eval) apply(f, x Value) Value {
 		if t, ok := ev.force(x).(Tup); ok && len(t) > 0 {
 			return ev.apply(t[0], append(Tup{c}, t[1:]...))
 		}
+		if u, ok := ev.force(x).(Unk); ok && ev.hasKind(u, kT) {
+			panic(Cannot{"an unknown tuple is not taken apart"})
+		}
 		return ev.apply(x, c)
 	case Unk:
-		panic(Cannot{"a call of an unknown value"})
+		return ev.unknownCall(c, x)
 	}
 	return nil
 }
@@ -395,8 +420,10 @@ func (ev *Eval) truth(v Value) bool {
 
 // What a Theorem gives when it runs: if(T(x), if(p, claim, true), true)
 func (ev *Eval) formula(i *Inst) bool {
+	ev.enter()
+	defer func() { ev.depth-- }()
 	for _, g := range i.t.n.thm.givens {
-		if !ev.given(g, i) {
+		if !g.law && !ev.given(g, i) {
 			return true
 		}
 	}
@@ -408,7 +435,7 @@ func (ev *Eval) given(g Given, i *Inst) bool {
 		return ev.truth(ev.eval(g.e, i.env))
 	}
 	x := ev.varsOf(g, i)
-	return ev.truth(ev.apply(ev.eval(g.e, i.t.env), x))
+	return ev.truth(ev.apply(ev.eval(g.e, i.env), x))
 }
 
 func (ev *Eval) varsOf(g Given, i *Inst) Value {
@@ -531,6 +558,16 @@ func (ev *Eval) asFactors(q Question) ([]int, Rat) {
 	return nil, q.f.c
 }
 
+// follows makes the answer that the factors give a fact about the product, for
+// the inequalities that the product is a part of.
+func (ev *Eval) follows(q Question, yes bool) bool {
+	ev.st.assert(q, yes)
+	if ev.st.dead {
+		panic(Dead{})
+	}
+	return yes
+}
+
 func (ev *Eval) zero(f Form) bool {
 	if c, ok := f.isConst(); ok {
 		return c.sign() == 0
@@ -540,10 +577,10 @@ func (ev *Eval) zero(f Form) bool {
 		if fs, _ := ev.asFactors(q); fs != nil {
 			for _, x := range fs {
 				if ev.zero(atomForm(x)) {
-					return true
+					return ev.follows(q, true)
 				}
 			}
-			return false
+			return ev.follows(q, false)
 		}
 	}
 	return ev.ask(q)
@@ -560,11 +597,11 @@ func (ev *Eval) positive(f Form) bool {
 			yes := c.sign() > 0
 			for _, x := range fs {
 				if ev.zero(atomForm(x)) {
-					return false
+					return ev.follows(q, false)
 				}
 				yes = yes == ev.positive(atomForm(x))
 			}
-			return yes
+			return ev.follows(q, yes)
 		}
 	}
 	return ev.ask(q)
@@ -837,8 +874,14 @@ func (ev *Eval) text(v Value) string {
 
 // A key that is the same only for values that are the same under the facts.
 func (ev *Eval) key(v Value) string {
-	if s, ok := v.(*Susp); ok && s.val == nil {
-		return "s" + strconv.Itoa(s.id)
+	if s, ok := v.(*Susp); ok {
+		if s.val == nil {
+			return "s" + strconv.Itoa(s.id)
+		}
+		if m := ev.pending(s.marks); len(m) > 0 { // that value, if those calls stop
+			return fmt.Sprint("s", m, ev.key(s.val))
+		}
+		return ev.key(s.val)
 	}
 	switch x := ev.force(v).(type) {
 	case Num:
