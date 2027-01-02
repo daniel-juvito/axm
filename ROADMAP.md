@@ -18,7 +18,9 @@ Main is now the small core of [CORE.md](CORE.md): `fn`, tuples and `defer`, the 
 - [x] Groups and quotients (`lib/group.axm`, `lib/quotient.axm`, `lib/finite.axm`), for one structure at a time: subgroups, cosets, normal subgroups, actions, orbits, counting, and quotients as a set with a relation. Proved: whole numbers modulo 12 as a group and a ring up to that relation, and its isomorphism to the remainders 0 .. 11; by looking at every member, the symmetries of a triangle and their quotient by the turns
 - [ ] What groups and quotients still need: theorems about every group, and a quotient of a group that is not known (calls of an unknown function, with laws as given); Lagrange and orbit-stabilizer for every finite group (that, and induction on lists); and, now that the kernel has products, fractions as pairs of whole numbers, and `*` on whole numbers modulo `n`
 - [ ] `lib/nat.axm` and `examples/exact_growth.axm` with `*` instead of `mul`, which needs fewer lemmas
-- [ ] Port the other libraries of `v0`, in this order: real numbers (`real`, `real_laws`, `real_inverse`, `real_sqrt`, `real_complete`), series and `exp`, `sin` and `cos`, π
+- [x] Real numbers (`lib/real.axm`, `examples/real.axm`): functions from an accuracy to a fraction, with sums, products, `1/x`, limits, square roots and comparisons. Proved for all fractions: each result is as exact as is asked for, `√q · √q` and `q` are the same real number, and `√q` is a real number. No axioms, and no change to the kernel
+- [ ] The laws of real numbers (`real_laws` of `v0`: sums and products respect `Same`, and are commutative, associative and distributive): theorems about every real number need calls of an unknown function, with laws as given. Measured on a prototype: about 50 more lines in the kernel
+- [ ] Port the other libraries of `v0`, in this order: `real_laws`, `real_inverse`, `real_sqrt`, `real_complete`, series and `exp`, `sin` and `cos`, π
 - [ ] The REPL
 - [ ] axm built in axm: the parser and the desugaring in axm, and proofs of the laws of the fast forms
 

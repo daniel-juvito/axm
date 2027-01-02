@@ -111,7 +111,7 @@ A step that is not a Theorem is proved first, under the same conditions, and is 
 |---|---|---|---|
 | the evaluator and the trusted operations | `lib/eval.ml` | yes | ±450 |
 | the kernel | `lib/kernel.ml` | yes | ±455 |
-| the search for sums of inequalities | `lib/farkas.ml` | no: the kernel adds them up itself | ±105 |
+| the search for sums of inequalities | `lib/farkas.ml` | no: the kernel adds them up itself | ±110 |
 | lexer, parser, desugaring | `lib/lexer.ml`, `lib/parser.ml`, `lib/desugar.ml` | no: the kernel reads the core terms, not the text | ±500 |
 | loader, host of effects, showing values, `axm check` | `lib/run.ml`, `lib/check.ml`, `bin/main.ml` | no, but `lib/check.ml` decides the order in which Theorems use each other (no circles), and that is trusted | ±260 |
 | the prelude, the derived definitions | `lib/prelude.axm`, `lib/derived/` | no: axm, opened by the kernel | - |
