@@ -1,0 +1,53 @@
+-- Products, 1/x and sums of inequalities: no proof here may be accepted. Each
+-- claim is false, except the two at the end, which the kernel does not know.
+let(
+  Any: fn(y, true),
+  -- signs, and zero
+  both_neg: proof((a: Number, b: Number, a < 0, b < 0), (a * b) < 0),
+  one_neg: proof((a: Number, b: Number, a < 0, b > 0), (a * b) > 0),
+  sign_unknown: proof((a: Number, b: Number, a > 0), (a * b) > 0),
+  square_pos: proof(a: Number, (a * a) > 0),  -- 0 at a = 0
+  cube: proof(a: Number, not((a * a * a) < 0)),
+  zero_left: proof((a: Number, b: Number, (a * b) = 0), a = 0),
+  nonneg_factors: proof((a: Number, b: Number, not((a * b) < 0)), not(a < 0)),
+  cancel_zero: proof((c: Number, x: Number, y: Number, (c * x) = (c * y)), x = y),  -- c = 0
+  -- the ring laws, with a small change
+  no_middle: proof((a: Number, b: Number), ((a + b) * (a + b)) = ((a * a) + (b * b))),
+  one_side: proof((a: Number, b: Number, c: Number), (a * (b + c)) = ((a * b) + c)),
+  like_sum: proof((a: Number, b: Number), (a * b) = (a + b)),
+  -- strict and not strict
+  strict_chain: proof((a: Number, b: Number, c: Number, not(b < a), not(c < b)), a < c),
+  half_chain: proof((a: Number, b: Number, c: Number, a < b, not(c < b)), not(a < (c - 1))),
+  three: proof((a: Number, b: Number, c: Number, a < (b + 1), b < (c + 1), c < (a + 1)), a = b),
+  mean: proof((a: Number, b: Number), not(((a + b) / 2) < a)),
+  mono_zero: proof((a: Number, b: Number, c: Number, a < b, not(c < 0)), (a * c) < (b * c)),  -- c = 0
+  mono_neg: proof((a: Number, b: Number, c: Number, a < b, c ≠ 0), (a * c) < (b * c)),  -- c < 0
+  -- fractions are not whole numbers
+  grows: proof((a: Number, a > 0), not((a * a) < a)),  -- a = 1/2
+  gap: proof((a: Number, b: Number, a < b), not(b < (a + 1))),
+  whole_product: proof((a: Number, b: Number, Integer(a * b)), Integer(a)),
+  whole_floor: proof((a: Integer, b: Number), floor(a * b) = (a * floor(b))),
+  two_gaps: proof((a: Integer, b: Integer, a < b), (a + 1) < b),
+  -- division
+  inv_zero: proof(a: Number, (a / a) = 1),
+  inv_zero_2: proof(a: Number, (0 / a) = 0),
+  inv_zero_3: proof((a: Number, a = 0), (1 / a) = (1 / a)),
+  inv_zero_4: proof((a: Number, b: Number, a ≠ 0), ((1 / (a * b)) * (a * b)) = 1),  -- b = 0
+  inv_order: proof((a: Number, b: Number, a < b, a ≠ 0, b ≠ 0), (1 / b) < (1 / a)),  -- a < 0 < b
+  inv_small: proof((a: Number, a > 0), (1 / a) < a),
+  inv_sum: proof((a: Number, b: Number, a > 0, b > 0), (1 / (a + b)) = ((1 / a) + (1 / b))),
+  -- a value that is not a number
+  kind: proof(a: Any, (a * a) = (a * a)),
+  kind_2: proof((a: Any, b: Number), if(b = 0, (a * b) = 0, true)),
+  kind_3: proof((a: Bool, b: Number), (a * b) = (b * a)),
+  kind_4: proof(a: Any, not((1 / a) = 0)),
+  kind_5: proof((a: Any, b: Number, c: Number, b < c), (a * 0) = 0),
+  call: fn(n, if(n = 0, true, call(n - 1))),  -- true, and not a number
+  total_call_stops: proof(n: Natural, Bool(call(n))),
+  kind_6: proof(n: Natural, (call(n) * 0) = 0),
+  -- too many cases is not a proof: this is false only in the last one of 22500
+  last_case: proof((a: Natural, b: Natural), (mod(a, 150) + mod(b, 150)) < 298),
+  -- true, and out of reach: there is no rule for squares of fractions, and none for products of inequalities
+  unknown_root: proof(a: Number, (a * a) ≠ 2),
+  unknown_sum: proof((a: Number, b: Number), not(((a * a) + (b * b)) < (2 * a * b))),
+  0)

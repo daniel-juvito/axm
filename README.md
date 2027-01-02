@@ -30,7 +30,7 @@ dune exec bin/main.exe check examples/valuation.axm # check its proofs and claim
 
 A file is one expression. If its value is an effect, such as `log("hi")`, the host carries it out; otherwise the value is printed. `axm check` gives every `proof` and `claim` of the file to the kernel and prints `proved`, `assumed` or `NOT proved`, with the case that failed.
 
-`dune test` runs the rules of the core, the fast forms against their derived definitions (`test/differential.axm`), proofs that the kernel must accept and claims that it must reject (`test/kernel/`), and every example.
+`dune test` runs the rules of the core, the fast forms against their derived definitions (`test/differential.axm`), proofs that the kernel must accept and claims that it must reject (`test/kernel/`), a search for false claims that the kernel accepts (`test/fuzz_kernel.ml`), and every example.
 
 ## Documents
 
@@ -53,13 +53,14 @@ A file is one expression. If its value is an effect, such as `log("hi")`, the ho
 |---|---|---|
 | `lib/eval.ml` | Terms, values, the evaluator and the trusted operations of AXIOMS.md | yes |
 | `lib/kernel.ml` | The kernel: proofs checked by evaluation on unknowns | yes |
+| `lib/farkas.ml` | The search for a contradiction in inequalities; the kernel checks its answer | no |
 | `lib/syntax.ml`, `lib/lexer.ml`, `lib/parser.ml` | Source to syntax tree | no |
 | `lib/desugar.ml` | Syntax tree to the core terms | no |
 | `lib/run.ml` | The prelude, the loader of files, how values are shown, the host of effects | no |
 | `lib/check.ml` | `axm check`: finds the proofs of a file and asks the kernel | no |
 | `lib/prelude.axm` | The names every program sees, in axm | no |
 | `lib/nat.axm` | Multiplication, powers and inequalities of natural numbers, with their laws proved by the kernel | no |
-| `lib/structures.axm` | Algebraic structures as tuples (`Monoid`, `Group`, `Ring`, `Field`, `Hom`, `Iso`, ...), their laws up to a relation or up to `=`, and numbers, Bool and remainders proved to follow them | no |
+| `lib/structures.axm` | Algebraic structures as tuples (`Monoid`, `Group`, `Ring`, `Field`, `Hom`, `Iso`, ...), their laws up to a relation or up to `=`, numbers as a field, and Bool and remainders proved to follow them, with laws of products and `1/x` | no |
 | `lib/finite.axm` | Finite sets as lists of their members, where "for all" and "there is" are computed | no |
 | `lib/group.axm` | Subgroups, cosets, actions, orbits and counting, for one group at a time | no |
 | `lib/quotient.axm` | Quotients as a set with a relation: functions that respect it, structures up to it, and the ring of whole numbers modulo 12 | no |
