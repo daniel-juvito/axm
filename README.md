@@ -66,6 +66,7 @@ A file is one expression. If its value is an effect, such as `log("hi")`, the ho
 | `lib/quotient.axm` | Quotients as a set with a relation: functions that respect it, structures up to it, and the ring of whole numbers modulo 12 | no |
 | `lib/real.axm` | Real numbers as functions from an accuracy to a fraction: sums, products, `1/x`, limits and square roots, proved to be as exact as is asked for, without axioms | no |
 | `lib/real_laws.axm` | The laws of all real numbers: with their products and order they are an ordered commutative ring | no |
+| `lib/real_inverse.axm` | `1/x` for every real number that is not 0, so that they are an ordered field | no |
 | `lib/derived/` | Number, Char, Bool and maps derived from the core, for the differential tests | no |
 | `bin/main.ml` | The command `axm` | no |
 | `second/` | A second kernel in Go, written from CORE.md and not from the OCaml code, to compare answers ([second/README.md](second/README.md)) | no |

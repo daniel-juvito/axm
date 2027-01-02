@@ -59,7 +59,9 @@ let(
   -- 1/x needs to know how far x is from 0: it is at least b away, for a b > 0.
   -- away(e)(x) finds such a b, when it is > 0. Then a smaller e can help, unless x is 0.
   away: fn(e, fn(x, abs(x(e)) - e)),
-  inverse: fn(b, fn(x, fn(e, inv(x(min(b / 2, (e * b * b) / 2)))))),
+  -- over(0) is 0 only so that inverse never is an error: for such an x and b it is not asked
+  over: fn(a, if(a = 0, 0, inv(a))),
+  inverse: fn(b, fn(x, fn(e, over(x(min(b / 2, (e * b * b) / 4)))))),
 
   -- ---- square roots ----
   -- r with r · r ≤ q < (r + w) · (r + w), if that is so for lo and lo + w. The
@@ -125,7 +127,7 @@ let(
      times_assoc(a, inv(a), inv(x)), times_assoc(x, inv(x), inv(a)), times_assoc(a, inv(a), e), times_swap(a * e, x, inv(a), inv(x)))),
   product_apart: proof((a: Number, x: Number, b: Accuracy, not(x < b), not(a < (b / 2))), not((a * x) < ((b * b) / 2)),
     (positive(a - (b / 2), x - b), positive(a - (b / 2), b), positive(x - b, b))),
-  inverse_near: proof((a: Number, x: Number, b: Accuracy, e: Accuracy, Apart(b)(x), near(min(b / 2, (e * b * b) / 2))(a, x)),
+  inverse_near: proof((a: Number, x: Number, b: Accuracy, e: Accuracy, Apart(b)(x), near(min(b / 2, (e * b * b) / 4))(a, x)),
     near(e)(inverse(b)(only(a))(e), inv(x)),
     (times_pos(b, b), if(x > 0, product_apart(a, x, b), true), if(x < 0, product_apart(neg(a), neg(x), b), true),
      positive(e, (a * x) - ((b * b) / 2)), inv_gap(a, x, e), inv_gap(x, a, e))),
@@ -233,9 +235,9 @@ let(
     Same(add(x, y), add(v, w))(e), (xv(e / 2), yw(e / 2))),
 
   export(Accuracy, Nonneg, near, Regular, Same, only, with_size, rational, limit, add, negate, subtract, size, bound, exact, multiply,
-         away, inverse, root, floor0, sqrt, equal_within, less_within, Apart,
+         away, over, inverse, root, floor0, sqrt, equal_within, less_within, Apart,
          near_sym, near_trans, rational_regular, rational_same, add_near, negate_near, subtract_near, limit_near, size_near,
-         positive, small, product_near, products_near, third, times_assoc, shrink, multiply_near, away_near, inverse_near,
+         positive, small, product_near, products_near, third, times_assoc, shrink, multiply_near, away_near, inv_gap, inverse_near,
          enough, narrow_stops, root_near, root_less, sqrt_near, equal_near, less_near, root_square, sqrt_regular, sqrt_of_square,
          negate_regular, add_regular, multiply_regular, add_comm, add_assoc, add_negate, multiply_comm,
          same_refl, same_sym, same_trans, add_same)))
