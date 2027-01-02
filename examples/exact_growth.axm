@@ -1,3 +1,4 @@
+-- This is a copy kept as a test of the kernel; the official one is kept with the Collatz lemmas.
 -- The Exact Growth lemma of Collatz Θ-Dynamics and its first corollaries, in the small core.
 -- axm check --strict examples/exact_growth.axm
 --
