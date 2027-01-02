@@ -12,7 +12,7 @@ let(
 )
 ```
 
-This repository holds the spec and an implementation in OCaml. Main is the small core of [CORE.md](CORE.md): everything is built from `fn`, tuples and `defer`, plus the atoms of [AXIOMS.md](AXIOMS.md), and a kernel checks proofs by evaluating them on unknowns. The trusted part is about 870 lines of OCaml. The older, larger implementation (the checker of stages 2 to 4, structures, real numbers, the REPL) is on the branch `v0`.
+This repository holds the spec and an implementation in OCaml. Main is the small core of [CORE.md](CORE.md): everything is built from `fn`, tuples and `defer`, plus the atoms of [AXIOMS.md](AXIOMS.md), and a kernel checks proofs by evaluating them on unknowns. The trusted part is about 890 lines of OCaml. The older, larger implementation (the checker of stages 2 to 4, structures, real numbers, the REPL) is on the branch `v0`.
 
 ## Build and run
 

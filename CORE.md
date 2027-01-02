@@ -86,6 +86,7 @@ The trusted operations of [AXIOMS.md](AXIOMS.md) come with it: arithmetic on num
 6. **Induction, and calls that stop.** A proof may use itself in its steps, as `T(e)` or `if(c, T(e), true)`, where its **measure** at `e` is below its measure at its variables. A call that is not opened (below) stops when a **stop Theorem** says so, and then nothing else is needed.
    - The measure is a whole number ≥ 0, or a tuple of them compared lexicographically: `(a, b) < (c, d)` when `a < c`, or `a = c` and `b < d`. It is the variables, in the order of `given`, or the fourth part of `proof`, as in `proof(n: Natural, Natural(up(n)), (), if(n < 10, 10 - n, 0))`. Where the proof uses itself, the kernel proves that the measure is whole and ≥ 0 and that it goes down.
    - A stop Theorem is a proof whose claim is `R(f(x))`, with `x` its variables: `v2_stops: proof(n: Natural, Natural(v2(n)))`. It says that for every `x` of its `given`, `f(x)` stops and `R` holds of its value. The kernel computes `f(x)` itself and then `R`, so an `R` that does not look at its argument proves nothing.
+   - What `R` does not say of the value is not known: a call that stops may give a Bool, so `f(x) + 1` is proved only when `R`, or a case, says that `f(x)` is a number.
    - The kernel uses the stop Theorems of the file for every call `f(e)` that it does not open, when the facts decide that the `given` holds at `e`; then `R(f(e))` is a fact. While a stop Theorem is proved, it is used in the same way where its measure goes down: this is how `v2_stops` proves itself.
    - Theorems never use each other in a circle: a stop Theorem is used only once it is proved without the ones that use it, and `axm check` finds that order.
 7. **Axioms** only from AXIOMS.md. An `assumption` is marked, and never proved; a proof that uses one is "proved, from assumptions".
@@ -102,7 +103,7 @@ A step that is not a Theorem is proved first, under the same conditions, and is 
 
 | Part | File | Trusted | Lines |
 |---|---|---|---|
-| the evaluator and the trusted operations | `lib/eval.ml` | yes | ±425 |
+| the evaluator and the trusted operations | `lib/eval.ml` | yes | ±435 |
 | the kernel | `lib/kernel.ml` | yes | ±450 |
 | lexer, parser, desugaring | `lib/lexer.ml`, `lib/parser.ml`, `lib/desugar.ml` | no: the kernel reads the core terms, not the text | ±500 |
 | loader, host of effects, showing values, `axm check` | `lib/run.ml`, `lib/check.ml`, `bin/main.ml` | no, but `lib/check.ml` decides the order in which Theorems use each other (no circles), and that is trusted | ±260 |

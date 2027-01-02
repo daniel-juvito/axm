@@ -110,6 +110,7 @@ type hooks = {
   mutable call : int -> value -> unit;  (* a function is called with this argument *)
   mutable unopened : int -> value -> atom -> unit;  (* a call stays unknown *)
   mutable stops : atom -> bool;  (* an unknown call is known to stop *)
+  mutable holds : atom -> bool;  (* its Theorem R(f(x)) is read now: R holds, so R does not fail on it *)
   mutable on_proof : proof -> env -> clo -> unit;
   mutable on_claim : term -> env -> unit;
   mutable loader : string -> value;
@@ -124,6 +125,7 @@ let hooks = {
   call = (fun _ _ -> ());
   unopened = (fun _ _ _ -> ());
   stops = (fun _ -> false);
+  holds = (fun _ -> false);
   on_proof = (fun _ _ _ -> ());
   on_claim = (fun _ _ -> ());
   loader = (fun p -> raise (Fail ("cannot import " ^ p)));
@@ -138,7 +140,7 @@ let fresh () = incr ids; !ids
 
 (* A call that stays unknown has the wrong kind here. If it is known to stop,
    this is an error; if not, the case says nothing (a partial proof). *)
-let excluded a msg = if hooks.stops a then fail "%s" msg else raise (Excluded a)
+let excluded a msg = if hooks.holds a then raise Impossible else if hooks.stops a then fail "%s" msg else raise (Excluded a)
 
 (* ---- forcing ---- *)
 
@@ -167,14 +169,18 @@ and kind name v =
     match hooks.decide (Kind (name, a)) with Some b -> b | None -> raise (Undecided (Kind (name, a))))
   | _ -> false
 
-(* A number as a linear form. A call whose value is unknown is taken to be a
-   number: if it is not, the operation fails there, and such a case is excluded. *)
+(* A number as a linear form. Whether a call that stops gives a number is asked.
+   One that is not known to stop is taken to give one: if it does not, the
+   operation fails there, and such a case is excluded. *)
 and to_lin v =
   match force v with
   | Num q -> const q
   | Sym (Lin l) -> l
   | Sym (Neu (ACall _ as a)) -> (
-    match hooks.decide (Kind ("Number", a)) with Some false -> excluded a "expected a number" | _ -> of_atom a)
+    match hooks.decide (Kind ("Number", a)) with
+    | Some false -> excluded a "expected a number"
+    | None when hooks.stops a && not (hooks.holds a) -> raise (Undecided (Kind ("Number", a)))
+    | _ -> of_atom a)
   | Sym (Neu a) -> if kind "Number" (Sym (Neu a)) then of_atom a else fail "expected a number"
   | _ -> fail "expected a number"
 

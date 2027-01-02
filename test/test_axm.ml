@@ -80,7 +80,7 @@ let () =
     List.iter
       (fun (name, _, s) ->
         incr count;
-        let want = if want = `Partial && String.length name > 6 && String.sub name 0 6 = "total_" then `Proved else want in
+        let want = if want <> `Proved && String.length name > 6 && String.sub name 0 6 = "total_" then `Proved else want in
         match s, want with
         | (Check.Proved | Check.Assumed | Check.Uses_assumption), `Proved | Check.Partial _, `Partial | Check.Not_proved _, `Refuted -> ()
         | Check.Not_proved m, _ -> fail file "%s is not proved: %s" name m
@@ -91,6 +91,7 @@ let () =
   kernel "kernel/proved.axm" `Proved;
   kernel "kernel/partial.axm" `Partial;
   kernel "kernel/refuted.axm" `Refuted;
+  kernel "kernel/refuted_kinds.axm" `Refuted;
   kernel "kernel/structures_refuted.axm" `Refuted;
   incr count;
   (match Check.results "kernel/instances.axm" with
