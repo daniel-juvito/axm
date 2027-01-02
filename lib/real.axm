@@ -1,0 +1,188 @@
+-- Real numbers, such as √2, that can be computed as exactly as is asked for.
+-- axm check --strict lib/real.axm
+--
+-- A real number is a function here: x(e) is a fraction that is at most e away
+-- from it, for every e > 0. A Number is still an exact fraction, and rational(q)
+-- is the real number q. Nothing is assumed about real numbers: there is no axiom
+-- here, and every theorem is about fractions.
+--
+-- Two functions can stand for one real number, so `=` is not the way to compare
+-- them (and it is an error on functions). Two relations take its place:
+--   Regular(x)   x is a real number: x(d) and x(e) are at most d + e apart
+--   Same(x, y)   two real numbers are one: x(e) and y(e) are at most 2 e apart
+-- Each is a predicate on accuracies, and holds when it is proved for all of them:
+--   proof((d: Accuracy, e: Accuracy), Regular(x)(d, e))
+--   proof(e: Accuracy, Same(x, y)(e))
+--
+-- The theorems that end in _near say that a result is as exact as is asked for.
+-- The kernel has no unknown functions, so they are about what the operation sees
+-- of x: only(a) is a function that gives a for every accuracy, and with_size(s, a)
+-- gives s for the accuracy 1. So add_near says: whatever fraction a at most e / 2
+-- away from x, and b from y, add gives for e a fraction at most e away from x + y.
+-- That add asks x for nothing else is read from its definition. A theorem about
+-- every real number x, such as add(x, y) = add(y, x) up to Same, needs unknown
+-- functions in the kernel (ROADMAP.md).
+import("structures": S(times_pos, times_swap, inv_pos, inv_times),
+let(
+  Accuracy: fn(e, and(Number(e), e > 0)),
+  Nonneg: fn(q, and(Number(q), not(q < 0))),
+
+  -- a and x are at most e apart
+  near: fn(e, fn((a, x), and(not(e < (a - x)), not(e < (x - a))))),
+  Regular: fn(x, fn((d, e), near(d + e)(x(d), x(e)))),
+  Same: fn((x, y), fn(e, near(2 * e)(x(e), y(e)))),
+
+  only: fn(a, fn(_, a)),
+  with_size: fn((s, a), fn(e, if(e = 1, s, a))),
+
+  -- ---- making real numbers ----
+  rational: fn(q, fn(_, q)),
+  -- the limit of X, where X(e) is a real number at most e away from it
+  limit: fn(X, fn(e, X(e / 2)(e / 2))),
+
+  -- ---- sums and products ----
+  add: fn((x, y), fn(e, x(e / 2) + y(e / 2))),
+  negate: fn(x, fn(e, neg(x(e)))),
+  subtract: fn((x, y), add(x, negate(y))),
+
+  -- no real number is further from 0 than its size
+  size: fn(x, abs(x(1)) + 1),
+  bound: fn((x, y), size(x) + size(y) + 1),
+  -- The larger x and y are, the more exact they have to be. This is less than e
+  -- and less than 1/3, whatever e is.
+  exact: fn((x, y, e), (e / (1 + e)) / bound(x, y)),
+  multiply: fn((x, y), fn(e, let(d: exact(x, y, e), x(d) * y(d)))),
+
+  -- 1/x needs to know how far x is from 0: it is at least b away, for a b > 0.
+  -- away(e)(x) finds such a b, when it is > 0. Then a smaller e can help, unless x is 0.
+  away: fn(e, fn(x, abs(x(e)) - e)),
+  inverse: fn(b, fn(x, fn(e, inv(x(min(b / 2, (e * b * b) / 2)))))),
+
+  -- ---- square roots ----
+  -- r with r · r ≤ q < (r + w) · (r + w), if that is so for lo and lo + w. The
+  -- width w is halved until it is at most e, or k times.
+  narrow: fn((q, lo, w, e, k), if(or(k = 0, not(e < w)), lo,
+    if(q < ((lo + (w / 2)) * (lo + (w / 2))), narrow(q, lo, w / 2, e, k - 1), narrow(q, lo + (w / 2), w / 2, e, k - 1)))),
+  -- r with r · r ≤ q < (r + e) · (r + e)
+  root: fn((q, e), narrow(q, 0, q + 1, e, floor((q + 1) / e))),
+  -- the square root of a real number that is not negative; for other numbers it is 0
+  floor0: fn(a, if(a < 0, 0, a)),
+  sqrt: fn(x, fn(e, root(floor0(x((e * e) / 4)), e / 2))),
+
+  -- ---- comparing, as far as e ----
+  -- false: x and y are different. true: they are at most e apart
+  equal_within: fn(e, fn((x, y), near(e / 2)(x(e / 4), y(e / 4)))),
+  -- true: x is less than y. false: it is not, or by at most e
+  less_within: fn(e, fn((x, y), (e / 2) < (y(e / 4) - x(e / 4)))),
+
+  -- ---- near ----
+  near_sym: proof((e: Number, a: Number, b: Number, near(e)(a, b)), near(e)(b, a)),
+  near_trans: proof((d: Number, e: Number, a: Number, b: Number, c: Number, near(d)(a, b), near(e)(b, c)), near(d + e)(a, c)),
+  rational_regular: proof((q: Number, d: Accuracy, e: Accuracy), Regular(rational(q))(d, e)),
+  rational_same: proof((p: Number, q: Number, p ≠ q), not(Same(rational(p), rational(q))(abs(p - q) / 3))),
+
+  add_near: proof((a: Number, b: Number, x: Number, y: Number, e: Accuracy, near(e / 2)(a, x), near(e / 2)(b, y)),
+    near(e)(add(only(a), only(b))(e), x + y)),
+  negate_near: proof((a: Number, x: Number, e: Accuracy, near(e)(a, x)), near(e)(negate(only(a))(e), neg(x))),
+  subtract_near: proof((a: Number, b: Number, x: Number, y: Number, e: Accuracy, near(e / 2)(a, x), near(e / 2)(b, y)),
+    near(e)(subtract(only(a), only(b))(e), x - y)),
+  limit_near: proof((a: Number, x: Number, y: Number, e: Accuracy, near(e / 2)(a, x), near(e / 2)(x, y)),
+    near(e)(limit(only(only(a)))(e), y)),
+
+  -- a product of two numbers that are not negative
+  positive: proof((u: Nonneg, v: Nonneg), not((u * v) < 0)),
+  square: proof(a: Number, not((a * a) < 0)),
+  -- the size of x, seen from a, which is at most 1 away
+  size_near: proof((a: Number, x: Number, near(1)(a, x)), near(size(only(a)))(x, 0)),
+  -- a product of two numbers that are near 0
+  small: proof((a: Number, c: Number, m: Nonneg, d: Nonneg, near(m)(a, 0), near(d)(c, 0)), near(m * d)(a * c, 0),
+    (positive(m - a, d + c), positive(m + a, d - c), positive(m - a, d - c), positive(m + a, d + c))),
+  product_near: proof((a: Number, b: Number, x: Number, y: Number, d: Nonneg, k: Nonneg, m: Nonneg,
+      near(d)(a, x), near(d)(b, y), not(1 < d), near(k)(x, 0), near(m)(y, 0)),
+    near((k + m + 1) * d)(a * b, x * y), (small(a, b - y, k + 1, d), small(y, a - x, m, d))),
+  -- the kernel knows u from a · u = 1 in a · u, and with this also in a · (u · z)
+  times_assoc: proof((a: Number, u: Number, z: Number), ((a * u) * z) = (a * (u * z))),
+  -- d = (e / (1 + e)) / m is small: m · d is less than e
+  shrink: proof((e: Accuracy, m: Number, m > 1), let(d: (e / (1 + e)) / m, and(d > 0, d < 1, (m * d) < e)),
+    (inv_pos(1 + e), inv_pos(m), times_pos(e, inv(1 + e)), times_pos(e / (1 + e), inv(m)), times_pos(inv(1 + e), inv(m)),
+     times_pos(m - 1, inv(m)), times_pos(e, e / (1 + e)), times_assoc(m, inv(m), e / (1 + e)))),
+  -- what multiply asks x for: s for the accuracy 1, and a for the accuracy d
+  multiply_near: proof((s: Number, a: Number, t: Number, b: Number, x: Number, y: Number, e: Accuracy,
+      near(1)(s, x), near(1)(t, y), near(exact(only(s), only(t), e))(a, x), near(exact(only(s), only(t), e))(b, y)),
+    near(e)(multiply(with_size(s, a), with_size(t, b))(e), x * y),
+    (shrink(e, bound(only(s), only(t))), size_near(s, x), size_near(t, y),
+     product_near(a, b, x, y, exact(only(s), only(t), e), size(only(s)), size(only(t))))),
+
+  -- ---- 1/x ----
+  Apart: fn(b, fn(x, not(abs(x) < b))),
+  away_near: proof((a: Number, x: Number, e: Accuracy, near(e)(a, x)), Apart(away(e)(only(a)))(x)),
+  -- x - a ≤ e · a · x gives 1/a - 1/x ≤ e, for a · x > 0
+  inv_gap: proof((a: Number, x: Number, e: Number, (a * x) > 0, not((e * (a * x)) < (x - a))), not(e < (inv(a) - inv(x))),
+    (inv_pos(a * x), inv_times(a, x), positive((e * (a * x)) - (x - a), inv(a) * inv(x)),
+     times_assoc(a, inv(a), inv(x)), times_assoc(x, inv(x), inv(a)), times_assoc(a, inv(a), e), times_swap(a * e, x, inv(a), inv(x)))),
+  product_apart: proof((a: Number, x: Number, b: Accuracy, not(x < b), not(a < (b / 2))), not((a * x) < ((b * b) / 2)),
+    (positive(a - (b / 2), x - b), positive(a - (b / 2), b), positive(x - b, b))),
+  inverse_near: proof((a: Number, x: Number, b: Accuracy, e: Accuracy, Apart(b)(x), near(min(b / 2, (e * b * b) / 2))(a, x)),
+    near(e)(inverse(b)(only(a))(e), inv(x)),
+    (times_pos(b, b), if(x > 0, product_apart(a, x, b), true), if(x < 0, product_apart(neg(a), neg(x), b), true),
+     positive(e, (a * x) - ((b * b) / 2)), inv_gap(a, x, e), inv_gap(x, a, e))),
+
+  -- ---- square roots: what narrow keeps true ----
+  narrow_stops: proof((q: Nonneg, lo: Nonneg, w: Accuracy, e: Accuracy, k: Natural), Nonneg(narrow(q, lo, w, e, k)), (), k),
+  narrow_low: proof((q: Nonneg, lo: Nonneg, w: Accuracy, e: Accuracy, k: Natural, not(q < (lo * lo))),
+    let(r: narrow(q, lo, w, e, k), not(q < (r * r))),
+    (if(and(k > 0, q < ((lo + (w / 2)) * (lo + (w / 2)))), narrow_low(q, lo, w / 2, e, k - 1), true),
+     if(and(k > 0, not(q < ((lo + (w / 2)) * (lo + (w / 2))))), narrow_low(q, lo + (w / 2), w / 2, e, k - 1), true)), k),
+  wider: proof((q: Number, r: Nonneg, w: Nonneg, e: Nonneg, not(e < w), q < ((r + w) * (r + w))), q < ((r + e) * (r + e)),
+    (positive(r, e - w), positive(e, e - w), positive(w, e - w))),
+  narrow_high: proof((q: Nonneg, lo: Nonneg, w: Accuracy, e: Accuracy, k: Natural, not((e * (k + 1)) < w), q < ((lo + w) * (lo + w))),
+    let(r: narrow(q, lo, w, e, k), q < ((r + e) * (r + e))),
+    (if(not(e < w), wider(q, lo, w, e), true), if(k > 0, positive(e, k - 1), true),
+     if(and(k > 0, q < ((lo + (w / 2)) * (lo + (w / 2)))), narrow_high(q, lo, w / 2, e, k - 1), true),
+     if(and(k > 0, not(q < ((lo + (w / 2)) * (lo + (w / 2))))), narrow_high(q, lo + (w / 2), w / 2, e, k - 1), true)), k),
+  -- the k that root takes is enough
+  enough: proof((w: Accuracy, e: Accuracy), and(Natural(floor(w / e)), not((e * (floor(w / e) + 1)) < w)),
+    (inv_pos(e), times_pos(w, inv(e)), positive(e, (floor(w / e) + 1) - (w / e)), times_assoc(e, inv(e), w))),
+  root_near: proof((q: Nonneg, e: Accuracy), let(r: root(q, e), and(Nonneg(r), not(q < (r * r)), q < ((r + e) * (r + e)))),
+    (enough(q + 1, e), square(q), narrow_low(q, 0, q + 1, e, floor((q + 1) / e)), narrow_high(q, 0, q + 1, e, floor((q + 1) / e)))),
+  root_less: proof((r: Nonneg, s: Nonneg, (r * r) < (s * s)), r < s, (positive(r, r - s), positive(s, r - s))),
+  -- the square root of q is near x when q is near x · x
+  root_around: proof((r: Nonneg, x: Nonneg, q: Number, e: Accuracy,
+      near((e * e) / 4)(q, x * x), not(q < (r * r)), q < ((r + (e / 2)) * (r + (e / 2)))), near(e)(r, x),
+    (times_pos(e, (2 * x) + ((3 / 4) * e)), times_pos(e, r + (e / 2)), if((r * r) < ((x + e) * (x + e)), root_less(r, x + e), true),
+     if((x * x) < ((r + e) * (r + e)), root_less(x, r + e), true))),
+  sqrt_near: proof((a: Number, x: Nonneg, e: Accuracy, near((e * e) / 4)(a, x * x)), near(e)(sqrt(only(a))(e), x),
+    (enough(floor0(a) + 1, e / 2), positive(x, x), times_pos(e, e), root_near(floor0(a), e / 2), root_around(root(floor0(a), e / 2), x, floor0(a), e))),
+
+  -- ---- comparing ----
+  equal_near: proof((a: Number, b: Number, x: Number, y: Number, e: Accuracy, near(e / 4)(a, x), near(e / 4)(b, y)),
+    if(equal_within(e)(only(a), only(b)), near(e)(x, y), x ≠ y)),
+  less_near: proof((a: Number, b: Number, x: Number, y: Number, e: Accuracy, near(e / 4)(a, x), near(e / 4)(b, y)),
+    if(less_within(e)(only(a), only(b)), x < y, not((y - x) > e))),
+
+  -- ---- a real number that is no fraction: √q · √q and q are one real number ----
+  square_gap: proof((q: Nonneg, r: Nonneg, m: Nonneg, d: Accuracy, d < 1, not(m < r), not(q < (r * r)), q < ((r + d) * (r + d))),
+    near((m + m + 1) * d)(r * r, q), (positive(m - r, d), positive(1 - d, d))),
+  root_product: proof((q: Nonneg, s: Nonneg, r: Nonneg, e: Accuracy,
+      not(q < (s * s)), q < ((s + (1 / 2)) * (s + (1 / 2))),
+      not(q < (r * r)), q < ((r + (exact(only(s), only(s), e) / 2)) * (r + (exact(only(s), only(s), e) / 2)))),
+    near(e)(multiply(with_size(s, r), with_size(s, r))(e), q),
+    (shrink(e, bound(only(s), only(s))), root_less(r, s + (1 / 2)),
+     wider(q, r, exact(only(s), only(s), e) / 2, exact(only(s), only(s), e)),
+     square_gap(q, r, s + 1, exact(only(s), only(s), e)))),
+  root_square: proof((q: Nonneg, e: Accuracy), near(e)(multiply(sqrt(rational(q)), sqrt(rational(q)))(e), q),
+    (enough(q + 1, 1 / 2), root_near(q, 1 / 2), shrink(e, bound(only(root(q, 1 / 2)), only(root(q, 1 / 2)))),
+     enough(q + 1, exact(only(root(q, 1 / 2)), only(root(q, 1 / 2)), e) / 2),
+     root_near(q, exact(only(root(q, 1 / 2)), only(root(q, 1 / 2)), e) / 2),
+     root_product(q, root(q, 1 / 2), root(q, exact(only(root(q, 1 / 2)), only(root(q, 1 / 2)), e) / 2), e))),
+  sqrt_regular: proof((q: Nonneg, d: Accuracy, e: Accuracy), Regular(sqrt(rational(q)))(d, e),
+    (enough(q + 1, d / 2), enough(q + 1, e / 2), root_near(q, d / 2), root_near(q, e / 2),
+     root_less(root(q, d / 2), root(q, e / 2) + (e / 2)), root_less(root(q, e / 2), root(q, d / 2) + (d / 2)))),
+  sqrt_of_square: proof((x: Nonneg, e: Accuracy), Same(sqrt(rational(x * x)), rational(x))(e),
+    (positive(x, x), enough((x * x) + 1, e / 2), times_pos(e, e), sqrt_near(x * x, x, e))),
+
+  export(Accuracy, Nonneg, near, Regular, Same, only, with_size, rational, limit, add, negate, subtract, size, bound, exact, multiply,
+         away, inverse, root, floor0, sqrt, equal_within, less_within, Apart,
+         near_sym, near_trans, rational_regular, rational_same, add_near, negate_near, subtract_near, limit_near, size_near,
+         positive, small, product_near, shrink, multiply_near, away_near, inverse_near,
+         enough, narrow_stops, root_near, root_less, sqrt_near, equal_near, less_near, root_square, sqrt_regular, sqrt_of_square)))

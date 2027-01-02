@@ -1,0 +1,32 @@
+-- Real numbers that are no fractions, as exact as is asked for.
+-- axm check --strict examples/real.axm
+import("../lib/real": R(Accuracy, Same, rational, add, subtract, multiply, away, inverse, sqrt, limit,
+    equal_within, less_within, bound, exact, shrink, enough, root_square),
+let(
+  root2: sqrt(rational(2)),
+  root3: sqrt(rational(3)),
+
+  -- Two functions for one real number: a proof for every accuracy, where `=` cannot look
+  two: proof(e: Accuracy, Same(multiply(root2, root2), rational(2))(e),
+    (shrink(e, bound(root2, root2)), enough(3, exact(root2, root2, e) / 2), root_square(2, e))),
+  sum: proof(e: Accuracy, Same(add(rational(1 / 2), rational(1 / 3)), rational(5 / 6))(e)),
+  zero: proof(e: Accuracy, Same(subtract(root2, root2), rational(0))(e), enough(3, e / 4)),
+
+  -- (1 + √5) / 2
+  golden: multiply(rational(1 / 2), add(rational(1), sqrt(rational(5)))),
+
+  -- 1 + 1/1! + 1/2! + ..., until the rest is less than e
+  terms: fn((term, n, e), if(term < (e / 2), 0, term + terms(term / (n + 1), n + 1, e))),
+  euler: limit(fn(e, rational(terms(1, 0, e)))),
+
+  tiny: 1 / 1000000000000,
+  [ root2(1 / 1000),                                                -- a fraction near √2
+    equal_within(tiny)(multiply(root2, root3), sqrt(rational(6))),
+    equal_within(tiny)(root2, rational(141421356 / 100000000)),      -- they are different
+    less_within(tiny)(root2, root3),
+    equal_within(tiny)(multiply(golden, golden), add(golden, rational(1))),
+    equal_within(tiny)(sqrt(sqrt(rational(16))), rational(2)),
+    away(1 / 10)(root2),                                             -- √2 is at least this far from 0
+    equal_within(tiny)(multiply(inverse(1)(root2), root2), rational(1)),
+    away(tiny)(subtract(multiply(root2, root2), rational(2))) > 0,   -- it cannot see that this is not 0, because it is 0
+    euler(1 / 1000000) ]))
