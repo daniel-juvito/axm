@@ -154,11 +154,12 @@ let rec settle f =
     | None -> Some f
     | Some (d, l) -> settle { f with diseqs = List.filter (( != ) d) f.diseqs; ineqs = tight f (l, true) :: f.ineqs }
 
-(* The greatest is taken. A product last, and then the longest one, so that the
-   parts of a product that is written stay as they are. *)
+(* The greatest is taken. The longest call first, as f(f(x)) before f(x). A
+   product last, and then the longest one, so that the parts of a product that is
+   written stay as they are. *)
 let rank f (k, a, q) =
   match a with
-  | ACall _ -> 104
+  | ACall _ -> 104 + String.length k
   | AFloor _ -> 103
   | AVar _ when not (List.mem k f.ints) -> 102
   | AVar _ -> if Q.equal (Q.abs q) Q.one then 101 else 100
@@ -199,6 +200,7 @@ let rec show_lin l =
     | AFloor l -> "floor(" ^ show_lin l ^ ")"
     | AMul fs -> String.concat "·" (List.map (fun a -> show_lin (of_atom a)) fs)
     | ACall (0, v, _) -> "1/(" ^ show_arg v ^ ")"
+    | ACall (-1, _, k) -> k
     | ACall (id, v, _) -> Option.value (List.assoc_opt id !names) ~default:"f" ^ "(" ^ show_arg v ^ ")" in
   let term (_, a, q) = (if Q.equal q Q.one then "" else if Q.equal q Q.minus_one then "-" else Q.to_string q) ^ atom a in
   match List.map term l.ts @ (if Q.sign l.c = 0 && l.ts <> [] then [] else [ Q.to_string l.c ]) with
@@ -273,15 +275,14 @@ let stoppers : stopper list ref = ref []
 let self_id = ref (-1)  (* the proof that is checked, which may use itself *)
 let induction : (pat * term * env) option ref = ref None  (* its variables, measure, env *)
 let stopping : string list ref = ref []  (* calls of this case that are known to stop *)
-let reading : string list ref = ref []  (* calls whose Theorem R(f(x)) is read now *)
 let here : string list ref = ref []  (* what is partial in this case *)
 let partial : string list ref = ref []  (* in the cases that are done *)
 
 let rec strip t = match t with Loc (_, t) -> strip t | t -> t
 
-let rec of_pat = function
-  | PVar x | PDefer x -> hooks.resolve (AVar x)
-  | PTuple ps -> Tuple (Array.of_list (List.map of_pat ps))
+let rec of_pat ?(mark = "") = function
+  | PVar x | PDefer x -> hooks.resolve (AVar (x ^ mark))
+  | PTuple ps -> Tuple (Array.of_list (List.map (of_pat ~mark) ps))
   | PWild -> Tuple [||]
 
 let rec pat_term = function PVar x | PDefer x -> Var x | PTuple ps -> Tup (List.map pat_term ps) | PWild -> Tup []
@@ -290,7 +291,7 @@ let rec pat_term = function PVar x | PDefer x -> Var x | PTuple ps -> Tup (List.
 let stopper_of (p : proof) env (c : clo) ~self =
   let rec same pat t = match pat, strip t with PVar x, Var y -> x = y | PTuple ps, Tup ts -> List.length ps = List.length ts && List.for_all2 same ps ts | _ -> false in
   match strip p.claim with
-  | App (r, call) -> (
+  | App (r, call) when p.laws = [] -> (
     match strip call with
     | App (Var f, args) when same p.vars args && not (List.mem f (bind_names p.vars)) -> (
       match force (Env.find f env) with
@@ -300,9 +301,9 @@ let stopper_of (p : proof) env (c : clo) ~self =
     | _ -> None)
   | _ -> None
 
-(* While k runs, R of these calls is read. Conditions and measures are the
-   kernel's own questions, not a part of R, so they are asked with none. *)
-let while_reading ks k = let before = !reading in reading := ks; Fun.protect ~finally:(fun () -> reading := before) k
+(* Conditions and measures are the kernel's own questions, not a part of what is
+   read, so they are asked while nothing is. *)
+let fact k = while_reading [ a_fact ] k
 let ask k = try k () with (Undecided _ | Split _) as e -> raise (Ask e)
 let prim n v = (List.assoc n (Lazy.force prims)) v
 let yes v = match force v with Bool b -> b | _ -> fail "a measure is compared as numbers"
@@ -327,21 +328,22 @@ let descends arg =
     if not (below low top) then
       fail "the measure does not go down: %s is not below %s" (show_arg (Tuple (Array.of_list low))) (show_arg (Tuple (Array.of_list top)))
 
-let note m = if not (List.mem m !here) then here := m :: !here
+let note m = if not (List.mem m !here || List.mem an_argument !reading) then here := m :: !here
 
-(* A call f(arg) that is not opened: it stops if a stopper for f holds at arg. *)
+(* A call f(arg) that is not opened: it stops if a stopper for f holds at arg, or if
+   it is a part of a fact, which is true. *)
 let unopened id arg atom =
   let k = atom_key atom in
-  let says = show_lin (of_atom atom) ^ " is not known to stop" in
+  let other () = if List.mem a_fact !reading then stopping := k :: !stopping else note (show_lin (of_atom atom) ^ " is not known to stop") in
   if not (List.mem k !stopping) then
     match List.find_opt (fun s -> s.fid = id) !stoppers with
-    | None -> note says
+    | None -> other ()
     | Some s -> (
       (* its conditions must be decided by the facts: a split here would let
          the kernel open the call further, and look for a stopper again *)
       let env = bind s.vars arg s.env in
       match while_reading [] (fun () -> List.for_all (fun h -> truth (eval env h)) s.hyps) with
-      | false | (exception (Undecided _ | Split _ | Stuck _)) -> note says
+      | false | (exception (Undecided _ | Split _ | Stuck _)) -> other ()
       | true ->
         ask (fun () ->
             if s.self then descends arg;
@@ -364,8 +366,8 @@ let install () =
     | None -> Sym (Neu a));
   hooks.call <- (fun id a -> if id = !self_id then ask (fun () -> descends a));
   hooks.unopened <- unopened;
-  hooks.stops <- (fun a -> List.mem (atom_key a) !stopping);
-  hooks.holds <- (fun a -> List.mem (atom_key a) !reading)
+  hooks.stops <- (fun a -> List.mem (atom_key a) !stopping || List.mem an_argument !reading);
+  hooks.holds <- (fun a -> List.mem (atom_key a) !reading || List.mem a_fact !reading)
 
 let uninstall () =
   hooks.active <- false; now := empty; stack := []; Eval.depth := 0;
@@ -380,7 +382,7 @@ let cases = ref 0
 (* Every case of [goal] gives true. Error has the case that did not. *)
 let rec all_cases f depth goal =
   incr cases;
-  if !cases > !max_cases || depth > 60 then Error ("too many cases", f)
+  if !cases > !max_cases || depth > 200 then Error ("too many cases", f)
   else begin
     now := f;
     fuel := 1_000_000;
@@ -401,9 +403,9 @@ let rec all_cases f depth goal =
       | Stack_overflow -> Error ("the evaluation does not stop", f)
       | e -> raise e
     in
-    match force (goal ()) with
+    match (match force (goal ()) with Sym (Neu _) as v -> Bool (truth v) | v -> v) with
     | Bool true -> leaf ()
-    | v -> Error ("it gives " ^ key v, f)
+    | v -> Error ("it gives " ^ (try key v with _ -> "an unknown value"), f)
     | exception e -> answer e
   end
 
@@ -417,38 +419,90 @@ let run goal =
       | Ok () -> Ok (List.rev !partial)
       | Error (m, f) -> Error (m ^ (if f.said = [] then "" else ", in the case " ^ String.concat ", " (List.rev f.said))))
 
-(* A step that uses a Theorem T as a fact: T(e), or if(c, T(e), true). *)
-let rec step_theorem s =
+(* A step that uses a Theorem T as a fact: T(e), or if(c, T(e), true). It gives
+   c, T and e. *)
+let rec use s =
   match strip s with
-  | App (Var f, _) -> Some f
-  | If (_, a, b) -> (match strip b with Lit (Bool true) -> step_theorem a | _ -> None)
+  | App (Var t, arg) -> Some ([], t, arg)
+  | If (c, a, b) when strip b = Lit (Bool true) -> Option.map (fun (cs, t, arg) -> (c :: cs, t, arg)) (use a)
   | _ -> None
 
+let parts t = match strip t with Tup ts -> ts | t -> [ t ]
+
+(* What a step gives for a law: fn(v, a step), or t, which is fn(v, t(v)). *)
+let law_of a =
+  match strip a with
+  | Var t when t <> "'" -> Some (PVar "'", App (Var t, Var "'"))
+  | Lam (v, s) when use s <> None -> Some (v, s)
+  | _ -> None
+
+(* The Theorems that a step uses. *)
+let rec theorems s =
+  match use s with
+  | Some (_, t, arg) -> t :: List.concat_map (fun a -> match law_of a with Some (_, s) -> theorems s | None -> []) (parts arg)
+  | None -> []
+
 (* The goal of a proof: if the conditions and the steps hold, so does the claim.
-   [theorem] says which steps are Theorems that are accepted, and they are
-   facts; the proof itself is one, where its measure is smaller (rule 6). Other
-   steps are proved first, under the same conditions. For a Theorem R(f(x)) the
-   kernel computes f(x) itself, so that R cannot leave it uncomputed. *)
+   [theorem] finds the Theorems that are accepted. A step that uses one is a fact,
+   and so is a step that uses a law of this proof; the proof itself is one where
+   its measure is smaller (rule 6). Other steps are proved first, under the same
+   conditions. For a Theorem R(f(x)) the kernel computes f(x) itself, so that R
+   cannot leave it uncomputed. *)
 let prove (p : proof) penv (self : clo) ~theorem ~stops =
   let vars = bind_names p.vars in
   names := Env.fold (fun x v acc -> match v with Clo c | Susp { contents = Forced (Clo c) } -> (c.id, x) :: acc | _ -> acc) penv [];
-  let env () = List.fold_left (fun e x -> Env.add x (hooks.resolve (AVar x)) e) penv vars in
+  let bind_all (q : proof) v e = List.fold_left (fun e (x, l) -> Env.add x (eval e (Proof l)) e) (bind q.vars v e) q.laws in
+  let env () = bind_all p (of_pat p.vars) penv in
   let own = stopper_of p penv self ~self:true in
-  let setup () =
+  let all e = List.for_all (fun t -> truth (eval e t)) in
+  (* the conditions of the proof are true here, and its laws are Theorems *)
+  let given () =
     stoppers := Option.to_list own @ List.filter (fun s -> s.tid <> self.id) stops;
     self_id := self.id;
-    induction := Some (p.vars, Option.value p.measure ~default:(pat_term p.vars), penv)
-  in
+    induction := Some (p.vars, Option.value p.measure ~default:(pat_term p.vars), penv);
+    let e = env () in
+    if fact (fun () -> all e p.hyps) then Some e else None in
+  let find t = match List.assoc_opt t p.laws with Some l -> Some (l, env) | None -> if List.mem t vars then None else Option.map (fun (q, e) -> (q, fun () -> e)) (theorem t) in
+  (* what a step asks for is no part of the claim, so that an error there is one *)
+  let sure k = try k () with Excluded a -> raise (Stuck ("the kind of " ^ show_lin (of_atom a))) in
+  (* T(v) is true: where the conditions of T hold at v, its claim does *)
+  let holds e s = sure (fun () ->
+    let cs, t, arg = Option.get (use s) in
+    not (all e cs) ||
+    let (q : proof), qenv = Option.get (find t) and v = eval e arg in
+    (match force (eval e (Var t)) with Clo c -> hooks.call c.id v | _ -> ());
+    let e = bind_all q v (qenv ()) in
+    not (all e q.hyps) || fact (fun () -> truth (eval e q.claim))) in
+  let after steps () = Option.bind (given ()) (fun e -> if List.for_all (holds e) steps then Some e else None) in
+  (* Each law of a Theorem is proved for what the step gives, where the step is
+     asked for, for all values that the law is about: they are marked with '. *)
+  let rec laws given mark hidden s =
+    let cs, t, arg = Option.get (use s) in
+    let q = fst (Option.get (find t)) in
+    let args = try List.combine (bind_names q.vars) (parts arg) with Invalid_argument _ -> [] in
+    List.concat_map (fun (x, (l : proof)) ->
+      match Option.bind (List.assoc_opt x args) law_of with
+      | Some (pat, s) when (let _, t, _ = Option.get (use s) in find t <> None && not (List.mem t (bind_names pat @ hidden))) ->
+        let here () = Option.bind (given ()) (fun e ->
+          if not (sure (fun () -> all e cs)) then None
+          else
+            let v = of_pat ~mark l.vars in
+            let e' = bind l.vars v (bind_all q (eval e arg) (snd (Option.get (find t)) ())) in
+            if fact (fun () -> all e' l.hyps) then Some (bind pat v e, e') else None) in
+        run (fun () -> match here () with Some (e, e') when holds e s -> eval e' l.claim | _ -> Bool true)
+        :: laws (fun () -> Option.map fst (here ())) (mark ^ "'") (bind_names pat @ hidden) s
+      | _ -> [ Error (x ^ " is given no Theorem t, or fn(v, t(v))") ]) q.laws in
+  let used, others = List.partition (fun s -> match use s with Some (_, t, _) -> find t <> None | None -> false) p.steps in
   let claim e = match own, strip p.claim with
     | Some s, App (_, call) -> apply (force (eval e s.r)) (force (eval e call))
     | _ -> eval e p.claim in
-  let under conds k () = setup (); let e = env () in if List.for_all (fun h -> truth (eval e h)) conds then k e else Bool true in
-  let used = List.filter (fun s -> match step_theorem s with Some f -> theorem f && not (List.mem f vars) | None -> false) p.steps in
-  let others = List.filter (fun s -> not (List.memq s used)) p.steps in
-  let rec go done_ notes = function
-    | [] -> Result.map (fun n -> List.sort_uniq compare (notes @ n)) (run (under (p.hyps @ used @ others) claim))
-    | s :: rest -> (match run (under (p.hyps @ used @ done_) (fun e -> eval e s)) with
-      | Ok n -> go (done_ @ [ s ]) (notes @ n) rest
-      | Error m -> Error ("a step is not proved: " ^ m))
-  in
-  go [] [] others
+  let under steps k () = match after used () with
+    | Some e when sure (fun () -> all e steps) -> k e
+    | _ -> Bool true in
+  let rec go what notes = function
+    | [] -> Ok (List.sort_uniq compare notes)
+    | r :: rest -> (match r () with Ok n -> go what (notes @ n) rest | Error m -> Error (what ^ m)) in
+  let rec before done_ = function s :: rest -> (fun () -> run (under done_ (fun e -> eval e s))) :: before (done_ @ [ s ]) rest | [] -> [] in
+  Result.bind (go "a law is not proved: " [] (List.map Fun.const (List.concat (List.mapi (fun i s -> laws (after (List.filteri (fun j _ -> j < i) used)) "'" [] s) used)))) (fun notes ->
+  Result.bind (go "a step is not proved: " notes (before [] others)) (fun notes ->
+  go "" notes [ (fun () -> run (under others claim)) ]))

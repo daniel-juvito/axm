@@ -113,10 +113,16 @@ and arg ctx = function [] -> E.Tup [] | [ a ] -> term ctx a | args -> E.Tup (Lis
 
 (* proof((x: T, p), claim, steps): the variables, their types and conditions. *)
 and proof ctx name pos given claim steps measure assumed =
-  let vars = ref [] and hyps = ref [] in
+  let vars = ref [] and hyps = ref [] and laws = ref [] in
   List.iter
     (fun g ->
       match (Parser.bare g).node with
+      (* law: proof(given, claim), a Theorem that is given *)
+      | Pair ({ node = Name x; pos }, { node = Proof (given, claim, steps, measure, assumed); _ }) ->
+        if List.mem x reserved then fail_at pos "`%s` is reserved" x;
+        if steps <> [] || measure <> None || assumed then fail_at pos "a law that is given is `%s: proof(given, claim)`, without steps" x;
+        vars := !vars @ [ x ];
+        (match proof ctx x pos given claim [] None true with E.Proof l -> laws := !laws @ [ (x, l) ] | _ -> ())
       | Pair (({ node = Name x; _ } as v), ty) ->
         if List.mem x reserved then fail_at v.pos "`%s` is reserved" x;
         vars := !vars @ [ x ];
@@ -129,7 +135,7 @@ and proof ctx name pos given claim steps measure assumed =
     (match (Parser.bare given).node with Tuple [] -> [] | _ -> Parser.several given);
   let vars = match !vars with [ x ] -> E.PVar x | xs -> E.PTuple (List.map (fun x -> E.PVar x) xs) in
   E.Proof
-    { name = (if name = "" then "proof at " ^ where pos else name); where = where pos; vars; hyps = !hyps;
+    { name = (if name = "" then "proof at " ^ where pos else name); where = where pos; vars; hyps = !hyps; laws = !laws;
       claim = loc ctx (where claim.pos) (term ctx claim); steps = List.map (fun s -> loc ctx (where s.pos) (term ctx s)) steps;
       measure = Option.map (term ctx) measure; assumed }
 

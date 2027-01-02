@@ -149,4 +149,4 @@ let(
          le, number_add, integer_add, natural_add, number_max, number_min, number_order,
          rationals, number_field, integer_ring, natural_semiring, times_zero, times_cancel, times_pos, times_mono, times_swap, square,
          inv_nonzero, inv_pos, inv_inv, inv_times, fractions, power_hom, xor, bool_field, bool_or, not_iso,
-         Positive, Below, modulo, modulo_add, plane, plane_add, plane_space, number_acts))))
+         Positive, Below, plus_mod, minus_mod, modulo, modulo_add, plane, plane_add, plane_space, number_acts))))

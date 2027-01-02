@@ -36,13 +36,13 @@ let rec check ((p, env, c) as entry) =
     let s =
       if p.assumed then Assumed
       else
-        let deps = List.filter_map (fun s -> Option.bind (Kernel.step_theorem s) (theorem_of env)) p.steps in
+        let deps = List.filter_map (theorem_of env) (List.concat_map Kernel.theorems p.steps) in
         let deps = List.filter (fun (_, _, c') -> c'.id <> c.id) deps in
         let ds = List.map check deps in
         match List.find_opt (function Not_proved _ -> true | _ -> false) ds with
         | Some _ -> Not_proved "a Theorem in its steps is not proved"
         | None -> (
-          let theorem f = theorem_of env f <> None in
+          let theorem f = Option.map (fun (p, e, _) -> (p, e)) (theorem_of env f) in
           match Kernel.prove p env c ~theorem ~stops:!available with
           | Ok (_ :: _ as notes) -> partial notes
           | Ok [] when List.exists (function Partial _ -> true | _ -> false) ds -> Partial "a Theorem in its steps is partial"

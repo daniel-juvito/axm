@@ -14,14 +14,17 @@
 --   proof((d: Accuracy, e: Accuracy), Regular(x)(d, e))
 --   proof(e: Accuracy, Same(x, y)(e))
 --
+-- A theorem about every real number x has x as a variable, and is given that x is
+-- a real number: rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)). So the
+-- sum and the product of two real numbers are real numbers, and commutative up to
+-- Same (add_regular, multiply_regular, add_comm, multiply_comm).
+--
 -- The theorems that end in _near say that a result is as exact as is asked for.
--- The kernel has no unknown functions, so they are about what the operation sees
--- of x: only(a) is a function that gives a for every accuracy, and with_size(s, a)
--- gives s for the accuracy 1. So add_near says: whatever fraction a at most e / 2
--- away from x, and b from y, add gives for e a fraction at most e away from x + y.
--- That add asks x for nothing else is read from its definition. A theorem about
--- every real number x, such as add(x, y) = add(y, x) up to Same, needs unknown
--- functions in the kernel (ROADMAP.md).
+-- They are about what the operation sees of x: only(a) is a function that gives a
+-- for every accuracy, and with_size(s, a) gives s for the accuracy 1. So add_near
+-- says: whatever fraction a at most e / 2 away from x, and b from y, add gives for
+-- e a fraction at most e away from x + y. That add asks x for nothing else is read
+-- from its definition.
 import("structures": S(times_pos, times_swap, inv_pos, inv_times),
 let(
   Accuracy: fn(e, and(Number(e), e > 0)),
@@ -181,8 +184,58 @@ let(
   sqrt_of_square: proof((x: Nonneg, e: Accuracy), Same(sqrt(rational(x * x)), rational(x))(e),
     (positive(x, x), enough((x * x) + 1, e / 2), times_pos(e, e), sqrt_near(x * x, x, e))),
 
+  -- ---- laws of all real numbers ----
+  Any: fn(x, true),
+  negate_regular: proof((x: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), d: Accuracy, e: Accuracy),
+    Regular(negate(x))(d, e), rx(d, e)),
+  add_regular: proof((x: Any, y: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)),
+      ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)), d: Accuracy, e: Accuracy),
+    Regular(add(x, y))(d, e), (rx(d / 2, e / 2), ry(d / 2, e / 2))),
+  products_near: proof((a: Number, b: Number, p: Number, q: Number, d: Nonneg, s: Nonneg, t: Nonneg,
+      near(d)(a, p), near(d)(b, q), near(s)(a, 0), near(t)(q, 0)),
+    near(d * (s + t))(a * b, p * q), (small(a, b - q, s, d), small(q, a - p, t, d))),
+  -- what exact gives is less than 1/3
+  third: proof((e: Accuracy, m: Number, not(m < 3)), not(((e / (1 + e)) / m) > (1 / 3)),
+    (inv_pos(1 + e), inv_pos(m), times_pos(e, inv(1 + e)), times_pos(inv(1 + e), inv(m)), positive(m - 3, inv(m)))),
+  multiply_regular: proof((x: Any, y: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)),
+      ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)), d: Accuracy, e: Accuracy),
+    Regular(multiply(x, y))(d, e),
+    (rx(1, 1), ry(1, 1), shrink(d, bound(x, y)), shrink(e, bound(x, y)),
+     rx(exact(x, y, d), 1), ry(exact(x, y, e), 1), rx(exact(x, y, d), exact(x, y, e)), ry(exact(x, y, d), exact(x, y, e)),
+     third(d, bound(x, y)), third(e, bound(x, y)),
+     products_near(x(exact(x, y, d)), y(exact(x, y, d)), x(exact(x, y, e)), y(exact(x, y, e)), exact(x, y, d) + exact(x, y, e),
+       size(x) + exact(x, y, d), size(y) + exact(x, y, e)),
+     positive(exact(x, y, d) + exact(x, y, e), 1 - (exact(x, y, d) + exact(x, y, e))))),
+  add_comm: proof((x: Any, y: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)),
+      ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)), e: Accuracy),
+    Same(add(x, y), add(y, x))(e), (rx(e / 2, e / 2), ry(e / 2, e / 2))),
+  add_assoc: proof((x: Any, y: Any, z: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)),
+      ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)), rz: proof((d: Accuracy, e: Accuracy), Regular(z)(d, e)), e: Accuracy),
+    Same(add(add(x, y), z), add(x, add(y, z)))(e), (rx(e / 4, e / 2), ry(e / 4, e / 4), rz(e / 2, e / 4))),
+  add_negate: proof((x: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), e: Accuracy),
+    Same(add(x, negate(x)), rational(0))(e), rx(e / 2, e / 2)),
+  multiply_comm: proof((x: Any, y: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)),
+      ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)), e: Accuracy),
+    Same(multiply(x, y), multiply(y, x))(e),
+    (rx(1, 1), ry(1, 1), shrink(e, bound(x, y)), rx(exact(x, y, e), 1), ry(exact(x, y, e), 1))),
+  -- Same is an equivalence of real numbers: if x and z were further apart than
+  -- 2 e, x, y and z for a small enough accuracy would show it
+  beyond: fn((x, z, e), (abs(x(e) - z(e)) - (2 * e)) / 12),
+  same_refl: proof((x: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), e: Accuracy), Same(x, x)(e), rx(e, e)),
+  same_sym: proof((x: Any, y: Any, e: Accuracy, Same(x, y)(e)), Same(y, x)(e)),
+  same_trans: proof((x: Any, y: Any, z: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)),
+      rz: proof((d: Accuracy, e: Accuracy), Regular(z)(d, e)),
+      xy: proof(e: Accuracy, Same(x, y)(e)), yz: proof(e: Accuracy, Same(y, z)(e)), e: Accuracy),
+    Same(x, z)(e),
+    (rx(e, e), rz(e, e), if(beyond(x, z, e) > 0, rx(e, beyond(x, z, e)), true), if(beyond(x, z, e) > 0, rz(e, beyond(x, z, e)), true),
+     if(beyond(x, z, e) > 0, xy(beyond(x, z, e)), true), if(beyond(x, z, e) > 0, yz(beyond(x, z, e)), true))),
+  add_same: proof((x: Any, y: Any, v: Any, w: Any, xv: proof(e: Accuracy, Same(x, v)(e)), yw: proof(e: Accuracy, Same(y, w)(e)), e: Accuracy),
+    Same(add(x, y), add(v, w))(e), (xv(e / 2), yw(e / 2))),
+
   export(Accuracy, Nonneg, near, Regular, Same, only, with_size, rational, limit, add, negate, subtract, size, bound, exact, multiply,
          away, inverse, root, floor0, sqrt, equal_within, less_within, Apart,
          near_sym, near_trans, rational_regular, rational_same, add_near, negate_near, subtract_near, limit_near, size_near,
          positive, small, product_near, shrink, multiply_near, away_near, inverse_near,
-         enough, narrow_stops, root_near, root_less, sqrt_near, equal_near, less_near, root_square, sqrt_regular, sqrt_of_square)))
+         enough, narrow_stops, root_near, root_less, sqrt_near, equal_near, less_near, root_square, sqrt_regular, sqrt_of_square,
+         negate_regular, add_regular, multiply_regular, add_comm, add_assoc, add_negate, multiply_comm,
+         same_refl, same_sym, same_trans, add_same)))

@@ -52,6 +52,9 @@ let core =
     ("let(f: fn((a, defer(b)), if(a, 1, b)), f(true, 1 / 0))", "1"); ("and(false, 1 / 0)", "false"); ("or(true, 1 / 0)", "true");
     ("and(true, true, false)", "false"); ("and(true, true, true)", "true");
     (* if is the eliminator of Bool *)
+    ("1(1, 2)", "error: a seed takes an operation"); ("1((1, 2), 3)", "error: a seed takes an operation");
+    ("proof((f: Number, l: proof(a: Number, f(a) = 1, l(0))), f(0) = 1)", "error: without steps");
+    ("proof((f: Number, l: assumption(a: Number, f(a) = 1)), f(0) = 1)", "error: without steps");
     ("if(true, 1, 1 / 0)", "1"); ("if(5, true, true)", "error: if needs a Bool");
     (* maps and sets *)
     ("{1, 2}(5)", "false"); ("{1, 2}(2)", "true"); ("map(1: 2)(3)", "error: not a key"); ("map(0: 1, _: 9)(5)", "9");
@@ -96,6 +99,7 @@ let () =
   kernel "kernel/quotient_refuted.axm" `Refuted;
   kernel "kernel/refuted_products.axm" `Refuted;
   kernel "kernel/real_refuted.axm" `Refuted;
+  kernel "kernel/refuted_laws.axm" `Refuted;
   incr count;
   (match Check.results "kernel/instances.axm" with
    | [ (_, _, Check.Proved); (_, _, Check.Not_proved _) ] -> ()

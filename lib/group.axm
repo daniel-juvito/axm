@@ -2,11 +2,58 @@
 -- G = (S, op, e, inv). axm check --strict lib/group.axm
 --
 -- As in structures.axm, a law is a predicate on elements, and a Theorem says it
--- for all of them. What is said of one group is proved for that group: a Theorem
--- about every group needs calls of an unknown function, which the kernel does
--- not have.
+-- for all of them. A Theorem about every group has S, op, e and inv as variables,
+-- and is given the laws of a group as Theorems. To use it for one group, give it
+-- that group and the proofs that it is one:
+--
+--   cancel(Integer, =, +, 0, neg, integer_add, equal, equal_add, a, b, c)
 import("finite": F(filter, each, classes),
+       "quotient": Q(Respects2),
+       "structures": T(GroupBy, Equivalence),
 let(
+  -- ---- every group, up to r ----
+  Any: fn(x, true),
+  -- inv(a) · (a · b) is b
+  undo: proof((S: Any, r: Any, op: Any, e: Any, inv: Any,
+      group: proof((a: S, b: S, c: S), GroupBy(S, r, op, e, inv)(a, b, c)),
+      same: proof((a: S, b: S, c: S), Equivalence(r)(a, b, c)),
+      fits: proof((a: S, b: S, c: S, d: S), Respects2(r, op)(a, b, c, d)),
+      a: S, b: S),
+    and(S(op(inv(a), op(a, b))), r(op(inv(a), op(a, b)), b)),
+    (group(a, b, b), group(inv(a), a, b), group(inv(a), op(a, b), b), group(op(inv(a), a), b, b), group(e, b, b), group(b, b, b),
+     same(b, b, b), fits(op(inv(a), a), e, b, b),
+     same(op(op(inv(a), a), b), op(inv(a), op(a, b)), b),
+     same(op(inv(a), op(a, b)), op(op(inv(a), a), b), op(e, b)),
+     same(op(inv(a), op(a, b)), op(e, b), b))),
+  -- if a · b is a · c, then b is c
+  cancel: proof((S: Any, r: Any, op: Any, e: Any, inv: Any,
+      group: proof((a: S, b: S, c: S), GroupBy(S, r, op, e, inv)(a, b, c)),
+      same: proof((a: S, b: S, c: S), Equivalence(r)(a, b, c)),
+      fits: proof((a: S, b: S, c: S, d: S), Respects2(r, op)(a, b, c, d)),
+      a: S, b: S, c: S, r(op(a, b), op(a, c))),
+    r(b, c),
+    (undo(S, r, op, e, inv, group, same, fits, a, b), undo(S, r, op, e, inv, group, same, fits, a, c),
+     group(a, b, c), group(a, c, b), same(inv(a), inv(a), inv(a)), fits(inv(a), inv(a), op(a, b), op(a, c)),
+     same(op(inv(a), op(a, b)), b, b),
+     same(b, op(inv(a), op(a, b)), op(inv(a), op(a, c))), same(b, op(inv(a), op(a, c)), c))),
+  -- there is one inverse: if a · b is e, then b is inv(a)
+  one_inverse: proof((S: Any, r: Any, op: Any, e: Any, inv: Any,
+      group: proof((a: S, b: S, c: S), GroupBy(S, r, op, e, inv)(a, b, c)),
+      same: proof((a: S, b: S, c: S), Equivalence(r)(a, b, c)),
+      fits: proof((a: S, b: S, c: S, d: S), Respects2(r, op)(a, b, c, d)),
+      a: S, b: S, r(op(a, b), e)),
+    r(b, inv(a)),
+    (group(a, b, b), group(a, inv(a), b), same(op(a, inv(a)), e, e), same(op(a, b), e, op(a, inv(a))),
+     cancel(S, r, op, e, inv, group, same, fits, a, b, inv(a)))),
+  -- the inverse of the inverse of a is a
+  inverse_twice: proof((S: Any, r: Any, op: Any, e: Any, inv: Any,
+      group: proof((a: S, b: S, c: S), GroupBy(S, r, op, e, inv)(a, b, c)),
+      same: proof((a: S, b: S, c: S), Equivalence(r)(a, b, c)),
+      fits: proof((a: S, b: S, c: S, d: S), Respects2(r, op)(a, b, c, d)),
+      a: S),
+    r(a, inv(inv(a))),
+    (group(a, a, a), one_inverse(S, r, op, e, inv, group, same, fits, inv(a), a))),
+
   -- ---- subgroups ----
   -- K, a part of S, has e and keeps op and inv: for a and b in S
   Subgroup: fn(((S, op, e, inv), K), fn((a, b), and(
@@ -33,5 +80,6 @@ let(
   lagrange: fn((xs, G, K), len(xs) = (len(filter(xs, K)) * index(xs, G, K))),
   orbit_stabilizer: fn((xs, S, act), fn(x, len(xs) = (len(orbit(xs, act)(x)) * len(filter(xs, stabilizer(S, act)(x)))))),
 
-  export(Subgroup, conjugate, Normal, coset, right_coset, same_coset, stabilizer, Transitive,
+  export(undo, cancel, one_inverse, inverse_twice,
+         Subgroup, conjugate, Normal, coset, right_coset, same_coset, stabilizer, Transitive,
          orbit, index, lagrange, orbit_stabilizer)))

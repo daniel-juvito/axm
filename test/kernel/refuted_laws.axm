@@ -1,0 +1,63 @@
+-- No proof here but those named total_... may be accepted, not even as a partial
+-- one. They use unknown functions, and Theorems that are given (CORE.md, rule 6),
+-- in the wrong way.
+let(
+  Any: fn(y, true),
+  total_trivial: proof(a: Any, true),
+  -- what f has for every value, it has at b
+  total_at: proof((f: Any, l: proof(a: Any, f(a)), b: Any), f(b), l(b)),
+  total_at_numbers: proof((f: Any, l: proof(a: Number, f(a)), b: Number), f(b), l(b)),
+  total_at_some: proof((f: Any, c: Any, l: proof((a: Any, f(a)), f(c)), b: Any, f(b)), f(c), l(b)),
+  total_from: proof((f: Any, c: Any, l: proof(a: Any, f(c))), f(c), l(0)),
+  -- a fact gives no error: f(b) is no function, as `=` cannot compare those
+  total_one: proof((f: Any, l: proof(a: Number, f(a) = 1), b: Number), f(b) = 1, l(b)),
+  total_one_used: proof(b: Number, fn(x, x)(1) = 1, total_one(fn(x, 1), fn(a, total_trivial(a)), b)),
+  -- two laws that cannot both be true: no f has them, so this says nothing
+  total_clash: proof((f: Any, l: proof(a: Any, f(a)), m: proof(a: Any, not(f(a)))), 0 = 1, (l(0), m(0))),
+
+  -- an unknown function has no law of its own
+  a_number: proof((f: Any, a: Any, Any(f(a))), Number(f(a))),
+  constant: proof((f: Any, a: Number, b: Number, Number(f(a)), Number(f(b))), f(a) = f(b)),
+  symmetric: proof((f: Any, a: Number, b: Number, Number(f(a, b)), Number(f(b, a))), f(a, b) = f(b, a)),
+
+  -- a law that is given is used where it says nothing
+  outside: proof((f: Any, l: proof(a: Number, f(a)), b: Any), f(b), l(b)),
+  outside_too: proof((f: Any, l: proof((a: Any, f(a)), f(a + 1)), b: Number), f(b), l(b - 1)),
+  backwards: proof((f: Any, l: proof((a: Number, b: Number, f(a)), f(b)), b: Number, f(b)), f(b + 1), l(b + 1, b)),
+
+  -- the claim may be an error where no fact says otherwise, also in what may never be asked for
+  error_in_claim: proof((f: Any, Any(f(0))), f(0) = f(0)),
+  error_that_waits: proof((f: Any, Any(f(error("no"), 1))), 0 = 1),
+
+  -- a law that the step gives no Theorem for
+  no_law: proof((f: Any, b: Any), f(b), total_at(f, 0, b)),
+  a_function: proof(b: Any, false, total_at(fn(x, false), fn(x, true), b)),
+  not_the_law: proof((f: Any, b: Any), f(b), total_at(f, total_trivial, b)),
+  one_value: proof((f: Any, a: Any, b: Any, f(a)), f(b), total_at(f, total_trivial, b)),
+  one_value_too: proof((f: Any, c: Any, b: Any, f(b)), f(c), total_at_some(f, c, fn(x, total_at(f, fn(y, total_trivial(y)), c)), b)),
+  less: proof((f: Any, l: proof(a: Number, f(a)), b: Any), f(b), total_at(f, l, b)),
+  only_if: proof((f: Any, b: Any), f(b), if(false, total_at(f, total_trivial, b), true)),
+  only_if_too: proof((f: Any, b: Any, Bool(f(b))), f(b), total_at(f, fn(x, if(f(x), total_trivial(x), true)), b)),
+  clash: proof((f: Any, f(0)), 0 = 1, total_clash(f, fn(x, total_trivial(x)), fn(x, total_trivial(x)))),
+  too_few: proof((f: Any, l: proof(a: Any, f(a)), b: Any), f(b), total_at(f, l)),
+  hidden: proof((f: Any, b: Any), f(b), total_at(f, fn(total_trivial, total_trivial(0)), b)),
+
+  -- a law is proved by what it is used for
+  own_fact: proof((f: Any, c: Any), f(c), total_from(f, c, total_trivial)),
+  own_fact_twice: proof((f: Any, c: Any), f(c), (total_from(f, c, total_trivial), total_from(f, c, fn(x, total_trivial(x))))),
+  circle: proof(b: Any, false, total_at(fn(x, false), circle_law, b)),
+  circle_law: proof(a: Any, false, circle(a)),
+  itself: proof(b: Any, false, total_at(fn(x, false), itself, b)),
+  itself_too: proof(b: Number, false, total_at(fn(x, false), fn(x, itself_too(0)), b)),
+  itself_hidden: proof(n: Natural, false, total_at(fn(x, false), fn(itself_hidden, itself_hidden(0)), n)),
+  not_less: proof(n: Natural, false, total_at(fn(x, false), fn(x, not_less(n)), n)),
+
+  -- a function that gives the wrong kind, or an error, or no value
+  wrong_kind: proof((f: Any, Any(f(1))), Number(f(1) + 1)),
+  wrong_kind_law: proof(b: Any, 0 = 1, total_at(fn(x, 1), total_trivial, b)),
+  error_law: proof(b: Any, 0 = 1, total_at(fn(x, error("no")), total_trivial, b)),
+  -- 1(f) is f(1), but not where f is a tuple: 1((op, x)) is op(1, x)
+  seed: proof((f: Any, Number(1(f))), Number(f(1))),
+  -- whether the step says anything hangs on f(1), which may be 1
+  error_in_step: proof((f: Any), if(Any(f(1)), Bool(f(1)), true), if(f(1), total_trivial(0), true)),
+  0)
