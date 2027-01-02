@@ -2,7 +2,7 @@
 
 ## Core v1 (December 2026)
 
-Main is now the small core of [CORE.md](CORE.md): `fn`, tuples and `defer`, the atoms of [AXIOMS.md](AXIOMS.md), and a kernel of about 450 lines that checks proofs by evaluating them on unknowns. The trusted OCaml is about 890 lines; before, all 19,500 lines were. The old implementation, with everything below, is on the branch `v0`.
+Main is now the small core of [CORE.md](CORE.md): `fn`, tuples and `defer`, the atoms of [AXIOMS.md](AXIOMS.md), and a kernel of about 455 lines that checks proofs by evaluating them on unknowns. The trusted OCaml is about 905 lines; before, all 19,500 lines were. The old implementation, with everything below, is on the branch `v0`.
 
 - [x] Evaluator, trusted operations, and the prelude in axm
 - [x] Derived Number, Char, Bool and maps (`lib/derived/`), compared with the fast forms in CI
@@ -11,11 +11,13 @@ Main is now the small core of [CORE.md](CORE.md): `fn`, tuples and `defer`, the 
 - [x] Kernel rule 6: induction on a whole measure ≥ 0 or a lexicographic tuple, and stop Theorems `R(f(x))`, so that proofs are total
 - [x] A library of natural numbers (`lib/nat.axm`): `mul`, powers `powk`, and inequalities, with their laws proved. Its stop Theorems use `NatQ`, which costs the kernel two cases for each call that is not opened, not three
 - [x] Exact Growth and its corollaries as in the Lean file, with the upper bound `2^L · iter · m^O ≤ n · (3m + 1)^O` and `iter · 2^L ≤ n · 4^O` (`examples/exact_growth.axm`). Not yet: when the upper bound is reached (`cor2_upper_eq_iff`)
+- [x] Kernel rule 3: products of unknowns, `1/x`, and every contradiction between linear inequalities, found by a search that is not trusted (`lib/farkas.ml`). A search for false claims runs in CI (`test/fuzz_kernel.ml`)
 - [ ] Rule 6 for lists and other data: induction on the `given` (a list can be infinite, since it is lazy)
-- [x] Structures (`lib/structures.axm`): `Semigroup`, `Monoid`, `Group`, `Abelian`, `Semiring`, `Ring`, `Field`, `Module`, `Action`, `Hom`, `Iso`, `Equivalence` and `Order` as laws of a tuple. Proved: numbers with `+`, `max` and `min`, the semiring of natural numbers, Bool as a field and pairs of it as a space over that field, and whole numbers modulo `n` with `+` for every `n > 0`
-- [ ] What structures still need from the kernel: a product of two unknown numbers (so that `Number` with `+` and `*` is a `Ring` and a `Field`), and calls of an unknown function with laws as given (theorems about every group at once)
+- [x] Structures (`lib/structures.axm`): `Semigroup`, `Monoid`, `Group`, `Abelian`, `Semiring`, `Ring`, `Field`, `Module`, `Action`, `Hom`, `Iso`, `Equivalence` and `Order` as laws of a tuple. Proved: numbers with `+` and `*` as a field, whole numbers as a ring, natural numbers as a semiring, `max` and `min`, the plane as a space over the numbers, Bool as a field and pairs of it as a space over that field, and whole numbers modulo `n` with `+` for every `n > 0`
+- [ ] What structures still need from the kernel: calls of an unknown function with laws as given (theorems about every group at once)
 - [x] Groups and quotients (`lib/group.axm`, `lib/quotient.axm`, `lib/finite.axm`), for one structure at a time: subgroups, cosets, normal subgroups, actions, orbits, counting, and quotients as a set with a relation. Proved: whole numbers modulo 12 as a group and a ring up to that relation, and its isomorphism to the remainders 0 .. 11; by looking at every member, the symmetries of a triangle and their quotient by the turns
-- [ ] What groups and quotients still need: theorems about every group, and a quotient of a group that is not known (calls of an unknown function, with laws as given); Lagrange and orbit-stabilizer for every finite group (that, and induction on lists); fractions as pairs of whole numbers, and `*` on whole numbers modulo `n` (a product of two unknowns)
+- [ ] What groups and quotients still need: theorems about every group, and a quotient of a group that is not known (calls of an unknown function, with laws as given); Lagrange and orbit-stabilizer for every finite group (that, and induction on lists); and, now that the kernel has products, fractions as pairs of whole numbers, and `*` on whole numbers modulo `n`
+- [ ] `lib/nat.axm` and `examples/exact_growth.axm` with `*` instead of `mul`, which needs fewer lemmas
 - [ ] Port the other libraries of `v0`, in this order: real numbers (`real`, `real_laws`, `real_inverse`, `real_sqrt`, `real_complete`), series and `exp`, `sin` and `cos`, π
 - [ ] The REPL
 - [ ] axm built in axm: the parser and the desugaring in axm, and proofs of the laws of the fast forms

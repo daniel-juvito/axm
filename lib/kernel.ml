@@ -1,7 +1,8 @@
 (* TRUSTED. The kernel: it checks a proof by evaluating its claim on unknowns.
 
-   The variables of a proof are unknowns. A number is a linear form over
-   unknowns, floor(...) of a form, and calls whose value stays unknown. When a
+   The variables of a proof are unknowns. A number is a sum of products of
+   unknowns, floor(...) of such a sum, and calls whose value stays unknown, each
+   times a fraction: a linear form, where a product counts as one unknown. When a
    question about them is not decided by what is known (the facts of this
    case), the kernel splits the case in two, adds the answer to the facts of
    each, and evaluates again from the start. A proof is accepted when every case
@@ -9,8 +10,9 @@
 
    1. open definitions: the evaluator itself (fn, let, at, defer);
    2. split cases on a Bool that is not decided, with the answer as a fact;
-   3. arithmetic of the ordered field of numbers, with floor(k + y) = k + floor(y)
-      for a whole number k, and a whole x is c*q + r with 0 <= r < c;
+   3. arithmetic of the ordered field of numbers: products, 1/x, and sums of
+      inequalities that are facts, each times a number >= 0; floor(k + y) =
+      k + floor(y) for a whole k, and a whole x is c*q + r with 0 <= r < c;
    4. rewrite with equations that are facts;
    5. use a Theorem that is already accepted as a fact;
    6. induction: a proof may use itself where its measure is smaller, and a
@@ -26,9 +28,8 @@
 open Eval
 
 type facts = {
-  subst : (string * lin) list;  (* an unknown is this form *)
+  subst : (string * (atom * lin)) list;  (* an unknown is this form *)
   ints : string list;  (* unknowns that are whole numbers *)
-  bounds : (string * (Q.t option * Q.t option)) list;
   ineqs : (lin * bool) list;  (* l < 0 when true, l <= 0 when false *)
   diseqs : lin list;  (* l <> 0 *)
   kinds : (string * string * bool) list;
@@ -39,19 +40,23 @@ type facts = {
 
 let names : (int * string) list ref = ref []  (* of functions, for messages *)
 
-let empty = { subst = []; ints = []; bounds = []; ineqs = []; diseqs = []; kinds = []; truths = []; nvars = 0; said = [] }
+let empty = { subst = []; ints = []; ineqs = []; diseqs = []; kinds = []; truths = []; nvars = 0; said = [] }
 let now = ref empty
 
 let is_int q = Z.equal (Q.den q) Z.one
-let int_atom f (k, a, q) = is_int q && (match a with AVar _ | ACall _ -> List.mem k f.ints | AFloor _ -> true)
+let rec int_atom f (k, a, q) =
+  is_int q && (match a with AVar _ | ACall _ -> List.mem k f.ints | AFloor _ -> true | AMul fs -> List.for_all (fun a -> int_atom f (atom_key a, a, Q.one)) fs)
 
 (* l with what is known put in: the unknowns that are forms, and floor(...). *)
 let rec norm f l =
   List.fold_left
     (fun acc (k, a, q) ->
       let v = match List.assoc_opt k f.subst, a with
-        | Some l', _ -> l'
+        | Some (_, l'), _ -> l'
         | None, AFloor l0 -> floor_of f (norm f l0)
+        | None, AMul fs ->
+          let p = List.fold_left (fun l a -> lin_mul l (norm f (of_atom a))) (const Q.one) fs in
+          if lin_key p = lin_key (of_atom a) then p else norm f p  (* a product may be known too *)
         | None, _ -> of_atom a in
       lin_add acc (scale q v))
     (const l.c) l.ts
@@ -63,75 +68,72 @@ and floor_of f l =
   if rest = [] then lin_add w (const (Q.of_bigint (Z.fdiv (Q.num l.c) (Q.den l.c))))
   else lin_add w (of_atom (AFloor { c = l.c; ts = rest }))
 
-(* The least and the most that an unknown can be, where it is known:
-   floor(l) lies between floor of the least and floor of the most of l. *)
-let rec bound f a =
-  match a with
-  | AVar _ | ACall _ -> List.assoc_opt (atom_key a) f.bounds |> Option.value ~default:(None, None)
-  | AFloor l ->
-    let fl q = Q.of_bigint (Z.fdiv (Q.num q) (Q.den q)) in
-    let lo, hi = range f l in
-    (Option.map fl lo, Option.map fl hi)
-
-(* The least and the most that l can be, where it is known. *)
-
-and range f l =
-  List.fold_left
-    (fun (lo, hi) (_, a, q) ->
-      let blo, bhi = bound f a in
-      let lo' = if Q.sign q > 0 then blo else bhi and hi' = if Q.sign q > 0 then bhi else blo in
-      ( Option.bind lo (fun x -> Option.map (fun y -> Q.add x (Q.mul q y)) lo'),
-        Option.bind hi (fun x -> Option.map (fun y -> Q.add x (Q.mul q y)) hi') ))
-    (Some l.c, Some l.c) l.ts
-
-let whole f l = is_int l.c && List.for_all (int_atom f) l.ts
 let same_lin a b = lin_key a = lin_key b
 let neg l = scale Q.minus_one l
-let gt0 = function Some x -> Q.sign x > 0 | None -> false
-let lt0 = function Some x -> Q.sign x < 0 | None -> false
 
-(* l - m, and the least and the most that it can be *)
-let offset f m l = range f (lin_sub l m)
+(* An inequality (l, strict): l < 0 when strict, and l <= 0 when not. When l is
+   s + c for a whole number s, then s < -c and s <= -c are the same as s <= n for
+   the greatest whole number n that fits. *)
+let tight f (l, strict) =
+  let d = List.fold_left (fun d (_, _, q) -> Z.lcm d (Q.den q)) Z.one l.ts and g = List.fold_left (fun g (_, _, q) -> Z.gcd g (Q.num q)) Z.zero l.ts in
+  let { c; ts } = if l.ts = [] then l else scale (Q.make d g) l in
+  if ts <> [] && List.for_all (int_atom f) ts then ({ c = Q.of_bigint (if strict then Z.succ (Z.fdiv (Q.num c) (Q.den c)) else Z.cdiv (Q.num c) (Q.den c)); ts }, false)
+  else (l, strict)
 
-(* An inequality fact m <= 0 (m < 0 when strict), with l = m + d for a d
-   whose bounds are known: then l <= 0, or l = d - m >= 0. *)
-let below_by f l = List.exists (fun (m, s) -> match snd (offset f (norm f m) l) with Some d -> Q.sign d < 0 || (s && Q.sign d = 0) | None -> false) f.ineqs
-let above_by f l = List.exists (fun (m, s) -> match fst (offset f (neg (norm f m)) l) with Some d -> Q.sign d > 0 || (s && Q.sign d = 0) | None -> false) f.ineqs
-let not_below f l = List.exists (fun (m, _) -> match fst (offset f (neg (norm f m)) l) with Some d -> Q.sign d >= 0 | None -> false) f.ineqs
+(* The inequalities that are known: the facts, and floor(y) <= y < floor(y) + 1
+   for each floor(y) in them or in [cs]. *)
+let inequalities f cs =
+  let rec floors seen ls =
+    List.fold_left (fun seen (_, a, _) -> match a with
+      | AFloor y when not (List.mem_assoc (atom_key a) seen) -> floors ((atom_key a, (of_atom a, y)) :: seen) [ y ]
+      | _ -> seen) seen (List.concat_map (fun l -> l.ts) ls) in
+  f.ineqs @ List.concat_map (fun (_, (a, y)) -> [ (lin_sub a y, false); (lin_sub (lin_sub y a) (const Q.one), true) ]) (floors [] (List.map fst (cs @ f.ineqs)))
 
-let decide f c =
+(* Some inequalities, each times a number >= 0, add up to 0 < 0 or to q <= 0 for
+   a number q > 0: they cannot all be true. Farkas finds the numbers, and this is
+   the check. *)
+let contradict cs =
+  match Farkas.weights cs with
+  | None -> false
+  | Some ks ->
+    let sum = List.fold_left2 (fun sum k (l, _) -> lin_add sum (scale k l)) (const Q.zero) ks cs in
+    List.for_all (fun k -> Q.sign k >= 0) ks && sum.ts = []
+    && (Q.sign sum.c > 0 || (Q.sign sum.c = 0 && List.exists2 (fun k (_, s) -> s && Q.sign k > 0) ks cs))
+
+(* [cs] cannot be true with the facts *)
+let refuted f cs =
+  let cs = List.map (tight f) cs in
+  contradict (cs @ inequalities f cs)
+
+let rec decide f c =
+  (* x y = 0 when x = 0 or y = 0, and the sign of x y is that of x times that of y *)
+  let monomial l zero =
+    match l with
+    | { c; ts = [ (_, AMul fs, q) ] } when Q.sign c = 0 ->
+      let ask c = match decide f c with Some b -> b | None -> raise (Undecided c) in
+      if List.exists (fun a -> ask (Eq (of_atom a))) fs then Some zero
+      else Some (not zero && List.fold_left (fun neg a -> ask (Lt (of_atom a)) <> neg) (Q.sign q < 0) fs)
+    | _ -> None in
   match c with
   | Lt l ->
     let l = norm f l in
-    let lo, hi = range f l in
     if l.ts = [] then Some (Q.sign l.c < 0)
-    else if lt0 hi || (whole f l && (match hi with Some h -> Q.leq h Q.minus_one | None -> false)) then Some true
-    else if (match lo with Some x -> Q.sign x >= 0 | None -> false) then Some false
-    else if List.exists (fun (m, s) -> same_lin (norm f m) l && (s || List.exists (fun d -> let d = norm f d in same_lin d l || same_lin d (neg l)) f.diseqs)) f.ineqs then Some true
-    else if List.exists (fun (m, _) -> same_lin (norm f m) (neg l)) f.ineqs then Some false
-    else if below_by f l then Some true
-    else if not_below f l then Some false
-    else None
+    else if refuted f [ (neg l, false) ] then Some true
+    else if refuted f [ (l, true) ] then Some false
+    else monomial l false
   | Eq l ->
     let l = norm f l in
-    let lo, hi = range f l in
     if l.ts = [] then Some (Q.sign l.c = 0)
-    else if gt0 lo || lt0 hi then Some false
-    else if
-      whole f { l with c = Q.zero }
-      && (let g = List.fold_left (fun g (_, _, q) -> Z.gcd g (Q.num q)) Z.zero l.ts in
-          not (is_int l.c && Z.equal (Z.rem (Q.num l.c) g) Z.zero))
-    then Some false
-    else if List.exists (fun d -> let d = norm f d in same_lin d l || same_lin d (neg l)) f.diseqs then Some false
-    else if List.exists (fun (m, s) -> s && (let m = norm f m in same_lin m l || same_lin m (neg l))) f.ineqs then Some false
-    else if below_by f l || above_by f l then Some false
-    else None
+    else if List.exists (fun d -> same_lin d l || same_lin d (neg l)) f.diseqs then Some false
+    else if refuted f [ (l, false); (neg l, false) ] then Some false
+    else if refuted f [ (l, true) ] && refuted f [ (neg l, true) ] then raise (Holds c)
+    else monomial l true
   | Kind (k, a) -> (
     let key = atom_key a in
     match a with
-    | AFloor _ -> Some (k = "Number")
+    | AFloor _ | AMul _ -> Some (k = "Number")
     | _ when List.mem_assoc key f.subst -> Some (k = "Number")
-    | (AVar _ | ACall _) when List.mem key f.ints || List.mem_assoc key f.bounds -> Some (k = "Number")
+    | (AVar _ | ACall _) when List.mem key f.ints || List.exists (fun (l, _) -> match l.ts with [ (x, _, _) ] -> x = key | _ -> false) f.ineqs -> Some (k = "Number")
     | _ ->
       if List.exists (fun (x, k', b) -> x = key && k' = k && b) f.kinds then Some true
       else if List.exists (fun (x, k', b) -> x = key && ((k' = k && not b) || (k' <> k && b))) f.kinds then Some false
@@ -140,46 +142,54 @@ let decide f c =
 
 (* ---- adding a fact; None when it contradicts the others ---- *)
 
-let ok f = match f.bounds |> List.find_opt (fun (_, (lo, hi)) -> match lo, hi with Some a, Some b -> Q.gt a b | _ -> false) with
-  | Some _ -> None
-  | None -> Some f
+(* The facts are kept with what is known put in. *)
+let tidy f = { f with ineqs = List.map (fun (l, s) -> tight f (norm f l, s)) f.ineqs; diseqs = List.map (norm f) f.diseqs }
 
-let set_bound f x lo hi =
-  let olo, ohi = Option.value (List.assoc_opt x f.bounds) ~default:(None, None) in
-  let pick better a b = match a, b with Some a, Some b -> Some (if better a b then a else b) | Some a, None | None, Some a -> Some a | None, None -> None in
-  let lo = pick Q.gt lo olo and hi = pick Q.lt hi ohi in
-  let r q up = if List.mem x f.ints then Some (Q.of_bigint ((if up then Z.cdiv else Z.fdiv) (Q.num q) (Q.den q))) else Some q in
-  let lo = Option.bind lo (fun q -> r q true) and hi = Option.bind hi (fun q -> r q false) in
-  ok { f with bounds = (x, (lo, hi)) :: List.remove_assoc x f.bounds }
+(* None when no value is in this case. What is not 0, and not below 0, is above. *)
+let rec settle f =
+  if refuted f [] then None
+  else
+    let side d = if refuted f [ (d, true) ] then Some (d, neg d) else if refuted f [ (neg d, true) ] then Some (d, d) else None in
+    match List.find_map side f.diseqs with
+    | None -> Some f
+    | Some (d, l) -> settle { f with diseqs = List.filter (( != ) d) f.diseqs; ineqs = tight f (l, true) :: f.ineqs }
 
-(* l <= 0, or l < 0 when strict *)
-let rec add_ineq f l strict =
-  let l = norm f l in
-  let l, strict = if strict && whole f l then (lin_add l (const Q.one), false) else (l, strict) in
-  match l.ts with
-  | [] -> if (if strict then Q.sign l.c < 0 else Q.sign l.c <= 0) then Some f else None
-  | [ (x, (AVar _ | ACall _), q) ] ->
-    let v = Q.div (Q.neg l.c) q in
-    let f = { f with ineqs = (if strict then [ (l, true) ] else []) @ f.ineqs } in
-    if Q.sign q > 0 then set_bound f x None (Some v) else set_bound f x (Some v) None
-  | _ -> Some { f with ineqs = (l, strict) :: f.ineqs }
-
-(* an unknown is this form now: its bounds become inequalities *)
-and solve f a e =
-  let key = atom_key a in
-  let f = { f with subst = (key, e) :: f.subst } in
-  let f = { f with subst = List.map (fun (k, l) -> (k, norm f l)) f.subst } in
-  let lo, hi = Option.value (List.assoc_opt key f.bounds) ~default:(None, None) in
-  let f = { f with bounds = List.remove_assoc key f.bounds } in
-  let f = match lo with Some q -> add_ineq f (lin_sub (const q) e) false | None -> Some f in
-  Option.bind f (fun f -> match hi with Some q -> add_ineq f (lin_sub e (const q)) false | None -> Some f)
-
+(* The greatest is taken. A product last, and then the longest one, so that the
+   parts of a product that is written stay as they are. *)
 let rank f (k, a, q) =
   match a with
-  | ACall _ -> 4
-  | AFloor _ -> 3
-  | AVar _ when not (List.mem k f.ints) -> 2
-  | AVar _ -> if Q.equal (Q.abs q) Q.one then 1 else 0
+  | ACall _ -> 104
+  | AFloor _ -> 103
+  | AVar _ when not (List.mem k f.ints) -> 102
+  | AVar _ -> if Q.equal (Q.abs q) Q.one then 101 else 100
+  | AMul fs -> List.length fs
+
+(* the unknown k is inside an unknown of l, and is not that unknown itself *)
+let rec inside k l =
+  List.exists (fun (_, a, _) -> match a with
+    | AMul fs -> List.exists (fun a -> atom_key a = k || inside k (of_atom a)) fs
+    | AFloor l -> List.exists (fun (k', _, _) -> k' = k) l.ts || inside k l
+    | AVar _ | ACall _ -> false) l.ts
+
+(* l = 0: one of its unknowns is a form of the others. An unknown that is also
+   inside another one is not taken, because it would be a form of itself. *)
+let rec equate f l =
+  let l = norm f l in
+  let rank ((k, _, _) as t) = if inside k l then -1 else rank f t in
+  match l.ts with
+  | [] -> if Q.sign l.c = 0 then Some f else None
+  | t :: ts ->
+    let _, a, q = List.fold_left (fun b t -> if rank t > rank b then t else b) t ts in
+    solve f a (scale (Q.neg (Q.inv q)) (lin_sub l (scale q (of_atom a))))
+
+(* The unknown a is the form e now. The equations of unknowns that it is inside
+   of are given again. *)
+and solve f a e =
+  let key = atom_key a in
+  let again, subst = List.partition (fun (_, (m, e)) -> inside key (of_atom m) || inside key e) f.subst in
+  let f = { f with subst = (key, (a, e)) :: subst } in
+  let f = tidy { f with subst = List.map (fun (k, (a, l)) -> (k, (a, norm f l))) f.subst } in
+  List.fold_left (fun f (_, (m, e)) -> Option.bind f (fun f -> equate f (lin_sub (of_atom m) e))) (Some f) again
 
 (* For messages: 3q1 + 2, floor(...), and f(x) for a call that stays unknown. *)
 let rec show_lin l =
@@ -187,6 +197,8 @@ let rec show_lin l =
   let atom = function
     | AVar x -> name x
     | AFloor l -> "floor(" ^ show_lin l ^ ")"
+    | AMul fs -> String.concat "·" (List.map (fun a -> show_lin (of_atom a)) fs)
+    | ACall (0, v, _) -> "1/(" ^ show_arg v ^ ")"
     | ACall (id, v, _) -> Option.value (List.assoc_opt id !names) ~default:"f" ^ "(" ^ show_arg v ^ ")" in
   let term (_, a, q) = (if Q.equal q Q.one then "" else if Q.equal q Q.minus_one then "-" else Q.to_string q) ^ atom a in
   match List.map term l.ts @ (if Q.sign l.c = 0 && l.ts <> [] then [] else [ Q.to_string l.c ]) with
@@ -210,33 +222,17 @@ let show_cond c b =
 let assume f c b =
   let f = { f with said = show_cond c b :: f.said } in
   match c, b with
-  | Lt l, true -> add_ineq f l true
-  | Lt l, false -> add_ineq f (neg l) false
+  | Lt l, _ -> Some { f with ineqs = tight f (norm f (if b then l else neg l), b) :: f.ineqs }
   | Eq l, true -> (
     let l = norm f l in
     match l.ts with
-    | [] -> if Q.sign l.c = 0 then Some f else None
     (* floor(x) = x: x is a whole number *)
     | [ (_, AFloor { c; ts = [ (x, (AVar _ | ACall _), q1) ] }, q); (x', (AVar _ | ACall _), q') ]
     | [ (x', (AVar _ | ACall _), q'); (_, AFloor { c; ts = [ (x, (AVar _ | ACall _), q1) ] }, q) ]
       when x = x' && Q.sign c = 0 && Q.equal q1 Q.one && Q.equal (Q.add q q') Q.zero && Q.sign l.c = 0 ->
-      ok { f with ints = x :: f.ints }
-    | ts ->
-      let best = List.fold_left (fun b t -> if rank f t > rank f b then t else b) (List.hd ts) ts in
-      let _, a, q = best in
-      solve f a (scale (Q.neg (Q.inv q)) (lin_sub l (scale q (of_atom a)))))
-  | Eq l, false -> (
-    let l = norm f l in
-    let f = { f with diseqs = l :: f.diseqs } in
-    match l.ts with
-    | [] -> if Q.sign l.c <> 0 then Some f else None
-    | [ (x, (AVar _ | ACall _), q) ] when List.mem x f.ints -> (
-      let v = Q.div (Q.neg l.c) q in
-      match List.assoc_opt x f.bounds with
-      | Some (Some lo, hi) when Q.equal lo v -> set_bound f x (Some (Q.add lo Q.one)) hi
-      | Some (lo, Some hi) when Q.equal hi v -> set_bound f x lo (Some (Q.sub hi Q.one))
-      | _ -> Some f)
-    | _ -> Some f)
+      Some (tidy { f with ints = x :: f.ints })
+    | _ -> equate f l)
+  | Eq l, false -> Some { f with diseqs = norm f l :: f.diseqs }
   | Kind (k, a), b ->
     let key = atom_key a in
     if List.exists (fun (x, k', b') -> x = key && ((k' = k && b' <> b) || (k' <> k && b && b'))) f.kinds then None
@@ -247,7 +243,7 @@ let assume f c b =
    unknowns and some ki = +-1, the cases are k1 x1 + ... = c q + r, r < c. *)
 let floor_split f l =
   let ts = List.filter (fun t -> not (int_atom f t)) l.ts in
-  if ts = [] || not (List.for_all (fun (k, a, _) -> match a with AVar _ | ACall _ -> List.mem k f.ints | AFloor _ -> false) ts) then None
+  if ts = [] || not (List.for_all (fun (k, a, _) -> match a with AVar _ | ACall _ -> List.mem k f.ints | _ -> false) ts) then None
   else
     let c = List.fold_left (fun c (_, _, q) -> Z.lcm c (Q.den q)) Z.one ts in
     let ks = List.map (fun (k, a, q) -> (k, a, Q.mul q (Q.of_bigint c))) ts in
@@ -364,7 +360,7 @@ let install () =
     | _ -> number r);
   hooks.resolve <- (fun a ->
     match List.assoc_opt (atom_key a) !now.subst with
-    | Some l -> number l
+    | Some (_, l) -> number l
     | None -> Sym (Neu a));
   hooks.call <- (fun id a -> if id = !self_id then ask (fun () -> descends a));
   hooks.unopened <- unopened;
@@ -378,25 +374,26 @@ let uninstall () =
 
 (* ---- proving ---- *)
 
-let max_cases = 20000
+let max_cases = ref 20000
 let cases = ref 0
 
 (* Every case of [goal] gives true. Error has the case that did not. *)
 let rec all_cases f depth goal =
   incr cases;
-  if !cases > max_cases || depth > 60 then Error ("too many cases", f)
+  if !cases > !max_cases || depth > 60 then Error ("too many cases", f)
   else begin
     now := f;
     fuel := 1_000_000;
     stack := []; Eval.depth := 0;
     stopping := []; reading := [];
     here := [];
-    let branch fs = List.fold_left (fun r f' -> match r, f' with Error _, _ -> r | Ok (), None -> r | Ok (), Some f' -> all_cases f' (depth + 1) goal) (Ok ()) fs in
+    let branch fs = List.fold_left (fun r f' -> match r, Option.bind f' settle with Error _, _ -> r | Ok (), None -> r | Ok (), Some f' -> all_cases f' (depth + 1) goal) (Ok ()) fs in
     let leaf () = partial := List.filter (fun m -> not (List.mem m !partial)) !here @ !partial; Ok () in
-    let rec answer = function
+        let rec answer = function
       | Ask e -> answer e
       | Impossible -> Ok ()
       | Excluded a -> note (show_lin (of_atom a) ^ " is not known to stop"); leaf ()
+      | Holds c -> branch [ assume f c true ]
       | Undecided c -> branch [ assume f c true; assume f c false ]
       | Split l -> (match floor_split f l with Some fs -> branch fs | None -> Error ("cannot split floor", f))
       | Stuck m -> Error ("cannot decide " ^ m, f)
@@ -406,7 +403,7 @@ let rec all_cases f depth goal =
     in
     match force (goal ()) with
     | Bool true -> leaf ()
-    | v -> Error ("it is " ^ key v, f)
+    | v -> Error ("it gives " ^ key v, f)
     | exception e -> answer e
   end
 

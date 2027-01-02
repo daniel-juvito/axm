@@ -22,7 +22,7 @@ An exact fraction, a rational number (zarith).
 | `num_floor(x)` | `floor` |
 | `Number(x)` | `Number` |
 
-The kernel uses the laws of an ordered field for these, and that `floor(x)` is a whole number with `floor(x) ≤ x < floor(x) + 1`. From the last one: `floor(k + y) = k + floor(y)` for a whole number `k`, and every whole number `x` is `c q + r` for one whole `q` and one `r` with `0 ≤ r < c`.
+The kernel uses the laws of an ordered field for these (sums, products, `x * inv(x) = 1` where `x ≠ 0`, and the order), and that `floor(x)` is a whole number with `floor(x) ≤ x < floor(x) + 1`. From the last one: `floor(k + y) = k + floor(y)` for a whole number `k`, and every whole number `x` is `c q + r` for one whole `q` and one `r` with `0 ≤ r < c`.
 
 Derived, so not trusted: `x - y = x + neg(y)`, `x / y = x * inv(y)`, `div(x, y) = sign(y) * floor(x / abs(y))` (Euclidean), `mod(x, y) = x - (y * div(x, y))`, so `divmod(-7, 2) = (-4, 1)`, and `Integer(x) = and(Number(x), floor(x) = x)`.
 

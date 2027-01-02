@@ -76,11 +76,15 @@ The trusted operations of [AXIOMS.md](AXIOMS.md) come with it: arithmetic on num
 
 ## 4. The kernel
 
-`axm check [--strict] FILE` evaluates the file and gives every `proof` and `claim` in it to the kernel ([`lib/kernel.ml`](lib/kernel.ml)). The kernel evaluates the claim with the variables as unknowns, with the evaluator of section 2 and nothing else. A number is then a linear form over unknowns. When a question is not decided by what is known, the kernel splits the case in two, adds the answer to each as a fact, and evaluates again. The proof is accepted when every case gives `true`. These are its seven rules:
+`axm check [--strict] FILE` evaluates the file and gives every `proof` and `claim` in it to the kernel ([`lib/kernel.ml`](lib/kernel.ml)). The kernel evaluates the claim with the variables as unknowns, with the evaluator of section 2 and nothing else. A number is then a sum of products of unknowns, each times a fraction. When a question is not decided by what is known, the kernel splits the case in two, adds the answer to each as a fact, and evaluates again. The proof is accepted when every case gives `true`. These are its seven rules:
 
 1. **Open definitions**: names, `fn` applied to an argument, `at` and patterns, `defer`. This is the evaluator itself.
 2. **Split cases** on a Bool that is not decided; in each case the answer is a fact.
-3. **Arithmetic** of the ordered field of numbers, with `floor(k + y) = k + floor(y)` for a whole number `k`, `floor(y)` between the floors of the least and the most that `y` can be, and a whole number `x` is `c q + r` with `0 ≤ r < c` (so `mod(n, 8) = 5` becomes `n = 8 q + 5`). A number is the same value however it was computed, so `f(b)` and `f((b - 1) + 1)` are one call. An inequality that is a fact is used with a rest whose bounds are known: from `a < b` and `d ≥ 0`, `a < b + d`.
+3. **Arithmetic** of the ordered field of numbers, with `floor(k + y) = k + floor(y)` for a whole number `k`, `floor(y) ≤ y < floor(y) + 1`, and a whole number `x` is `c q + r` with `0 ≤ r < c` (so `mod(n, 8) = 5` becomes `n = 8 q + 5`). A number is the same value however it was computed, so `f(b)` and `f((b - 1) + 1)` are one call.
+   - **Products.** A product of sums is a sum of products of unknowns, so the laws of a commutative ring hold by writing both sides out. Where a question is about one product, the kernel asks about its factors: it is 0 when one of them is, and its sign is that of its factors together.
+   - **`1/x`**, where `x ≠ 0`, is an unknown `y` with `x y = 1`.
+   - **Inequalities.** From inequalities that are facts, each times a number ≥ 0, the sum is one too. So `a ≤ b`, `b < c` and `c ≤ a` cannot all be true, and `a ≤ b` and `b ≤ a` give `a = b`. Every contradiction between such facts about fractions is found in this way (the lemma of Farkas). [`lib/farkas.ml`](lib/farkas.ml) searches for the numbers and is not trusted: the kernel adds the inequalities up itself. For a whole number `s`, `s < 5/2` is `s ≤ 2`.
+   - **Not known to the kernel:** that `a² = 2` has no fraction, and what follows from a product of two inequalities. A step that is a Theorem gives it those, such as `times_pos` of `lib/structures.axm`.
 4. **Rewrite** with an equation that is a fact.
 5. **Use a Theorem** in the steps as a fact, when the kernel has accepted it.
 6. **Induction, and calls that stop.** A proof may use itself in its steps, as `T(e)` or `if(c, T(e), true)`, where its **measure** at `e` is below its measure at its variables. A call that is not opened (below) stops when a **stop Theorem** says so, and then nothing else is needed.
@@ -97,16 +101,19 @@ A step that is not a Theorem is proved first, under the same conditions, and is 
 
 **A call inside a call of the same function** whose way the facts do not decide is not opened: its value stays unknown, as in `v2(3 q + 2)`. That is how the kernel stops opening a recursive definition forever.
 
+**`NOT proved`** names the case where the claim gives `false`, or stops. It is no counterexample: the kernel may not know that a case has no values, such as `a² = 2`.
+
 **What a proof says.** Every case that the kernel accepts is an evaluation that ends, for every value in the case, except at the calls that it does not open. So a proof is **total** when every such call stops by rule 6: for every value of the variables where `given` is true, the claim gives `true`. `axm check` then says `proved`. When some call is not known to stop, the proof is **partial**: it says only that where the claim gives a value, that value is `true`, and the kernel may have taken such a call to be a number. `axm check` says `partial` and names the call; with `--strict`, a partial proof fails. Calls nested more than 10,000 deep are an error in the kernel, so a call that does not stop on a known value is found and rejected, not taken as unknown.
 
 ## 5. What is trusted
 
 | Part | File | Trusted | Lines |
 |---|---|---|---|
-| the evaluator and the trusted operations | `lib/eval.ml` | yes | ±435 |
-| the kernel | `lib/kernel.ml` | yes | ±450 |
+| the evaluator and the trusted operations | `lib/eval.ml` | yes | ±450 |
+| the kernel | `lib/kernel.ml` | yes | ±455 |
+| the search for sums of inequalities | `lib/farkas.ml` | no: the kernel adds them up itself | ±105 |
 | lexer, parser, desugaring | `lib/lexer.ml`, `lib/parser.ml`, `lib/desugar.ml` | no: the kernel reads the core terms, not the text | ±500 |
 | loader, host of effects, showing values, `axm check` | `lib/run.ml`, `lib/check.ml`, `bin/main.ml` | no, but `lib/check.ml` decides the order in which Theorems use each other (no circles), and that is trusted | ±260 |
 | the prelude, the derived definitions | `lib/prelude.axm`, `lib/derived/` | no: axm, opened by the kernel | - |
 
-Besides these, AXIOMS.md, zarith and the OCaml compiler are trusted. The kernel cannot check itself; what can be done is to keep this list short and easy to read. When axm is built in axm, the parser and the desugaring can move into axm, and the laws of the fast forms can be proved; the kernel will still be run by something that is trusted.
+Besides these, AXIOMS.md, zarith and the OCaml compiler are trusted. The kernel cannot check itself; what can be done is to keep this list short and easy to read, and to look for mistakes: `test/fuzz_kernel.ml` gives the kernel random facts and claims, and tries what it accepts on values. When axm is built in axm, the parser and the desugaring can move into axm, and the laws of the fast forms can be proved; the kernel will still be run by something that is trusted.
