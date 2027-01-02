@@ -44,5 +44,9 @@ It is longer than the first kernel, because it does more with inequalities. It i
 
 ## Known differences
 
-- `atom_eq(n, 1)` for an `n` of unknown kind. It is an error when `n` is a tuple, a map or a function. The first kernel takes it to be `false`, so it proves `proof((n: Any, Tuple(n)), not(atom_eq(n, 1)))`, which is an error when it runs. `test/refuted.axm` has four such proofs.
+- Nine Theorems of `lib/real.axm`, from `shrink` to `sqrt_of_square`, are not proved by the second kernel yet.
 - The second kernel proves some claims that the first one cannot decide, as in `test/proved.axm`, and the other way round.
+
+## What it found
+
+`atom_eq(n, 1)` for an `n` of unknown kind is an error when `n` is a tuple, a map or a function. The first kernel took it to be `false`, so it proved `proof((n: Any, Tuple(n)), not(atom_eq(n, 1)))`, until #172. `test/refuted.axm` has four such proofs.

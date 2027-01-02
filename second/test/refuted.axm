@@ -1,6 +1,6 @@
 -- No proof here may be accepted. Each claim is an error or false for some value
 -- of the variables: an unknown value may be a tuple or a Bool, and atom_eq of a
--- tuple is an error (AXIOMS.md). The kernel in OCaml accepts the first four.
+-- tuple is an error (AXIOMS.md). The kernel in OCaml accepted the first four until #172.
 let(
   Any: fn(y, true),
   tuple_left: proof(n: Any, Bool(atom_eq(n, 1))),
