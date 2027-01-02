@@ -4,5 +4,6 @@
  (deps
   (glob_files *.axm)
   (glob_files kernel/*.axm)
+  (glob_files ../lib/*.axm)
   (glob_files ../lib/derived/*.axm)
   (glob_files ../examples/*.axm)))

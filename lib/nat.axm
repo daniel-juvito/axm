@@ -1,0 +1,102 @@
+-- Natural numbers: multiplication, powers and inequalities, with their laws proved by the kernel.
+-- axm check --strict lib/nat.axm
+--
+-- The kernel has the arithmetic of linear forms only (CORE.md, rule 3): it
+-- cannot multiply two unknowns. So multiplication is mul, a function of axm,
+-- and its laws are proved here by induction (rule 6).
+--
+-- NatQ is Natural for numbers, written so that the kernel learns it with two
+-- questions instead of three: x >= 0 first, and then that x is whole. It is
+-- for the stop Theorems R(f(x)) below, where every call that is not opened
+-- asks R once; on a value that is not a number it is an error, so it is no
+-- type for the variables of a proof.
+let(
+  NatQ: fn(x, if(num_less(x, 0), false, atom_eq(num_floor(x), x))),
+
+  -- ---- multiplication of naturals, by recursion on the second factor ----
+  mul: fn((a, b), if(b = 0, 0, a + mul(a, b - 1))),
+  -- a first step that splits c into 0, 1 and at least 2, so that c - 2 is known to be natural
+  cases3: proof(c: Natural, or(c = 0, c = 1, c > 1)),
+  mul_stops: proof((a: Natural, b: Natural), NatQ(mul(a, b)), (), b),
+  mul_zero_l: proof(b: Natural, mul(0, b) = 0, if(b ≠ 0, mul_zero_l(b - 1), true)),
+  mul_succ_l: proof((a: Natural, b: Natural), mul(a + 1, b) = (mul(a, b) + b),
+                if(b ≠ 0, mul_succ_l(a, b - 1), true), b),
+  mul_comm: proof((a: Natural, b: Natural), mul(a, b) = mul(b, a),
+                (mul_zero_l(a), if(b ≠ 0, mul_comm(a, b - 1), true), if(b ≠ 0, mul_succ_l(b - 1, a), true)), b),
+  mul_add_r: proof((a: Natural, b: Natural, c: Natural), mul(a, b + c) = (mul(a, b) + mul(a, c)),
+                (cases3(c), if(c ≠ 0, mul_add_r(a, b, c - 1), true)), c),
+  mul_add_l: proof((a: Natural, b: Natural, c: Natural), mul(a + b, c) = (mul(a, c) + mul(b, c)),
+                (cases3(c), if(c ≠ 0, mul_add_l(a, b, c - 1), true)), c),
+  mul_assoc: proof((a: Natural, b: Natural, c: Natural), mul(mul(a, b), c) = mul(a, mul(b, c)),
+                (cases3(c), if(c ≠ 0, mul_assoc(a, b, c - 1), true), if(c ≠ 0, mul_add_r(a, b, mul(b, c - 1)), true)), c),
+  mul_two_r: proof((a: Natural, b: Natural), mul(a, 2 * b) = (2 * mul(a, b)), mul_add_r(a, b, b)),
+  mul_two_l: proof((a: Natural, b: Natural), mul(2 * a, b) = (2 * mul(a, b)), mul_add_l(a, a, b)),
+  mul_three_l: proof((a: Natural, b: Natural), mul(3 * a, b) = (3 * mul(a, b)), (mul_add_l(2 * a, a, b), mul_two_l(a, b))),
+  mul_three_r: proof((a: Natural, b: Natural), mul(a, 3 * b) = (3 * mul(a, b)), (mul_add_r(a, 2 * b, b), mul_two_r(a, b))),
+  mul_one_r: proof(a: Natural, mul(a, 1) = a),
+  mul_one_l: proof(a: Natural, mul(1, a) = a, (mul_comm(1, a))),
+  -- a·(b·c) = b·(a·c)
+  mul_lcomm: proof((a: Natural, b: Natural, c: Natural), mul(a, mul(b, c)) = mul(b, mul(a, c)),
+                (mul_assoc(a, b, c), mul_comm(a, b), mul_assoc(b, a, c))),
+  -- (a·v)·(u·w) = (a·u)·(v·w)
+  rearr: proof((a: Natural, v: Natural, u: Natural, w: Natural),
+    mul(mul(a, v), mul(u, w)) = mul(mul(a, u), mul(v, w)),
+    (mul_stops(a, v), mul_stops(u, w), mul_stops(a, u), mul_stops(v, w),
+     mul_assoc(a, v, mul(u, w)), mul_lcomm(v, u, w), mul_assoc(a, u, mul(v, w)))),
+  mul_pos: proof((a: Natural, b: Natural, a > 0, b > 0), mul(a, b) > 0),
+  -- equal factors give equal products
+  cong: proof((c: Natural, x: Natural, y: Natural, x = y), mul(c, x) = mul(c, y)),
+  cong_l: proof((u: Natural, x: Natural, y: Natural, x = y), mul(x, u) = mul(y, u)),
+
+  -- ---- inequalities ----
+  -- The kernel compares a form with one inequality fact at a time, so a chain
+  -- a ≤ b ≤ c is not decided by itself: le_trans does it with the gaps as numbers.
+  gaps: proof((d: Number, e: Number, not(d < 0), not(e < 0)), not((d + e) < 0)),
+  le_trans: proof((a: Number, b: Number, c: Number, not(b < a), not(c < b)), not(c < a), gaps(b - a, c - b)),
+  gaps_lt: proof((d: Number, e: Number, d > 0, not(e < 0)), (d + e) > 0),
+  lt_trans: proof((a: Number, b: Number, c: Number, a < b, not(c < b)), a < c, gaps_lt(b - a, c - b)),
+  -- monotone in both factors: p ≤ q and v ≤ z give p·v ≤ q·z
+  mono2: proof((p: Natural, r: Natural, d: Natural, e: Natural),
+    not(mul(p + d, r + e) < mul(p, r)),
+    (cases3(e), mul_add_r(p + d, r, e), mul_add_l(p, d, r), mul_stops(d, r), mul_stops(p + d, e))),
+  mono_le: proof((p: Natural, q: Natural, v: Natural, z: Natural, not(q < p), not(z < v)),
+    not(mul(q, z) < mul(p, v)), mono2(p, v, q - p, z - v)),
+  mul_lt: proof((a: Natural, b: Natural, c: Natural, c > 0, b < a), mul(b, c) < mul(a, c),
+    (mul_add_l(b, a - b, c), mul_pos(a - b, c))),
+  -- cancelling a factor c > 0
+  cancel: proof((a: Natural, b: Natural, c: Natural, c > 0, not(mul(b, c) < mul(a, c))), not(b < a),
+    if(b < a, mul_lt(a, b, c), true)),
+  cancel_eq: proof((a: Natural, b: Natural, c: Natural, c > 0, mul(a, c) = mul(b, c)), a = b,
+    (if(b < a, mul_lt(a, b, c), true), if(a < b, mul_lt(b, a, c), true))),
+  -- the equal case of mono_le, with p, v > 0: p·v = q·z only when p = q and v = z
+  mono2_lt: proof((p: Natural, r: Natural, d: Natural, e: Natural, p > 0, r > 0, d > 0),
+    mul(p, r) < mul(p + d, r + e),
+    (mul_add_r(p + d, r, e), mul_add_l(p, d, r), mul_stops(d, r), mul_stops(p + d, e), mul_pos(d, r))),
+  mono_eq: proof((p: Natural, q: Natural, v: Natural, z: Natural, p > 0, v > 0, not(q < p), not(z < v)),
+    (mul(q, z) = mul(p, v)) = and(q = p, z = v),
+    (if(q ≠ p, mono2_lt(p, v, q - p, z - v), true), if(z ≠ v, mono2_lt(v, p, z - v, q - p), true),
+     mul_comm(p, v), mul_comm(q, z))),
+
+  -- ---- powers: b^k by recursion on k ----
+  powk: fn((b, k), if(k = 0, 1, mul(b, powk(b, k - 1)))),
+  powk_stops: proof((b: Natural, k: Natural), NatQ(powk(b, k)), (), k),
+  powk_pos: proof((b: Natural, k: Natural, b > 0), powk(b, k) > 0,
+    (if(k ≠ 0, powk_pos(b, k - 1), true), if(k ≠ 0, mul_pos(b, powk(b, k - 1)), true)), k),
+  powk_one: proof(k: Natural, powk(1, k) = 1, (if(k ≠ 0, powk_one(k - 1), true), mul_one_l(1))),
+  -- b·(y·z) = (b·y)·z, for the step of powk_add
+  pa_step: proof((b: Natural, x: Natural, y: Natural, z: Natural, x = mul(y, z)), mul(b, x) = mul(mul(b, y), z),
+    (cong(b, x, mul(y, z)), mul_assoc(b, y, z))),
+  -- b^(j + k) = b^j · b^k
+  powk_add: proof((b: Natural, j: Natural, k: Natural, b > 0), powk(b, j + k) = mul(powk(b, j), powk(b, k)),
+    (mul_one_l(powk(b, k)), powk_pos(b, k),
+     if(j ≠ 0, powk_add(b, j - 1, k), true), if(j ≠ 0, powk_pos(b, j - 1), true),
+     if(j ≠ 0, pa_step(b, powk(b, (j - 1) + k), powk(b, j - 1), powk(b, k)), true)), j),
+  -- b ≤ c gives b^k ≤ c^k
+  powk_mono: proof((b: Natural, c: Natural, k: Natural, b > 0, not(c < b)), not(powk(c, k) < powk(b, k)),
+    (if(k ≠ 0, powk_mono(b, c, k - 1), true), if(k ≠ 0, powk_pos(b, k - 1), true), if(k ≠ 0, powk_pos(c, k - 1), true),
+     if(k ≠ 0, mono_le(b, c, powk(b, k - 1), powk(c, k - 1)), true)), k),
+
+  export(NatQ, mul, cases3, mul_stops, mul_zero_l, mul_succ_l, mul_comm, mul_add_r, mul_add_l, mul_assoc,
+         mul_two_r, mul_two_l, mul_three_l, mul_three_r, mul_one_r, mul_one_l, mul_lcomm, rearr, mul_pos,
+         cong, cong_l, gaps, gaps_lt, le_trans, lt_trans, mono2, mono_le, mul_lt, cancel, cancel_eq, mono2_lt, mono_eq,
+         powk, powk_stops, powk_pos, powk_one, pa_step, powk_add, powk_mono))

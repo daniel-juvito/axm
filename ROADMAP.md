@@ -9,6 +9,8 @@ Main is now the small core of [CORE.md](CORE.md): `fn`, tuples and `defer`, the 
 - [x] Kernel rules 1 to 7 (CORE.md section 4)
 - [x] Laws about the 2-adic valuation, checked by the kernel (`examples/valuation.axm`)
 - [x] Kernel rule 6: induction on a whole measure ≥ 0 or a lexicographic tuple, and stop Theorems `R(f(x))`, so that proofs are total
+- [x] A library of natural numbers (`lib/nat.axm`): `mul`, powers `powk`, and inequalities, with their laws proved. Its stop Theorems use `NatQ`, which costs the kernel two cases for each call that is not opened, not three
+- [x] Exact Growth and its corollaries as in the Lean file, with the upper bound `2^L · iter · m^O ≤ n · (3m + 1)^O` and `iter · 2^L ≤ n · 4^O` (`examples/exact_growth.axm`). Not yet: when the upper bound is reached (`cor2_upper_eq_iff`)
 - [ ] Rule 6 for lists and other data: induction on the `given` (a list can be infinite, since it is lazy)
 - [ ] Port the libraries of `v0` (structures, quotients, real numbers, sin, π) onto the core
 - [ ] The REPL

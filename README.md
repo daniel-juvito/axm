@@ -58,6 +58,7 @@ A file is one expression. If its value is an effect, such as `log("hi")`, the ho
 | `lib/run.ml` | The prelude, the loader of files, how values are shown, the host of effects | no |
 | `lib/check.ml` | `axm check`: finds the proofs of a file and asks the kernel | no |
 | `lib/prelude.axm` | The names every program sees, in axm | no |
+| `lib/nat.axm` | Multiplication, powers and inequalities of natural numbers, with their laws proved by the kernel | no |
 | `lib/derived/` | Number, Char, Bool and maps derived from the core, for the differential tests | no |
 | `bin/main.ml` | The command `axm` | no |
 | `test/` | The tests | |
