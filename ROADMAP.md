@@ -12,7 +12,9 @@ Main is now the small core of [CORE.md](CORE.md): `fn`, tuples and `defer`, the 
 - [x] A library of natural numbers (`lib/nat.axm`): `mul`, powers `powk`, and inequalities, with their laws proved. Its stop Theorems use `NatQ`, which costs the kernel two cases for each call that is not opened, not three
 - [x] Exact Growth and its corollaries as in the Lean file, with the upper bound `2^L · iter · m^O ≤ n · (3m + 1)^O` and `iter · 2^L ≤ n · 4^O` (`examples/exact_growth.axm`). Not yet: when the upper bound is reached (`cor2_upper_eq_iff`)
 - [ ] Rule 6 for lists and other data: induction on the `given` (a list can be infinite, since it is lazy)
-- [ ] Port the libraries of `v0` (structures, quotients, real numbers, sin, π) onto the core
+- [x] Structures (`lib/structures.axm`): `Semigroup`, `Monoid`, `Group`, `Abelian`, `Semiring`, `Ring`, `Field`, `Module`, `Action`, `Hom`, `Iso`, `Equivalence` and `Order` as laws of a tuple. Proved: numbers with `+`, `max` and `min`, the semiring of natural numbers, Bool as a field and pairs of it as a space over that field, and whole numbers modulo `n` with `+` for every `n > 0`
+- [ ] What structures still need from the kernel: a product of two unknown numbers (so that `Number` with `+` and `*` is a `Ring` and a `Field`), and calls of an unknown function with laws as given (theorems about every group at once)
+- [ ] Port the other libraries of `v0`, in this order: quotients, real numbers (`real`, `real_laws`, `real_inverse`, `real_sqrt`, `real_complete`), series and `exp`, `sin` and `cos`, π
 - [ ] The REPL
 - [ ] axm built in axm: the parser and the desugaring in axm, and proofs of the laws of the fast forms
 

@@ -55,7 +55,7 @@ let(
   eq2: fn((a, b),
     if(Number(a), and(Number(b), atom_eq(a, b)),
     if(Char(a), and(Char(b), atom_eq(a, b)),
-    if(Bool(a), and(Bool(b), atom_eq(a, b)),
+    if(Bool(a), and(Bool(b), if(a, if(b, true, false), not(b))),
     if(Tuple(a), and(Tuple(b), tuple_eq(a, b)),
     if(Map(a), and(Map(b), map_eq(a, b)),
     error("two functions cannot be compared"))))))),

@@ -1,0 +1,132 @@
+-- Algebraic structures: sets with operations, and the laws they follow.
+-- axm check --strict lib/structures.axm
+--
+-- A structure is a tuple, such as (Integer, +, 0, neg). Its laws are a type: a
+-- predicate on the elements that they speak about. So Group(S, op, e, inv) is
+-- the type of the triples (a, b, c) for which the laws of a group hold, and S is
+-- a group when every triple of S is in it, which is a Theorem:
+--
+--   proof((a: S, b: S, c: S), Group(S, op, e, inv)(a, b, c))
+--
+-- A Theorem is proved by the kernel for all elements, never from samples. It
+-- says nothing when S has no elements, so that e is in S is a claim of its own.
+--
+-- An inverse is part of the structure, as a function: the core has no "there is
+-- a y", so the one who says that there is one gives it.
+import("nat": N(mul, cases3, mul_zero_l, mul_one_l, mul_one_r, mul_comm, mul_assoc, mul_add_l, mul_add_r, powk, powk_add, powk_pos, powk_stops),
+let(
+  -- ---- laws of one operation, for a, b and c in S ----
+  closed: fn((S, op), fn((a, b, c), S(op(a, b)))),
+  associative: fn(op, fn((a, b, c), op(op(a, b), c) = op(a, op(b, c)))),
+  commutative: fn(op, fn((a, b, c), op(a, b) = op(b, a))),
+  neutral: fn((op, e), fn((a, b, c), and(op(e, a) = a, op(a, e) = a))),
+  inverse: fn((op, e, inv), fn((a, b, c), and(op(a, inv(a)) = e, op(inv(a), a) = e))),
+
+  Magma: closed,
+  Semigroup: fn((S, op), fn((a, b, c), and(closed(S, op)(a, b, c), associative(op)(a, b, c)))),
+  Monoid: fn((S, op, e), fn((a, b, c), and(S(e), neutral(op, e)(a, b, c), Semigroup(S, op)(a, b, c)))),
+  Group: fn((S, op, e, inv), fn((a, b, c), and(S(inv(a)), inverse(op, e, inv)(a, b, c), Monoid(S, op, e)(a, b, c)))),
+  Abelian: fn((S, op, e, inv), fn((a, b, c), and(commutative(op)(a, b, c), Group(S, op, e, inv)(a, b, c)))),
+
+  -- ---- laws of two operations ----
+  distributive: fn((add, mul), fn((a, b, c), and(
+    mul(a, add(b, c)) = add(mul(a, b), mul(a, c)),
+    mul(add(a, b), c) = add(mul(a, c), mul(b, c))))),
+  absorbing: fn((mul, zero), fn((a, b, c), and(mul(zero, a) = zero, mul(a, zero) = zero))),
+
+  Semiring: fn((S, add, zero, mul, one), fn((a, b, c), and(
+    commutative(add)(a, b, c), Monoid(S, add, zero)(a, b, c), Monoid(S, mul, one)(a, b, c),
+    distributive(add, mul)(a, b, c), absorbing(mul, zero)(a, b, c)))),
+  Ring: fn((S, add, zero, minus, mul, one), fn((a, b, c), and(
+    Abelian(S, add, zero, minus)(a, b, c), Monoid(S, mul, one)(a, b, c), distributive(add, mul)(a, b, c)))),
+  -- inv(zero) may be anything: the law does not ask for it
+  Field: fn((S, add, zero, minus, mul, one, inv), fn((a, b, c), and(
+    zero ≠ one, commutative(mul)(a, b, c), Ring(S, add, zero, minus, mul, one)(a, b, c),
+    if(a = zero, true, and(S(inv(a)), mul(a, inv(a)) = one))))),
+
+  -- ---- between two structures ----
+  -- f keeps the operation: for a and b in S
+  Hom: fn(((S, op), (T, op2), f), fn((a, b), and(T(f(a)), f(op(a, b)) = op2(f(a), f(b))))),
+  -- f and g undo each other: for a in A and b in B
+  Iso: fn((A, B, f, g), fn((a, b), and(B(f(a)), A(g(b)), g(f(a)) = a, f(g(b)) = b))),
+  -- a monoid (S, op, e) moves the members of X: for g, h in S and x in X
+  Action: fn(((S, op, e), X, act), fn((g, h, x), and(X(act(g, x)), act(e, x) = x, act(op(g, h), x) = act(g, act(h, x))))),
+  -- a ring scales an Abelian group V: for r, s in the ring and v, w in V
+  Module: fn(((R, radd, zero, minus, mul, one), (V, add, origin, opposite), scale), fn((r, s, v, w), and(
+    V(scale(r, v)), scale(one, v) = v, scale(mul(r, s), v) = scale(r, scale(s, v)),
+    scale(r, add(v, w)) = add(scale(r, v), scale(r, w)), scale(radd(r, s), v) = add(scale(r, v), scale(s, v))))),
+
+  -- ---- relations ----
+  Equivalence: fn(r, fn((a, b, c), and(r(a, a), if(r(a, b), r(b, a), true), if(and(r(a, b), r(b, c)), r(a, c), true)))),
+  Order: fn(le, fn((a, b, c), and(le(a, a), or(le(a, b), le(b, a)), if(and(le(a, b), le(b, a)), a = b, true),
+                                  if(and(le(a, b), le(b, c)), le(a, c), true)))),
+
+  -- ---- numbers ----
+  numbers: (Number, +, 0, neg),
+  integers: (Integer, +, 0, neg),
+  number_add: proof((a: Number, b: Number, c: Number), Abelian(numbers)(a, b, c)),
+  integer_add: proof((a: Integer, b: Integer, c: Integer), Abelian(integers)(a, b, c)),
+  natural_add: proof((a: Natural, b: Natural, c: Natural), and(commutative(+)(a, b, c), Monoid(Natural, +, 0)(a, b, c))),
+
+  -- the sum of two gaps, for chains such as a < b < c
+  lt_sum: proof((d: Number, e: Number, d > 0, e > 0), (d + e) > 0),
+  le_sum: proof((d: Number, e: Number, not(d < 0), not(e < 0)), not((d + e) < 0)),
+  -- a ≤ b ≤ a gives a = b: when the kernel has a ≤ b, b ≤ a and a ≠ b it
+  -- answers both a < b and b < a with true, and this says that it cannot be
+  apart: proof((a: Number, b: Number), not(and(a < b, b < a))),
+  number_max: proof((a: Number, b: Number, c: Number), and(commutative(max)(a, b, c), Semigroup(Number, max)(a, b, c)),
+    (if(and(a < b, b < c), lt_sum(b - a, c - b), true), if(and(not(a < b), not(b < c)), le_sum(a - b, b - c), true), apart(a, b))),
+  number_min: proof((a: Number, b: Number, c: Number), and(commutative(min)(a, b, c), Semigroup(Number, min)(a, b, c)),
+    (if(and(a < b, b < c), lt_sum(b - a, c - b), true), if(and(not(a < b), not(b < c)), le_sum(a - b, b - c), true), apart(a, b))),
+  le: fn((a, b), not(b < a)),
+  number_order: proof((a: Number, b: Number, c: Number), Order(le)(a, b, c),
+    (if(and(le(a, b), le(b, c)), le_sum(b - a, c - b), true), apart(a, b))),
+
+  -- ---- natural numbers, with mul of lib/nat.axm ----
+  naturals: (Natural, +, 0, mul, 1),
+  natural_semiring: proof((a: Natural, b: Natural, c: Natural), and(commutative(mul)(a, b, c), Semiring(naturals)(a, b, c)),
+    (mul_zero_l(a), mul_zero_l(b), mul_zero_l(c), mul_one_l(a), mul_one_r(a), mul_comm(a, b), mul_assoc(a, b, c),
+     mul_add_r(a, b, c), mul_add_l(a, b, c))),
+  -- k ↦ b^k makes products of sums
+  Positive: fn(n, and(Natural(n), n > 0)),
+  power_hom: proof((b: Positive, j: Natural, k: Natural), Hom((Natural, +), (Natural, mul), fn(n, powk(b, n)))(j, k),
+    (cases3(j), cases3(k), powk_add(b, j, k))),
+
+  -- ---- Bool: two elements, and a field ----
+  xor: fn((a, b), if(a, not(b), b)),
+  same: fn(a, a),
+  booleans: (Bool, xor, false, same, and, true, same),
+  bool_field: proof((a: Bool, b: Bool, c: Bool), Field(booleans)(a, b, c)),
+  bool_or: proof((a: Bool, b: Bool, c: Bool), and(commutative(or)(a, b, c), Semiring(Bool, or, false, and, true)(a, b, c))),
+  not_iso: proof((a: Bool, b: Bool), and(Iso(Bool, Bool, not, not)(a, b), Hom((Bool, and), (Bool, or), not)(a, b))),
+
+  -- pairs of Bool are a vector space over that field: scaling by true keeps, by false gives the origin
+  bits: (fn(p, and(Tuple(p), size(p) = 2, Bool(at(p, 0)), Bool(at(p, 1)))), fn(((a, b), (c, d)), (xor(a, c), xor(b, d))),
+         (false, false), same),
+  bits_scaled: fn((r, (x, y)), (and(r, x), and(r, y))),
+  bits_space: proof((r: Bool, s: Bool, x: Bool, y: Bool, z: Bool, w: Bool), and(Abelian(bits)((x, y), (z, w), (x, w)),
+    Module((Bool, xor, false, same, and, true), bits, bits_scaled)(r, s, (x, y), (z, w)))),
+
+  -- ---- whole numbers modulo n, for every n > 0: the remainders 0 .. n - 1 ----
+  Below: fn(n, fn(x, and(Natural(x), x < n))),
+  plus_mod: fn(n, fn((a, b), if((a + b) < n, a + b, (a + b) - n))),
+  minus_mod: fn(n, fn(a, if(a = 0, 0, n - a))),
+  modulo: fn(n, (Below(n), plus_mod(n), 0, minus_mod(n))),
+  modulo_add: proof((n: Positive, a: Natural, b: Natural, c: Natural, a < n, b < n, c < n), Abelian(modulo(n))(a, b, c),
+    (lt_sum(n - a, n - b), lt_sum(n - b, n - c),
+     if((a + b) < n, lt_sum(n - (a + b), n - c), true), if((b + c) < n, lt_sum(n - a, n - (b + c)), true))),
+
+  -- ---- pairs: two groups side by side ----
+  Plane: fn(p, and(Tuple(p), size(p) = 2, Number(at(p, 0)), Number(at(p, 1)))),
+  plane: (Plane, fn(((a, b), (c, d)), (a + c, b + d)), (0, 0), fn((a, b), (0 - a, 0 - b))),
+  -- a point is written (x, y), because the kernel does not take an unknown tuple apart
+  plane_add: proof((a: Number, b: Number, c: Number, d: Number, e: Number, f: Number), Abelian(plane)((a, b), (c, d), (e, f))),
+  number_acts: proof((g: Number, h: Number, x: Number), Action((Number, +, 0), Number, +)(g, h, x)),
+
+  claim(Number(0), Integer(0), Natural(0), Natural(1), Bool(false), Bool(true), Below(1)(0), Plane((0, 0)),
+
+  export(closed, associative, commutative, neutral, inverse, distributive, absorbing,
+         Magma, Semigroup, Monoid, Group, Abelian, Semiring, Ring, Field, Hom, Iso, Action, Module, Equivalence, Order,
+         lt_sum, le_sum, le, number_add, integer_add, natural_add, number_max, number_min, number_order,
+         natural_semiring, power_hom, xor, bool_field, bool_or, not_iso,
+         Positive, Below, modulo, modulo_add, plane, plane_add, number_acts))))

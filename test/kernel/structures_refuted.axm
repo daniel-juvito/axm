@@ -1,0 +1,16 @@
+-- No proof here may be accepted: each tuple misses a law of its structure.
+import("../../lib/structures": L(Semigroup, Monoid, Group, Abelian, Semiring, Field, Hom, Iso, Action, Order, Equivalence, Positive, xor, le),
+let(
+  minus: proof((a: Number, b: Number, c: Number), Semigroup(Number, -)(a, b, c)),          -- not associative
+  positive: proof((a: Natural, b: Natural, c: Natural), Group(Natural, +, 0, neg)(a, b, c)),    -- neg leaves the set
+  max_zero: proof((a: Number, b: Number, c: Number), Monoid(Number, max, 0)(a, b, c)),       -- 0 is not neutral for -1
+  no_zero: proof((a: Positive, b: Positive, c: Positive), Monoid(Positive, +, 0)(a, b, c)),  -- 0 is not in the set
+  first: proof((a: Bool, b: Bool, c: Bool), Abelian(Bool, fn((x, y), x), false, not)(a, b, c)),
+  tropical: proof((a: Number, b: Number, c: Number), Semiring(Number, max, 0, +, 0)(a, b, c)),
+  or_field: proof((a: Bool, b: Bool, c: Bool), Field(Bool, or, false, not, and, true, not)(a, b, c)),
+  shift: proof((a: Number, b: Number), Hom((Number, +), (Number, +), fn(x, x + 1))(a, b)),
+  double: proof((a: Integer, b: Integer), Iso(Integer, Integer, fn(x, 2 * x), fn(x, x / 2))(a, b)),
+  scaled: proof((g: Number, h: Number, x: Number), Action((Number, +, 0), Number, fn((g, x), x + (2 * g) + 1))(g, h, x)),
+  strict: proof((a: Number, b: Number, c: Number), Order(<)(a, b, c)),
+  close: proof((a: Number, b: Number, c: Number), Equivalence(fn((x, y), abs(x - y) < 1))(a, b, c)),
+  0))

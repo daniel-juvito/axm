@@ -68,7 +68,7 @@ The trusted operations of [AXIOMS.md](AXIOMS.md) come with it: arithmetic on num
 | `claim(c, body)` | `body` when it runs; `axm check` asks the kernel to accept `c` | evaluator, kernel |
 | `proof(given, c, steps)`, `proof(given, c, steps, measure)` | a Theorem; when it runs, `fn(vars, if(T(x), if(p, c, true), true))` (D18); only the kernel says it is proved; the measure is for induction (rule 6) | evaluator, kernel |
 | `assumption(given, c)` | the same, marked as assumed | the same |
-| Group, Monoid, Ring, ... | definitions in a library, not axioms; not on main yet (branch `v0`) | - |
+| Group, Monoid, Ring, ... | definitions in a library, not axioms: a structure is a tuple, and its laws are a predicate on its elements | `lib/structures.axm` |
 
 **`let` and `fix`.** The evaluator does not build `fix`: it binds all names of a `let` at once, and computes each value once, in the order written, before the body. That is the fast form of the row above, with one difference that only makes an error earlier: in the core, `let(x: x + 1, x)` does not stop, and the evaluator says that the value is circular.
 
@@ -89,6 +89,8 @@ The trusted operations of [AXIOMS.md](AXIOMS.md) come with it: arithmetic on num
    - The kernel uses the stop Theorems of the file for every call `f(e)` that it does not open, when the facts decide that the `given` holds at `e`; then `R(f(e))` is a fact. While a stop Theorem is proved, it is used in the same way where its measure goes down: this is how `v2_stops` proves itself.
    - Theorems never use each other in a circle: a stop Theorem is used only once it is proved without the ones that use it, and `axm check` finds that order.
 7. **Axioms** only from AXIOMS.md. An `assumption` is marked, and never proved; a proof that uses one is "proved, from assumptions".
+
+A proof inside a function is another Theorem for each call of the function, and each is checked.
 
 A step that is not a Theorem is proved first, under the same conditions, and is then a fact. The order of the proofs in a file does not matter.
 

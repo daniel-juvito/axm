@@ -51,7 +51,7 @@ Derived (`lib/derived/char.axm`): a character is the number of its code.
 | Trusted | Prelude name |
 |---|---|
 | `if(c, a, b)`, a special form | `if` |
-| `atom_eq(a, b)` | `=` on Booleans |
+| `atom_eq(a, b)` | (`=` on Booleans is written with `if`) |
 | `Bool(x)` | `Bool` |
 
 Laws: `if(true, a, b) = a`, `if(false, a, b) = b`, and the branch that is not taken is not computed. `if(c, ...)` with a `c` that is not a Bool is an error, so `if(5, true, true)` is an error.
