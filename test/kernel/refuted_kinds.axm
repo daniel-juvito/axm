@@ -25,4 +25,17 @@ let(
   -- a stop Theorem that is false: own(1) is an error, since own(0) is a Bool
   own: fn(n, if(n = 0, true, if((own(n - 1) + 0) = (own(n - 1) + 0), true, false))),
   own_stops: proof(n: Natural, Any(own(n))),
+  -- atom_eq is an error on a tuple, a map or a function, also when one side is an atom
+  tuple_left: proof(n: Any, Bool(atom_eq(n, 1))),
+  tuple_right: proof(n: Any, Bool(atom_eq(1, n))),
+  any_if: proof(n: Any, if(atom_eq(n, 1), true, true)),
+  tuple_only: proof((n: Any, Tuple(n)), not(atom_eq(n, 1))),
+  char_side: proof((n: Any, not(Char(n))), not(atom_eq(n, 'a'))),
+  bool_side: proof((n: Any, Map(n)), not(atom_eq(true, n))),
+  two_unknowns: proof((m: Any, n: Any, Number(m), not(Number(n))), not(atom_eq(m, n))),
+  of_call: proof(n: Natural, not(atom_eq(two(n + 1), 1))),
+  -- two maps with the same keys are not one map, and a set is no map
+  look: fn((m, n), if(n = 0, m(1), look(m, n - 1))),
+  other_value: proof((n: Natural, n > 0), (look(map(1: 2), n) - look(map(1: 3), n)) = 0),
+  other_default: proof((n: Natural, n > 0), (look(map(2: 2, _: 3), n) - look(map(2: 2, _: 4), n)) = 0),
   0)

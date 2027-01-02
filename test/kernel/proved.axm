@@ -87,5 +87,10 @@ let(
   squeeze: proof((a: Number, b: Number, c: Number, not(b < a), not(c < b), not(a < c)), a = b),
   whole_cut: proof((a: Integer, b: Integer, (2 * a) < ((2 * b) + 1), (2 * a) > ((2 * b) - 1)), a = b),
   no_half: proof((a: Integer, b: Integer), ((2 * a) + (4 * b)) ≠ 7),
+  -- atoms of any kind: two of another kind are not the same
+  Atom: fn(y, or(Number(y), Char(y), Bool(y))),
+  atoms: proof((a: Atom, n: Number), Bool(atom_eq(a, n))),
+  other_kind: proof((a: Bool, n: Number, c: Char), and(not(atom_eq(a, n)), not(atom_eq(c, a)), not(atom_eq(n, c)))),
+  bools: proof((a: Bool, b: Bool), atom_eq(a, b) = if(a, b, not(b))),
 
   claim((1 + 1) = 2, v2(12) = 2, v2_double, 0))

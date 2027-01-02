@@ -259,17 +259,21 @@ and prims : (string * (value -> value)) list Lazy.t =
            | _ -> fail "`floor` takes a number" );
        ( "atom_eq",
          fun v ->
+           (* the kind of an unknown is asked: what is no atom is an error, and not another value *)
+           let atom x = match List.find_opt (fun k -> kind k x) [ "Number"; "Char"; "Bool" ], x with
+             | Some k, _ -> k
+             | None, Sym (Neu (ACall _ as a)) -> excluded a "`atom_eq` compares numbers, characters and Booleans"
+             | _ -> fail "`atom_eq` compares numbers, characters and Booleans" in
            match arg2 "atom_eq" v with
            | Num x, Num y -> Bool (Q.equal x y)
            | Chr x, Chr y -> Bool (x = y)
-           | Bool x, Bool y -> Bool (x = y)
-           | ((Sym _, _ | _, Sym _) as p) ->
-             let na = kind "Number" (fst p) and nb = kind "Number" (snd p) in
-             if na && nb then (snd (cmp "atom_eq" (fun x y -> Q.equal x y))) (Tuple [| fst p; snd p |])
-             else if na <> nb then Bool false
-             else raise (Stuck "atom_eq")
-           | (Num _ | Chr _ | Bool _), (Num _ | Chr _ | Bool _) -> Bool false
-           | _ -> fail "`atom_eq` compares numbers, characters and Booleans" );
+           | a, b ->
+             let ka = atom a in
+             let kb = atom b in
+             if ka <> kb then Bool false
+             else if ka = "Number" then snd (cmp "atom_eq" Q.equal) (Tuple [| a; b |])
+             else if ka = "Bool" then Bool (truth a = truth b)
+             else raise (Stuck "atom_eq") );
        ( "char_code", fun v -> match force v with Chr c -> Num (Q.of_int c) | Sym _ -> raise (Stuck "code") | _ -> fail "`code` takes a character" );
        num1 "code_char" (fun q ->
              if Z.equal q.den Z.one && Z.fits_int q.num then
@@ -336,7 +340,7 @@ and key v =
   | Tuple a -> "(" ^ String.concat ", " (Array.to_list (Array.map key a)) ^ ")"
   | Clo c -> Printf.sprintf "fn#%d" c.id
   | Prim (n, _) -> n
-  | MapV m -> "map(" ^ String.concat ", " (List.map (fun (k, _) -> key k) m.pairs) ^ ")"
+  | MapV m -> (if m.set then "set(" else "map(") ^ String.concat ", " (List.map (fun (k, v) -> key k ^ ": " ^ key v) m.pairs @ List.map (fun d -> "_: " ^ key d) (Option.to_list m.default)) ^ ")"
   (* 1·x is x itself, so that f(b) and f((b - 1) + 1) are one call *)
   | Sym (Lin { c; ts = [ (k, _, q) ] }) when Q.equal c Q.zero && Q.equal q Q.one -> "[" ^ k ^ "]"
   | Sym (Lin l) -> "[" ^ lin_key l ^ "]"
@@ -425,7 +429,7 @@ and apply f a =
        (* a call inside itself whose way is not decided: its value stays unknown *)
        (match key a with
         | k ->
-          let atom = ACall (c.id, a, Printf.sprintf "fn#%d%s" c.id k) in
+          let atom = ACall (c.id, a, Printf.sprintf "fn#%d %s" c.id k) in
           hooks.unopened c.id a atom;
           hooks.resolve atom
         | exception _ -> raise e)
