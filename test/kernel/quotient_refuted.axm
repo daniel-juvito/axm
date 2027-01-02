@@ -1,0 +1,24 @@
+-- No proof or claim here may be accepted.
+import("../../lib/structures": T(Equivalence, GroupBy),
+       "../../lib/finite": F(every2, every3, member),
+       "../../lib/group": G(Subgroup, Normal, coset, lagrange),
+       "../../lib/quotient": Q(congruent, Respects, Respects2, IsoBy),
+let(
+  Z: (Integer, +, 0, neg),
+  Odd: fn(n, and(Integer(n), mod(n, 2) = 1)),
+  Even: fn(n, and(Integer(n), mod(n, 2) = 0)),
+  odd_subgroup: proof((a: Integer, b: Integer), Subgroup(Z, Odd)(a, b)),                 -- 0 is not odd
+  natural_subgroup: proof((a: Integer, b: Integer), Subgroup(Z, Natural)(a, b)),         -- -1 is missing
+  wrong_coset: proof(n: Integer, coset(Z, Even)(1)(n) = Even(n)),
+  watch_five: proof((a: Integer, b: Integer), Respects(congruent(12), =, fn(h, mod(h, 5)))(a, b)),  -- 5 does not divide 12
+  halved: proof((a: Integer, b: Integer), Respects(congruent(12), congruent(12), fn(h, div(h, 2)))(a, b)),
+  near: proof((a: Integer, b: Integer, c: Integer), Equivalence(fn((x, y), abs(x - y) < 2))(a, b, c)),
+  max_hour: proof((a: Integer, b: Integer, c: Integer, d: Integer), Respects2(congruent(12), max)(a, b, c, d)),
+  no_inverse: proof((a: Integer, b: Integer, c: Integer), GroupBy(Integer, congruent(5), +, 0, fn(x, x))(a, b, c)),
+  small_iso: proof((a: Integer, b: Integer), IsoBy((Integer, congruent(12)), (Integer, =), fn(x, mod(x, 12)), fn(x, x))(a, b)),
+  s3: [(0, 1, 2), (1, 2, 0), (2, 0, 1), (1, 0, 2), (0, 2, 1), (2, 1, 0)],
+  after: fn((p, q), (at(p, at(q, 0)), at(p, at(q, 1)), at(p, at(q, 2)))),
+  claim(
+    every2(s3, fn((p, q), after(p, q) = after(q, p))),                  -- the order matters
+    lagrange([0, 1, 2, 3], (member([0, 1, 2, 3]), fn((a, b), mod(a + b, 4)), 0, fn(a, mod(0 - a, 4))), member([0, 1, 2])),
+    0)))

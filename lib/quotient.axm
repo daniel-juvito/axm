@@ -1,0 +1,57 @@
+-- Quotients: a set S with a relation r that says which members count as the same.
+-- axm check --strict lib/quotient.axm
+--
+-- A quotient S / r is not a new kind of value. It is the pair (S, r): its members
+-- are those of S, and r takes the place of =. Two members of one class stay two
+-- values, and r says that they are the same. So a function on the quotient is a
+-- function on S that respects r, and a law on the quotient is a law up to r, as
+-- in GroupBy(S, r, op, e, inv) of structures.axm.
+import("nat": N(mul, mul_zero_l, mul_one_l, mul_one_r, mul_comm, mul_assoc, mul_add_l, mul_add_r),
+       "structures": T(GroupBy, RingBy, Equivalence, Hom, modulo, Below),
+let(
+  -- ---- relations ----
+  congruent: fn(n, fn((a, b), mod(a - b, n) = 0)),
+  -- a and b are the same for f
+  kernel: fn(f, fn((a, b), f(a) = f(b))),
+
+  -- ---- functions on a quotient ----
+  -- f goes from S / r to T / s: members that are the same give results that are the same
+  Respects: fn((r, s, f), fn((a, b), if(r(a, b), s(f(a), f(b)), true))),
+  Respects2: fn((r, op), fn((a, b, c, d), if(and(r(a, b), r(c, d)), r(op(a, c), op(b, d)), true))),
+
+  -- f and g undo each other up to r and s: for a in A and b in B
+  IsoBy: fn(((A, r), (B, s), f, g), fn((a, b), and(B(f(a)), A(g(b)), r(g(f(a)), a), s(f(g(b)), b)))),
+
+  -- ---- whole numbers modulo 12, with the relation ----
+  same_hour: congruent(12),
+  hour_equivalence: proof((a: Integer, b: Integer, c: Integer), Equivalence(same_hour)(a, b, c)),
+  hour_add: proof((a: Integer, b: Integer, c: Integer, d: Integer), Respects2(same_hour, +)(a, b, c, d)),
+  hour_neg: proof((a: Integer, b: Integer), Respects(same_hour, same_hour, neg)(a, b)),
+  hour_group: proof((a: Integer, b: Integer, c: Integer), GroupBy(Integer, same_hour, +, 0, neg)(a, b, c)),
+  -- the remainders 0 .. 11 are the same group: an isomorphism, not an equality
+  hour_iso: proof((a: Integer, b: Below(12)), IsoBy((Integer, same_hour), (Below(12), =), fn(x, mod(x, 12)), fn(x, x))(a, b)),
+  hour_hom: proof((a: Integer, b: Integer), let((H, later, zero, back): modulo(12),
+    Hom((Integer, +), (H, later), fn(x, mod(x, 12)))(a, b))),
+
+  -- They can be multiplied too. The kernel has no product of two unknown numbers
+  -- yet, so this is with mul of lib/nat.axm, and every hour is a natural number.
+  -- 11 a is what undoes a, because a + 11 a = 12 a.
+  mul_twelve: proof((q: Natural, c: Natural), mul(12 * q, c) = (12 * mul(q, c)), if(c ≠ 0, mul_twelve(q, c - 1), true), c),
+  turned: proof((a: Natural, q: Natural, c: Natural), same_hour(mul(a + (12 * q), c), mul(a, c)),
+    (mul_add_l(a, 12 * q, c), mul_twelve(q, c))),
+  hour_mul_l: proof((a: Natural, b: Natural, c: Natural, same_hour(a, b)), same_hour(mul(a, c), mul(b, c)),
+    (if(not(a < b), turned(b, (a - b) / 12, c), true), if(a < b, turned(a, (b - a) / 12, c), true))),
+  -- asked first, so that a - 1 is known to be natural in what follows
+  zero_or: proof(n: Natural, or(n = 0, n > 0)),
+  hour_mul_r: proof((a: Natural, b: Natural, c: Natural), if(same_hour(a, b), same_hour(mul(c, a), mul(c, b)), true),
+    (zero_or(a), zero_or(b), mul_comm(c, a), mul_comm(c, b), if(same_hour(a, b), hour_mul_l(a, b, c), true))),
+  hour_chain: proof((x: Integer, y: Integer, z: Integer, same_hour(x, y), same_hour(y, z)), same_hour(x, z)),
+  hour_mul: proof((a: Natural, b: Natural, c: Natural, d: Natural), Respects2(same_hour, mul)(a, b, c, d),
+    (zero_or(c), zero_or(d), if(and(same_hour(a, b), same_hour(c, d)), hour_mul_l(a, b, c), true), hour_mul_r(c, d, b),
+     if(and(same_hour(a, b), same_hour(c, d)), hour_chain(mul(a, c), mul(b, c), mul(b, d)), true))),
+  hour_ring: proof((a: Natural, b: Natural, c: Natural), RingBy(Natural, same_hour, +, 0, fn(a, 11 * a), mul, 1)(a, b, c),
+    (mul_zero_l(a), mul_zero_l(b), mul_zero_l(c), mul_one_l(a), mul_one_r(a), mul_comm(a, b), mul_assoc(a, b, c),
+     mul_add_r(a, b, c), mul_add_l(a, b, c))),
+
+  export(congruent, kernel, Respects, Respects2, IsoBy,
+         same_hour, hour_equivalence, hour_add, hour_neg, hour_group, hour_iso, hour_hom, hour_mul, hour_ring)))

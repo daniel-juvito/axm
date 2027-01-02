@@ -1,0 +1,26 @@
+-- Finite sets as lists of their members, where "for all" and "there is" can be
+-- computed. axm check --strict lib/finite.axm
+--
+-- A claim about every member of a list with known members is proved by
+-- computing it: the kernel looks at each of them, and not at samples. Laws about
+-- a list that is not known need induction on lists, which the kernel does not
+-- have yet.
+let(
+  every: fn((xs, p), if(size(xs) = 0, true, if(p(head(xs)), every(tail(xs), p), false))),
+  some: fn((xs, p), if(size(xs) = 0, false, if(p(head(xs)), true, some(tail(xs), p)))),
+  -- a law of two or three elements, for all of them
+  every2: fn((xs, p), every(xs, fn(a, every(xs, fn(b, p(a, b)))))),
+  every3: fn((xs, p), every(xs, fn(a, every2(xs, fn((b, c), p(a, b, c)))))),
+
+  -- the type of the members
+  member: fn(xs, fn(x, some(xs, fn(y, x = y)))),
+  filter: fn((xs, p), if(size(xs) = 0, [], if(p(head(xs)), [head(xs)] ++ filter(tail(xs), p), filter(tail(xs), p)))),
+  each: fn((xs, f), if(size(xs) = 0, [], [f(head(xs))] ++ each(tail(xs), f))),
+  -- one member of each class of the relation r
+  classes: fn((xs, r), if(size(xs) = 0, [], [head(xs)] ++ classes(filter(tail(xs), fn(y, not(r(head(xs), y)))), r))),
+
+  claim(
+    every([1, 2, 3], fn(x, x > 0)), not(every([1, 2, 3], fn(x, x > 1))), some([1, 2, 3], fn(x, x > 2)), not(some([], fn(x, true))),
+    member([1, 2])(2), not(member([1, 2])(3)), not(member([1, 2])("a")),
+    classes([1, 2, 3, 4, 5], fn((a, b), mod(a - b, 2) = 0)) = [1, 2],
+    export(every, some, every2, every3, member, filter, each, classes)))

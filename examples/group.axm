@@ -1,0 +1,77 @@
+-- Subgroups, cosets, actions and quotient groups, with lib/group.axm and
+-- lib/quotient.axm. axm check --strict examples/group.axm
+import("../lib/structures": T(Group, GroupBy, Hom, Action, Equivalence, modulo),
+       "../lib/finite": F(every, every2, every3, member),
+       "../lib/group": G(Subgroup, Normal, coset, right_coset, same_coset, stabilizer, Transitive, orbit, index, lagrange, orbit_stabilizer),
+       "../lib/quotient": Q(congruent, kernel, Respects, Respects2),
+let(
+  -- ---- whole numbers: even and odd ----
+  Z: (Integer, +, 0, neg),
+  Even: fn(n, and(Integer(n), mod(n, 2) = 0)),
+  Odd: fn(n, and(Integer(n), mod(n, 2) = 1)),
+  even_subgroup: proof((a: Integer, b: Integer), Subgroup(Z, Even)(a, b)),
+  -- Even has two cosets: itself and Odd
+  coset_of_1: proof(n: Integer, coset(Z, Even)(1)(n) = Odd(n)),
+  coset_of_2: proof(n: Integer, coset(Z, Even)(2)(n) = Even(n)),
+
+  -- Whole numbers shift the number line. Every whole number comes from 1, and 1/2
+  -- does not; only 0 leaves 1 where it is.
+  shifts: proof((g: Integer, h: Integer, x: Number), Action((Integer, +, 0), Number, +)(g, h, x)),
+  shifts_all: proof((x: Integer, y: Integer), Transitive(Integer, +, fn((x, y), y - x))(x, y)),
+  not_a_half: proof(g: Integer, (g + 1) ≠ 0.5),
+  only_zero: proof(g: Integer, stabilizer(Integer, +)(1)(g) = (g = 0)),
+
+  -- The numbers modulo 5 are Z by its multiples of 5
+  Fives: fn(n, and(Integer(n), mod(n, 5) = 0)),
+  fives: same_coset(Z, Fives),
+  fives_normal: proof((g: Integer, x: Integer), Normal(Z, Fives)(g, x)),
+  fives_congruent: proof((a: Integer, b: Integer), fives(a, b) = congruent(5)(a, b)),
+  fives_equivalence: proof((a: Integer, b: Integer, c: Integer), Equivalence(fives)(a, b, c)),
+  fives_add: proof((a: Integer, b: Integer, c: Integer, d: Integer), Respects2(fives, +)(a, b, c, d)),
+  fives_group: proof((a: Integer, b: Integer, c: Integer), GroupBy(Integer, fives, +, 0, neg)(a, b, c)),
+
+  -- ---- a clock: 4 divides 12, so an hour has a remainder by 4 ----
+  watch: proof((a: Integer, b: Integer), Respects(congruent(12), =, fn(h, mod(h, 4)))(a, b)),
+
+  -- ---- numbers modulo 6 ----
+  z6: [0, 1, 2, 3, 4, 5],
+  Z6: modulo(6),
+  Half: member([0, 3]),
+
+  -- ---- the symmetries of a triangle: (a, b, c) moves corner 0 to a, 1 to b and 2 to c ----
+  s3: [(0, 1, 2), (1, 2, 0), (2, 0, 1), (1, 0, 2), (0, 2, 1), (2, 1, 0)],
+  S3: member(s3),
+  after: fn((p, q), (at(p, at(q, 0)), at(p, at(q, 1)), at(p, at(q, 2)))),
+  still: (0, 1, 2),
+  back: fn(p, (if(at(p, 0) = 0, 0, if(at(p, 1) = 0, 1, 2)), if(at(p, 0) = 1, 0, if(at(p, 1) = 1, 1, 2)), if(at(p, 0) = 2, 0, if(at(p, 1) = 2, 1, 2)))),
+  Triangle: (S3, after, still, back),
+  Turns: member([(0, 1, 2), (1, 2, 0), (2, 0, 1)]),
+  Flip: member([(0, 1, 2), (1, 0, 2)]),
+  Corner: member([0, 1, 2]),
+
+  -- If all turns count as standing still, two sides are left, and they are 1 and -1
+  sides: same_coset(Triangle, Turns),
+  sign: fn(p, if(Turns(p), 1, -1)),
+
+  claim(
+    Even(0), Fives(0),
+
+    every2(z6, Subgroup(Z6, Half)),
+    not(every2(z6, Subgroup(Z6, member([0, 2])))),          -- 2 + 2 is missing
+    lagrange(z6, Z6, Half), index(z6, Z6, Half) = 3,
+
+    every3(s3, Group(Triangle)), not(every2(s3, fn((p, q), after(p, q) = after(q, p)))),
+    every2(s3, Subgroup(Triangle, Turns)), every2(s3, Subgroup(Triangle, Flip)),
+    every2(s3, Normal(Triangle, Turns)), not(every2(s3, Normal(Triangle, Flip))),
+    lagrange(s3, Triangle, Turns), lagrange(s3, Triangle, Flip),
+
+    every2(s3, fn((g, h), every([0, 1, 2], fn(x, Action((S3, after, still), Corner, at)(g, h, x))))),
+    every([0, 1, 2], orbit_stabilizer(s3, S3, at)), len(orbit(s3, at)(0)) = 3,
+    every(s3, fn(g, stabilizer(S3, at)(2)(g) = Flip(g))),
+
+    every3(s3, Equivalence(sides)), every3(s3, GroupBy(S3, sides, after, still, back)),
+    every2(s3, fn((p, q), every2(s3, fn((u, v), Respects2(sides, after)(p, q, u, v))))),
+    every2(s3, fn((p, q), sides(p, q) = kernel(sign)(p, q))),
+    every2(s3, Hom((S3, after), (member([1, -1]), *), sign)),
+
+    (index(s3, Triangle, Turns), index(s3, Triangle, Flip)))))
