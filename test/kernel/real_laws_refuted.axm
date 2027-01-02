@@ -1,0 +1,39 @@
+-- Laws that real numbers do not have, or that the steps do not give: no proof
+-- here may be accepted.
+import("../../lib/real": R(Accuracy, near, Regular, Same, rational, add, negate, multiply, rational_regular),
+       "../../lib/real_laws": L(Small, Le, same_small, product_point, multiply_same, multiply_assoc, distributive, le_both, le_total, le_multiply),
+let(
+  Any: fn(x, true),
+  -- near each other at every small accuracy, but not nearer and nearer
+  not_nearer: proof((x: Any, y: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)),
+      xy: proof(d: Small, near(1)(x(d), y(d))), e: Accuracy), Same(x, y)(e), same_small(x, y, 1, rx, ry, xy, e)),
+  -- the constant may not depend on d
+  by_d: proof((x: Any, y: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)),
+      xy: proof(d: Small, near(1)(x(d), y(d))), d: Small, e: Accuracy), Same(x, y)(e), same_small(x, y, 1 / d, rx, ry, fn(d, xy(d)), e)),
+  not_regular: proof((x: Any, y: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)),
+      xy: proof(d: Small, near(3 * d)(x(d), y(d))), e: Accuracy), Same(x, y)(e), same_small(x, y, 3, rx, fn((d, e), rx(d, e)), xy, e)),
+  closer: proof((x: Any, y: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)),
+      ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)), d: Small), near(d)(multiply(x, y)(d), x(d) * y(d)), product_point(x, y, rx, ry, d)),
+  only_one: proof((x: Any, y: Any, w: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)),
+      rw: proof((d: Accuracy, e: Accuracy), Regular(w)(d, e)), e: Accuracy), Same(multiply(x, y), multiply(x, w))(e),
+    multiply_same(x, y, x, w, rx, ry, rx, rw, fn(e, rx(e, e)), fn(e, ry(e, e)), e)),
+  -- p is no product of x and y
+  other_p: proof((x: Any, y: Any, z: Any, p: Any, q: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)),
+      rz: proof((d: Accuracy, e: Accuracy), Regular(z)(d, e)), rp: proof((d: Accuracy, e: Accuracy), Regular(p)(d, e)), rq: proof((d: Accuracy, e: Accuracy), Regular(q)(d, e)),
+      yz: proof(e: Accuracy, Same(q, multiply(y, z))(e)), e: Accuracy), Same(multiply(p, z), multiply(x, q))(e),
+    multiply_assoc(x, y, z, p, q, rx, ry, rz, rp, rq, fn(e, rp(e, e)), yz, e)),
+  half_spread: proof((x: Any, y: Any, z: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)),
+      rz: proof((d: Accuracy, e: Accuracy), Regular(z)(d, e)), e: Accuracy), Same(multiply(x, add(y, z)), add(multiply(x, y), z))(e),
+    distributive(x, y, z, rx, ry, rz, e)),
+  -- the order
+  le_all: proof((x: Any, y: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)), e: Accuracy),
+    Le(x, y)(e), le_total(x, y, rx, ry, e, e)),
+  le_one_way: proof((x: Any, y: Any, xy: proof(e: Accuracy, Le(x, y)(e)), e: Accuracy), Same(x, y)(e), le_both(x, y, xy, xy, e)),
+  le_negate: proof((x: Any, y: Any, xy: proof(e: Accuracy, Le(x, y)(e)), e: Accuracy), Le(negate(x), negate(y))(e), xy(e)),
+  le_once: proof((x: Any, y: Any, z: Any, e: Accuracy, Le(x, y)(e), Le(y, z)(e)), Le(x, z)(e)),
+  one_sign: proof((x: Any, y: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)),
+      px: proof(e: Accuracy, Le(rational(0), x)(e)), e: Accuracy), Le(rational(0), multiply(x, y))(e), le_multiply(x, y, rx, ry, px, px, e)),
+  minus_one: proof(e: Accuracy, Le(rational(0), multiply(rational(-1), rational(1)))(e),
+    le_multiply(rational(-1), rational(1), fn((d, e), rational_regular(-1, d, e)), fn((d, e), rational_regular(1, d, e)), fn(e, rational_regular(0, e, e)), fn(e, rational_regular(0, e, e)), e)),
+  greater: proof((p: Number, q: Number, q < p, e: Accuracy), Le(rational(p), rational(q))(e)),
+  0))
