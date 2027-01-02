@@ -1,0 +1,14 @@
+-- False claims about cos(π / 2): no proof here may be accepted.
+import("../../lib/real": R(Accuracy, near, Same, rational),
+       "../../lib/pi": P(half_pi, pi),
+       "../../lib/real_sin": S(sin, cos),
+       "../../lib/cos_pi": C(cos_half_pi),
+let(
+  Any: fn(x, true),
+  -- nearer than is proved
+  nearer: proof(e: Accuracy, near(e / 100)(cos(half_pi)(e), 0), cos_half_pi(e)),
+  other: proof(e: Accuracy, Same(cos(half_pi), rational(1))(e), cos_half_pi(e)),
+  every: proof((x: Any, e: Accuracy), Same(cos(x), rational(0))(e), cos_half_pi(e)),
+  sin_half_pi: proof((), Same(sin(half_pi), rational(0))(1 / 100), cos_half_pi(1 / 100)),
+  cos_pi: proof((), Same(cos(pi), rational(0))(1 / 100), cos_half_pi(1 / 100)),
+  0))

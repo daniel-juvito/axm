@@ -1,0 +1,47 @@
+-- cos(π / 2) = 0.
+-- axm check --strict lib/cos_pi.axm
+--
+-- half_pi(g) of pi.axm is a fraction q where a sum of cos is not below 0, and is below 0 a
+-- little further, at q + v. The sums of two near numbers are near each other, so the sum at
+-- q is almost 0 (low). cos(half_pi)(e) of real_sin.axm takes another number of terms at the
+-- same q, and what the two numbers of terms leave out is small too (total).
+import("real": R(Accuracy, Nonneg, near, Same, rational, positive),
+       "series": W(sum, Steps, halvings, tail_any, wave_apart),
+       "pi": P(Mid, Sums, Start, cos_sums, cos_start, From9, Found, Seen, terms, zero, width, zero_seen, cosn, next, half_pi),
+       "real_sin": S(sum_nonneg, rest, cap, wide, accuracy, count, turns, wide_stops, wide_top, enough_for, cos),
+let(
+  Any: fn(x, true),
+  steps: proof((C: Any, T: Any, st: proof((q: Mid, r: Mid, k: Natural), Sums(C, T)(q, r, k)), q: Mid, k: Natural), Steps(fn(k, C(q, k)), T, 0)(k), st(q, q, k)),
+  -- a is at most v · s, which is small
+  low: proof((a: Number, b: Number, v: Accuracy, s: Nonneg, w: Number, g: Accuracy, e: Accuracy, near(v * s)(a - b, 0), not(a < 0), b < 0, not(w < s), not(w < 1),
+      not((g / 2) < v), not((e / 2) < ((3 * g) * w))), and(not((e / 12) < a), not((e / 6) < g)),
+    (positive(v, w - s), positive((g / 2) - v, w), positive(g, w - 1))),
+  total: proof((a: Number, c: Number, d: Number, t: Nonneg, u: Nonneg, g: Accuracy, e: Accuracy, not(a < 0), not((e / 12) < a), not((e / 6) < g), not((g / 32) < t),
+      near(2 * (t - u))(c, a), near(e / 2)(c, d)), near(2 * e)(d, 0)),
+  -- a zero x of any sums C: n terms at x(g) give almost 0, when the rest after them is small
+  Close: fn((C, S, w), fn((d, q, p, k), and(Nonneg(S(k)), not(w < S(k)), not(w < 1), near(d * S(k))(C(q, k) - C(p, k), 0)))),
+  zero_any: proof((C: Any, T: Any, S: Any, x: Any, m: Any, v: Any, w: Number, n: Natural, g: Accuracy, e: Accuracy,
+      st: proof((q: Mid, r: Mid, k: Natural), Sums(C, T)(q, r, k)), cl: proof((d: Nonneg, q: Mid, p: Mid, near(d)(q, p), k: From9), Close(C, S, w)(d, q, p, k)),
+      f: proof(e: Accuracy, and(Seen(C, m(e)), Found(C, T, e, m(e), x(e), v(e)))), rs: proof((q: Mid, k: From9), near(e / 2)(C(q, n + k), C(q, n))),
+      not((e / 2) < ((3 * g) * w))), near(2 * e)(C(x(g), n), 0),
+    (f(g), st(x(g), x(g) + v(g), m(g)), st(x(g), x(g), n), st(x(g), x(g), n + m(g)), cl(v(g), x(g), x(g) + v(g), m(g)), rs(x(g), m(g)),
+     tail_any(fn(k, C(x(g), k)), T, 0, fn(k, steps(C, T, st, x(g), k)), m(g), n + m(g)),
+     low(C(x(g), m(g)), C(x(g) + v(g), m(g)), v(g), S(m(g)), w, g, e),
+     total(C(x(g), m(g)), C(x(g), n + m(g)), C(x(g), n), T(m(g)), T(n + m(g)), g, e))),
+  cos_close: proof((r: Natural, not(r < 2), d: Nonneg, q: Mid, p: Mid, near(d)(q, p), j: Natural, j > 0),
+    Close(cosn, fn(k, sum(r, k - 1)), wide(r, r + 1))(d, q, p, j),
+    (wide_stops(r, r + 1), wide_top(r, r + 1, 1), wide_top(r, r + 1, j - 1), sum_nonneg(r, j - 1), wave_apart(1, 0, r, d, q, p, j - 1))),
+  cos_rest: proof((r: Natural, not(r < 2), e: Accuracy, q: Mid, k: Natural), near(e / 2)(cosn(q, count(r, e, turns(r, e)) + k), cosn(q, count(r, e, turns(r, e)))),
+    (enough_for(r, e), rest(1, 0, r, r, q, count(r, e, turns(r, e)), count(r, e, turns(r, e)) + k, e))),
+  -- so the zero of zero_regular is one
+  zero_at: proof((C: Any, T: Any, S: Any, w: Number, n: Natural, g: Accuracy, e: Accuracy,
+      st: proof((q: Mid, r: Mid, k: Natural), Sums(C, T)(q, r, k)), b: proof((q: Mid, r: Mid), Start(C, T)(q, r)),
+      cl: proof((d: Nonneg, q: Mid, p: Mid, near(d)(q, p), k: From9), Close(C, S, w)(d, q, p, k)),
+      rs: proof((q: Mid, k: From9), near(e / 2)(C(q, n + k), C(q, n))), not((e / 2) < ((3 * g) * w))), near(2 * e)(C(zero(C, g), n), 0),
+    (zero_seen(C, T, st, b, g), zero_any(C, T, S, fn(e, zero(C, e)), terms, fn(e, width(1, halvings(2 / e))), w, n, g, e, st, cl, fn(e, zero_seen(C, T, st, b, e)), rs))),
+  at: proof((r: Natural, not(r < 2), e: Accuracy), near(2 * e)(cosn(half_pi(accuracy(r, e, turns(r, e))), count(r, e, turns(r, e))), 0),
+    (enough_for(r, e), wide_stops(r, r + 1),
+     zero_at(cosn, next, fn(k, sum(r, k - 1)), wide(r, r + 1), count(r, e, turns(r, e)), accuracy(r, e, turns(r, e)), e,
+       cos_sums, cos_start, fn((d, q, p, k), cos_close(r, d, q, p, k)), fn((q, k), cos_rest(r, e, q, k))))),
+  cos_half_pi: proof(e: Accuracy, Same(cos(half_pi), rational(0))(e), at(cap(half_pi), e)),
+  export(cos_half_pi)))

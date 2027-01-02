@@ -176,4 +176,4 @@ let(
   cos_same: proof((x: Any, y: Any, rx: proof((d: Accuracy, e: Accuracy), Regular(x)(d, e)), ry: proof((d: Accuracy, e: Accuracy), Regular(y)(d, e)), xy: proof(e: Accuracy,
       Same(x, y)(e)), e: Accuracy), Same(cos(x), cos(y))(e), waves_same(1, 0, x, y, rx, ry, xy, e)),
 
-  export(waves, sin, cos, waves_near, waves_regular, waves_same, sin_regular, cos_regular, sin_same, cos_same)))
+  export(sum_nonneg, rest, cap, wide, accuracy, count, turns, wide_stops, wide_top, enough_for, waves, sin, cos, waves_near, waves_regular, waves_same, sin_regular, cos_regular, sin_same, cos_same)))
