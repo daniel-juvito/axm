@@ -9,6 +9,7 @@ cd second && go build -o /tmp/second . && cd ..
 /tmp/second -v examples/valuation.axm      # proved, partial, assumed, assuming or NOT proved
 second/compare.sh                          # both kernels on every file (after dune build)
 second/fuzz/fuzz.py ./_build/default/bin/main.exe /tmp/second 0-20 40    # random claims
+second/fuzz/laws.py ./_build/default/bin/main.exe /tmp/second 1 60        # about unknown functions, with seed 1
 ```
 
 `assuming` is what the first kernel calls "proved, from assumptions".
@@ -40,11 +41,11 @@ It is longer than the first kernel, because it does more with inequalities. It i
 
 ## Random claims
 
-`fuzz/fuzz.py` makes random claims, asks both kernels, and computes each claim itself at many values. It reports a claim that a kernel proves and that is false, or an error, at one of these values. With no such report, nothing is proved: it says only that no hole was found.
+`fuzz/fuzz.py` makes random claims, asks both kernels, and computes each claim itself at many values. It reports a claim that a kernel proves and that is false, or an error, at one of these values. `fuzz/laws.py` does the same for Theorems about an unknown function with random laws: it tries each on functions that have these laws, and uses it for a function that may not have them. With no such report, nothing is proved: it says only that no hole was found.
 
 ## Known differences
 
-- Nine Theorems of `lib/real.axm`, from `shrink` to `sqrt_of_square`, are not proved by the second kernel yet.
+- Where a law is proved for the place where a Theorem is used, each call in it must be known to stop. Otherwise the proof is not accepted, also not as a partial one.
 - The second kernel proves some claims that the first one cannot decide, as in `test/proved.axm`, and the other way round.
 
 ## What it found

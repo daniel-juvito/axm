@@ -1,6 +1,7 @@
 -- No proof here may be accepted. Each claim is an error or false for some value
 -- of the variables: an unknown value may be a tuple or a Bool, and atom_eq of a
 -- tuple is an error (AXIOMS.md). The kernel in OCaml accepted the first four until #172.
+-- Only true_... is true.
 let(
   Any: fn(y, true),
   tuple_left: proof(n: Any, Bool(atom_eq(n, 1))),
@@ -15,4 +16,11 @@ let(
   f: fn(x, f(x) + 1),
   f_any: proof(n: Natural, 0 = 1, f(n) = f(n)),
   f_given: proof((n: Natural, n = 3), f(n) = f(n)),
+  -- laws that are given (rule 5)
+  true_trivial: proof(a: Any, true),
+  law_for_some: proof((g: Any, l: proof((a: Number, a > 0), g(a) > 0), b: Number), g(b) > 0, l(b)),
+  law_in_law: proof((g: Any, l: proof((c: Any, m: proof(a: Any, g(a))), 0 = 1)), 0 = 1, l(0, fn(x, true_trivial(x)))),
+  law_and_induction: proof((n: Natural, g: Any, l: proof(a: Any, g(a))), 0 = 1, law_and_induction(n - 1, g, l), n),
+  no_law_by_induction: proof((n: Natural, g: Any, l: proof(a: Any, g(a))), g(n), if(n > 0, no_law_by_induction(n - 1, g, fn(x, true_trivial(x))), l(0)), n),
+  any_value: proof((g: Any, h: Any, Number(g(1)), Number(h(1)), g(1) = h(1)), g(2) = h(2)),
   0)

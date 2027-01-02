@@ -710,6 +710,8 @@ func (s *State) settle() {
 				key = "code " + strconv.Itoa(s.find(int(a.u)))
 			case 'a':
 				key = s.callKey(a.fn, a.arg)
+			case 'u':
+				key = s.unknownKey(a.u, a.arg)
 			}
 			if y, ok := s.table[key]; ok {
 				s.merge(x, y)
@@ -726,6 +728,24 @@ func (s *State) callKey(f *Clo, arg Value) string {
 	k := "call " + strconv.Itoa(f.id) + " " + s.ev.key(arg)
 	s.ev.st = old
 	return k
+}
+
+// A call of an unknown function.
+func (s *State) unknownKey(f Unk, arg Value) string {
+	old := s.ev.st
+	s.ev.st = s
+	k := "apply " + strconv.Itoa(s.find(int(f))) + " " + s.ev.key(arg)
+	s.ev.st = old
+	return k
+}
+
+// What these calls are in has been computed, so they stop.
+func (s *State) stopped(calls []int) {
+	for _, a := range calls {
+		if a = s.find(a); !s.stops[a] {
+			s.stops[a], s.dirty = true, true
+		}
+	}
 }
 
 // The answer to q is a fact.
