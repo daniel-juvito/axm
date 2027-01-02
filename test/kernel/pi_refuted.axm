@@ -1,0 +1,29 @@
+-- False claims about the sums of series.axm and about π: no proof here may be
+-- accepted.
+import("../../lib/real": R(Accuracy, Nonneg, near, Regular, Same, rational),
+       "../../lib/series": W(Unit, term, wave, halvings, tail, halves, wave_apart, sum, wave_number),
+       "../../lib/pi": P(Mid, Sums, Start, zero, zero_regular, cosn, next, cos_sums, cos_start, half_pi, pi, pi_regular),
+let(
+  Any: fn(x, true),
+  -- the terms of r do not halve from the start
+  halves_early: proof((r: Nonneg, k: Natural), not((term(r, k) / 2) < term(r, k + 1)), halves(r, k)),
+  tail_early: proof((q: Number, n: Natural, m: Natural, near(9)(q, 0), not(m < n)),
+    near(2 * (term(9, n) - term(9, m)))(wave(1, 0, q, m), wave(1, 0, q, n)), tail(1, 0, 9, q, n, m)),
+  -- a bound that is too small
+  tail_half: proof((q: Number, n: Natural, m: Natural, near(1)(q, 0), not(n < 1), not(m < n)),
+    near(term(1, n) / 2)(wave(1, 0, q, m), wave(1, 0, q, n)), tail(1, 0, 1, q, n, m)),
+  -- a coefficient that is no Unit
+  too_large: proof((q: Number, p: Number, d: Nonneg, near(1)(q, 0), near(1)(p, 0), near(d)(q, p), k: Natural),
+    near(d * sum(1, k))(wave(3, 0, q, k + 1) - wave(3, 0, p, k + 1), 0), wave_apart(3, 0, 1, d, q, p, k)),
+  few: proof((x: Nonneg), not(2 < halvings(x))),
+  -- sums that are not known to fall, or do not start as they have to
+  no_fall: proof((C: Any, T: Any, b: proof((q: Mid, r: Mid), Start(C, T)(q, r)), d: Accuracy, e: Accuracy), Regular(fn(e, zero(C, e)))(d, e),
+    zero_regular(C, T, cos_sums, b, d, e)),
+  no_start: proof((C: Any, T: Any, s: proof((q: Mid, r: Mid, k: Natural), Sums(C, T)(q, r, k)), d: Accuracy, e: Accuracy), Regular(fn(e, zero(C, e)))(d, e),
+    zero_regular(C, T, s, cos_start, d, e)),
+  -- sums that stay above 0
+  flat: fn((q, k), 1),
+  flat_zero: proof((d: Accuracy, e: Accuracy), Regular(fn(e, zero(flat, e)))(d, e), zero_regular(flat, next, cos_sums, cos_start, d, e)),
+  pi_is_3: proof(e: Accuracy, Same(pi, rational(3))(e), pi_regular(e, e)),
+  pi_is_22_7: proof((), Same(pi, rational(22 / 7))(1 / 10000)),
+  0))

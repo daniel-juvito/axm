@@ -1,0 +1,119 @@
+-- π, as twice the place between 1 and 2 where cos is 0.
+-- axm check --strict lib/pi.axm
+--
+-- cos(q) is 1 - q² / 2 + q⁴ / 4! - ..., so its first terms are wave(1, 0, q, k) of
+-- series.axm. The sums are above 0 at 1, below 0 at 2, and fall on the way, by at least
+-- 1/8 of the distance. So half_pi(e) halves the range from 1 to 2 until it is at most
+-- e / 2 wide, with so many terms that the rest is too small to matter.
+--
+-- Two accuracies use different numbers of terms, and so look for the zero of different
+-- sums. half_pi_regular says that what they find is near enough to be one real number.
+-- That cos, as a function on the real numbers, is 0 at π / 2 is not here yet.
+import("structures": S(inv_pos, times_pos), "real": R(Accuracy, Nonneg, near, Regular, positive, times_assoc),
+       "series": W(term, wave, Steps, halvings, times_back, term_nonneg, wave_number, one_more, halves, tail_any, apart, halvings_stop, halved),
+let(
+  Any: fn(x, true),
+  Mid: fn(q, and(Number(q), not(q < 1), not(2 < q))),
+
+  -- ---- a zero of any sums C that fall between 1 and 2 ----
+  -- C(q, k) is the sum at q after k steps, and T(k) bounds the next step and is at
+  -- least twice the bound after it. C(q, 9) - C(r, 9) is so large that the steps that follow leave 1/8 of r - q.
+  Falls: fn((C, T, q, r, k), not((C(q, k) - C(r, k)) < ((r - q) * ((1 / 8) + (2 * T(k)))))),
+  Sums: fn((C, T), fn((q, r, k), and(Number(C(q, k)), Number(C(r, k)), Number(C(q, k + 1)), Number(C(r, k + 1)), Nonneg(T(k)), Nonneg(T(k + 1)),
+    near(T(k))(C(q, k + 1), C(q, k)), not((T(k) / 2) < T(k + 1)),
+    if(r < q, true, not((C(q, k + 1) - C(r, k + 1)) < ((C(q, k) - C(r, k)) - ((r - q) * T(k)))))))),
+  Start: fn((C, T), fn((q, r), and(Number(C(q, 9)), Number(C(r, 9)), Nonneg(T(9)), not((1 / 10) < T(9)), Number(C(1, 9)), Number(C(2, 9)),
+    (1 / 5) < C(1, 9), C(2, 9) < (-1 / 5), if(r < q, true, Falls(C, T, q, r, 9))))),
+  From9: fn(k, and(Natural(k), not(k < 9))),
+
+  falls_step: proof((g: Nonneg, x: Number, y: Number, t: Nonneg, u: Number, not((t / 2) < u), not(y < (x - (g * t))), not(x < (g * ((1 / 8) + (2 * t))))),
+    not(y < (g * ((1 / 8) + (2 * u)))), positive(g, (t / 2) - u)),
+  falls_on: proof((C: Any, T: Any, s: proof((q: Mid, r: Mid, k: Natural), Sums(C, T)(q, r, k)), b: proof((q: Mid, r: Mid), Start(C, T)(q, r)), q: Mid, r: Mid, not(r < q), k: From9),
+    Falls(C, T, q, r, k),
+    (b(q, r), s(q, r, k), if(k = 9, true, true), if(k > 9, s(q, r, k - 1), true), if(k > 9, falls_on(C, T, s, b, q, r, k - 1), true),
+     if(k > 9, falls_step(r - q, C(q, k - 1) - C(r, k - 1), C(q, k) - C(r, k), T(k - 1), T(k)), true)), k),
+  falls: proof((C: Any, T: Any, s: proof((q: Mid, r: Mid, k: Natural), Sums(C, T)(q, r, k)), b: proof((q: Mid, r: Mid), Start(C, T)(q, r)), q: Mid, r: Mid, not(r < q), k: From9),
+    not((C(q, k) - C(r, k)) < ((r - q) / 8)),
+    (s(q, r, k), falls_on(C, T, s, b, q, r, k), positive(r - q, T(k)))),
+  at_one: proof((C: Any, T: Any, s: proof((q: Mid, r: Mid, k: Natural), Sums(C, T)(q, r, k)), q: Mid, k: Natural), Steps(fn(k, C(q, k)), T, 0)(k), s(q, q, k)),
+  rest: proof((C: Any, T: Any, s: proof((q: Mid, r: Mid, k: Natural), Sums(C, T)(q, r, k)), q: Mid, n: From9, m: From9), near(2 * (T(n) + T(m)))(C(q, n), C(q, m)),
+    (s(q, q, n), s(q, q, m), if(m < n, tail_any(fn(k, C(q, k)), T, 0, fn(k, at_one(C, T, s, q, k)), m, n), true),
+     if(not(m < n), tail_any(fn(k, C(q, k)), T, 0, fn(k, at_one(C, T, s, q, k)), n, m), true))),
+
+  -- the range from x to x + w, halved k times so that C is above 0 on the left and below 0 on the right
+  width: fn((w, k), if(k = 0, w, width(w / 2, k - 1))),
+  left: fn((C, n, x, w, k), if(k = 0, x, if(C(x + (w / 2), n) < 0, left(C, n, x, w / 2, k - 1), left(C, n, x + (w / 2), w / 2, k - 1)))),
+  width_stops: proof((w: Accuracy, k: Natural), Accuracy(width(w, k)), (), k),
+  Root: fn((C, n, x, w), and(Mid(x), Mid(x + w), Accuracy(w), Number(C(x, n)), Number(C(x + w, n)), not(C(x, n) < 0), C(x + w, n) < 0)),
+  left_root: proof((C: Any, T: Any, s: proof((q: Mid, r: Mid, k: Natural), Sums(C, T)(q, r, k)), n: Natural, x: Number, w: Number, Root(C, n, x, w), k: Natural),
+    Root(C, n, left(C, n, x, w, k), width(w, k)),
+    (s(x + (w / 2), x + (w / 4), n), s(x + ((3 * w) / 4), x, n),
+     if(and(k > 0, C(x + (w / 2), n) < 0), left_root(C, T, s, n, x, w / 2, k - 1), true),
+     if(and(k > 0, not(C(x + (w / 2), n) < 0)), left_root(C, T, s, n, x + (w / 2), w / 2, k - 1), true)), k),
+  width_low: proof((w: Accuracy, x: Nonneg), not((width(w, halvings(x)) * x) > w),
+    (halvings_stop(x), halvings_stop(x / 2), width_stops(w, halvings(x)), width_stops(w / 2, halvings(x / 2)),
+     if(1 < x, width_low(w / 2, x / 2), true), if(not(1 < x), positive(w, 1 - x), true)), halvings(x)),
+  ends: proof((C: Any, T: Any, s: proof((q: Mid, r: Mid, k: Natural), Sums(C, T)(q, r, k)), b: proof((q: Mid, r: Mid), Start(C, T)(q, r)), n: From9),
+    and(Number(C(1, n)), Number(C(2, n)), not(C(1, n) < 0), C(2, n) < 0),
+    (b(1, 2), s(1, 2, n), tail_any(fn(k, C(1, k)), T, 0, fn(k, at_one(C, T, s, 1, k)), 9, n), tail_any(fn(k, C(2, k)), T, 0, fn(k, at_one(C, T, s, 2, k)), 9, n))),
+
+  -- x and x + w are on the two sides of the zero of C( , n), where n terms leave at most e / 32
+  Found: fn((C, T, e, n, x, w), and(From9(n), Nonneg(T(n)), not((e / 32) < T(n)), Root(C, n, x, w), not((e / 2) < w))),
+  not_past: proof((C: Any, T: Any, s: proof((q: Mid, r: Mid, k: Natural), Sums(C, T)(q, r, k)), b: proof((q: Mid, r: Mid), Start(C, T)(q, r)),
+      d: Accuracy, e: Accuracy, n: From9, x: Mid, w: Accuracy, m: From9, y: Mid, v: Accuracy, Found(C, T, d, n, x, w), Found(C, T, e, m, y, v)), not((x + (d + e)) < y),
+    (s(x + w, y, m), rest(C, T, s, x + w, n, m), if((x + w) < y, falls(C, T, s, b, x + w, y, m), true))),
+  terms: fn(e, 9 + halvings(32 / e)),
+  zero: fn((C, e), left(C, terms(e), 1, 1, halvings(2 / e))),
+  small_by: proof((x: Number, c: Accuracy, e: Accuracy, not((x * (c / e)) > 1)), not((e / c) < x),
+    (inv_pos(e), inv_pos(c), times_back(c, e), times_back(e, c), times_assoc(e / c, c, inv(e)), if((e / c) < x, times_pos(x - (e / c), c / e), true))),
+  over: proof((c: Accuracy, e: Accuracy), Accuracy(c / e), (inv_pos(e), times_pos(c, inv(e)))),
+  zero_found: proof((C: Any, T: Any, s: proof((q: Mid, r: Mid, k: Natural), Sums(C, T)(q, r, k)), b: proof((q: Mid, r: Mid), Start(C, T)(q, r)), e: Accuracy),
+    Found(C, T, e, terms(e), zero(C, e), width(1, halvings(2 / e))),
+    (over(32, e), over(2, e), halvings_stop(32 / e), halvings_stop(2 / e), width_low(1, 2 / e), small_by(width(1, halvings(2 / e)), 2, e),
+     b(1, 2), s(1, 2, terms(e)), s(3 / 2, 5 / 4, terms(e)), s(7 / 4, 1, terms(e)), ends(C, T, s, b, terms(e)),
+     halved(fn(k, C(1, k)), T, 0, fn(k, at_one(C, T, s, 1, k)), 9, 32 / e), small_by(T(terms(e)), 32, e), left_root(C, T, s, terms(e), 1, 1, halvings(2 / e)))),
+  Seen: fn((C, n), and(Number(C(5 / 4, n)), Number(C(3 / 2, n)), Number(C(7 / 4, n)))),
+  -- zero(C, e) is a real number, for any such C. First for any x(e), n(e) and w(e): with
+  -- zero itself the kernel would open it at each place.
+  found_regular: proof((C: Any, T: Any, x: Any, n: Any, w: Any, s: proof((q: Mid, r: Mid, k: Natural), Sums(C, T)(q, r, k)), b: proof((q: Mid, r: Mid), Start(C, T)(q, r)),
+      f: proof(e: Accuracy, and(Seen(C, n(e)), Found(C, T, e, n(e), x(e), w(e)))), d: Accuracy, e: Accuracy), Regular(x)(d, e),
+    (f(d), f(e), not_past(C, T, s, b, d, e, n(d), x(d), w(d), n(e), x(e), w(e)), not_past(C, T, s, b, e, d, n(e), x(e), w(e), n(d), x(d), w(d)))),
+  zero_seen: proof((C: Any, T: Any, s: proof((q: Mid, r: Mid, k: Natural), Sums(C, T)(q, r, k)), b: proof((q: Mid, r: Mid), Start(C, T)(q, r)), e: Accuracy),
+    and(Seen(C, terms(e)), Found(C, T, e, terms(e), zero(C, e), width(1, halvings(2 / e)))),
+    (over(32, e), halvings_stop(32 / e), s(5 / 4, 3 / 2, terms(e)), s(7 / 4, 1, terms(e)), zero_found(C, T, s, b, e))),
+  zero_regular: proof((C: Any, T: Any, s: proof((q: Mid, r: Mid, k: Natural), Sums(C, T)(q, r, k)), b: proof((q: Mid, r: Mid), Start(C, T)(q, r)), d: Accuracy, e: Accuracy),
+    Regular(fn(e, zero(C, e)))(d, e),
+    (zero_seen(C, T, s, b, d), zero_seen(C, T, s, b, e), found_regular(C, T, fn(e, zero(C, e)), terms, fn(e, width(1, halvings(2 / e))), s, b, fn(e, zero_seen(C, T, s, b, e)), d, e))),
+
+  -- ---- the sums of cos ----
+  cosn: fn((q, k), wave(1, 0, q, k)),
+  -- at least as large as the terms k - 1 and k of 2: 64/3 halved k times
+  next: fn(k, if(k = 0, 64 / 3, next(k - 1) / 2)),
+  next_stops: proof(k: Natural, Nonneg(next(k)), (), k),
+  term_next: proof(k: Natural, not((next(k) / 2) < term(2, k)),
+    (term_nonneg(2, k), if(k > 0, term_nonneg(2, k - 1), true), if(k > 0, term_next(k - 1), true), or(k = 0, k = 1, k = 2, k = 3, k > 3), if(k > 3, halves(2, k - 1), true)), k),
+  bound: proof((d: Nonneg, t: Number, u: Number, x: Number, y: Number, near(d * t)(x, y), not(u < t)), not(x < (y - (d * u))), positive(d, u - t)),
+  cos_down: proof((q: Mid, r: Mid, k: Natural, not(r < q)), not((cosn(q, k + 2) - cosn(r, k + 2)) < ((cosn(q, k + 1) - cosn(r, k + 1)) - ((r - q) * next(k + 1)))),
+    (wave_number(1, 0, q, k + 1), wave_number(1, 0, r, k + 1), wave_number(1, 0, q, k + 2), wave_number(1, 0, r, k + 2), next_stops(k), next_stops(k + 1), term_next(k), term_nonneg(2, k),
+     apart(1, 0, 2, r - q, q, r, k), bound(r - q, term(2, k), next(k + 1), cosn(q, k + 2) - cosn(r, k + 2), cosn(q, k + 1) - cosn(r, k + 1)))),
+  cos_sums: proof((q: Mid, r: Mid, k: Natural), Sums(cosn, next)(q, r, k),
+    (wave_number(1, 0, q, k), wave_number(1, 0, r, k), wave_number(1, 0, q, k + 1), wave_number(1, 0, r, k + 1), next_stops(k), next_stops(k + 1), term_next(k), term_nonneg(2, k),
+     one_more(1, 0, 2, q, k), if(and(k = 0, not(r < q)), positive(r - q, next(k)), true), if(and(k > 0, not(r < q)), cos_down(q, r, k - 1), true))),
+  -- 7 terms: 1 - q² / 2 + q⁴ / 24 - q⁶ / 720
+  seven: proof(q: Mid, cosn(q, 7) = (((1 - ((q * q) / 2)) + ((q * q * q * q) / 24)) - ((q * q * q * q * q * q) / 720))),
+  sixth_power: proof((q: Mid, r: Mid, not(r < q)), not((r * r * r * r * r * r) < (q * q * q * q * q * q)),
+    (positive(r, r), positive(q, q), positive(r - q, r + q), positive((r * r) - (q * q), (r * r) + (q * q)),
+     positive(r * r, (r * r * r * r) - (q * q * q * q)), positive((r * r) - (q * q), q * q * q * q), positive(q * q, q * q))),
+  seven_falls: proof((q: Mid, r: Mid, not(r < q)), not((cosn(q, 7) - cosn(r, 7)) < ((r - q) / 3)),
+    (seven(q), seven(r), sixth_power(q, r), positive(r - q, (r + q) - 2), positive(2 - r, r), positive(2 - q, q), positive(r - q, r + q),
+     positive((r * r) - (q * q), 8 - ((r * r) + (q * q))))),
+  cos_start: proof((q: Mid, r: Mid), Start(cosn, next)(q, r),
+    (wave_number(1, 0, q, 9), wave_number(1, 0, r, 9), if(not(r < q), seven_falls(q, r), true),
+     if(not(r < q), apart(1, 0, 2, r - q, q, r, 6), true), if(not(r < q), apart(1, 0, 2, r - q, q, r, 7), true))),
+
+  half_pi: fn(e, zero(cosn, e)),
+  half_pi_regular: proof((d: Accuracy, e: Accuracy), Regular(half_pi)(d, e), zero_regular(cosn, next, cos_sums, cos_start, d, e)),
+  pi: fn(e, 2 * half_pi(e / 2)),
+  pi_regular: proof((d: Accuracy, e: Accuracy), Regular(pi)(d, e), half_pi_regular(d / 2, e / 2)),
+
+  export(Mid, Sums, Start, zero_regular, cos_sums, cos_start, From9, Found, terms, zero, width, cosn, next, half_pi, half_pi_regular, pi, pi_regular)))

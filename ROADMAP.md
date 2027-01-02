@@ -22,7 +22,9 @@ Main is now the small core of [CORE.md](CORE.md): `fn`, tuples and `defer`, the 
 - [x] Laws of every real number: sums and products of real numbers are real numbers, and commutative up to `Same`; sums are associative, and `Same` is an equivalence that sums respect
 - [x] The real numbers are an ordered commutative ring up to `Same` (`lib/real_laws.axm`, the `real_laws` of `v0`): products respect `Same`, are associative and distribute over sums, and `Le` is a total order that sums and products respect. No change to the kernel
 - [x] The real numbers are an ordered field up to `Same` (`lib/real_inverse.axm`): a real number that an accuracy shows not to be 0 has an inverse, and only one
-- [ ] Port the other libraries of `v0`, in this order: `real_sqrt`, `real_complete`, series and `exp`, `sin` and `cos`, π
+- [x] π is a real number (`lib/series.axm`, `lib/pi.axm`): twice the place between 1 and 2 where the sums of cos change sign. That they fall there is proved from the series, so the formulas for `sin(x + y)` and `cos(x + y)` of `v0` are not needed. No change to the kernel
+- [ ] `sin` and `cos` as functions on every real number, and `cos(π / 2) = 0`
+- [ ] Port the other libraries of `v0`: `real_sqrt`, `real_complete`, `exp`, and the formulas for sums
 - [ ] The REPL
 - [ ] axm built in axm: the parser and the desugaring in axm, and proofs of the laws of the fast forms
 
