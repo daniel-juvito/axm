@@ -531,6 +531,16 @@ func (ev *Eval) asFactors(q Question) ([]int, Rat) {
 	return nil, q.f.c
 }
 
+// follows makes the answer that the factors give a fact about the product, for
+// the inequalities that the product is a part of.
+func (ev *Eval) follows(q Question, yes bool) bool {
+	ev.st.assert(q, yes)
+	if ev.st.dead {
+		panic(Dead{})
+	}
+	return yes
+}
+
 func (ev *Eval) zero(f Form) bool {
 	if c, ok := f.isConst(); ok {
 		return c.sign() == 0
@@ -540,10 +550,10 @@ func (ev *Eval) zero(f Form) bool {
 		if fs, _ := ev.asFactors(q); fs != nil {
 			for _, x := range fs {
 				if ev.zero(atomForm(x)) {
-					return true
+					return ev.follows(q, true)
 				}
 			}
-			return false
+			return ev.follows(q, false)
 		}
 	}
 	return ev.ask(q)
@@ -560,11 +570,11 @@ func (ev *Eval) positive(f Form) bool {
 			yes := c.sign() > 0
 			for _, x := range fs {
 				if ev.zero(atomForm(x)) {
-					return false
+					return ev.follows(q, false)
 				}
 				yes = yes == ev.positive(atomForm(x))
 			}
-			return yes
+			return ev.follows(q, yes)
 		}
 	}
 	return ev.ask(q)
