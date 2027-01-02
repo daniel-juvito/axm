@@ -1,0 +1,18 @@
+-- π as a real number: pi(e) is a fraction at most e away from it.
+-- axm examples/pi.axm             shows the values
+-- axm check examples/pi.axm       proves the theorems with the kernel
+import("../lib/real": R(Accuracy, Regular, Same, rational, multiply, multiply_regular, less_within),
+       "../lib/pi": P(pi, pi_regular),
+let(
+  digits: fn((x, n), floor(x * n) / n),
+
+  -- it is a real number, so what holds for every real number holds for it
+  regular: proof((d: Accuracy, e: Accuracy), Regular(pi)(d, e), pi_regular(d, e)),
+  squared: proof((d: Accuracy, e: Accuracy), Regular(multiply(pi, pi))(d, e), multiply_regular(pi, pi, pi_regular, pi_regular, d, e)),
+  -- it is not 22/7: an accuracy of 1/10000 shows it
+  not_22_7: proof((), not(Same(pi, rational(22 / 7))(1 / 10000))),
+
+  [ digits(pi(1 / 1000000000000), 1000000000000),
+    less_within(1 / 1000000)(rational(223 / 71), pi),                 -- the bounds of Archimedes
+    less_within(1 / 1000000)(pi, rational(22 / 7)),
+    digits(multiply(pi, pi)(1 / 1000000), 1000000) ]))

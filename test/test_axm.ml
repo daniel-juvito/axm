@@ -104,6 +104,7 @@ let () =
   kernel "kernel/real_laws_refuted.axm" `Refuted;
   kernel "kernel/real_inverse_refuted.axm" `Refuted;
   kernel "kernel/real_sqrt_refuted.axm" `Refuted;
+  kernel "kernel/pi_refuted.axm" `Refuted;
   incr count;
   (match Check.results "kernel/instances.axm" with
    | [ (_, _, Check.Proved); (_, _, Check.Not_proved _) ] -> ()
