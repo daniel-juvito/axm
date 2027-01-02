@@ -1,0 +1,17 @@
+-- cos(π / 2) = 0, for the π of pi.axm and the cos of real_sin.axm.
+-- axm examples/cos_pi.axm             shows the values
+-- axm check examples/cos_pi.axm       proves the theorem with the kernel
+import("../lib/real": R(Accuracy, Same, rational),
+       "../lib/pi": P(half_pi, pi),
+       "../lib/real_sin": S(sin, cos),
+       "../lib/cos_pi": C(cos_half_pi),
+let(
+  digits: fn((x, n), floor((x * n) + (1 / 2)) / n),
+  shown: fn(x, digits(x(1 / 10000000000), 1000000000)),
+
+  -- as real numbers: at every accuracy e, not only as far as a computer has looked
+  theorem: proof(e: Accuracy, Same(cos(half_pi), rational(0))(e), cos_half_pi(e)),
+
+  [ shown(cos(half_pi)),
+    shown(sin(half_pi)),
+    shown(cos(pi)) ]))

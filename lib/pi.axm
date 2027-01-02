@@ -8,7 +8,7 @@
 --
 -- Two accuracies use different numbers of terms, and so look for the zero of different
 -- sums. half_pi_regular says that what they find is near enough to be one real number.
--- That cos, as a function on the real numbers, is 0 at π / 2 is not here yet.
+-- That cos, as a function on the real numbers, is 0 at π / 2 is in cos_pi.axm.
 import("structures": S(inv_pos, times_pos), "real": R(Accuracy, Nonneg, near, Regular, positive, times_assoc),
        "series": W(term, wave, Steps, halvings, times_back, term_nonneg, wave_number, one_more, halves, tail_any, apart, halvings_stop, halved),
 let(
@@ -116,4 +116,4 @@ let(
   pi: fn(e, 2 * half_pi(e / 2)),
   pi_regular: proof((d: Accuracy, e: Accuracy), Regular(pi)(d, e), half_pi_regular(d / 2, e / 2)),
 
-  export(Mid, Sums, Start, zero_regular, cos_sums, cos_start, From9, Found, terms, zero, width, cosn, next, half_pi, half_pi_regular, pi, pi_regular)))
+  export(Mid, Sums, Start, zero_regular, cos_sums, cos_start, From9, Found, terms, zero, width, zero_seen, Seen, cosn, next, half_pi, half_pi_regular, pi, pi_regular)))

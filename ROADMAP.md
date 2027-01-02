@@ -27,7 +27,7 @@ Main is now the small core of [CORE.md](CORE.md): `fn`, tuples and `defer`, the 
 - [ ] The least upper bound of every bounded set, which `v0` has as `complete`. There the question if q is an upper bound, which is about all members, is itself a function to Bool, and the core has no such function. Also not there: a function that only says yes or no, without a greater member. A proof can be given that law, but the kernel cannot use a Theorem in its place yet, because the law is given a law itself
 - [x] π is a real number (`lib/series.axm`, `lib/pi.axm`): twice the place between 1 and 2 where the sums of cos change sign. That they fall there is proved from the series, so the formulas for `sin(x + y)` and `cos(x + y)` of `v0` are not needed. No change to the kernel
 - [x] `sin` and `cos` as functions on every real number (`lib/real_sin.axm`). No change to the kernel
-- [ ] `cos(π / 2) = 0`
+- [x] `cos(π / 2) = 0` up to `Same` (`lib/cos_pi.axm`). No change to the kernel
 - [x] `exp` as a function on every real number (`lib/real_exp.axm`, on `lib/series.axm`). No change to the kernel
 - [ ] Port the other libraries of `v0`: `exp(x + y) = exp(x) · exp(y)`, and the formulas for sums of `sin` and `cos`
 - [ ] The REPL
