@@ -67,6 +67,7 @@ A file is one expression. If its value is an effect, such as `log("hi")`, the ho
 | `lib/real.axm` | Real numbers as functions from an accuracy to a fraction: sums, products, `1/x`, limits and square roots, proved to be as exact as is asked for, without axioms | no |
 | `lib/derived/` | Number, Char, Bool and maps derived from the core, for the differential tests | no |
 | `bin/main.ml` | The command `axm` | no |
+| `second/` | A second kernel in Go, written from CORE.md and not from the OCaml code, to compare answers ([second/README.md](second/README.md)) | no |
 | `test/` | The tests | |
 | `examples/` | Programs | |
 

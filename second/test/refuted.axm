@@ -1,0 +1,18 @@
+-- No proof here may be accepted. Each claim is an error or false for some value
+-- of the variables: an unknown value may be a tuple or a Bool, and atom_eq of a
+-- tuple is an error (AXIOMS.md). The kernel in OCaml accepted the first four until #172.
+let(
+  Any: fn(y, true),
+  tuple_left: proof(n: Any, Bool(atom_eq(n, 1))),
+  tuple_right: proof(n: Any, Bool(atom_eq(1, n))),
+  any_if: proof(n: Any, if(atom_eq(n, 1), true, true)),
+  tuple_only: proof((n: Any, Tuple(n)), not(atom_eq(n, 1))),
+  is_true: proof((n: Any, atom_eq(true, n)), Number(n)),
+  some_bool: proof((n: Any, Bool(n)), atom_eq(n, true)),
+  itself: proof(n: Integer, n > 0, if(n < 1, itself(n - 1), true)),
+  around: proof(n: Natural, n = 1, other(n)),
+  other: proof(n: Natural, n = 1, around(n)),
+  f: fn(x, f(x) + 1),
+  f_any: proof(n: Natural, 0 = 1, f(n) = f(n)),
+  f_given: proof((n: Natural, n = 3), f(n) = f(n)),
+  0)

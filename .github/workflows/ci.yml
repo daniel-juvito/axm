@@ -36,5 +36,10 @@ jobs:
             echo "== $f"
             ./_build/default/bin/main.exe check --strict "$f"
           done
+      # A second kernel, written in Go from CORE.md. A difference is a warning
+      # for now, because the first kernel still gets new rules; to make it
+      # required, leave out what comes after ||
+      - name: Compare with the second kernel (a warning only)
+        run: second/compare.sh || echo "::warning title=The two kernels differ::See the step that compares them, and second/README.md"
       - name: Trusted lines
         run: wc -l lib/eval.ml lib/kernel.ml
