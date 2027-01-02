@@ -1,0 +1,20 @@
+-- exp of real numbers, as exact as is asked for.
+-- axm check --strict examples/exp.axm
+import("../lib/real": R(Accuracy, Regular, Same, rational, rational_regular, sqrt_regular, sqrt, multiply, add, equal_within),
+       "../lib/real_exp": E(exp, exp_regular, exp_same, exp_zero),
+let(
+  e1: exp(rational(1)),
+  root2: sqrt(rational(2)),
+  e1_regular: proof((d: Accuracy, e: Accuracy), Regular(e1)(d, e), exp_regular(rational(1), fn((d, e), rational_regular(1, d, e)), d, e)),
+  -- of a number that is no fraction
+  root2_regular: proof((d: Accuracy, e: Accuracy), Regular(root2)(d, e), sqrt_regular(2, d, e)),
+  of_root2: proof((d: Accuracy, e: Accuracy), Regular(exp(root2))(d, e), exp_regular(root2, root2_regular, d, e)),
+  start: proof(e: Accuracy, Same(exp(rational(0)), rational(1))(e), exp_zero(e)),
+
+  small: 1 / 1000000,
+  [ e1(small),
+    equal_within(small)(e1, rational(2718281828 / 1000000000)),
+    equal_within(small)(multiply(e1, e1), exp(rational(2))),
+    equal_within(small)(multiply(exp(rational(-1)), e1), rational(1)),
+    equal_within(small)(multiply(exp(root2), exp(root2)), exp(add(root2, root2))),
+    equal_within(small)(e1, rational(27 / 10)) ]))
